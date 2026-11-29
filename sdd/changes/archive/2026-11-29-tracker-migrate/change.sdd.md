@@ -1,6 +1,6 @@
 ```change
 name: tracker-migrate
-status: planning
+status: complete
 packages: []
 issues: []
 ```
