@@ -12,6 +12,7 @@ type trackerSettings struct {
 	StatusMap map[string]string
 	Comments  string
 	Timeout   int
+	Previous  []PreviousTracker
 }
 
 // validateTrackerConfig checks the tracker block when a command resolves a
@@ -23,6 +24,7 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 		StatusMap: c.StatusMap,
 		Comments:  strings.TrimSpace(c.Comments),
 		Timeout:   c.Timeout,
+		Previous:  c.Previous,
 	}
 	if s.Backend == "" {
 		s.Backend = fileBackendName
@@ -49,6 +51,16 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 	}
 	if s.Timeout <= 0 {
 		s.Timeout = 30
+	}
+	for i, p := range s.Previous {
+		if err := checkBackendName(strings.TrimSpace(p.Backend)); err != nil {
+			return s, fmt.Errorf("%s tracker.previous[%d].backend: %w", RepoConfigFile, i, err)
+		}
+		switch p.Mode {
+		case MigrateCopy, MigrateKeep, MigrateNone:
+		default:
+			return s, fmt.Errorf("%s tracker.previous[%d].mode %q: use copy, keep or none", RepoConfigFile, i, p.Mode)
+		}
 	}
 	return s, nil
 }

@@ -191,7 +191,7 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	if !ValidChangeSlug(slug) {
 		return StartResult{}, fmt.Errorf("invalid change slug %q", slug)
 	}
-	backend, id := ParseIssueRef(ref, t.Backend)
+	backend, id := t.ResolveRef(ref)
 	impl, err := t.For(backend)
 	if err != nil {
 		return StartResult{}, err
@@ -365,8 +365,8 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 	repo := RepoName(repoRoot)
 	var entries []OutboxEntry
 	for _, r := range man.Issues {
-		ref := normalizeRef(r, s.Backend)
-		backend, id := ParseIssueRef(ref, s.Backend)
+		backend, id := resolveIssueRef(repoRoot, r, s.Backend)
+		ref := backend + ":" + id
 		if s.Comments != "off" {
 			msg := fmt.Sprintf("qrtx change `%s` was archived in %s as `%s`.", slug, repo, archivedAs)
 			if s.Comments == "summary" && requirements > 0 {

@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--client-ref <ref>] | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | start <ref> <slug> [--force] | from-deferred --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <github|jira|planka> [flags] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--client-ref <ref>] | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | start <ref> <slug> [--force] | from-deferred --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -83,7 +83,7 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if ref == "" {
 			return fmt.Errorf("tracker get: pass an issue ref")
 		}
-		backend, id := qrtx.ParseIssueRef(ref, t.Backend)
+		backend, id := t.ResolveRef(ref)
 		impl, err := t.For(backend)
 		if err != nil {
 			return err
@@ -157,7 +157,7 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if ref == "" {
 			return fmt.Errorf("tracker close: pass an issue ref")
 		}
-		backend, id := qrtx.ParseIssueRef(ref, t.Backend)
+		backend, id := t.ResolveRef(ref)
 		impl, err := t.For(backend)
 		if err != nil {
 			return err
@@ -182,12 +182,12 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		backend, _ := qrtx.ParseIssueRef(pos[0], t.Backend)
+		backend, _ := t.ResolveRef(pos[0])
 		verb := "linked"
 		if remove {
 			verb = "unlinked"
 		}
-		_, bID := qrtx.ParseIssueRef(pos[2], t.Backend)
+		_, bID := t.ResolveRef(pos[2])
 		fmt.Fprintf(stdout, "%s %s %s %s\n", verb, t.Ref(backend, is.ID), pos[1], t.Ref(backend, bID))
 		return nil
 	case "priority":
@@ -203,7 +203,7 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		backend, _ := qrtx.ParseIssueRef(pos[0], t.Backend)
+		backend, _ := t.ResolveRef(pos[0])
 		fmt.Fprintf(stdout, "%s priority %d\n", t.Ref(backend, is.ID), n)
 		return nil
 	case "start":
@@ -556,7 +556,7 @@ func parsePriority(s string) (int, error) {
 }
 
 var valueFlags = map[string]bool{"--priority": true, "--status": true, "--change": true, "--description": true, "--backend": true, "--drop": true,
-	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--tracker": true, "--session": true}
+	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true}
 
 // positionals returns the arguments that are neither flags nor flag values.
 func positionals(args []string, extraValueFlags ...string) []string {

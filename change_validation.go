@@ -17,6 +17,9 @@ func ValidateChangeManifest(repoRoot, slug string) error {
 		return err
 	}
 	text := string(raw)
+	if err := checkBareRefs(repoRoot, slug, text, path); err != nil {
+		return err
+	}
 	userReq := sectionMarkdown(text, "User request")
 	if strings.TrimSpace(userReq) == "" {
 		return fmt.Errorf("%s: missing User request section", slug)
@@ -111,4 +114,23 @@ func isTemplateImplTask(text string) bool {
 func isTemplateValidateTask(text string) bool {
 	return strings.Contains(text, "(TBD") ||
 		strings.Contains(strings.ToLower(text), "e.g. go test")
+}
+
+// checkBareRefs rejects a bare id in the manifest's issues: list. A bare id
+// would silently change meaning when the repo switches tracker backends.
+func checkBareRefs(repoRoot, slug, text, path string) error {
+	man, err := ParseChangeMarkdown(text, path)
+	if err != nil {
+		return nil // reported by the manifest checks
+	}
+	current := fileBackendName
+	if s, _, err := loadTrackerSettings(repoRoot); err == nil {
+		current = s.Backend
+	}
+	for _, r := range man.Issues {
+		if b, id := ParseIssueRef(r, ""); b == "" {
+			return fmt.Errorf("%s: issues: %q has no backend; write it as %q", slug, r, current+":"+id)
+		}
+	}
+	return nil
 }

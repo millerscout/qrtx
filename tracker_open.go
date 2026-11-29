@@ -46,10 +46,53 @@ func (t *Tracker) build(name string, configured bool) (IssueTracker, error) {
 		return newFileTracker(t.Root), nil
 	}
 	var config map[string]any
+	timeout := t.settings.Timeout
 	if configured {
 		config = t.settings.Config
+	} else if p, ok := t.previous(name); ok {
+		if p.Mode == MigrateNone {
+			return nil, fmt.Errorf("tracker backend %s was left behind when this repo switched trackers (%s tracker.previous, mode none); its issues are not reachable from here", name, RepoConfigFile)
+		}
+		config = p.Config
+		if p.Timeout > 0 {
+			timeout = p.Timeout
+		}
 	}
-	return newExecTracker(name, config, time.Duration(t.settings.Timeout)*time.Second)
+	return newExecTracker(name, config, time.Duration(timeout)*time.Second)
+}
+
+// previous returns the newest tracker.previous entry for backend.
+func (t *Tracker) previous(backend string) (PreviousTracker, bool) {
+	for i := len(t.settings.Previous) - 1; i >= 0; i-- {
+		if p := t.settings.Previous[i]; strings.TrimSpace(p.Backend) == backend {
+			return p, true
+		}
+	}
+	return PreviousTracker{}, false
+}
+
+// OpenTrackerWith resolves a tracker from c instead of .sdd.yaml, for a
+// backend the repository is about to switch to. Unstable until v1.
+func OpenTrackerWith(repoRoot string, c TrackerConfig) (*Tracker, error) {
+	s, err := validateTrackerConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	t := &Tracker{Root: repoRoot, Backend: s.Backend, settings: s, project: projectName(repoRoot, cfg), others: map[string]IssueTracker{}}
+	if s.Backend == fileBackendName {
+		t.IssueTracker = newFileTracker(repoRoot)
+		return t, nil
+	}
+	impl, err := newExecTracker(s.Backend, s.Config, time.Duration(s.Timeout)*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	t.IssueTracker = impl
+	return t, nil
 }
 
 // For returns the tracker for backend, which may differ from the configured
@@ -242,7 +285,7 @@ func orderOverlaps(repoRoot, slug string, mine []string, overlaps []PackageOverl
 	deadline := time.Now().Add(proposeTrackerBudget)
 	cache := map[string]Issue{}
 	norm := func(ref string) (backend, id, full string) {
-		backend, id = ParseIssueRef(ref, t.Backend)
+		backend, id = t.ResolveRef(ref)
 		return backend, id, backend + ":" + id
 	}
 	get := func(ref string) (Issue, error) {

@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/millerscout/qrtx"
@@ -30,9 +32,15 @@ func ask(stdout io.Writer, question string) string {
 		promptReader = bufio.NewReader(promptIn)
 	}
 	fmt.Fprint(stdout, question)
-	line, _ := promptReader.ReadString('\n')
+	line, err := promptReader.ReadString('\n')
+	promptAtEOF = err != nil && line == ""
 	return strings.TrimSpace(line)
 }
+
+// promptAtEOF is true when the last ask hit the end of input.
+var promptAtEOF bool
+
+func promptEOF() bool { return promptAtEOF }
 
 // need returns the flag's value, prompting for it on a terminal; otherwise a
 // missing value is an error naming the flag.
@@ -64,40 +72,60 @@ func hostOf(raw string) (string, error) {
 	return strings.ToLower(u.Host), nil
 }
 
+// setupPlan is a parsed `tracker setup` with its switch decision. Building
+// it writes nothing.
+type setupPlan struct {
+	backend     string
+	cfg         map[string]any
+	host, scope string
+	bind        kit.Binding
+	noBind      bool
+	rep         qrtx.SwitchReport
+	migrate     qrtx.MigrateOptions
+}
+
 // trackerSetup writes the tracker block, binds credentials and runs a
 // read-only check. It prints its steps and returns them for `qrtx init`.
 func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) {
-	pos := positionals(args)
-	backend := ""
-	if len(pos) > 0 {
-		backend = pos[0]
+	p, err := planSetup(root, args, stdout)
+	if err != nil {
+		return nil, err
 	}
-	var cfg map[string]any
-	var host, scope string
-	bind := kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command")}
-	switch backend {
+	return applySetup(root, p, args, stdout)
+}
+
+// planSetup parses the setup flags and, when the backend changes, decides
+// how to migrate (asking on a terminal). It writes nothing.
+func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error) {
+	pos := positionals(args)
+	p := &setupPlan{}
+	if len(pos) > 0 {
+		p.backend = pos[0]
+	}
+	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command")}
+	switch p.backend {
 	case "github":
 		repo, err := need(args, "--repo", "GitHub repository (owner/name)", stdout)
 		if err != nil {
 			return nil, err
 		}
-		cfg = map[string]any{"repo": repo}
+		p.cfg = map[string]any{"repo": repo}
 		api := flagValue(args, "--api-url")
 		if api != "" {
-			cfg["api_url"] = api
+			p.cfg["api_url"] = api
 		} else {
 			api = "https://api.github.com"
 		}
-		if host, err = hostOf(api); err != nil {
+		if p.host, err = hostOf(api); err != nil {
 			return nil, err
 		}
-		scope = repo
-		if bind.TokenEnv == "" && bind.TokenCommand == "" {
+		p.scope = repo
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
 			v, err := need(args, "--token-command", "Command that prints a GitHub token (for example: gh auth token)", stdout)
 			if err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
-			bind.TokenCommand = v
+			p.bind.TokenCommand = v
 		}
 	case "jira":
 		site, err := need(args, "--url", "Jira site URL (https://<site>.atlassian.net)", stdout)
@@ -108,21 +136,21 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 		if err != nil {
 			return nil, err
 		}
-		cfg = map[string]any{"url": site, "project": project}
+		p.cfg = map[string]any{"url": site, "project": project}
 		if it := flagValue(args, "--issue-type"); it != "" {
-			cfg["issue_type"] = it
+			p.cfg["issue_type"] = it
 		}
-		if host, err = hostOf(site); err != nil {
+		if p.host, err = hostOf(site); err != nil {
 			return nil, err
 		}
-		scope = project
-		if bind.EmailEnv == "" {
-			if bind.EmailEnv, err = need(args, "--email-env", "Environment variable holding your Atlassian email", stdout); err != nil {
+		p.scope = project
+		if p.bind.EmailEnv == "" {
+			if p.bind.EmailEnv, err = need(args, "--email-env", "Environment variable holding your Atlassian email", stdout); err != nil {
 				return nil, err
 			}
 		}
-		if bind.TokenEnv == "" && bind.TokenCommand == "" {
-			if bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Atlassian API token", stdout); err != nil {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Atlassian API token", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
 		}
@@ -138,65 +166,220 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 		if strings.Trim(board, "0123456789") != "" {
 			return nil, fmt.Errorf("--board %q must be a Planka board id (digits)", board)
 		}
-		cfg = map[string]any{"url": site, "board": board}
-		if host, err = hostOf(site); err != nil {
+		p.cfg = map[string]any{"url": site, "board": board}
+		if p.host, err = hostOf(site); err != nil {
 			return nil, err
 		}
-		scope = board
-		if bind.TokenEnv == "" && bind.TokenCommand == "" {
-			if bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Planka API key", stdout); err != nil {
+		p.scope = board
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Planka API key", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
 		}
 	case "":
-		return nil, fmt.Errorf("tracker setup: name a backend (github, jira or planka)")
+		return nil, fmt.Errorf("tracker setup: name a backend (file, github, jira, planka, or any plugin with --config key=value)")
+	case "file":
+		p.noBind = true
 	default:
-		return nil, fmt.Errorf("tracker setup: %q is not supported here; set tracker.backend in %s by hand (see docs/providers.md)", backend, qrtx.RepoConfigFile)
-	}
-	bind.Scopes = []string{scope}
-	var steps []step
-
-	changed, err := qrtx.SetTrackerConfig(root, qrtx.TrackerConfig{Backend: backend, Config: cfg})
-	if err != nil {
-		return steps, err
-	}
-	steps = append(steps, step{actionOf(changed), qrtx.RepoConfigFile + " tracker block (" + backend + ")"})
-
-	path, err := kit.CredentialsPath()
-	if err != nil {
-		return steps, err
-	}
-	binds, err := kit.LoadBindings(path)
-	if err != nil {
-		return steps, err
-	}
-	if have, ok := binds[host]; ok && sameSources(have, bind) && containsFold(have.Scopes, scope) {
-		steps = append(steps, step{"unchanged", fmt.Sprintf("%s binding for %s (%s)", path, host, scope)})
-	} else {
-		fmt.Fprintf(stdout, "credentials file %s will bind host %s:\n  %s\n", path, host, describeBinding(bind))
-		ok := hasFlag(args, "--yes")
-		if !ok && isTerminal() {
-			ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write this binding? [y/N] ")), "y")
-		} else if !ok {
-			return steps, fmt.Errorf("pass --yes to write the credentials binding (no terminal to ask)")
+		if !qrtx.ValidBackendName(p.backend) {
+			return nil, fmt.Errorf("tracker setup: %q is not a backend name (lowercase letters, digits and dashes)", p.backend)
 		}
-		if !ok {
-			fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\n", path, host, describeBinding(bind))
-			steps = append(steps, step{"skipped", "credentials binding (declined)"})
+		cfg, err := configFlags(args)
+		if err != nil {
+			return nil, err
+		}
+		p.cfg, p.noBind = cfg, true
+	}
+	p.bind.Scopes = []string{p.scope}
+	p.migrate.Next = qrtx.TrackerConfig{Backend: p.backend, Config: p.cfg}
+	rep, err := qrtx.DetectSwitch(root, p.migrate.Next)
+	if err != nil {
+		return nil, err
+	}
+	p.rep = rep
+	if rep.Unreachable != nil && !rep.Switch {
+		fmt.Fprintf(stdout, "warning: the current backend %s could not be read (%v); nothing local refers to it, so its issues are left there\n", rep.FromBackend(), rep.Unreachable)
+	}
+	if rep.Host {
+		fmt.Fprintln(stdout, "note: a host program provides this repository's tracker; switch migration is skipped")
+		return p, nil
+	}
+	if !rep.Switch {
+		return p, nil
+	}
+	return p, decideMigration(p, args, stdout)
+}
+
+// decideMigration reads --migrate/--migrate-scope or asks on a terminal.
+func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
+	rep, from := p.rep, p.rep.FromBackend()
+	if rep.Unreachable != nil {
+		fmt.Fprintf(stdout, "warning: the current backend %s could not be read (%v); its issues can be kept or left, not copied\n", from, rep.Unreachable)
+	} else if rep.Auth == nil {
+		fmt.Fprintf(stdout, "%d issues (%d open) and %d queued writes in %s\n", rep.Total, rep.Open, rep.Queued, from)
+	}
+	mode := strings.ToLower(strings.TrimSpace(flagValue(args, "--migrate")))
+	if rep.Auth != nil && mode != qrtx.MigrateKeep && mode != qrtx.MigrateNone {
+		return fmt.Errorf("tracker setup: %s refused its credentials (%v); fix its binding in credentials.yaml, or pass --migrate keep|none", from, rep.Auth)
+	}
+	if rep.Resume != "" {
+		fmt.Fprintf(stdout, "an unfinished copy from %s to %s exists\n", from, rep.To)
+	}
+	if mode == "" {
+		if !isTerminal() {
+			return fmt.Errorf("tracker setup: switching from %s to %s would leave %d issues and %d queued writes behind; pass --migrate copy|keep|none (and --migrate-scope open|all for copy)", from, rep.To, rep.Total, rep.Queued)
+		}
+		if rep.Resume != "" && rep.Unreachable == nil {
+			if a := strings.ToLower(ask(stdout, "Resume that copy? [Y/n] ")); a == "" || strings.HasPrefix(a, "y") {
+				mode = qrtx.MigrateCopy
+			}
+		}
+		for mode == "" {
+			choices := "copy, keep or none"
+			if rep.Unreachable != nil {
+				choices = "keep or none"
+			}
+			a := strings.ToLower(ask(stdout, "Move the issues ("+choices+")? "))
+			if a == qrtx.MigrateKeep || a == qrtx.MigrateNone || (a == qrtx.MigrateCopy && rep.Unreachable == nil) {
+				mode = a
+			} else if a == "" && promptEOF() {
+				return fmt.Errorf("tracker setup: no answer; pass --migrate copy|keep|none")
+			}
+		}
+	}
+	switch mode {
+	case qrtx.MigrateCopy, qrtx.MigrateKeep, qrtx.MigrateNone:
+	default:
+		return fmt.Errorf("tracker setup: --migrate %q is not copy, keep or none", mode)
+	}
+	if mode == qrtx.MigrateCopy && rep.Unreachable != nil {
+		return fmt.Errorf("tracker setup: copy needs %s, which could not be read; pass --migrate keep|none", from)
+	}
+	// Refuse a copy here, before anything is written (credentials, plans).
+	if mode == qrtx.MigrateCopy && rep.Queued > 0 {
+		return fmt.Errorf("tracker setup: %d queued writes for %s must be sent or dropped before a copy; see %s tracker outbox", rep.Queued, from, qrtx.CLIName)
+	}
+	if mode == qrtx.MigrateCopy && rep.To != "file" {
+		if _, err := qrtx.FindPlugin(rep.To); err != nil {
+			return fmt.Errorf("tracker setup: copying needs the %s plugin: %v", rep.To, err)
+		}
+	}
+	p.migrate.Mode = mode
+	p.migrate.Resume = mode == qrtx.MigrateCopy && rep.Resume != ""
+	if mode == qrtx.MigrateCopy {
+		scope := strings.ToLower(strings.TrimSpace(flagValue(args, "--migrate-scope")))
+		if scope == "" && isTerminal() && !p.migrate.Resume {
+			scope = strings.ToLower(ask(stdout, fmt.Sprintf("Copy open only (%d) or all (%d)? [open] ", rep.Open, rep.Total)))
+		}
+		switch scope {
+		case "", qrtx.MigrateScopeOpen:
+			scope = qrtx.MigrateScopeOpen
+		case qrtx.MigrateScopeAll:
+		default:
+			return fmt.Errorf("tracker setup: --migrate-scope %q is not open or all", scope)
+		}
+		p.migrate.Scope = scope
+	}
+	return nil
+}
+
+// configFlags reads repeated --config key=value. Values stay strings unless
+// they are true, false, or a number without leading zeros.
+func configFlags(args []string) (map[string]any, error) {
+	cfg := map[string]any{}
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] != "--config" {
+			continue
+		}
+		k, v, ok := strings.Cut(args[i+1], "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, fmt.Errorf("--config %q: use key=value", args[i+1])
+		}
+		cfg[strings.TrimSpace(k)] = configScalar(v)
+	}
+	if len(cfg) == 0 {
+		return nil, nil
+	}
+	return cfg, nil
+}
+
+var plainNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+
+func configScalar(v string) any {
+	switch v {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	if plainNumber.MatchString(v) {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return n
+		}
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
+		}
+	}
+	return v
+}
+
+// applySetup performs a planned setup. Without a switch it runs as before
+// this change: block, binding, plugin, check. With one it binds credentials,
+// migrates (which writes the block), then checks; steps print in the same
+// order either way.
+func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]step, error) {
+	switching := p.migrate.Mode != ""
+	var steps []step
+	blockStep := func(changed bool) step {
+		return step{actionOf(changed), qrtx.RepoConfigFile + " tracker block (" + p.backend + ")"}
+	}
+	if !switching {
+		changed, err := qrtx.SetTrackerConfig(root, p.migrate.Next)
+		if err != nil {
+			return steps, err
+		}
+		steps = append(steps, blockStep(changed))
+	}
+	var bindSteps []step
+	if !p.noBind {
+		st, declined, err := bindCredentials(p, args, stdout)
+		if err != nil {
+			if switching {
+				printSteps(stdout, steps)
+			}
+			return steps, err
+		}
+		bindSteps = st
+		if declined {
+			if switching && p.migrate.Mode == qrtx.MigrateCopy {
+				return steps, fmt.Errorf("tracker setup: copying to %s needs its credentials binding; nothing was changed", p.backend)
+			}
+			if switching {
+				if err := runMigrate(root, p, stdout); err != nil {
+					return steps, err
+				}
+				steps = append(steps, blockStep(true))
+			}
+			steps = append(steps, bindSteps...)
 			printSteps(stdout, steps)
 			return steps, nil
 		}
-		if _, err := kit.BindHost(path, host, bind); err != nil {
+	}
+	if switching {
+		if err := runMigrate(root, p, stdout); err != nil {
 			return steps, err
 		}
-		steps = append(steps, step{"updated", fmt.Sprintf("%s binding for %s (%s)", path, host, scope)})
+		steps = append(steps, blockStep(true))
 	}
+	steps = append(steps, bindSteps...)
 
-	bin := "qrtx-tracker-" + backend
-	if _, err := qrtx.FindPlugin(backend); err != nil {
-		steps = append(steps, step{"skipped", "check: " + err.Error() + "; install it with: go install github.com/millerscout/qrtx/cmd/" + bin + "@latest"})
-		printSteps(stdout, steps)
-		return steps, nil
+	bin := "qrtx-tracker-" + p.backend
+	if p.backend != "file" {
+		if _, err := qrtx.FindPlugin(p.backend); err != nil {
+			steps = append(steps, step{"skipped", "check: " + err.Error() + "; install it with: go install github.com/millerscout/qrtx/cmd/" + bin + "@latest"})
+			printSteps(stdout, steps)
+			return steps, nil
+		}
 	}
 	results, err := qrtx.CheckTracker(root, "", false)
 	if err != nil {
@@ -216,6 +399,66 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 		return steps, fmt.Errorf("tracker setup: %d check(s) failed", failed)
 	}
 	return steps, nil
+}
+
+// runMigrate performs the planned switch and prints what it did.
+func runMigrate(root string, p *setupPlan, stdout io.Writer) error {
+	opts := p.migrate
+	opts.Out = stdout
+	res, err := qrtx.Migrate(root, p.rep, opts)
+	if err != nil {
+		return err
+	}
+	from := p.rep.FromBackend()
+	switch opts.Mode {
+	case qrtx.MigrateCopy:
+		fmt.Fprintf(stdout, "migrated   copied %d issues from %s to %s (%d already copied)\n", res.Copied, from, p.backend, res.Skipped)
+		for _, l := range res.DroppedLinks {
+			fmt.Fprintf(stdout, "dropped    link %s (target not copied)\n", l)
+		}
+	case qrtx.MigrateKeep:
+		fmt.Fprintf(stdout, "migrated   kept %s readable (tracker.previous)\n", from)
+	case qrtx.MigrateNone:
+		fmt.Fprintf(stdout, "migrated   left %s behind (tracker.previous)\n", from)
+		for _, is := range res.LeftBehind {
+			fmt.Fprintf(os.Stderr, "warning: left behind %s:%s %s\n", from, is.ID, is.Title)
+		}
+	}
+	for _, slug := range res.Plans {
+		fmt.Fprintf(stdout, "updated    issues: refs in %s\n", slug)
+	}
+	return nil
+}
+
+// bindCredentials writes (or reuses) the credentials binding for p's host.
+// declined is true when the user said no on a terminal.
+func bindCredentials(p *setupPlan, args []string, stdout io.Writer) (steps []step, declined bool, err error) {
+	path, err := kit.CredentialsPath()
+	if err != nil {
+		return nil, false, err
+	}
+	binds, err := kit.LoadBindings(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if have, ok := binds[p.host]; ok && sameSources(have, p.bind) && containsFold(have.Scopes, p.scope) {
+		return []step{{"unchanged", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
+	}
+	fmt.Fprintf(stdout, "credentials file %s will bind host %s:\n  %s\n", path, p.host, describeBinding(p.bind))
+	ok := hasFlag(args, "--yes")
+	if !ok && isTerminal() {
+		ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write this binding? [y/N] ")), "y")
+	} else if !ok {
+		return nil, false, fmt.Errorf("pass --yes to write the credentials binding (no terminal to ask)")
+	}
+	if !ok {
+		fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\n", path, p.host, describeBinding(p.bind))
+		return []step{{"skipped", "credentials binding (declined)"}}, true, nil
+	}
+	if _, err := kit.BindHost(path, p.host, p.bind); err != nil {
+		return nil, false, err
+	}
+	return []step{{"updated", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
 }
 
 func actionOf(changed bool) string {
@@ -266,6 +509,16 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// A tracker switch is decided before anything is written, so a refusal
+	// (no terminal, no --migrate) leaves the folder untouched.
+	var plan *setupPlan
+	backend := flagValue(args, "--tracker")
+	setupArgs := append([]string{backend}, args...)
+	if backend != "" {
+		if plan, err = planSetup(root, setupArgs, stdout); err != nil {
+			return err
+		}
+	}
 	var steps []step
 	if !hasFlag(args, "--no-skills") {
 		res, err := skills.InstallKeep(filepath.Join(root, ".claude", "skills"))
@@ -311,9 +564,8 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	if driverWarn != "" {
 		fmt.Fprintf(stdout, "warning: %s\n", driverWarn)
 	}
-	if backend := flagValue(args, "--tracker"); backend != "" {
-		setupArgs := append([]string{backend}, args...)
-		if _, err := trackerSetup(root, setupArgs, stdout); err != nil {
+	if plan != nil {
+		if _, err := applySetup(root, plan, setupArgs, stdout); err != nil {
 			return err
 		}
 	}

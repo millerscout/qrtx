@@ -21,12 +21,14 @@ const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n"
 	constitutionUsage = "Usage: %s constitution show [--json] | init [--force]\n"
-	initUsage         = "Usage: %s init [--no-skills] [--no-constitution] [--tracker github|jira|planka [tracker setup flags]]\n" +
+	initUsage         = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|plugin [tracker setup flags]]\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
 		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
 		"  jira: --url, --project, --issue-type, --email-env, --token-env|--token-command;\n" +
-		"  planka: --url, --board, --token-env|--token-command).\n"
+		"  planka: --url, --board, --token-env|--token-command; another plugin: --config key=value).\n" +
+		"  When the backend changes and the old one holds issues, it asks to copy, keep or leave\n" +
+		"  them; without a terminal pass --migrate copy|keep|none [--migrate-scope open|all].\n"
 	graphUsage        = "Usage: %s graph\n  Writes the repository's package graph.\n"
 	syncFromCodeUsage = "Usage: %s sync-from-code [--package <path>]... [--drifted-only]\n"
 	verifyASTUsage    = "Usage: %s verify-ast [--package <path>]...\n"

@@ -36,6 +36,36 @@ Setup runs these steps in order:
 
 Without a terminal (agents, CI), a missing value is an error that names the flag; setup never guesses.
 
+## Switching backends
+
+`qrtx tracker setup <backend>` (and `qrtx init --tracker <backend>`) checks whether the backend changes while the current one still holds issues or queued writes. If so, it prints what it found and asks:
+
+```
+12 issues (8 open) and 0 queued writes in file
+Move the issues (copy, keep or none)? copy
+Copy open only (8) or all (12)? [open]
+```
+
+| Choice | What happens |
+|---|---|
+| `copy` | Each selected issue is created in the new backend, with its title, description, labels, priority, plan links and status category (where the backend has one: GitHub has no backlog). Links between copied issues follow them; links to issues not copied are dropped and listed. This worktree's plans get the new refs, and old refs such as `file:sdd-abc` resolve to the new issue in `get`, `start`, `close`, `link`, `priority`, archive and sync claims. |
+| `keep` | Nothing is copied. The old block is saved in `tracker.previous`, so `github:15` and queued writes for GitHub keep working while new issues go to the new backend. |
+| `none` | Nothing is copied, and the issues left behind are listed. The old block is saved in `tracker.previous` with `mode: none`, so refs to it fail with a message instead of a confusing plugin error. |
+
+Without a terminal, setup refuses before writing anything unless you pass `--migrate copy|keep|none` (and, for copy, `--migrate-scope open|all`; open is the default). If the current backend can't be read (server down, repo gone, plugin missing), only `keep` and `none` are offered; with nothing local pointing at it, setup just warns. If it refuses its credentials, fix the binding or choose `keep`/`none`.
+
+**Copy details:**
+- **Resumable:** a copy records its progress in `sdd/tracker-moves.jsonl`, committed and marked `merge=union` in `.gitattributes`. Records are only ever appended. If a copy is interrupted, run the same setup again: it offers to resume and skips what was already copied. The issue that was in flight is re-sent with its `migrate:<old ref>` client ref, so the plugin finds it instead of making a second one; plugins must keep `tracker check`'s idempotent-create guarantee for this. Declining the resume abandons that copy.
+- **Order of steps:** the new `tracker:` block is written only after the copy finishes. A copy also refuses while any worktree has queued writes for the old backend (see `qrtx tracker outbox`), and when you decline the new backend's credentials binding.
+- **One place at a time:** run a migration from one clone only. Two clones copying the same backlog at the same time create duplicates.
+- **Upgrade first:** upgrade qrtx in every clone before switching.
+
+Moves within one backend (another GitHub repo, another Planka board) and hand-edited `tracker:` blocks are not detected yet; see the planned `tracker-migrate-scoped`.
+
+Issue refs in plans must name their backend (`github:15`, not `15`): `qrtx change verify` rejects a bare ref, because it would silently change meaning after a switch.
+
+`qrtx tracker setup file` selects the built-in backend, and any other plugin takes its config as `--config key=value` (repeatable; values stay strings unless they are `true`, `false` or a plain number). Bind its credentials by hand (see [Credentials](#credentials)).
+
 ## Where plugins are found
 
 qrtx looks for `qrtx-tracker-<name>` (`.exe` on Windows):

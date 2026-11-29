@@ -15,8 +15,8 @@ func normalizeLink(id, backend string) string {
 
 // sameBackend resolves both refs and fails when they name different backends.
 func sameBackend(t *Tracker, aRef, bRef string) (backend, aID, bID string, err error) {
-	ab, aID := ParseIssueRef(aRef, t.Backend)
-	bb, bID := ParseIssueRef(bRef, t.Backend)
+	ab, aID := t.ResolveRef(aRef)
+	bb, bID := t.ResolveRef(bRef)
 	if ab != bb {
 		return "", "", "", fmt.Errorf("tracker link: %s and %s are on different backends (%s, %s); links join issues on the same backend", aRef, bRef, ab, bb)
 	}
@@ -74,7 +74,7 @@ func SetPriority(t *Tracker, ref string, p int) (Issue, error) {
 	if !ValidPriority(p) {
 		return Issue{}, fmt.Errorf("tracker priority: %d is not between 0 (none) and 4 (low)", p)
 	}
-	backend, id := ParseIssueRef(ref, t.Backend)
+	backend, id := t.ResolveRef(ref)
 	impl, err := t.For(backend)
 	if err != nil {
 		return Issue{}, err
