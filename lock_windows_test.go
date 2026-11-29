@@ -75,3 +75,30 @@ func TestLockOwnerExited(t *testing.T) {
 		}
 	}
 }
+
+// A waiter reads the lock file on every attempt, and Windows refuses to
+// delete an open file: the release must still remove it.
+func TestLockReleaseWhileRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.lock")
+	unlock, ok, err := tryLockFile(path)
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		unlock()
+	}()
+	time.Sleep(100 * time.Millisecond)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	<-released
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("lock file left behind after release: %v", err)
+	}
+}
