@@ -22,12 +22,15 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         go: ["1.24.x", "stable"]
         cgo: ["0", "1"]
-        include:
-          # Windows: the full suite on current Go without cgo. Tests that need
-          # sh, symlinks or Unix signals skip with a "windows:" reason.
-          - os: windows-latest
-            go: stable
-            cgo: "0"
+        # Windows is off while Windows releases are deferred (sdd change
+        # disable-windows-ci). Restore it before a Windows release by adding:
+        #   include:
+        #     - os: windows-latest
+        #       go: stable
+        #       cgo: "0"
+        # It runs the full suite on current Go without cgo; tests that need
+        # sh, symlinks or Unix signals skip with a "windows:" reason. Keep the
+        # core.autocrlf step below for it.
     env:
       CGO_ENABLED: ${{ matrix.cgo }}
     steps:
