@@ -1,9 +1,17 @@
 name: ci
 
+# Plan-only changes (everything under sdd/) skip CI: no test reads the repo's
+# own sdd/ folder today (change ci-skip-plans). Remove these filters if a test
+# starts to, e.g. the RepoRoot() dogfood tests in change_validation_test.go,
+# planning_test.go or graph_test.go finding a real slug or contract. If branch
+# protection or a ruleset ever requires these checks, replace paths-ignore with
+# a job-level filter that reports success, or skipped runs stay pending.
 on:
   push:
     branches: [main]
+    paths-ignore: ['sdd/**']
   pull_request:
+    paths-ignore: ['sdd/**']
 
 permissions:
   contents: read
