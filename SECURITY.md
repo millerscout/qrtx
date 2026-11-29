@@ -9,7 +9,9 @@
 
 Do not run these commands on a checkout you do not trust, and review manifest `Validate` sections in pull requests from others.
 
-`qrtx` itself makes no network calls. Hosts that embed it may plug in providers that do.
+`qrtx` itself makes no network calls beyond this machine. Hosts that embed it may plug in providers that do.
+
+After `qrtx telemetry enable`, a receiver listens on loopback only and writes allowlisted telemetry fields to files readable by the owner (see [docs/telemetry.md](docs/telemetry.md)). Any local program can post records to it, so treat the report as local measurement, not as an audit log.
 
 ## Reporting a vulnerability
 

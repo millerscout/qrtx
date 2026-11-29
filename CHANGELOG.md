@@ -15,6 +15,16 @@
 
 - **Bare issue refs are rejected:** `qrtx change verify` rejects a bare ref in a plan's `issues:` list (`[15]` instead of `[github:15]`), naming the qualified form, because a bare ref would change meaning when the backend changes. qrtx itself always wrote qualified refs.
 
+## v0.7.0 — 2026-11-29
+
+### Added
+
+- **Local telemetry** (change `local-telemetry`): `qrtx telemetry enable` points Claude Code's OpenTelemetry export at a receiver built into qrtx, on loopback only, and qrtx records its own commands. `status`, `report`, `disable` and `--purge` manage it. Opt-in; see [docs/telemetry.md](docs/telemetry.md).
+
+### Changed
+
+- **Contributor License Agreement:** outside pull requests must sign off on `CLA.md` in each commit; the `cla` workflow checks it.
+
 ## v0.6.0 — 2026-11-29
 
 ### Fixed

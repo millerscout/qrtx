@@ -28,6 +28,7 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 |---|---|
 | `QRTX_REPO` | Repository root. Otherwise the nearest directory with `go.mod`, else the working directory. |
 | `QRTX_RUN_VALIDATE=1` | `run-validate` runs commands that are not allowlisted. |
+| `QRTX_TELEMETRY_DIR` | Where [local telemetry](telemetry.md) is stored. `telemetry enable` also writes it into the Claude Code settings. |
 | `QRTX_PACKET_PLANS`, `QRTX_PACKET_OUT` | Test-only: `TestReviewPacketSnapshot` writes review packets for a glob of plans, to compare two builds. |
 
 ## Files `qrtx` writes
@@ -37,3 +38,4 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 - `.sdd-graph.json` — written by `qrtx graph` and `propose-context --refresh-graph`.
 - `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`.
 - `sdd/constitution.md` — written by `qrtx constitution init`.
+- The user's Claude Code settings and the telemetry store — written by `qrtx telemetry enable`; see [telemetry](telemetry.md).

@@ -120,7 +120,8 @@ func (r *repo) git(dir string, args ...string) string {
 }
 
 // env is an isolated environment: no CI or daemon switches, no inherited
-// session or repo, a private HOME, credentials and Claude config dir.
+// session or repo, a private HOME, credentials, Claude config dir and telemetry
+// store.
 func (r *repo) env(extra []string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -133,7 +134,7 @@ func (r *repo) env(extra []string) []string {
 		env = append(env, kv)
 	}
 	env = append(env, "HOME="+r.home, "QRTX_CREDENTIALS="+r.creds, "CLAUDE_CONFIG_DIR="+r.home,
-		"QRTX_FAKE_DIR="+r.fake, "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"QRTX_FAKE_DIR="+r.fake, "QRTX_TELEMETRY_DIR="+filepath.Join(r.home, "telemetry"), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GIT_AUTHOR_NAME=e2e", "GIT_AUTHOR_EMAIL=e2e@example.com", "GIT_COMMITTER_NAME=e2e", "GIT_COMMITTER_EMAIL=e2e@example.com",
 		"GIT_CONFIG_NOSYSTEM=1")
 	env = append(env, r.extra...)
