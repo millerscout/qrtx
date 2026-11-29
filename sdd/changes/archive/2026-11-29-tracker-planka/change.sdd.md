@@ -1,6 +1,6 @@
 ```change
 name: tracker-planka
-status: planning
+status: complete
 packages: []
 issues: []
 ```
