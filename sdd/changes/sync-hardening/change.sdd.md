@@ -1,6 +1,6 @@
 ```change
 name: sync-hardening
-status: planning
+status: applying
 packages: []
 ```
 
@@ -142,9 +142,9 @@ Rollback: install the previous release; `state.json` written by this version sti
 
 ## Validate
 
-- [ ] V1.1 `go test ./... -count=1` covers S2,S3,S5,S6,S8,S9
-- [ ] V1.2 `go test -tags e2e ./e2e/ -count=1` covers S1,S2,S3,S4,S6
-- [ ] V1.3 `go test -run '^$' -fuzz FuzzSetManifestIssues -fuzztime 20s .` covers S5
+- [x] V1.1 `go test ./... -count=1` covers S2,S3,S5,S6,S8,S9
+- [x] V1.2 `go test -tags e2e ./e2e/ -count=1` covers S1,S2,S3,S4,S6
+- [x] V1.3 `go test -run '^$' -fuzz FuzzSetManifestIssues -fuzztime 20s .` covers S5
 - [ ] V1.4 manual: the PR's CI is green on all jobs, including `windows-latest` with `TestDaemonAutostart` unskipped. covers S7,S9
 - [ ] V1.5 manual: start a new Claude Code session in a qrtx project with the global hooks, run `echo $QRTX_SESSION` in its Bash, and record the result. covers S4
 
