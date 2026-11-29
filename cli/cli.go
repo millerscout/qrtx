@@ -15,12 +15,67 @@ import (
 	"github.com/millerscout/qrtx/skills"
 )
 
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|tracker|init|sync [--help]\n"
+
+const (
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
+	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n"
+	constitutionUsage = "Usage: %s constitution show [--json] | init [--force]\n"
+	initUsage         = "Usage: %s init [--no-skills] [--no-constitution] [--tracker github|jira [tracker setup flags]]\n" +
+		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
+		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
+		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
+		"  jira: --url, --project, --issue-type, --email-env, --token-env|--token-command).\n"
+	graphUsage        = "Usage: %s graph\n  Writes the repository's package graph.\n"
+	syncFromCodeUsage = "Usage: %s sync-from-code [--package <path>]... [--drifted-only]\n"
+	verifyASTUsage    = "Usage: %s verify-ast [--package <path>]...\n"
+	mutateUsage       = "Usage: %s mutate --package <path> [--package <path>]...\n"
+)
+
+// subUsage holds each subcommand's usage format (one %s: qrtx.CLIName).
+var subUsage = map[string]string{
+	"verify-ast":     verifyASTUsage,
+	"graph":          graphUsage,
+	"sync-from-code": syncFromCodeUsage,
+	"mutate":         mutateUsage,
+	"change":         changeUsage,
+	"skills":         skillsUsage,
+	"constitution":   constitutionUsage,
+	"tracker":        trackerUsage,
+	"init":           initUsage,
+	"sync":           syncUsage,
+}
+
+// helpRequested reports whether args hold -h or --help before a bare "--".
+func helpRequested(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "--":
+			return false
+		case "-h", "--help":
+			return true
+		}
+	}
+	return false
+}
+
 // Run executes one qrtx subcommand: verify-ast, graph, sync-from-code, mutate,
-// change, skills or constitution.
+// change, skills, constitution, tracker, init or sync. `-h` or `--help`
+// anywhere before "--" prints the subcommand's usage on stdout and runs
+// nothing.
 func Run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fmt.Fprintf(stderr, "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|tracker|init|sync\n", qrtx.CLIName)
+		fmt.Fprintf(stderr, topUsage, qrtx.CLIName)
 		return fmt.Errorf("missing subcommand")
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		fmt.Fprintf(stdout, topUsage, qrtx.CLIName)
+		return nil
+	}
+	if usage, ok := subUsage[args[0]]; ok && helpRequested(args[1:]) {
+		fmt.Fprintf(stdout, usage, qrtx.CLIName)
+		return nil
 	}
 	if args[0] == "change" {
 		return runChange(args[1:], stdout, stderr)
@@ -117,14 +172,14 @@ func Run(args []string, stdout, stderr io.Writer) error {
 		}
 		return nil
 	default:
-		fmt.Fprintf(stderr, "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|tracker|init|sync\n", qrtx.CLIName)
+		fmt.Fprintf(stderr, topUsage, qrtx.CLIName)
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
 }
 
 func runChange(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fmt.Fprintf(stderr, "Usage: %s change new|list|status|verify|score|review-packet|lint-active|propose-context|finish-propose|finish-apply|run-validate|archive\n", qrtx.CLIName)
+		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)
 		return fmt.Errorf("missing change subcommand")
 	}
 	root, err := qrtx.RepoRoot()
@@ -349,7 +404,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		}
 		return nil
 	default:
-		fmt.Fprintf(stderr, "Usage: %s change new|list|status|verify|score|review-packet|lint-active|propose-context|finish-propose|finish-apply|run-validate|archive\n", qrtx.CLIName)
+		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)
 		return fmt.Errorf("unknown change subcommand: %s", args[0])
 	}
 }
@@ -369,9 +424,7 @@ func slugFromArgs(args []string) string {
 
 // runSkills lists or installs the bundled agent skills.
 func runSkills(args []string, stdout, stderr io.Writer) error {
-	usage := func() {
-		fmt.Fprintf(stderr, "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n", qrtx.CLIName)
-	}
+	usage := func() { fmt.Fprintf(stderr, skillsUsage, qrtx.CLIName) }
 	if len(args) == 0 {
 		usage()
 		return fmt.Errorf("missing skills subcommand")
@@ -465,7 +518,7 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 
 // runConstitution shows the project's constitution or scaffolds one.
 func runConstitution(args []string, stdout, stderr io.Writer) error {
-	usage := func() { fmt.Fprintf(stderr, "Usage: %s constitution show [--json] | init [--force]\n", qrtx.CLIName) }
+	usage := func() { fmt.Fprintf(stderr, constitutionUsage, qrtx.CLIName) }
 	if len(args) == 0 {
 		usage()
 		return fmt.Errorf("missing constitution subcommand")
