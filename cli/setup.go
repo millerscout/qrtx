@@ -126,8 +126,30 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
 		}
+	case "planka":
+		site, err := need(args, "--url", "Planka URL (for example http://localhost:3000)", stdout)
+		if err != nil {
+			return nil, err
+		}
+		board, err := need(args, "--board", "Planka board id (the number in the board's URL)", stdout)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Trim(board, "0123456789") != "" {
+			return nil, fmt.Errorf("--board %q must be a Planka board id (digits)", board)
+		}
+		cfg = map[string]any{"url": site, "board": board}
+		if host, err = hostOf(site); err != nil {
+			return nil, err
+		}
+		scope = board
+		if bind.TokenEnv == "" && bind.TokenCommand == "" {
+			if bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Planka API key", stdout); err != nil {
+				return nil, fmt.Errorf("missing --token-env or --token-command")
+			}
+		}
 	case "":
-		return nil, fmt.Errorf("tracker setup: name a backend (github or jira)")
+		return nil, fmt.Errorf("tracker setup: name a backend (github, jira or planka)")
 	default:
 		return nil, fmt.Errorf("tracker setup: %q is not supported here; set tracker.backend in %s by hand (see docs/providers.md)", backend, qrtx.RepoConfigFile)
 	}

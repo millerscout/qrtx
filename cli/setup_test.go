@@ -13,6 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 	ghfake "github.com/millerscout/qrtx/providers/github/fakeapi"
 	jirafake "github.com/millerscout/qrtx/providers/jira/fakeapi"
+	plankafake "github.com/millerscout/qrtx/providers/planka/fakeapi"
 )
 
 func tempCreds(t *testing.T) string {
@@ -84,6 +85,40 @@ func TestTrackerSetup(t *testing.T) {
 	}
 	if cred3, _ := os.ReadFile(creds); !strings.Contains(string(cred3), "o/other") || !strings.Contains(string(cred3), "o/r") {
 		t.Fatalf("scope not merged:\n%s", cred3)
+	}
+}
+
+func TestTrackerSetupPlanka(t *testing.T) {
+	noTerminal(t)
+	pluginPath(t, "qrtx-tracker-planka")
+	fake := plankafake.New("pk")
+	defer fake.Close()
+	fake.AddList("active", "Backlog")
+	fake.AddList("closed", "Done")
+	u, _ := url.Parse(fake.URL)
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	creds := tempCreds(t)
+	t.Setenv("PLANKA_API_KEY", "pk")
+	if _, _, err := run(t, "tracker", "setup", "planka", "--url", fake.URL, "--token-env", "PLANKA_API_KEY", "--yes"); err == nil || !strings.Contains(err.Error(), "--board") {
+		t.Fatalf("want missing --board: %v", err)
+	}
+	out, _, err := run(t, "tracker", "setup", "planka", "--url", fake.URL, "--board", fake.BoardID, "--token-env", "PLANKA_API_KEY", "--yes")
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	cfgRaw, _ := os.ReadFile(filepath.Join(root, ".sdd.yaml"))
+	for _, want := range []string{"backend: planka", "url: " + fake.URL, `board: "` + fake.BoardID + `"`} {
+		if !strings.Contains(string(cfgRaw), want) {
+			t.Fatalf(".sdd.yaml missing %q:\n%s", want, cfgRaw)
+		}
+	}
+	credRaw, _ := os.ReadFile(creds)
+	if !strings.Contains(string(credRaw), u.Host) || !strings.Contains(string(credRaw), "token_env: PLANKA_API_KEY") || !strings.Contains(string(credRaw), fake.BoardID) {
+		t.Fatalf("credentials:\n%s", credRaw)
+	}
+	if !strings.Contains(out, "pass capabilities") || !strings.Contains(out, "pass list_issues") {
+		t.Fatalf("check missing:\n%s", out)
 	}
 }
 
@@ -242,24 +277,31 @@ func TestInit(t *testing.T) {
 
 func TestProviderBinaries(t *testing.T) {
 	bin := qrtxBinary(t)
-	pluginPath(t, "qrtx-tracker-github", "qrtx-tracker-jira")
+	pluginPath(t, "qrtx-tracker-github", "qrtx-tracker-jira", "qrtx-tracker-planka")
 	gh := ghfake.New("o/r")
 	defer gh.Close()
 	jr := jirafake.New("SHOP")
 	defer jr.Close()
+	pk := plankafake.New("T_PK-key")
+	defer pk.Close()
+	pk.AddList("active", "Backlog")
+	pk.AddList("active", "Doing")
+	pk.AddList("closed", "Done")
 	ghu, _ := url.Parse(gh.URL)
 	jru, _ := url.Parse(jr.URL)
+	pku, _ := url.Parse(pk.URL)
 	creds := filepath.Join(t.TempDir(), "credentials.yaml")
-	_ = os.WriteFile(creds, []byte(fmt.Sprintf("hosts:\n  %s: {token_env: T_GH, scopes: [o/r]}\n  %s: {email_env: T_EMAIL, token_env: T_JIRA, scopes: [SHOP]}\n", ghu.Host, jru.Host)), 0o600)
+	_ = os.WriteFile(creds, []byte(fmt.Sprintf("hosts:\n  %s: {token_env: T_GH, scopes: [o/r]}\n  %s: {email_env: T_EMAIL, token_env: T_JIRA, scopes: [SHOP]}\n  %s: {token_env: T_PK, scopes: [%q]}\n", ghu.Host, jru.Host, pku.Host, pk.BoardID)), 0o600)
 	for _, tc := range []struct{ backend, config string }{
 		{"github", fmt.Sprintf("{repo: o/r, api_url: %q}", gh.URL)},
 		{"jira", fmt.Sprintf("{url: %q, project: SHOP}", jr.URL)},
+		{"planka", fmt.Sprintf("{url: %q, board: %q}", pk.URL, pk.BoardID)},
 	} {
 		root := t.TempDir()
 		_ = os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte(fmt.Sprintf("tracker:\n  backend: %s\n  config: %s\n", tc.backend, tc.config)), 0o644)
 		cmd := exec.Command(bin, "tracker", "check", "--backend", tc.backend, "--allow-writes")
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "QRTX_CHECK_RETRY_DELAY=1s", "QRTX_REPO="+root, "QRTX_CREDENTIALS="+creds, "T_GH=tok", "T_EMAIL=me@example.com", "T_JIRA=tok", "PATH="+os.Getenv("PATH"))
+		cmd.Env = append(os.Environ(), "QRTX_CHECK_RETRY_DELAY=1s", "QRTX_REPO="+root, "QRTX_CREDENTIALS="+creds, "T_GH=tok", "T_EMAIL=me@example.com", "T_JIRA=tok", "T_PK=T_PK-key", "PATH="+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()
 		if err != nil || strings.Contains(string(out), "FAIL") {
 			t.Fatalf("%s: %v\n%s", tc.backend, err, out)
