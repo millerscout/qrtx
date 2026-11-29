@@ -9,11 +9,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
 
-// execTracker runs qrtx-tracker-<name> from PATH, one process per operation.
+// execTracker runs qrtx-tracker-<name> (see pluginPath), one process per
+// operation.
 type execTracker struct {
 	name    string
 	config  json.RawMessage
@@ -42,6 +45,58 @@ func newExecTracker(name string, config map[string]any, timeout time.Duration) (
 
 func (e *execTracker) bin() string { return "qrtx-tracker-" + e.name }
 
+// pluginDirs lists the directories searched for a plugin before PATH. Tests
+// stub it, and hosts set it with SetPluginDirs.
+var pluginDirs = executableDirs
+
+// SetPluginDirs replaces the directories searched for tracker plugins before
+// PATH; by default they are the running executable's. A host that embeds
+// qrtx under another binary (see DaemonCommand) sets it to where its plugins
+// are installed.
+func SetPluginDirs(dirs func() []string) { pluginDirs = dirs }
+
+// executableDirs is the directory of the running executable, as started and
+// then with symlinks resolved (Homebrew links bin/ into Cellar/). A daemon
+// started from an app with a minimal PATH finds the plugins installed next to
+// qrtx this way.
+func executableDirs() []string {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	dirs := []string{filepath.Dir(exe)}
+	if real, err := filepath.EvalSymlinks(exe); err == nil && filepath.Dir(real) != dirs[0] {
+		dirs = append(dirs, filepath.Dir(real))
+	}
+	return dirs
+}
+
+// pluginPath finds the executable name in pluginDirs, then on PATH. A miss is
+// an unavailable *AdapterError naming every place searched.
+func pluginPath(name string) (string, error) {
+	file := name
+	if runtime.GOOS == "windows" {
+		file += ".exe"
+	}
+	var searched []string
+	for _, dir := range pluginDirs() {
+		// LookPath checks a path with a separator as it is: it must be an
+		// executable file.
+		if path, err := exec.LookPath(filepath.Join(dir, file)); err == nil {
+			return path, nil
+		}
+		searched = append(searched, dir)
+	}
+	if path, err := exec.LookPath(name); err == nil {
+		return path, nil
+	}
+	searched = append(searched, "PATH")
+	return "", &AdapterError{Code: ErrCodeUnavailable, Message: name + " not found in " + strings.Join(searched, ", ")}
+}
+
+// FindPlugin returns the path of the plugin that serves a tracker backend.
+func FindPlugin(backend string) (string, error) { return pluginPath("qrtx-tracker-" + backend) }
+
 // TrackerCallError names the backend and operation of a failed call. It
 // wraps an *AdapterError when the plugin (or the transport) reported one.
 type TrackerCallError struct {
@@ -61,9 +116,9 @@ func (e *execTracker) fail(op string, err error) error {
 }
 
 func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
-	path, err := exec.LookPath(e.bin())
+	path, err := pluginPath(e.bin())
 	if err != nil {
-		return nil, e.fail(op, &AdapterError{Code: ErrCodeUnavailable, Message: e.bin() + " not found on PATH"})
+		return nil, e.fail(op, err)
 	}
 	var argRaw json.RawMessage
 	if args != nil {

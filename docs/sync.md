@@ -2,7 +2,7 @@
 
 When several agent sessions work in one repository (Claude Code sessions, worktrees, terminals), `qrtx sync` lets them see each other:
 
-- **Sessions and leases:** a session lives as long as its lease. A lease lasts one hour (`sync.lease`), and every heartbeat while the session works extends it. When every session has been idle past its lease, sync closes on its own: claims are released, pending tracker writes are flushed, and the daemon exits. The next heartbeat or claim opens it again.
+- **Sessions and leases:** a session lives as long as its lease. A lease lasts one hour (`sync.lease`). Every heartbeat, `begin` and claim (new or repeated) extends it; releasing a claim does not. When every session has been idle past its lease, sync closes on its own: claims are released, pending tracker writes are flushed, and the daemon exits. The next heartbeat or claim opens it again.
 - **Claims:** a claim says "I'm working on this", for an issue (`github:12`) or a task (`dark-mode/2.1`). A second session's claim fails and names who holds it, with their worktree and branch. Claims are advisory and local to this machine; other machines see work as taken through the tracker's assignee and "started" status.
 - **Inbox:** each session sees what the others did since its last look: claims, releases, expired claims, tasks checked off in any worktree (no commit needed), and remote tracker changes.
 
@@ -31,16 +31,18 @@ The bundled skills claim and release work for you: `/sdd-apply` claims tasks and
 
 Other agents, scripts or people call the same commands with `--session <id>` or `QRTX_SESSION=<id>`.
 
+Without either, the session is named after the worktree and the calling process (`<worktree>:<pid>`), so its claims belong to nobody you can name. `heartbeat`, `begin`, `end`, `claim` and `inbox` then warn on stderr (`warning: no session id; …`; never with `--hook`), and `sync status` marks the session `(unattributed)` (`"unattributed": true` with `--json`).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `qrtx sync heartbeat [--session id] [--hook] [--quiet]` | Extends the session's lease. A repeat within `min(60s, lease/4)` only checks a marker file. It starts the daemon when none runs. It never fails the caller. |
 | `qrtx sync begin` / `end [--hook]` | Starts the session (and writes `QRTX_SESSION` to `$CLAUDE_ENV_FILE`), or ends it and releases its claims |
-| `qrtx sync claim <key> [--release]` | Claims (or releases) an issue ref or `<slug>/<task id>`. Fails, naming the holder, when another live session holds it. |
+| `qrtx sync claim <key> [--release]` | Claims (or releases) an issue ref or `<slug>/<task id>`. Fails, naming the holder, when another live session holds it. A release leaves the lease as it is. |
 | `qrtx sync inbox [--json] [--brief] [--hook]` | Shows the other sessions' events since your last look. Task ticks in your own worktree are left out unless another live session shares it. With `--brief`, 10 at most; the rest stay unread. |
 | `qrtx sync watch [--json]` | Streams new events |
-| `qrtx sync status [--json]` | Shows the daemon, sessions and their leases, claims, the outbox size, and the last remote poll |
+| `qrtx sync status [--json]` | Shows the daemon, sessions and their leases, claims, the outbox size, and the last remote poll. The daemon and the outbox size are reported even where sync never ran. |
 | `qrtx sync stop` | Stops the daemon (it flushes pending tracker writes first) |
 
 ## The daemon
@@ -49,8 +51,10 @@ Other agents, scripts or people call the same commands with `--session <id>` or 
 
 - expires leases every `sync.tick` (5s) and releases their claims;
 - sends each repository root's pending tracker writes (the outbox), so they don't wait for your next `qrtx tracker` command;
-- watches the task checkboxes of `sdd/changes/*` in every worktree (`phases/*.md` when a change has them, else `change.sdd.md`) and reports each one that flips, the ticks of one file in task order;
+- watches the task checkboxes of `sdd/changes/*` in every worktree (`phases/*.md` when a change has them, else `change.sdd.md`) and reports each one that flips, the ticks of one file in task order. The event names the project inside the worktree where the file changed;
 - polls each root's remote tracker every `sync.interval` (2m), and reports issues that changed.
+
+A daemon that was killed is seen as gone at once, and the next heartbeat (outside the debounce window) or claim starts another.
 
 When no lease is live, it flushes the outbox once more and exits. With `CI` set, `--no-daemon` or `QRTX_NO_DAEMON=1`, no daemon is started; everything except the timer-driven parts still works, and expired leases are still treated as expired.
 
@@ -73,5 +77,7 @@ Everything lives in the shared state directory: `<git common dir>/sdd/` (all wor
 | `daemon.json`, `daemon.lock` | The running daemon |
 | `sync.log` | The daemon's log, rotated at 1 MB |
 | `hb-*` | Heartbeat markers for the debounce |
+
+Claims that early builds wrote under per-worktree keys are moved to the current format the next time the state is loaded for writing. Claims that turn out to be the same one are merged; one that loses to another session, or whose folder is gone, expires with a `claim_expired` event.
 
 To turn sync off: remove the hooks from `.claude/settings.local.json` (or `~/.claude/settings.json` after a `--global` install), run `qrtx sync stop`, and delete those files.

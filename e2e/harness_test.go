@@ -6,7 +6,8 @@
 //
 //	go test -tags e2e ./e2e/
 //
-// Scenarios for known, unfixed bugs skip unless QRTX_E2E_KNOWN_BUGS=1.
+// Scenarios for known, unfixed bugs call knownBug and skip unless
+// QRTX_E2E_KNOWN_BUGS=1.
 package e2e
 
 import (
@@ -51,12 +52,12 @@ func TestMain(m *testing.M) {
 
 func qrtxBin() string { return filepath.Join(binDir, "qrtx") }
 
-// knownBug skips a scenario for a bug sync-hardening fixes, unless
+// knownBug skips a scenario for a bug the change named fix will fix, unless
 // QRTX_E2E_KNOWN_BUGS=1 asks to run it (it then fails until the fix lands).
-func knownBug(t *testing.T, msg string) {
+func knownBug(t *testing.T, fix, msg string) {
 	t.Helper()
 	if os.Getenv("QRTX_E2E_KNOWN_BUGS") != "1" {
-		t.Skipf("known bug, fixed by sync-hardening: %s", msg)
+		t.Skipf("known bug, fixed by %s: %s", fix, msg)
 	}
 }
 

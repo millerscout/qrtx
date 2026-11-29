@@ -1,10 +1,14 @@
 package qrtx
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -429,5 +433,251 @@ func TestSyncClaimAcrossWorktrees(t *testing.T) {
 	}
 	if syncScope(repo) != syncScope(wt) || syncScope(repo) == syncScope(filepath.Join(repo, "svc")) {
 		t.Fatalf("scopes %s %s %s", syncScope(repo), syncScope(wt), syncScope(filepath.Join(repo, "svc")))
+	}
+}
+
+func TestSyncMigrateLegacyClaims(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("needs git")
+	}
+	base := t.TempDir()
+	root, wt := filepath.Join(base, "main"), filepath.Join(base, "wt")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	git("worktree", "add", "-q", "-b", "feature", wt)
+	main, other, goneRoot := canonicalRoot(root), canonicalRoot(wt), filepath.Join(base, "removed")
+	oldKey := func(r, key string) string {
+		sum := sha256.Sum256([]byte(r))
+		return hex.EncodeToString(sum[:])[:12] + "|" + key
+	}
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	claim := func(session, r, key string, age time.Duration) *syncClaim {
+		return &syncClaim{Session: session, Root: r, Key: key, At: now.Add(-age)}
+	}
+	dir, err := ensureTrackerStateDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := newSyncState()
+	for id, lease := range map[string]time.Duration{"A": time.Hour, "L": time.Hour, "E": -time.Minute, "N": time.Hour, "O": time.Hour, "G": time.Hour} {
+		st.Sessions[id] = &syncSession{Root: main, LeaseUntil: now.Add(lease)}
+	}
+	scope := syncScope(root)
+	// One session, an old and a new key.
+	st.Claims[oldKey(main, "demo/1.1")] = claim("A", main, "demo/1.1", time.Hour)
+	st.Claims[scope+"|demo/1.1"] = claim("A", main, "demo/1.1", time.Minute)
+	// Two sessions, two worktrees: the live one wins, though it is older.
+	st.Claims[oldKey(main, "demo/2.1")] = claim("L", main, "demo/2.1", time.Hour)
+	st.Claims[oldKey(other, "demo/2.1")] = claim("E", other, "demo/2.1", time.Minute)
+	// Two live sessions: the newest wins.
+	st.Claims[oldKey(main, "demo/3.1")] = claim("O", main, "demo/3.1", time.Hour)
+	st.Claims[oldKey(other, "demo/3.1")] = claim("N", other, "demo/3.1", time.Minute)
+	// An expired session with an old and a new key expires it once.
+	st.Claims[oldKey(main, "demo/4.1")] = claim("E", main, "demo/4.1", time.Hour)
+	st.Claims[scope+"|demo/4.1"] = claim("E", main, "demo/4.1", time.Minute)
+	// The root is gone.
+	st.Claims[oldKey(goneRoot, "demo/5.1")] = claim("G", goneRoot, "demo/5.1", time.Minute)
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, syncStateFile)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	holders := func(claims []syncClaim) string {
+		var out []string
+		for _, c := range claims {
+			out = append(out, c.Key+"="+c.Session)
+		}
+		sort.Strings(out)
+		return strings.Join(out, " ")
+	}
+	// A read lists each claim once and writes nothing.
+	status, err := ReadSyncStatus(root, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := holders(status.Claims), "demo/1.1=A demo/2.1=L demo/3.1=N demo/4.1=E demo/5.1=G"; got != want {
+		t.Fatalf("status claims %q, want %q", got, want)
+	}
+	if string(stateBytes(t, root)) != string(raw) {
+		t.Fatal("reading the status rewrote state.json")
+	}
+
+	load := func() *syncState {
+		t.Helper()
+		var got *syncState
+		if err := withSync(root, now, 0, false, func(tx *syncTx) error { got = tx.state; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := load()
+	var left []string
+	for k, c := range got.Claims {
+		left = append(left, k+"="+c.Session)
+	}
+	sort.Strings(left)
+	want := []string{scope + "|demo/1.1=A", scope + "|demo/2.1=L", scope + "|demo/3.1=N"}
+	if strings.Join(left, " ") != strings.Join(want, " ") {
+		t.Fatalf("claims %q, want %q", left, want)
+	}
+	if at := got.Claims[scope+"|demo/1.1"].At; !at.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("A's older claim won: %s", at)
+	}
+	load() // A second load changes nothing.
+	evs, err := EventsAfter(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expired []string
+	for _, e := range evs {
+		if e.Kind != EventClaimExpired {
+			t.Fatalf("unexpected event %+v", e)
+		}
+		expired = append(expired, e.Key+"="+e.Session)
+	}
+	sort.Strings(expired)
+	if got, want := strings.Join(expired, " "), "demo/2.1=E demo/3.1=O demo/4.1=E demo/5.1=G"; got != want {
+		t.Fatalf("expired %q, want %q", got, want)
+	}
+}
+
+func TestSyncStatusWithoutState(t *testing.T) {
+	root := t.TempDir()
+	dir, err := ensureTrackerStateDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := queueEntry(root, "one", OpComment, "fake", "F-1", map[string]string{"markdown": "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appendOutbox(root, []OutboxEntry{entry}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := ReadSyncStatus(root, time.Now())
+	if err != nil || st.Enabled || st.Outbox != 1 || st.Daemon != nil {
+		t.Fatalf("status %+v %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, daemonLockName)); err == nil {
+		t.Fatal("a read created the daemon lock")
+	}
+	// A daemon that has no state yet is still reported.
+	unlock, ok, err := tryLockFile(filepath.Join(dir, daemonLockName))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	defer unlock()
+	if st, err := ReadSyncStatus(root, time.Now()); err != nil || st.Daemon == nil {
+		t.Fatalf("status with a daemon %+v %v", st, err)
+	}
+}
+
+func TestSyncReleaseKeepsLease(t *testing.T) {
+	root := t.TempDir()
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	if _, err := Heartbeat(root, who("A"), now, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"demo/1.1", "demo/2.1"} {
+		if err := Claim(root, who("A"), k, false, now, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease := func(at time.Time) (SyncSessionStatus, bool) {
+		t.Helper()
+		st, err := ReadSyncStatus(root, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range st.Sessions {
+			if s.ID == "A" {
+				return s, true
+			}
+		}
+		return SyncSessionStatus{}, false
+	}
+	soon := now.Add(10 * time.Minute)
+	if err := Claim(root, who("A"), "demo/1.1", true, soon, false); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := lease(soon); !ok || !s.LeaseUntil.Equal(now.Add(time.Hour)) {
+		t.Fatalf("release moved the lease: %+v %v", s, ok)
+	}
+	// After the lease ended, a release brings nothing back.
+	late := now.Add(2 * time.Hour)
+	if s, ok := lease(late); !ok || s.Live {
+		t.Fatalf("before the release: %+v %v", s, ok)
+	}
+	if err := Claim(root, who("A"), "demo/2.1", true, late, false); err != nil {
+		t.Fatal(err)
+	}
+	// The release's own load expires A, so status no longer lists it.
+	if s, ok := lease(late); ok {
+		t.Fatalf("release re-created the expired session: %+v", s)
+	}
+	// A re-claim extends the lease.
+	if err := Claim(root, who("A"), "demo/2.1", false, late, false); err != nil {
+		t.Fatal(err)
+	}
+	again := late.Add(10 * time.Minute)
+	if err := Claim(root, who("A"), "demo/2.1", false, again, false); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := lease(again); !ok || !s.LeaseUntil.Equal(again.Add(time.Hour)) {
+		t.Fatalf("re-claim: %+v %v", s, ok)
+	}
+}
+
+func TestSyncUnattributed(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("QRTX_SESSION", "")
+	fallback := ResolveSession(root, "", "")
+	if !fallback.Unattributed {
+		t.Fatalf("fallback %+v", fallback)
+	}
+	for _, s := range []SessionInfo{ResolveSession(root, "flag", ""), ResolveSession(root, "", "hook")} {
+		if s.Unattributed {
+			t.Fatalf("given id flagged: %+v", s)
+		}
+	}
+	t.Setenv("QRTX_SESSION", "env")
+	if ResolveSession(root, "", "").Unattributed {
+		t.Fatal("QRTX_SESSION flagged")
+	}
+	now := time.Now()
+	for _, s := range []SessionInfo{fallback, who("A")} {
+		if _, err := Heartbeat(root, s, now, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := ReadSyncStatus(root, now)
+	if err != nil || len(st.Sessions) != 2 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	for _, s := range st.Sessions {
+		if s.Unattributed != (s.ID == fallback.ID) {
+			t.Fatalf("session %+v", s)
+		}
+		b, _ := json.Marshal(s)
+		if strings.Contains(string(b), "unattributed") != s.Unattributed {
+			t.Fatalf("json %s", b)
+		}
 	}
 }

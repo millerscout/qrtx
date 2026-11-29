@@ -79,6 +79,12 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	who := qrtx.ResolveSession(root, flagValue(args, "--session"), hook.SessionID)
+	if who.Unattributed && !hasFlag(args, "--hook") {
+		switch args[0] {
+		case "heartbeat", "begin", "end", "claim", "inbox":
+			fmt.Fprintln(stderr, "warning: no session id; set QRTX_SESSION or run inside a qrtx-hooked session")
+		}
+	}
 	now := time.Now()
 	// Hook-facing commands never fail the caller: a failing UserPromptSubmit
 	// hook would block the user's prompt.
@@ -206,6 +212,7 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		if !st.Enabled {
 			fmt.Fprintf(stdout, "sync not enabled here (run %s sync heartbeat, or install hooks with %s skills install --hooks)\n", qrtx.CLIName, qrtx.CLIName)
+			fmt.Fprintf(stdout, "outbox: %d pending\n", st.Outbox)
 			return nil
 		}
 		if st.Daemon != nil {
@@ -219,7 +226,11 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 			if s.Live {
 				state = "live until " + s.LeaseUntil.Local().Format("15:04:05")
 			}
-			fmt.Fprintf(stdout, "session %s  %s  %s %s\n", s.ID, state, s.Worktree, s.Branch)
+			id := s.ID
+			if s.Unattributed {
+				id += " (unattributed)"
+			}
+			fmt.Fprintf(stdout, "session %s  %s  %s %s\n", id, state, s.Worktree, s.Branch)
 		}
 		for _, c := range st.Claims {
 			fmt.Fprintf(stdout, "claim %s  by %s\n", c.Key, c.Session)

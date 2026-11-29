@@ -33,7 +33,7 @@ An e2e scenario for a bug that isn't fixed yet skips with `known bug, fixed by <
 QRTX_E2E_KNOWN_BUGS=1 go test -tags e2e ./e2e/ -run <Scenario>
 ```
 
-The change that fixes the bug removes the `knownBug` call, so the scenario then runs on every CI build.
+`knownBug(t, "<change>", "<what>")` marks such a scenario. The change that fixes the bug removes the call, so the scenario then runs on every CI build.
 
 ## Fuzz crashers
 

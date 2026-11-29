@@ -11,6 +11,17 @@
   - Watch snapshots of deleted files, such as those of removed worktrees, are dropped.
   - Ticks found in one scan of one file are listed in task order (1.2 before 1.10).
 - **Sync daemon start:** a daemon no longer exits when a concurrent `sync status` or heartbeat is probing its lock at the moment it starts.
+- **Tracker plugins** are looked up next to the `qrtx` binary before `PATH`, so a daemon started from an app with a minimal `PATH` finds them. A missing plugin's error names every place searched (change `sync-hardening`, as are the entries below). Hosts that embed qrtx set the directories with `SetPluginDirs`.
+- **Task attribution:** a `task_progress` event names the project in the worktree where the box changed, not the one whose scan found it.
+- **Legacy claim keys** are migrated when `state.json` loads, so one claim never expires twice.
+- **Manifest `issues:` editing:** `tracker start` no longer corrupts a manifest whose list spans several lines or whose ```` ```change ```` line carries text. A block it cannot edit safely is an error.
+- **Outbox count:** `sync status` reports pending tracker writes before sync has ever run.
+- **`claim --release`** no longer extends the session's lease or re-creates an expired session.
+- **Windows:** a killed daemon's lock is taken over at once instead of after 60s.
+
+### Added
+
+- A `qrtx sync` command that finds no session id warns on stderr, and `sync status` marks its session `unattributed`.
 
 ### Changed
 

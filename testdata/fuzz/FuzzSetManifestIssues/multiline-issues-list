@@ -1,0 +1,3 @@
+go test fuzz v1
+string("```change\nname: 0\nissues: [00\n00000]\n```")
+string("0")
