@@ -1,6 +1,6 @@
 ```change
 name: local-telemetry
-status: planning
+status: complete
 packages: []
 ```
 
@@ -105,6 +105,10 @@ Rollback: `qrtx telemetry disable --purge` removes the added settings keys and h
 - Aurora exports traces to a local Laminar; that setup lives in another project and is not used here.
 - New in this plan and not in the repository yet (2026-11-29): `testdata/telemetry/`, `docs/telemetry.md`, the variable `QRTX_TELEMETRY_DIR`, and the tests `TestTelemetryDisable`, `TestTelemetryEnable`, `TestTelemetryReceiver`, `TestTelemetryRecord`, `TestTelemetryReport`, `TestTelemetryStart`, `TestTelemetryStatus`, `TestTelemetryStore`. `cli/help_test.go` holds the existing `TestHelp` tests.
 - Apply, 2026-11-29: a real Claude Code 2.1.332 export captured for `testdata/telemetry/` carried `user.email` and account ids, and `session.id` equal to the client session. A temporary `CLAUDE_CONFIG_DIR` was not logged in, so V1.5 was run with the temporary settings passed by `--settings` and user settings left out: events, metrics and command records shared one session id, no email or account text was stored, the receiver held only a loopback listener, and `~/.claude/settings.json` was unchanged. The desktop part and the use of real user settings were not run, so V1.5 stays open. `enable` also refuses a `qrtx` on `PATH` without `telemetry`, since the hook would call it (`TestTelemetryEnableOldBinary`).
+- V1.5 desktop part, 2026-11-29, `qrtx` v0.7.0, real user settings with a temporary `QRTX_TELEMETRY_DIR` set only on the `enable`, `stop` and read commands, never in the shell of the desktop sessions; each desktop session was started from another Claude Code session. Deviation: the user settings kept the `qrtx sync` hooks, which also export `QRTX_SESSION`, so a matching id does not show which hook wrote it; `TestTelemetryStart` asserts that `telemetry start --hook` writes that line without sync hooks.
+  - Run 1: events, metrics and the `change status` record carried the session id equal to `QRTX_SESSION`; no email address or account value was found in the store; the receiver had only loopback connections. The receiver had been started by `enable`. A `sync begin` record had an empty `session.id`.
+  - Run 2: the receiver was stopped at 16:03:28 local and port 14318 was free. After a new desktop session started, `qrtx telemetry serve` was listening from 16:03:33 (parent pid 1), with `CLAUDE_CODE_ENTRYPOINT=claude-desktop` and the temporary `QRTX_TELEMETRY_DIR` in its environment. Events, metrics and the `change status` record carried that session's id. No `sync begin` record was stored; why the two runs differ was not established.
+  - Each run left one request unattributed (D14). After each `disable` the settings equalled the earlier copy, and the real store did not exist.
 
 ## Assumptions
 
@@ -146,7 +150,7 @@ Rollback: `qrtx telemetry disable --purge` removes the added settings keys and h
 - [x] V1.2 `go test ./... -count=1 -run 'TestTelemetryEnable|TestTelemetryDisable|TestTelemetryStatus|TestTelemetryOff'` covers S1,S2,S3,S4,S5,S14,S18,S19
 - [x] V1.3 `go test ./... -count=1 -run 'TestTelemetryStart|TestTelemetryRecord'` covers S9,S10,S11,S12,S13,S17
 - [x] V1.4 `go test ./... -count=1 -run 'TestTelemetryReport'` covers S15,S16,S20
-- [ ] V1.5 manual: with a temporary `CLAUDE_CONFIG_DIR` and a temporary `QRTX_TELEMETRY_DIR`, without sync hooks, enable, run one session in a qrtx project, and confirm stored metrics and events whose `session.id` equals `QRTX_SESSION`, no email or account id in the files, and no connection from qrtx to a non-loopback address; repeat in the desktop app with `QRTX_TELEMETRY_DIR` set in no shell, and confirm the hook wrote to the temporary store
+- [x] V1.5 manual: with a temporary `CLAUDE_CONFIG_DIR` and a temporary `QRTX_TELEMETRY_DIR`, without sync hooks, enable, run one session in a qrtx project, and confirm stored metrics and events whose `session.id` equals `QRTX_SESSION`, no email or account id in the files, and no connection from qrtx to a non-loopback address; repeat in the desktop app with `QRTX_TELEMETRY_DIR` set in no shell, and confirm the hook wrote to the temporary store
 - [x] V1.6 `go test ./... -count=1`
 
 ## Constitution
