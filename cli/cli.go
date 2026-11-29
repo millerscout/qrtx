@@ -10,12 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/millerscout/qrtx"
 	"github.com/millerscout/qrtx/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|tracker|init|sync [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|tracker|init|sync|telemetry [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
@@ -45,6 +46,7 @@ var subUsage = map[string]string{
 	"tracker":        trackerUsage,
 	"init":           initUsage,
 	"sync":           syncUsage,
+	"telemetry":      telemetryUsage,
 }
 
 // helpRequested reports whether args hold -h or --help before a bare "--".
@@ -61,10 +63,17 @@ func helpRequested(args []string) bool {
 }
 
 // Run executes one qrtx subcommand: verify-ast, graph, sync-from-code, mutate,
-// change, skills, constitution, tracker, init or sync. `-h` or `--help`
+// change, skills, constitution, tracker, init, sync or telemetry. `-h` or `--help`
 // anywhere before "--" prints the subcommand's usage on stdout and runs
-// nothing.
+// nothing. While telemetry is enabled, the command is also recorded locally.
 func Run(args []string, stdout, stderr io.Writer) error {
+	started := time.Now()
+	err := dispatch(args, stdout, stderr)
+	recordCommand(args, started, err != nil)
+	return err
+}
+
+func dispatch(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, topUsage, qrtx.CLIName)
 		return fmt.Errorf("missing subcommand")
@@ -95,6 +104,9 @@ func Run(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "sync" {
 		return runSync(args[1:], stdout, stderr)
+	}
+	if args[0] == "telemetry" {
+		return runTelemetry(args[1:], stdout, stderr)
 	}
 	switch args[0] {
 	case "graph":
