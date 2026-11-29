@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
-
-	"gopkg.in/yaml.v3"
 )
 
 func FuzzMergeIssues(f *testing.F) {
@@ -56,17 +54,6 @@ func FuzzSetManifestIssues(f *testing.F) {
 		if _, err := ParseChangeMarkdown(text, "fuzz"); err != nil {
 			return
 		}
-		// Only well-formed fences: the parser also accepts "```change" with
-		// text on the same line, which setManifestIssues treats as part of
-		// the fence (recorded in regression-suite's Observed).
-		if i := strings.Index(text, "```change"); i < 0 || !strings.HasPrefix(text[i+len("```change"):], "\n") {
-			return
-		}
-		// Only single-line issues lists: a multi-line list is left half in
-		// place (filed for sync-hardening; seed not committed until fixed).
-		if !singleLineIssues(text) {
-			return
-		}
 		out, err := setManifestIssues(text, []string{ref})
 		if err != nil {
 			return
@@ -82,30 +69,4 @@ func FuzzSetManifestIssues(f *testing.F) {
 			t.Fatalf("issues %q, want [%q]\n%s", m.Issues, ref, out)
 		}
 	})
-}
-
-// singleLineIssues reports whether the change block's issues key, if any,
-// parses to the same list from its own line alone.
-func singleLineIssues(text string) bool {
-	m, err := ParseChangeMarkdown(text, "fuzz")
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(text, "\n") {
-		if !strings.HasPrefix(line, "issues:") {
-			continue
-		}
-		var one struct {
-			Issues []string `yaml:"issues"`
-		}
-		if yaml.Unmarshal([]byte(line), &one) != nil || len(one.Issues) != len(m.Issues) {
-			return false
-		}
-		for i := range one.Issues {
-			if one.Issues[i] != m.Issues[i] {
-				return false
-			}
-		}
-	}
-	return true
 }

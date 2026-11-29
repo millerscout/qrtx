@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/millerscout/qrtx/tasksmd"
 	"gopkg.in/yaml.v3"
@@ -146,22 +147,30 @@ func ParseChangeMarkdown(markdown, pathForErr string) (*ChangeManifest, error) {
 }
 
 func extractFencedBlock(markdown, lang string) (string, error) {
+	start, end, _, err := fencedBlockBounds(markdown, lang)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(markdown[start:end]), nil
+}
+
+// fencedBlockBounds locates the first "```<lang>" block. Its body is
+// markdown[start:end]: from right after the language name, which text may
+// follow on the same line, to the closing fence. The block's content is that
+// body without surrounding space; lead is how many bytes of it come first.
+func fencedBlockBounds(markdown, lang string) (start, end, lead int, err error) {
 	open := "```" + lang
-	start := strings.Index(markdown, open)
-	if start < 0 {
-		return "", fmt.Errorf("missing %s block", open)
+	at := strings.Index(markdown, open)
+	if at < 0 {
+		return 0, 0, 0, fmt.Errorf("missing %s block", open)
 	}
-	rest := markdown[start+len(open):]
-	if strings.HasPrefix(rest, "\n") {
-		rest = rest[1:]
-	} else if strings.HasPrefix(rest, "\r\n") {
-		rest = rest[2:]
+	start = at + len(open)
+	n := strings.Index(markdown[start:], "```")
+	if n < 0 {
+		return 0, 0, 0, fmt.Errorf("unclosed %s block", open)
 	}
-	end := strings.Index(rest, "```")
-	if end < 0 {
-		return "", fmt.Errorf("unclosed %s block", open)
-	}
-	return strings.TrimSpace(rest[:end]), nil
+	body := markdown[start : start+n]
+	return start, start + n, len(body) - len(strings.TrimLeftFunc(body, unicode.IsSpace)), nil
 }
 
 // taskFiles returns the files that hold a change's task checkboxes. A change

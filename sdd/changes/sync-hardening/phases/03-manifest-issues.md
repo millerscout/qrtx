@@ -1,6 +1,6 @@
 # Phase manifest issues editing
 
-- [ ] 3.1 Rewrite `setManifestIssues` (`tracker_lifecycle.go`):
+- [x] 3.1 Rewrite `setManifestIssues` (`tracker_lifecycle.go`):
   - a helper shared with `extractFencedBlock` returns the body's raw start offset (right after "```change") and its end, plus the leading trim;
   - it decodes the same trimmed text into a `yaml.Node`;
   - the span runs from the `issues` key's line to the line before the next top-level key's line (or the body's end), and it errors when `issues` shares a line with another key;

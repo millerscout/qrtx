@@ -63,39 +63,6 @@ func normalizeRef(ref, defaultBackend string) string {
 	return b + ":" + id
 }
 
-var manifestIssuesLineRE = regexp.MustCompile(`(?m)^issues:.*\n?`)
-
-// setManifestIssues rewrites the issues line inside the change block and
-// leaves the rest of the file alone.
-func setManifestIssues(text string, refs []string) (string, error) {
-	open := strings.Index(text, "```change")
-	if open < 0 {
-		return "", fmt.Errorf("missing ```change block")
-	}
-	bodyStart := strings.Index(text[open:], "\n")
-	if bodyStart < 0 {
-		return "", fmt.Errorf("unclosed ```change block")
-	}
-	bodyStart += open + 1
-	end := strings.Index(text[bodyStart:], "```")
-	if end < 0 {
-		return "", fmt.Errorf("unclosed ```change block")
-	}
-	end += bodyStart
-	body := manifestIssuesLineRE.ReplaceAllString(text[bodyStart:end], "")
-	if len(refs) > 0 {
-		quoted := make([]string, len(refs))
-		for i, r := range refs {
-			quoted[i] = fmt.Sprintf("%q", r)
-		}
-		if body != "" && !strings.HasSuffix(body, "\n") {
-			body += "\n"
-		}
-		body += "issues: [" + strings.Join(quoted, ", ") + "]\n"
-	}
-	return text[:bodyStart] + body + text[end:], nil
-}
-
 // StartResult says what StartFromIssue did.
 type StartResult struct {
 	Slug    string
