@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/millerscout/qrtx/telemetry"
 )
 
 func TestMain(m *testing.M) {
@@ -11,7 +15,17 @@ func TestMain(m *testing.M) {
 	// test binary. Tests that need a daemon run the built qrtx binary and
 	// clear this variable in its environment.
 	os.Setenv("QRTX_NO_DAEMON", "1")
-	os.Exit(m.Run())
+	// Run records commands when telemetry is enabled: never use the
+	// developer's own store, and never run the test binary as the receiver.
+	dir, err := os.MkdirTemp("", "qrtx-telemetry-test-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv(telemetry.EnvDir, filepath.Join(dir, "store"))
+	telemetry.ServeCommand = func() (string, []string, error) { return "", nil, errors.New("no receiver in this test") }
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 // skipOnWindows skips a test that needs a Unix-only feature.

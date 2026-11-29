@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Local telemetry** (change `local-telemetry`): `qrtx telemetry enable` points Claude Code's OpenTelemetry export at a receiver built into qrtx, on loopback only, and qrtx records its own commands. `status`, `report`, `disable` and `--purge` manage it. Opt-in; see [docs/telemetry.md](docs/telemetry.md).
+
 ### Changed
 
 - **Contributor License Agreement:** outside pull requests must sign off on `CLA.md` in each commit; the `cla` workflow checks it.

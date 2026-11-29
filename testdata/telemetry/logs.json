@@ -1,0 +1,761 @@
+{
+ "resourceLogs": [
+  {
+   "resource": {
+    "attributes": [
+     {
+      "key": "host.arch",
+      "value": {
+       "stringValue": "arm64"
+      }
+     },
+     {
+      "key": "os.type",
+      "value": {
+       "stringValue": "darwin"
+      }
+     },
+     {
+      "key": "os.version",
+      "value": {
+       "stringValue": "25.6.0"
+      }
+     },
+     {
+      "key": "service.name",
+      "value": {
+       "stringValue": "claude-code"
+      }
+     },
+     {
+      "key": "service.version",
+      "value": {
+       "stringValue": "2.1.332"
+      }
+     }
+    ],
+    "droppedAttributesCount": 0
+   },
+   "scopeLogs": [
+    {
+     "scope": {
+      "name": "com.anthropic.claude_code.events",
+      "version": "2.1.332"
+     },
+     "logRecords": [
+      {
+       "timeUnixNano": "1795969618770000000",
+       "observedTimeUnixNano": "1795969618770000000",
+       "body": {
+        "stringValue": "claude_code.user_prompt"
+       },
+       "attributes": [
+        {
+         "key": "user.id",
+         "value": {
+          "stringValue": "FAKE-user.id"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "00000000-0000-4000-8000-000000000001"
+         }
+        },
+        {
+         "key": "organization.id",
+         "value": {
+          "stringValue": "FAKE-organization.id"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "person@example.invalid"
+         }
+        },
+        {
+         "key": "user.account_uuid",
+         "value": {
+          "stringValue": "FAKE-user.account_uuid"
+         }
+        },
+        {
+         "key": "user.account_id",
+         "value": {
+          "stringValue": "FAKE-user.account_id"
+         }
+        },
+        {
+         "key": "anthropic.provider",
+         "value": {
+          "stringValue": "FAKE-anthropic.provider"
+         }
+        },
+        {
+         "key": "anthropic.custom_base_url",
+         "value": {
+          "stringValue": "FAKE-anthropic.custom_base_url"
+         }
+        },
+        {
+         "key": "anthropic.plan",
+         "value": {
+          "stringValue": "FAKE-anthropic.plan"
+         }
+        },
+        {
+         "key": "terminal.type",
+         "value": {
+          "stringValue": "FAKE-terminal.type"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "user_prompt"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-11-29T16:26:58.770Z"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": 13
+         }
+        },
+        {
+         "key": "prompt.id",
+         "value": {
+          "stringValue": "FAKE-prompt.id"
+         }
+        },
+        {
+         "key": "prompt_length",
+         "value": {
+          "stringValue": "64"
+         }
+        },
+        {
+         "key": "prompt",
+         "value": {
+          "stringValue": "FAKE PROMPT TEXT"
+         }
+        },
+        {
+         "key": "prompt_text",
+         "value": {
+          "stringValue": "FAKE PROMPT TEXT"
+         }
+        },
+        {
+         "key": "message.uuid",
+         "value": {
+          "stringValue": "FAKE-message.uuid"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      },
+      {
+       "timeUnixNano": "1795969619958000000",
+       "observedTimeUnixNano": "1795969619958000000",
+       "body": {
+        "stringValue": "claude_code.tool_decision"
+       },
+       "attributes": [
+        {
+         "key": "user.id",
+         "value": {
+          "stringValue": "FAKE-user.id"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "00000000-0000-4000-8000-000000000001"
+         }
+        },
+        {
+         "key": "organization.id",
+         "value": {
+          "stringValue": "FAKE-organization.id"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "person@example.invalid"
+         }
+        },
+        {
+         "key": "user.account_uuid",
+         "value": {
+          "stringValue": "FAKE-user.account_uuid"
+         }
+        },
+        {
+         "key": "user.account_id",
+         "value": {
+          "stringValue": "FAKE-user.account_id"
+         }
+        },
+        {
+         "key": "anthropic.provider",
+         "value": {
+          "stringValue": "FAKE-anthropic.provider"
+         }
+        },
+        {
+         "key": "anthropic.custom_base_url",
+         "value": {
+          "stringValue": "FAKE-anthropic.custom_base_url"
+         }
+        },
+        {
+         "key": "anthropic.plan",
+         "value": {
+          "stringValue": "FAKE-anthropic.plan"
+         }
+        },
+        {
+         "key": "terminal.type",
+         "value": {
+          "stringValue": "FAKE-terminal.type"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "tool_decision"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-11-29T16:26:59.958Z"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": 16
+         }
+        },
+        {
+         "key": "prompt.id",
+         "value": {
+          "stringValue": "FAKE-prompt.id"
+         }
+        },
+        {
+         "key": "decision",
+         "value": {
+          "stringValue": "accept"
+         }
+        },
+        {
+         "key": "source",
+         "value": {
+          "stringValue": "config"
+         }
+        },
+        {
+         "key": "tool_name",
+         "value": {
+          "stringValue": "Bash"
+         }
+        },
+        {
+         "key": "tool_use_id",
+         "value": {
+          "stringValue": "FAKE-tool_use_id"
+         }
+        },
+        {
+         "key": "tool_source",
+         "value": {
+          "stringValue": "builtin"
+         }
+        },
+        {
+         "key": "permission_mode",
+         "value": {
+          "stringValue": "default"
+         }
+        },
+        {
+         "key": "request_id",
+         "value": {
+          "stringValue": "FAKE-request_id"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      },
+      {
+       "timeUnixNano": "1795969619971000000",
+       "observedTimeUnixNano": "1795969619971000000",
+       "body": {
+        "stringValue": "claude_code.api_request"
+       },
+       "attributes": [
+        {
+         "key": "user.id",
+         "value": {
+          "stringValue": "FAKE-user.id"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "00000000-0000-4000-8000-000000000001"
+         }
+        },
+        {
+         "key": "organization.id",
+         "value": {
+          "stringValue": "FAKE-organization.id"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "person@example.invalid"
+         }
+        },
+        {
+         "key": "user.account_uuid",
+         "value": {
+          "stringValue": "FAKE-user.account_uuid"
+         }
+        },
+        {
+         "key": "user.account_id",
+         "value": {
+          "stringValue": "FAKE-user.account_id"
+         }
+        },
+        {
+         "key": "anthropic.provider",
+         "value": {
+          "stringValue": "FAKE-anthropic.provider"
+         }
+        },
+        {
+         "key": "anthropic.custom_base_url",
+         "value": {
+          "stringValue": "FAKE-anthropic.custom_base_url"
+         }
+        },
+        {
+         "key": "anthropic.plan",
+         "value": {
+          "stringValue": "FAKE-anthropic.plan"
+         }
+        },
+        {
+         "key": "terminal.type",
+         "value": {
+          "stringValue": "FAKE-terminal.type"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "api_request"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-11-29T16:26:59.971Z"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": 17
+         }
+        },
+        {
+         "key": "prompt.id",
+         "value": {
+          "stringValue": "FAKE-prompt.id"
+         }
+        },
+        {
+         "key": "model",
+         "value": {
+          "stringValue": "claude-haiku-5-5"
+         }
+        },
+        {
+         "key": "input_tokens",
+         "value": {
+          "intValue": 2
+         }
+        },
+        {
+         "key": "output_tokens",
+         "value": {
+          "intValue": 74
+         }
+        },
+        {
+         "key": "cache_read_tokens",
+         "value": {
+          "intValue": 22355
+         }
+        },
+        {
+         "key": "cache_creation_tokens",
+         "value": {
+          "intValue": 13367
+         }
+        },
+        {
+         "key": "cache_creation_5m_tokens",
+         "value": {
+          "intValue": 0
+         }
+        },
+        {
+         "key": "cache_creation_1h_tokens",
+         "value": {
+          "intValue": 13367
+         }
+        },
+        {
+         "key": "cost_usd",
+         "value": {
+          "doubleValue": 0.0029341500000000004
+         }
+        },
+        {
+         "key": "cost_usd_micros",
+         "value": {
+          "intValue": 2934
+         }
+        },
+        {
+         "key": "duration_ms",
+         "value": {
+          "intValue": 1149
+         }
+        },
+        {
+         "key": "ttft_ms",
+         "value": {
+          "intValue": 938
+         }
+        },
+        {
+         "key": "request_id",
+         "value": {
+          "stringValue": "FAKE-request_id"
+         }
+        },
+        {
+         "key": "client_request_id",
+         "value": {
+          "stringValue": "FAKE-client_request_id"
+         }
+        },
+        {
+         "key": "speed",
+         "value": {
+          "stringValue": "normal"
+         }
+        },
+        {
+         "key": "query_source",
+         "value": {
+          "stringValue": "sdk"
+         }
+        },
+        {
+         "key": "effort",
+         "value": {
+          "stringValue": "medium"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      },
+      {
+       "timeUnixNano": "1795969620473000000",
+       "observedTimeUnixNano": "1795969620473000000",
+       "body": {
+        "stringValue": "claude_code.tool_result"
+       },
+       "attributes": [
+        {
+         "key": "user.id",
+         "value": {
+          "stringValue": "FAKE-user.id"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "00000000-0000-4000-8000-000000000001"
+         }
+        },
+        {
+         "key": "organization.id",
+         "value": {
+          "stringValue": "FAKE-organization.id"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "person@example.invalid"
+         }
+        },
+        {
+         "key": "user.account_uuid",
+         "value": {
+          "stringValue": "FAKE-user.account_uuid"
+         }
+        },
+        {
+         "key": "user.account_id",
+         "value": {
+          "stringValue": "FAKE-user.account_id"
+         }
+        },
+        {
+         "key": "anthropic.provider",
+         "value": {
+          "stringValue": "FAKE-anthropic.provider"
+         }
+        },
+        {
+         "key": "anthropic.custom_base_url",
+         "value": {
+          "stringValue": "FAKE-anthropic.custom_base_url"
+         }
+        },
+        {
+         "key": "anthropic.plan",
+         "value": {
+          "stringValue": "FAKE-anthropic.plan"
+         }
+        },
+        {
+         "key": "terminal.type",
+         "value": {
+          "stringValue": "FAKE-terminal.type"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "tool_result"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-11-29T16:27:00.473Z"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": 18
+         }
+        },
+        {
+         "key": "prompt.id",
+         "value": {
+          "stringValue": "FAKE-prompt.id"
+         }
+        },
+        {
+         "key": "tool_name",
+         "value": {
+          "stringValue": "Bash"
+         }
+        },
+        {
+         "key": "tool_use_id",
+         "value": {
+          "stringValue": "FAKE-tool_use_id"
+         }
+        },
+        {
+         "key": "success",
+         "value": {
+          "stringValue": "true"
+         }
+        },
+        {
+         "key": "duration_ms",
+         "value": {
+          "stringValue": "514"
+         }
+        },
+        {
+         "key": "tool_input_size_bytes",
+         "value": {
+          "stringValue": "64"
+         }
+        },
+        {
+         "key": "tool_result_size_bytes",
+         "value": {
+          "stringValue": "0"
+         }
+        },
+        {
+         "key": "request_id",
+         "value": {
+          "stringValue": "FAKE-request_id"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      },
+      {
+       "timeUnixNano": "1795969621345000000",
+       "observedTimeUnixNano": "1795969621345000000",
+       "body": {
+        "stringValue": "claude_code.assistant_response"
+       },
+       "attributes": [
+        {
+         "key": "user.id",
+         "value": {
+          "stringValue": "FAKE-user.id"
+         }
+        },
+        {
+         "key": "session.id",
+         "value": {
+          "stringValue": "00000000-0000-4000-8000-000000000001"
+         }
+        },
+        {
+         "key": "organization.id",
+         "value": {
+          "stringValue": "FAKE-organization.id"
+         }
+        },
+        {
+         "key": "user.email",
+         "value": {
+          "stringValue": "person@example.invalid"
+         }
+        },
+        {
+         "key": "user.account_uuid",
+         "value": {
+          "stringValue": "FAKE-user.account_uuid"
+         }
+        },
+        {
+         "key": "user.account_id",
+         "value": {
+          "stringValue": "FAKE-user.account_id"
+         }
+        },
+        {
+         "key": "anthropic.provider",
+         "value": {
+          "stringValue": "FAKE-anthropic.provider"
+         }
+        },
+        {
+         "key": "anthropic.custom_base_url",
+         "value": {
+          "stringValue": "FAKE-anthropic.custom_base_url"
+         }
+        },
+        {
+         "key": "anthropic.plan",
+         "value": {
+          "stringValue": "FAKE-anthropic.plan"
+         }
+        },
+        {
+         "key": "terminal.type",
+         "value": {
+          "stringValue": "FAKE-terminal.type"
+         }
+        },
+        {
+         "key": "event.name",
+         "value": {
+          "stringValue": "assistant_response"
+         }
+        },
+        {
+         "key": "event.timestamp",
+         "value": {
+          "stringValue": "2026-11-29T16:27:01.345Z"
+         }
+        },
+        {
+         "key": "event.sequence",
+         "value": {
+          "intValue": 22
+         }
+        },
+        {
+         "key": "prompt.id",
+         "value": {
+          "stringValue": "FAKE-prompt.id"
+         }
+        },
+        {
+         "key": "response_length",
+         "value": {
+          "intValue": 4
+         }
+        },
+        {
+         "key": "response",
+         "value": {
+          "stringValue": "FAKE REPLY TEXT"
+         }
+        },
+        {
+         "key": "request_id",
+         "value": {
+          "stringValue": "FAKE-request_id"
+         }
+        },
+        {
+         "key": "message.uuid",
+         "value": {
+          "stringValue": "FAKE-message.uuid"
+         }
+        },
+        {
+         "key": "model",
+         "value": {
+          "stringValue": "claude-haiku-5-5"
+         }
+        },
+        {
+         "key": "query_source",
+         "value": {
+          "stringValue": "sdk"
+         }
+        }
+       ],
+       "droppedAttributesCount": 0
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
