@@ -285,27 +285,32 @@ type SyncSessionStatus struct {
 	LeaseUntil time.Time `json:"lease_until"`
 	Worktree   string    `json:"worktree,omitempty"`
 	Branch     string    `json:"branch,omitempty"`
+	// Unattributed says the session gave no id (see ResolveSession).
+	Unattributed bool `json:"unattributed,omitempty"`
 }
 
 // ReadSyncStatus reads the state without changing it (expired sessions are
-// listed with live false) and creates nothing.
+// listed with live false) and creates nothing. Where sync never ran, Enabled
+// is false and the daemon and outbox are still reported.
 func ReadSyncStatus(repoRoot string, now time.Time) (SyncStatus, error) {
 	st := SyncStatus{Sessions: []SyncSessionStatus{}, Claims: []syncClaim{}, LastPoll: map[string]string{}}
 	dir, _ := trackerStateDir(repoRoot)
-	raw, err := os.ReadFile(filepath.Join(dir, syncStateFile))
-	if os.IsNotExist(err) {
-		return st, nil
-	}
-	if err != nil {
-		return st, err
-	}
 	s := newSyncState()
-	if err := json.Unmarshal(raw, s); err != nil {
+	raw, err := os.ReadFile(filepath.Join(dir, syncStateFile))
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(raw, s); err != nil {
+			return st, err
+		}
+		s.fill()
+		st.Enabled = true
+	case !os.IsNotExist(err):
 		return st, err
 	}
-	s.fill()
-	st.Enabled = true
-	if daemonRunning(dir) {
+	// Probing creates the lock files, so without state probe only where a
+	// daemon has left its lock.
+	_, lockErr := os.Stat(filepath.Join(dir, daemonLockName))
+	if (st.Enabled || lockErr == nil) && daemonRunning(dir) {
 		var info DaemonInfo
 		if b, err := os.ReadFile(filepath.Join(dir, daemonInfoFile)); err == nil && json.Unmarshal(b, &info) == nil {
 			st.Daemon = &info
@@ -313,8 +318,15 @@ func ReadSyncStatus(repoRoot string, now time.Time) (SyncStatus, error) {
 			st.Daemon = &DaemonInfo{}
 		}
 	}
+	live := func(id string) bool {
+		ss, ok := s.Sessions[id]
+		return ok && ss.LeaseUntil.After(now)
+	}
+	// Claims under old keys are listed once, as the next locked load will
+	// keep them. It runs no git (see scopeFromFiles).
+	rekeyClaims(s.Claims, live, scopeFromFiles)
 	for id, ss := range s.Sessions {
-		st.Sessions = append(st.Sessions, SyncSessionStatus{ID: id, Live: ss.LeaseUntil.After(now), LeaseUntil: ss.LeaseUntil, Worktree: ss.Worktree, Branch: ss.Branch})
+		st.Sessions = append(st.Sessions, SyncSessionStatus{ID: id, Live: live(id), LeaseUntil: ss.LeaseUntil, Worktree: ss.Worktree, Branch: ss.Branch, Unattributed: ss.Unattributed})
 	}
 	for _, c := range s.Claims {
 		st.Claims = append(st.Claims, *c)

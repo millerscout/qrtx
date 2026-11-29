@@ -45,8 +45,19 @@ func checkInvariants(events []event, samples []soakSample) []string {
 	return bad
 }
 
-// daemonViolation reports a heartbeat, begin or claim not followed by a
-// running daemon within soakSlack.
+// liveSession names a session of the sample whose lease outlasts the
+// soakSlack given to see its daemon, or "".
+func liveSession(s soakSample) string {
+	for id, until := range s.Sessions {
+		if until.Sub(s.At) > soakSlack {
+			return id
+		}
+	}
+	return ""
+}
+
+// daemonViolation reports a heartbeat, begin, claim or live session not
+// followed by a running daemon within soakSlack.
 func daemonViolation(op string, at time.Time, seen bool) string {
 	if seen {
 		return ""
@@ -73,6 +84,9 @@ func TestSoakInvariants(t *testing.T) {
 	ok := soakSample{At: now, Sessions: map[string]time.Time{"A": now.Add(time.Minute)}, Claims: map[string]string{"demo/1.1": "A"}}
 	if bad := checkInvariants([]event{{Seq: 1}, {Seq: 2}}, []soakSample{ok}); len(bad) != 0 {
 		t.Fatalf("healthy run reported: %v", bad)
+	}
+	if liveSession(late) != "" || liveSession(ok) != "A" {
+		t.Fatal("liveSession")
 	}
 	if daemonViolation("claim", now, false) == "" || daemonViolation("claim", now, true) != "" {
 		t.Fatal("daemonViolation")
@@ -177,7 +191,11 @@ func TestSoak(t *testing.T) {
 			}
 		}
 		ops++
-		samples = append(samples, r.sample())
+		sample := r.sample()
+		samples = append(samples, sample)
+		if id := liveSession(sample); id != "" {
+			waitDaemon("sample with live session " + id)
+		}
 		time.Sleep(time.Duration(50+rng.Intn(250)) * time.Millisecond)
 	}
 	bad = append(bad, checkInvariants(r.events(), samples)...)

@@ -62,6 +62,9 @@ type syncSession struct {
 	Branch     string    `json:"branch,omitempty"`
 	LeaseUntil time.Time `json:"lease_until"`
 	LastSeen   time.Time `json:"last_seen"`
+	// Unattributed marks a session named by the fallback id (see
+	// ResolveSession).
+	Unattributed bool `json:"unattributed,omitempty"`
 }
 
 type syncClaim struct {
@@ -165,8 +168,12 @@ func (tx *syncTx) releaseClaims(session, kind string) {
 	for _, k := range keys {
 		c := tx.state.Claims[k]
 		delete(tx.state.Claims, k)
-		tx.emit(SyncEvent{Session: session, Kind: kind, Root: c.Root, Key: c.Key, Worktree: c.Worktree, Branch: c.Branch})
+		tx.emitClaim(kind, c)
 	}
+}
+
+func (tx *syncTx) emitClaim(kind string, c *syncClaim) {
+	tx.emit(SyncEvent{Session: c.Session, Kind: kind, Root: c.Root, Key: c.Key, Worktree: c.Worktree, Branch: c.Branch})
 }
 
 func (tx *syncTx) live(session string) bool {
@@ -234,6 +241,8 @@ func syncTxLocked(repoRoot, dir string, now time.Time, fn func(tx *syncTx) error
 		return err
 	}
 	tx := &syncTx{root: repoRoot, dir: dir, now: now, state: st, lastSeq: last}
+	// Before expire: two claims that become one must expire once.
+	tx.migrateClaims()
 	tx.expire()
 	if err := fn(tx); err != nil {
 		return err
@@ -382,10 +391,13 @@ type SessionInfo struct {
 	ID       string
 	Worktree string
 	Branch   string
+	// Unattributed says no session id was given: ID is the fallback.
+	Unattributed bool
 }
 
 // ResolveSession picks the session id: explicit flag, then the hook's
-// session_id, then $QRTX_SESSION, then <worktree>:<parent pid>.
+// session_id, then $QRTX_SESSION, then <worktree>:<parent pid>, which is
+// marked Unattributed.
 func ResolveSession(repoRoot, flag, hookSession string) SessionInfo {
 	info := SessionInfo{Worktree: gitToplevel(repoRoot), Branch: gitBranch(repoRoot)}
 	switch {
@@ -397,6 +409,7 @@ func ResolveSession(repoRoot, flag, hookSession string) SessionInfo {
 		info.ID = strings.TrimSpace(os.Getenv("QRTX_SESSION"))
 	default:
 		info.ID = fmt.Sprintf("%s:%d", info.Worktree, os.Getppid())
+		info.Unattributed = true
 	}
 	return info
 }
@@ -439,6 +452,7 @@ func (tx *syncTx) touchSession(who SessionInfo, lease time.Duration) {
 	}
 	s.Root = canonicalRoot(tx.root)
 	s.Worktree, s.Branch = who.Worktree, who.Branch
+	s.Unattributed = who.Unattributed
 	s.LeaseUntil = tx.now.Add(lease)
 	s.LastSeen = tx.now
 	if _, ok := tx.state.Cursors[who.ID]; !ok {
@@ -545,7 +559,7 @@ func (e *ClaimHeldError) Error() string {
 var ErrSyncNotEnabled = errSyncDisabled
 
 // Claim takes (or with release drops) key for who. A claim also extends
-// who's lease. It returns ErrSyncNotEnabled, creating nothing, where sync
+// who's lease; a release leaves it as it is. It returns ErrSyncNotEnabled, creating nothing, where sync
 // never ran, and *ClaimHeldError when another live session holds the key.
 func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.Time, allowDaemon bool) error {
 	key = strings.TrimSpace(key)
@@ -555,7 +569,6 @@ func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.
 	set := loadSyncSettings(repoRoot)
 	full := syncScope(repoRoot) + "|" + key
 	return withSync(repoRoot, now, 0, false, func(tx *syncTx) error {
-		tx.touchSession(who, set.Lease)
 		held, ok := tx.state.Claims[full]
 		if release {
 			if ok && held.Session == who.ID {
@@ -564,6 +577,7 @@ func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.
 			}
 			return nil
 		}
+		tx.touchSession(who, set.Lease)
 		if ok && held.Session != who.ID && tx.live(held.Session) {
 			return &ClaimHeldError{Key: key, Session: held.Session, Worktree: held.Worktree, Branch: held.Branch}
 		}

@@ -82,21 +82,20 @@ func TestLeaseLifecycle(t *testing.T) {
 	}
 }
 
-// S7: a write queued while the plugin is down is drained by the daemon.
+// S7: a write queued while the plugin is down is reported before any session
+// has run, and drained by the daemon.
 func TestOutboxDrain(t *testing.T) {
 	r := newRepo(t, "1h", "tracker:\n  backend: fake\n")
 	r.write(r.fake, "mode", "down")
-	// Start the session first: `sync status` reports the outbox only once
-	// sync has state (filed for sync-hardening).
-	a := r.session("A", r.main)
-	a.begin()
 	manifest := filepath.Join(r.main, "sdd", "changes", "demo", "change.sdd.md")
 	raw := mustRead(t, manifest)
 	r.write(filepath.Dir(manifest), "change.sdd.md", strings.Replace(raw, "(Optional — other slugs that own split acceptance.)", "- Export to CSV later.", 1))
 	res := r.q(r.main, nil, "", "tracker", "from-deferred", "--change", "demo")
-	if st := r.status(); st.Outbox != 1 {
-		t.Fatalf("outbox %d after from-deferred: %d %s%s", st.Outbox, res.code, res.out, res.errOut)
+	if st := r.status(); st.Enabled || st.Outbox != 1 {
+		t.Fatalf("enabled %v, outbox %d after from-deferred: %d %s%s", st.Enabled, st.Outbox, res.code, res.out, res.errOut)
 	}
+	a := r.session("A", r.main)
+	a.begin()
 	r.write(r.fake, "mode", "up")
 	waitFor(t, "daemon drain", 10*time.Second, func() bool { return r.status().Outbox == 0 })
 	if log := mustRead(t, filepath.Join(r.fake, "log")); !strings.Contains(log, "create_issue") {
@@ -124,10 +123,9 @@ func TestPluginMinimalPath(t *testing.T) {
 	}
 }
 
-// Known bug 2: task_progress is stamped with the scanning root, not the
-// worktree the file is in.
+// task_progress is stamped with the root in the worktree the file is in, not
+// with the root that scanned it.
 func TestWatchAttribution(t *testing.T) {
-	knownBug(t, "task_progress root is the scanning root")
 	r := newRepo(t, "1h", "")
 	a := r.session("A", r.main)
 	a.begin()
@@ -142,10 +140,9 @@ func TestWatchAttribution(t *testing.T) {
 	}
 }
 
-// Known bug 3: a claim stored under the old key format expires twice once
-// the same session claims the key again.
+// A claim stored under the old key format and claimed again by the same
+// session is one claim, which expires once.
 func TestLegacyClaimMigration(t *testing.T) {
-	knownBug(t, "legacy claim keys are never migrated")
 	r := newRepo(t, "2s", "")
 	a := r.session("A", r.main)
 	a.begin()
@@ -173,9 +170,8 @@ func TestLegacyClaimMigration(t *testing.T) {
 	}
 }
 
-// Known bug 4: a command without a session id records <path>:<pid> silently.
+// A command without a session id warns, and status marks its session.
 func TestUnattributedSessionWarns(t *testing.T) {
-	knownBug(t, "the <path>:<pid> session fallback gives no warning")
 	r := newRepo(t, "1h", "")
 	a := r.session("A", r.main)
 	a.begin()

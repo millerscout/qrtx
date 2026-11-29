@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -159,5 +160,66 @@ func TestHooksCLI(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".claude", "settings.json")); err != nil {
 		t.Fatal("--shared did not write settings.json")
+	}
+}
+
+func TestSyncUnattributedCLI(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), nil, 0o644) // hooks act only in qrtx projects
+	t.Setenv(qrtx.EnvRepo, root)
+	t.Setenv("QRTX_SESSION", "")
+	t.Setenv("QRTX_NO_DAEMON", "1")
+	const warning = "warning: no session id; set QRTX_SESSION or run inside a qrtx-hooked session"
+	warns := func(want bool, args ...string) {
+		t.Helper()
+		_, errOut, err := run(t, args...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if got := strings.Contains(errOut, warning); got != want {
+			t.Errorf("%v: warning %v, want %v (%q)", args, got, want, errOut)
+		}
+	}
+	// A hook without a session id falls back silently, and is flagged.
+	defer func(r io.Reader) { hookStdin = r }(hookStdin)
+	for _, cmd := range []string{"begin", "heartbeat", "inbox", "end"} {
+		hookStdin = strings.NewReader("{}")
+		if cmd == "end" {
+			out, _, err := run(t, "sync", "status")
+			if err != nil || !strings.Contains(out, " (unattributed)") {
+				t.Fatalf("hook fallback not flagged: %q %v", out, err)
+			}
+		}
+		warns(false, "sync", cmd, "--hook")
+	}
+	for _, args := range [][]string{{"heartbeat"}, {"begin"}, {"claim", "demo/1.1", "--release"}, {"inbox"}, {"end"}} {
+		warns(true, append([]string{"sync"}, args...)...)
+		warns(false, append(append([]string{"sync"}, args...), "--session", "A")...)
+		t.Setenv("QRTX_SESSION", "B")
+		warns(false, append([]string{"sync"}, args...)...)
+		t.Setenv("QRTX_SESSION", "")
+	}
+	run(t, "sync", "heartbeat")
+	run(t, "sync", "heartbeat", "--session", "A")
+	warns(false, "sync", "status")
+	defer func(c chan struct{}) { watchStop = c }(watchStop)
+	watchStop = make(chan struct{})
+	close(watchStop)
+	warns(false, "sync", "watch")
+	out, _, err := run(t, "sync", "status")
+	if err != nil || strings.Count(out, "(unattributed)") != 1 || strings.Contains(out, "session A (unattributed)") {
+		t.Fatalf("status: %q %v", out, err)
+	}
+	if out, _, err := run(t, "sync", "status", "--json"); err != nil || strings.Count(out, `"unattributed": true`) != 1 || strings.Contains(out, `"unattributed": false`) {
+		t.Fatalf("status json: %q %v", out, err)
+	}
+}
+
+func TestSyncStatusOutboxWithoutSync(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	out, _, err := run(t, "sync", "status")
+	if err != nil || !strings.Contains(out, "sync not enabled here") || !strings.Contains(out, "outbox: 0 pending") {
+		t.Fatalf("status: %q %v", out, err)
 	}
 }

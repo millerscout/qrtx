@@ -83,7 +83,9 @@ func taskIDLess(a, b string) bool {
 }
 
 type scannedFile struct {
-	path     string
+	path string
+	// root is the project root, inside the file's worktree, that holds it.
+	root     string
 	mtime    int64
 	change   string
 	worktree worktree
@@ -115,6 +117,7 @@ func watchRoot(root string, logw io.Writer) {
 	var prefixes []string
 	for _, wt := range worktreesOf(root) {
 		wroot := filepath.Join(wt.Path, rel)
+		fileRoot := canonicalRoot(wroot)
 		prefixes = append(prefixes, filepath.Join(wroot, "sdd", "changes")+string(filepath.Separator))
 		dirs, _ := filepath.Glob(filepath.Join(wroot, "sdd", "changes", "*"))
 		var files []scannedFile
@@ -125,7 +128,7 @@ func watchRoot(root string, logw io.Writer) {
 			}
 			paths, _ := taskFiles(wroot, change)
 			for _, p := range paths {
-				files = append(files, scannedFile{path: p, change: change, worktree: wt})
+				files = append(files, scannedFile{path: p, root: fileRoot, change: change, worktree: wt})
 			}
 		}
 		for _, sf := range files {
@@ -150,9 +153,11 @@ func watchRoot(root string, logw io.Writer) {
 			seen[sf.path] = true
 			e, ok := tx.state.Watch[sf.path]
 			if !ok {
-				tx.state.Watch[sf.path] = &watchEntry{Root: canonicalRoot(root), Mtime: sf.mtime, Change: sf.change, Tasks: sf.tasks}
+				tx.state.Watch[sf.path] = &watchEntry{Root: sf.root, Mtime: sf.mtime, Change: sf.change, Tasks: sf.tasks}
 				continue
 			}
+			// Older versions stored the root that scanned the file.
+			e.Root = sf.root
 			if e.Mtime == sf.mtime || sf.tasks == nil {
 				continue
 			}
@@ -166,7 +171,7 @@ func watchRoot(root string, logw io.Writer) {
 				was, had := e.Tasks[id]
 				if had && was != done {
 					d := done
-					tx.emit(SyncEvent{Kind: EventTaskProgress, Root: canonicalRoot(root), Change: sf.change, Task: id, Done: &d, Worktree: sf.worktree.Path, Branch: sf.worktree.Branch})
+					tx.emit(SyncEvent{Kind: EventTaskProgress, Root: sf.root, Change: sf.change, Task: id, Done: &d, Worktree: sf.worktree.Path, Branch: sf.worktree.Branch})
 				}
 			}
 			e.Mtime, e.Tasks, e.Change = sf.mtime, sf.tasks, sf.change
