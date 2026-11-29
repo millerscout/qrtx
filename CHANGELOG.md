@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 — 2026-11-29
 
 ### Fixed
 
+- **`-h` and `--help`** (change `subcommand-help`): `qrtx <subcommand> --help` or `-h` anywhere before a bare `--` prints that subcommand's usage on stdout and exits 0 without running it. Before, every subcommand ignored the flag: `qrtx init --help` installed the skills and wrote `sdd/constitution.md` into the current folder, and `change new --help`, `constitution init --help`, `graph --help` and `sync serve --help` did their work too. `qrtx --help`, `-h` and `help` print the top-level usage. `init`, `graph`, `sync-from-code`, `verify-ast` and `mutate` have usage text for the first time. To pass a value that is literally `-h` or `--help`, such as an issue title, put it after `--` (`qrtx tracker add -- --help`).
 - **Sync notices** (`sync inbox`, `sync watch`; change `sync-marks`):
   - A task is reported once. The daemon watches the files `change status` counts: `phases/*.md` when a change has them, else `change.sdd.md`. A phase index line such as `1.1` no longer repeats task `1.1`. For phased changes, `V*` and `## Wiki` checkboxes are no longer reported.
   - `sync inbox --brief` leaves the events it does not print unread, so the `sync inbox` it points at shows them.
@@ -30,7 +31,7 @@
 ### Testing
 
 - **Regression suite** (change `regression-suite`):
-  - CI now runs on Windows, plus race-detector, fuzz and e2e jobs.
+  - CI now runs race-detector, fuzz and e2e jobs. A Windows test job was added and then turned off while Windows releases are deferred (change `disable-windows-ci`); Windows builds are not tested in CI.
   - New `e2e/` package drives the built binaries like Claude Code (hooks, `CLAUDE_ENV_FILE`, worktrees, daemons), with known-bug scenarios gated by `QRTX_E2E_KNOWN_BUGS`.
   - JSON goldens for `sync status`/`inbox`, `tracker list`/`check`, the backlog and event lines.
   - Fuzz targets for the merge driver, the marker, ADF and manifest editing.
