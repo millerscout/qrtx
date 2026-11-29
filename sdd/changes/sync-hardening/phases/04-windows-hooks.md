@@ -4,3 +4,5 @@
 {: id="phase-04-task-1"}
 - [ ] 4.2 After installing, start a new Claude Code session in a qrtx project with the global hooks. Ask it to run `echo $QRTX_SESSION` and `qrtx sync status`, then record the result in Observed. If the variable is empty, add a follow-up slug to Deferred rather than changing hooks here. verify: the result is recorded in Observed. covers S4,S9
 {: id="phase-04-task-2"}
+- [ ] 4.3 In `lock_windows.go`, `releaser` retries a failed `os.Remove` for up to 1s while the file still holds its owner string. verify: on `windows-latest` CI, a unit test in `lock_windows_test.go` that releases while the file is open for reading fails without the retry and passes with it. covers S10
+{: id="phase-04-task-3"}
