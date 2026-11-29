@@ -1,6 +1,6 @@
 ```change
 name: ci-skip-plans
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -50,6 +50,7 @@ Rollback: n/a (revert the two `paths-ignore` lines).
 - No test depends on the repository's own `sdd/` folder today. Fixtures that mention it use temp dirs (`cli/setup_test.go:209,250`). Three dogfood tests resolve the real repo root through `RepoRoot()`: `change_validation_test.go:44` skips because its slug is absent, and `planning_test.go:10` and `graph_test.go:10` find no `contract.sdd.md` under `sdd/`. The only `go:embed` is `skills/sdd-*/SKILL.md` (`skills/skills.go:15`). The `example plan verifies` step reads `examples/tic-tac-toe/sdd/`, which `sdd/**` does not match.
 - `gh api repos/millerscout/qrtx/branches/main/protection` → HTTP 404 "Branch not protected"; `gh api repos/millerscout/qrtx/rulesets` and `.../rules/branches/main` → `[]`; `allow_auto_merge` is false.
 - PR #16 (archive of `tracker-planka`) changes only `sdd/changes/**`.
+- Apply, 2026-11-29: V1.1. PR #17, this change's own PR, ran `ci` (S2, S3; its `race` job failed) and `git diff 3a526c5 8adc7f0 -- .github/workflows/nightly.yml` was empty. PR #23 at `3c2f3b9`, which changed only `sdd/changes/archive/**` and removed files under `sdd/changes/local-telemetry/`, got a `cla` run and no `ci` run (S1).
 
 ## Assumptions
 
@@ -70,7 +71,7 @@ Rollback: n/a (revert the two `paths-ignore` lines).
 
 ## Validate
 
-- [ ] V1.1 manual: this PR shows a `ci` run (S2/S3); after merge, push a no-op commit to PR #16's branch (or the next plan-only PR) and confirm no `ci` run starts (S1). covers S1,S2,S3
+- [x] V1.1 manual: this PR shows a `ci` run (S2/S3); after merge, push a no-op commit to PR #16's branch (or the next plan-only PR) and confirm no `ci` run starts (S1). covers S1,S2,S3
 
 ## Constitution
 

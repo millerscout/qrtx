@@ -6,6 +6,21 @@
 
 - **URLs in a request** (`change propose-context`, `change finish-propose`; change `url-not-a-path`): a `scheme://` URL is no longer read as a file path or an identifier. It adds nothing to the score band, the `domain:` line, the first request path, the regression validate command or the code lookup. A request that names only a URL now scores like any request that names no file, so `finish-propose` can ask it for phases.
 
+## v0.8.0 — 2026-11-29
+
+### Added
+
+- **Switching tracker backends** (change `tracker-migrate`):
+  - **Asked before switching:** `qrtx tracker setup <backend>` (and `qrtx init --tracker`) now notices when the backend changes while the old one still holds issues or queued writes. It prints the counts and asks whether to **copy** the issues across, **keep** the old backend readable, or leave them (**none**); for a copy it asks open only (the default) or all.
+  - **No terminal:** without one, setup refuses before writing anything unless `--migrate copy|keep|none` (and `--migrate-scope open|all`) is given.
+  - **Copy:** a copy is resumable and records its progress in `sdd/tracker-moves.jsonl` (append-only, `merge=union`). It rewrites links between copied issues and this worktree's plan refs, and old refs (`file:sdd-abc`) then resolve to their new issue.
+  - **Keep and none:** both record the old block in `tracker.previous`, which later setups keep. With keep, refs and queued writes for the old backend keep working.
+- **`tracker setup file`** and **`tracker setup <plugin> --config key=value`**, for any tracker plugin.
+
+### Changed
+
+- **Bare issue refs are rejected:** `qrtx change verify` rejects a bare ref in a plan's `issues:` list (`[15]` instead of `[github:15]`), naming the qualified form, because a bare ref would change meaning when the backend changes. qrtx itself always wrote qualified refs.
+
 ## v0.7.0 — 2026-11-29
 
 ### Added
