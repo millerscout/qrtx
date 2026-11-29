@@ -559,8 +559,9 @@ func (e *ClaimHeldError) Error() string {
 var ErrSyncNotEnabled = errSyncDisabled
 
 // Claim takes (or with release drops) key for who. A claim also extends
-// who's lease; a release leaves it as it is. It returns ErrSyncNotEnabled, creating nothing, where sync
-// never ran, and *ClaimHeldError when another live session holds the key.
+// who's lease; a release leaves it as it is. It returns ErrSyncNotEnabled,
+// creating nothing, where sync never ran, and *ClaimHeldError when another
+// live session holds the key.
 func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.Time, allowDaemon bool) error {
 	key = strings.TrimSpace(key)
 	if key == "" {
