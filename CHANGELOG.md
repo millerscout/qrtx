@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **URLs in a request** (`change propose-context`, `change finish-propose`; change `url-not-a-path`): a `scheme://` URL is no longer read as a file path or an identifier. It adds nothing to the score band, the `domain:` line, the first request path, the regression validate command or the code lookup. A request that names only a URL now scores like any request that names no file, so `finish-propose` can ask it for phases.
+
 ## v0.7.0 — 2026-11-29
 
 ### Added

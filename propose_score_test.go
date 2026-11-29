@@ -3,6 +3,7 @@ package qrtx
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -338,5 +339,131 @@ func TestProposeDiagnostic(t *testing.T) {
 	errOut.Reset()
 	if err := FinishPropose(root, "tic-tac-toe-feature", &out, &errOut); err != nil {
 		t.Fatalf("feature: %v stderr=%s out=%s", err, errOut.String(), out.String())
+	}
+}
+
+func TestURLIsNotAPath(t *testing.T) {
+	prevRelated, prevSymbol, prevEmbedding := queryRelatedHits, querySymbolHits, queryEmbeddingHits
+	t.Cleanup(func() {
+		queryRelatedHits, querySymbolHits, queryEmbeddingHits = prevRelated, prevSymbol, prevEmbedding
+	})
+	var queries []string
+	record := func(_, q string, _ int) []CodeHit { queries = append(queries, q); return nil }
+	queryRelatedHits, querySymbolHits, queryEmbeddingHits = record, record, record
+
+	for _, req := range []string{
+		"plan this on qrtx https://github.com/Madhan230205/token-reducer",
+		"plan this from file:///Users/x/repo/a.go",
+		"read <HTTP://Example.com/a_b/C.go> and summarise",
+	} {
+		queries = nil
+		if got := proposeBand(req, 0, false); got != "context" {
+			t.Errorf("%q band=%s", req, got)
+		}
+		if got := FirstRequestPath(req); got != "" {
+			t.Errorf("%q first path=%q", req, got)
+		}
+		if got := proposeDomain(req, nil, ""); got != "(none)" {
+			t.Errorf("%q domain=%q", req, got)
+		}
+		if got := RegressionValidateCommand(req, ""); got != "go test ./... -count=1" {
+			t.Errorf("%q command=%q", req, got)
+		}
+		if got := queryTokens(req); len(got) != 0 {
+			t.Errorf("%q query tokens=%q", req, got)
+		}
+		collectCodeHits("context", "demo", req)
+		GraphHitCount("demo", req)
+		if len(queries) != 0 {
+			t.Errorf("%q looked up %q", req, queries)
+		}
+		if _, _, question := PlanRoadmap(req); !strings.HasPrefix(question, "needs user:") {
+			t.Errorf("%q question=%q", req, question)
+		}
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "sdd", "changes", "url-only")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "```change\nname: url-only\nstatus: planning\npackages: []\n```\n\n## User request\n\n" +
+		"plan this on qrtx https://github.com/Madhan230205/token-reducer\n\n## Tasks\n\n- [ ] 1.1 needs user: which part\n"
+	if err := os.WriteFile(filepath.Join(dir, "change.sdd.md"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := ProposeContext(root, "url-only", ProposeContextOpts{Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Score != "context" || rep.Domain != "(none)" || len(rep.CodeHits) != 0 {
+		t.Errorf("report score=%s domain=%q hits=%v", rep.Score, rep.Domain, rep.CodeHits)
+	}
+	if err := proposePhasesReady(root, "url-only", false); err == nil || !strings.Contains(err.Error(), "context plan is not ready") {
+		t.Errorf("phases error=%v", err)
+	}
+	observed := "from https://github.com/a/b"
+	hits := []string{"internal/codegraph/db.go"}
+	if got := proposeDomain("Related queries return nothing", hits, observed); got != "internal/codegraph" {
+		t.Errorf("observed URL domain=%q", got)
+	}
+	if got := RegressionValidateCommand("the search fails", observed); got != "go test ./... -count=1" {
+		t.Errorf("observed URL command=%q", got)
+	}
+}
+
+func TestPathBesideURL(t *testing.T) {
+	prevRelated := queryRelatedHits
+	t.Cleanup(func() { queryRelatedHits = prevRelated })
+	var queries []string
+	queryRelatedHits = func(_, q string, _ int) []CodeHit { queries = append(queries, q); return nil }
+
+	for _, req := range []string{
+		"Read https://github.com/a/b then fix internal/codegraph/db.go",
+		"fix [https://example.com/x](internal/codegraph/db.go)",
+		"fix `https://example.com/x` in `./internal/codegraph/db.go`",
+		"http://[::1]:8080/a_b breaks internal/codegraph/db.go",
+		"fix [[https://example.com/x]](internal/codegraph/db.go)",
+		"fix [see https://example.com/x/[id]](internal/codegraph/db.go)",
+	} {
+		queries = nil
+		if got := proposeBand(req, 0, false); got != "simple" {
+			t.Errorf("%q band=%s", req, got)
+		}
+		if got := strings.TrimPrefix(FirstRequestPath(req), "./"); got != "internal/codegraph/db.go" {
+			t.Errorf("%q first path=%q", req, got)
+		}
+		if got := proposeDomain(req, nil, ""); got != "internal/codegraph" {
+			t.Errorf("%q domain=%q", req, got)
+		}
+		if got := queryTokens(req); len(got) != 1 || strings.TrimPrefix(got[0], "./") != "internal/codegraph/db.go" {
+			t.Errorf("%q query tokens=%q", req, got)
+		}
+		collectCodeHits("context", "demo", req)
+		if len(queries) != 1 || strings.TrimPrefix(queries[0], "./") != "internal/codegraph/db.go" {
+			t.Errorf("%q hit queries=%q", req, queries)
+		}
+		queries = nil
+		GraphHitCount("demo", req)
+		if len(queries) != 1 || !strings.Contains(queries[0], "internal/codegraph/db.go") {
+			t.Errorf("%q graph query=%q", req, queries)
+		}
+		for _, q := range queries {
+			for _, piece := range []string{"://", "github.com", "example.com", "::1", "8080", "a_b"} {
+				if strings.Contains(q, piece) {
+					t.Errorf("%q graph query holds %q: %q", req, piece, q)
+				}
+			}
+		}
+	}
+	observed := "from https://github.com/a/b read internal/sdd/x.go"
+	if got := proposeDomain("Related queries return nothing", nil, observed); got != "internal/sdd" {
+		t.Errorf("observed domain=%q", got)
+	}
+	if got := proposeDomain("see github.com/millerscout/qrtx/cli", nil, ""); got != "github.com/millerscout/qrtx" {
+		t.Errorf("import path domain=%q", got)
+	}
+	task := "- [ ] 1.1 Read `https://a.dev/x/y`"
+	if decisionGrounded("see https://b.dev/z", task) || !decisionGrounded("see https://a.dev/x/y", task) {
+		t.Error("task grounding of a URL changed")
 	}
 }
