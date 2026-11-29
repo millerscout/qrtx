@@ -19,6 +19,10 @@ type CodeHit struct {
 
 var tokenRE = regexp.MustCompile(`[A-Za-z0-9_./-]+`)
 
+// urlRE matches a URL with a scheme. It stops at whitespace, <, >, a double
+// quote, a backtick or a markdown "](" boundary.
+var urlRE = regexp.MustCompile("[A-Za-z][A-Za-z0-9+.-]*://(?:[^\\s\\p{Z}<>\"`\\]]|\\]+[^\\s\\p{Z}<>\"`(\\]])*")
+
 var letterWordRE = regexp.MustCompile(`[A-Za-z]{4,}`)
 
 var confirmWordRE = regexp.MustCompile(`\bconfirm\b`)
@@ -92,7 +96,7 @@ func GraphHitCount(project, request string) int {
 		return 0
 	}
 	n := 0
-	for _, h := range queryRelatedHits(project, request, 3) {
+	for _, h := range queryRelatedHits(project, withoutURLs(request), 3) {
 		if h.Source == sourceGraph && h.Path != "" {
 			n++
 		}
@@ -144,7 +148,7 @@ func AcceptanceBulletCount(section string) int {
 
 // FirstRequestPath returns the first path token in the request.
 func FirstRequestPath(request string) string {
-	for _, tok := range requestTokens(request) {
+	for _, tok := range codeTokens(request) {
 		if isPathToken(tok) {
 			return tok
 		}
@@ -237,6 +241,15 @@ func requestTokens(s string) []string {
 	return tokenRE.FindAllString(s, -1)
 }
 
+func withoutURLs(s string) string {
+	return urlRE.ReplaceAllString(s, " ")
+}
+
+// codeTokens are the request tokens that can name code. A URL names none.
+func codeTokens(s string) []string {
+	return requestTokens(withoutURLs(s))
+}
+
 func isPathToken(tok string) bool {
 	if strings.Contains(tok, "/") {
 		return true
@@ -279,7 +292,7 @@ func identToken(tok string, first bool) bool {
 }
 
 func hasPath(request string) bool {
-	for _, tok := range requestTokens(request) {
+	for _, tok := range codeTokens(request) {
 		if isPathToken(tok) {
 			return true
 		}
@@ -288,7 +301,7 @@ func hasPath(request string) bool {
 }
 
 func hasIdentifier(request string) bool {
-	toks := requestTokens(request)
+	toks := codeTokens(request)
 	for i, tok := range toks {
 		if identToken(tok, i == 0) {
 			return true
@@ -322,7 +335,7 @@ func queryCodeToken(tok string) bool {
 func queryTokens(request string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, tok := range requestTokens(request) {
+	for _, tok := range codeTokens(request) {
 		if !queryCodeToken(tok) || seen[tok] {
 			continue
 		}
@@ -333,7 +346,7 @@ func queryTokens(request string) []string {
 }
 
 func firstPath(request string) string {
-	for _, tok := range requestTokens(request) {
+	for _, tok := range codeTokens(request) {
 		if isPathToken(tok) {
 			return strings.TrimPrefix(tok, "./")
 		}
