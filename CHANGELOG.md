@@ -21,6 +21,7 @@
 
 ### Added
 
+- **Planka tracker** (`qrtx-tracker-planka`, change `tracker-planka`): keep a repo's backlog on a self-hosted Planka v2 board, one board per repo. A card's list is its status (Backlog, To do, Doing, a closed Done list, and the board's Archive for canceled). It authenticates with an API key only. `qrtx tracker setup planka --url --board --token-env|--token-command` sets it up, and `examples/planka/` runs Planka v2.3.1 locally with Docker Compose.
 - A `qrtx sync` command that finds no session id warns on stderr, and `sync status` marks its session `unattributed`.
 
 ### Changed

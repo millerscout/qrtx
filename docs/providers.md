@@ -7,6 +7,7 @@ qrtx keeps the project backlog in an issue tracker (see [tracker-protocol.md](tr
 | `file` | built into `qrtx` | first-party |
 | `github` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-github@latest` | first-party |
 | `jira` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-jira@latest` | first-party (Jira Cloud) |
+| `planka` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-planka@latest` | first-party (Planka v2, tested on 2.3.1) |
 | GitLab, Linear, Azure DevOps | planned (`tracker-providers-more`) | — |
 | anything else | any `qrtx-tracker-<name>` qrtx [can find](#where-plugins-are-found) that passes `qrtx tracker check --allow-writes` | community |
 
@@ -23,6 +24,8 @@ qrtx init --tracker github --repo acme/shop --token-command "gh auth token" --ye
 qrtx tracker setup github --repo acme/shop --token-command "gh auth token"
 qrtx tracker setup jira --url https://acme.atlassian.net --project SHOP \
   --email-env JIRA_EMAIL --token-env JIRA_API_TOKEN
+qrtx tracker setup planka --url http://localhost:3000 --board 1357158568008091264 \
+  --token-env PLANKA_API_KEY
 ```
 
 Setup runs these steps in order:
@@ -118,6 +121,45 @@ How each operation works:
 - **API version:** the plugin uses REST v3. Descriptions and comments are sent as Atlassian Document Format (paragraphs, line breaks, inline code and links).
 - **Idempotency:** a create carries the label `sdd-cref-<client_ref>`, and a create first searches for that label, three times over about 6 seconds, because Jira's search index lags. That label is hidden from `labels`.
 - **sdd links:** the `sdd` links are stored in the issue property `sdd`. Issue links (`blocks`, …) and priority are stored in the issue property `sdd-precedence`.
+
+## Planka
+
+[Planka](https://planka.app) is a self-hosted kanban board. `examples/planka/` runs v2.3.1 locally with Docker Compose; its README covers creating the boards, lists and API key. Planka is free to self-host for internal use under its Fair Use License; hosting it for others, and SSO, need Planka Pro.
+
+```yaml
+tracker:
+  backend: planka
+  config:
+    url: http://localhost:3000         # required; http only for localhost
+    board: "1357158568008091264"       # required; quote it (19 digits)
+    lists:                             # optional; these are the defaults
+      backlog: Backlog
+      unstarted: To do
+      started: Doing
+      # completed: Done               # default: the board's only closed list
+```
+
+One board holds one repo's issues; its id is the number in the board's URL, and it is also the credential scope:
+
+```yaml
+hosts:
+  localhost:3000: {token_env: PLANKA_API_KEY, scopes: ["1357158568008091264"]}
+```
+
+| Planka list | qrtx category |
+|---|---|
+| active list named in `lists.backlog` / `lists.started` | backlog / started |
+| any other active list (`To do`, `Review`, …) | unstarted |
+| closed list (`Done`) | completed |
+| the board's Archive or Trash list | canceled (status `Archive` / `Trash`) |
+
+How each operation works:
+- **Auth:** an API key, sent as `X-Api-Key`. Only an admin can create one (users screen), and the key's user must be an editor of the board. Password login is never used. A 401 names the key, or a server older than v2.0.3, which has no API keys.
+- **Create:** a card goes at the end of the list for its category (Backlog by default), as type `project`. Labels are board labels, created on first use.
+- **Transitions:** a card moves to the list for the category; `status_map`'s native name, when set, names the list and wins. Canceled goes to Archive, never Trash, which Planka empties. A missing list is `invalid_transition` listing the board's lists, as is a board with several closed lists and no `lists.completed`.
+- **Listing:** the board's active and closed cards come in one call, then the Archive list 50 cards a page. Trashed cards are not listed. Filters run in the plugin; card members are not read, so an `assignee` filter matches nothing.
+- **Idempotency:** a replayed create scans the board's cards, Archive included, for the `sdd:v1` marker with its client ref. Planka reads from Postgres, so one scan is enough. A first create (`fresh`) skips the scan.
+- **Priority and links** live in the `sdd-prec` line of the card description, as with GitHub.
 
 ## Writing a provider
 

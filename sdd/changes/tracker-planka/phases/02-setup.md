@@ -1,0 +1,6 @@
+# Phase setup command
+
+- [x] 2.1 Add a `planka` case to `cli/setup.go`: it needs `--url` and `--board`, plus `--token-env` or `--token-command` (prompting like `jira` when on a terminal). It writes `{url, board}` to the tracker block, and binds the url's `host:port` with scope = board. Update the empty-backend error to `(github, jira or planka)`. Extend `TestProviderBinaries` in `cli/setup_test.go` (add `qrtx-tracker-planka` to its `pluginPath` call and a table row, quoting the board id) so `tracker check --backend planka --allow-writes` runs against the fake. verify: `go test ./cli/ -run 'TestTrackerSetup|TestInit|TestProviderBinaries' -count=1`, including the missing `--board` error. covers S8
+{: id="phase-02-task-1"}
+- [x] 2.2 Add `TestTrackerPlankaLifecycle` in `cli/` (added during apply, after review): through the plugin and the outbox, `tracker add` lands in Backlog with a `planka:` ref, `start <ref> <slug>` lands in Doing with the change ref in the marker, `close` lands in Done, `close --canceled` lands in Archive, and `list --all` shows both. Also make positions `float64`, because a card dragged in Planka's UI can get a fractional position (`TestPlankaFractionalPositions`). verify: `go test ./cli/ -run TestTrackerPlankaLifecycle -count=1` and `go test ./providers/planka/ -count=1`. covers S3,S8
+{: id="phase-02-task-2"}

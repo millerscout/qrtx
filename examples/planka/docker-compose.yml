@@ -1,0 +1,38 @@
+# Local Planka for qrtx (see README.md). Pinned to the version qrtx-tracker-planka
+# is tested against; reachable only from this machine.
+services:
+  planka:
+    image: ghcr.io/plankanban/planka:2.3.1
+    restart: on-failure
+    env_file:
+      - path: .env
+        required: true
+    volumes:
+      - data:/app/data
+    ports:
+      - 127.0.0.1:3000:1337
+    environment:
+      - BASE_URL=http://localhost:3000
+      - DATABASE_URL=postgresql://postgres@postgres/planka
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: on-failure
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=planka
+      # No password: Postgres is reachable only on this compose network.
+      - POSTGRES_HOST_AUTH_METHOD=trust
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d planka"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  data:
+  db-data:
