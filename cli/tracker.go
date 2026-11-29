@@ -563,6 +563,9 @@ func positionals(args []string, extraValueFlags ...string) []string {
 	var out []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			return append(out, args[i+1:]...)
+		}
 		if strings.HasPrefix(a, "--") {
 			if valueFlags[a] || containsArg(extraValueFlags, a) {
 				i++
