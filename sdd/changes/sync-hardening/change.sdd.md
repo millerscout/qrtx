@@ -115,6 +115,8 @@ Rollback: install the previous release; `state.json` written by this version sti
 - Apply, 2026-11-28 (task 4.1): the code and `lock_windows_test.go` are written and pass `GOOS=windows go vet ./...` and `go test -c`, but nothing has run on Windows, so 4.1 stays unchecked until `windows-latest` CI.
 - Apply, 2026-11-28 (evidence for 4.2 and V1.5, which stay open): the Claude Code session that applied this change, a hooked one running the installed `fb1cb6a` build, had `QRTX_SESSION` in its Bash, equal to its session id, and its shell snapshot showed the `export`. This change does not touch the export in `BeginSession`. `qrtx sync status` was not run for it, and nothing was installed.
 - 2026-11-29: `ci` on `main` after millerscout/qrtx#8 failed on `windows-latest` (run 46218074806), though the PR's run passed on the same tree. `TestTrackerLock` had 10 lock timeouts in about 62s. Likely cause, from the code: 4.1 makes a waiter read the lock file on each attempt, Go opens files on Windows without `FILE_SHARE_DELETE`, and `releaser` drops the `os.Remove` error, so the file stays until the 60s rule. Task 4.3 fixes it. `TestDaemonTwoRoots` also failed ("still running after stop"), as it did before this change (run 46141993852).
+- 2026-11-29 (tasks 4.1, 4.3): on the test-only commit `2b26c16` (run 46270864466) the Windows job failed `TestLockReleaseWhileRead` ("lock file left behind after release") and `TestTrackerLock` (10 lock timeouts, count 90); the other 12 jobs passed. With the retry, `a6bea4e` (run 46270869804) passed all 13 jobs. `TestDaemonAutostart` is unskipped there.
+- 2026-11-29 (V1.4): checked at the user's decision on millerscout/qrtx#9's green run 46270869804. The run on `main` after millerscout/qrtx#8 failed; #9 fixes its lock failure. The intermittent `TestDaemonTwoRoots` failure is not addressed.
 
 ## Assumptions
 
@@ -149,7 +151,7 @@ Rollback: install the previous release; `state.json` written by this version sti
 - [x] V1.1 `go test ./... -count=1` covers S2,S3,S5,S6,S8,S9
 - [x] V1.2 `go test -tags e2e ./e2e/ -count=1` covers S1,S2,S3,S4,S6
 - [x] V1.3 `go test -run '^$' -fuzz FuzzSetManifestIssues -fuzztime 20s .` covers S5
-- [ ] V1.4 manual: the PR's CI is green on all jobs, including `windows-latest` with `TestDaemonAutostart` unskipped. covers S7,S9
+- [x] V1.4 manual: the PR's CI is green on all jobs, including `windows-latest` with `TestDaemonAutostart` unskipped. covers S7,S9
 - [ ] V1.5 manual: start a new Claude Code session in a qrtx project with the global hooks, run `echo $QRTX_SESSION` in its Bash, and record the result. covers S4
 
 ## Constitution
