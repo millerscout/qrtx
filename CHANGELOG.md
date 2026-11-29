@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Contributor License Agreement:** outside pull requests must sign off on `CLA.md` in each commit; the `cla` workflow checks it.
+
 ## v0.6.0 — 2026-11-29
 
 ### Fixed
