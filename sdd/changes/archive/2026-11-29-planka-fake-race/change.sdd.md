@@ -1,6 +1,6 @@
 ```change
 name: planka-fake-race
-status: planning
+status: complete
 packages: []
 ```
 
