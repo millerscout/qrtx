@@ -59,7 +59,7 @@ After v0.5.0 the user asked to plan improvements, with tests to prevent regressi
 - S5 (Q5) WHEN `setManifestIssues` edits a block whose `issues:` is a block list (`issues:` followed by `  - a` and `  - b`), a flow list wrapped over lines with `]` on its own line, a single line, or absent, or whose fence line is "```changename: x", or whose body starts with blank lines THEN the result parses, `issues` equals the new refs, and the other lines are unchanged. A body where `issues` shares a line with another key returns an error. `FuzzSetManifestIssues` runs without its two narrowing guards, and the saved seeds (including the multi-line one, now committed) pass.
 - S6 (Q6) WHEN a write is queued while no session has ever run THEN `qrtx sync status --json` shows `"enabled": false` and `"outbox": 1`. e2e `TestOutboxDrain` checks the outbox before starting any session.
 - S7 (Q7) WHEN `TestDaemonAutostart` runs on `windows-latest` without its skip THEN a killed daemon disappears from status within 3s, and the next heartbeat starts a new one. The test releases its process handle. A Windows-only unit test starts a child, waits for it to exit, writes that child's pid into a lock file, and shows it is taken over at once, while a lock naming the test's own pid is not. A half-written owner (`12`) falls back to the 60s rule.
-- S8 (Q8) WHEN session A releases a claim after its lease has ended THEN `sync status` still shows A expired; today's code re-creates A as live. The soak checks, at every sample, that a live session has a running daemon within 1s.
+- S8 (Q8) WHEN session A releases a claim after its lease has ended THEN `sync status` does not show A as live: the release neither extends A's lease nor re-creates A (code before this change re-created A as live). The soak checks, at every sample, that a live session has a running daemon within 1s.
 - S9 (Q9) WHEN CI runs the full matrix, `-race`, fuzz and e2e THEN all are green. The goldens are unchanged (`unattributed` is omitted when false).
 - S10 (Q10) WHEN a Windows-only unit test holds the lock file open for reading, releases the lock, and closes the handle 100ms later THEN the file is gone once the release returns.
 
@@ -119,6 +119,7 @@ Rollback: install the previous release; `state.json` written by this version sti
 - 2026-11-29 (V1.4): checked at the user's decision on millerscout/qrtx#9's green run 46270869804. The run on `main` after millerscout/qrtx#8 failed; #9 fixes its lock failure. The intermittent `TestDaemonTwoRoots` failure is not addressed.
 - 2026-11-29: `ci` on `main` after millerscout/qrtx#9 (`87f43f8`, run 46272693510) passed all 13 jobs on the first attempt.
 - 2026-11-29 (task 4.2, V1.5): after `go install github.com/millerscout/qrtx/cmd/...@87f43f87682b` and stopping the three running daemons, a new Claude Code session (`1a2fd6df-a9d6-411b-9a53-567a36d46316`, started through the desktop app at the user's request) ran `echo "$QRTX_SESSION"` and got its own session id, as the app reports it. `qrtx sync status` showed `daemon: running (pid 87933 since 2026-11-29T11:38:51-03:00)` and that session live, not `(unattributed)`.
+- 2026-11-29: S8 was reworded at the user's request to match the behaviour recorded for task 2.5.
 
 ## Assumptions
 
