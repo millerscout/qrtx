@@ -133,8 +133,11 @@ func fakeTrackerMain() int {
 	case OpCreateIssue:
 		var in CreateIssueInput
 		_ = json.Unmarshal(req.Args, &in)
+		// With a "honorfresh" file the fake skips its lookup for a fresh
+		// client_ref, as the real providers do.
+		_, honor := os.Stat(filepath.Join(fakeDir(), "honorfresh"))
 		for _, is := range s.Issues {
-			if mode != "nodedupe" && in.ClientRef != "" && is.ClientRef == in.ClientRef {
+			if mode != "nodedupe" && in.ClientRef != "" && is.ClientRef == in.ClientRef && !(honor == nil && in.Fresh) {
 				return fakeReply(is, "")
 			}
 		}
@@ -142,9 +145,14 @@ func fakeTrackerMain() int {
 		if cat == "" {
 			cat = CategoryBacklog
 		}
-		is := Issue{ID: fmt.Sprintf("F-%d", len(s.Issues)+1), Title: in.Title, Description: in.Description, Status: IssueStatus{Category: cat}, Refs: in.Refs, ClientRef: in.ClientRef, Priority: in.Priority}
+		is := Issue{ID: fmt.Sprintf("F-%d", len(s.Issues)+1), Title: in.Title, Description: in.Description, Status: IssueStatus{Category: cat}, Refs: in.Refs, ClientRef: in.ClientRef, Priority: in.Priority, Labels: in.Labels}
 		s.Issues = append(s.Issues, is)
 		saveFake(s)
+		// A "lose" file holding N makes the N-th stored issue's answer get
+		// lost: the issue is stored, the caller sees unavailable.
+		if b, err := os.ReadFile(filepath.Join(fakeDir(), "lose")); err == nil && strings.TrimSpace(string(b)) == fmt.Sprint(len(s.Issues)) {
+			return fakeReply(nil, ErrCodeUnavailable)
+		}
 		if mode == "block" {
 			_ = os.WriteFile(filepath.Join(fakeDir(), "signal"), []byte("created"), 0o644)
 			time.Sleep(time.Minute)

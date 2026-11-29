@@ -34,6 +34,9 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 	if c.Timeout > 0 {
 		block["timeout"] = c.Timeout
 	}
+	if len(c.Previous) > 0 {
+		block["previous"] = c.Previous
+	}
 	var want yaml.Node
 	if err := want.Encode(block); err != nil {
 		return false, err
@@ -55,13 +58,40 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 		if m.Content[i].Value != "tracker" {
 			continue
 		}
-		var have, next any
+		var have, next map[string]any
 		_ = m.Content[i+1].Decode(&have)
 		_ = want.Decode(&next)
-		a, _ := yaml.Marshal(have)
+		// Keys this call does not set (tracker.previous, keys a newer qrtx
+		// wrote) are kept, and left out of the unchanged check.
+		kept := map[string]bool{}
+		for k := range have {
+			if _, set := next[k]; !set && !knownTrackerKeys[k] {
+				kept[k] = true
+			}
+		}
+		if _, set := next["previous"]; !set {
+			if _, ok := have["previous"]; ok {
+				kept["previous"] = true
+			}
+		}
+		cmp := map[string]any{}
+		for k, v := range have {
+			if !kept[k] {
+				cmp[k] = v
+			}
+		}
+		a, _ := yaml.Marshal(cmp)
 		b, _ := yaml.Marshal(next)
 		if bytes.Equal(a, b) {
 			return false, nil
+		}
+		old := m.Content[i+1]
+		if old.Kind == yaml.MappingNode {
+			for j := 0; j+1 < len(old.Content); j += 2 {
+				if kept[old.Content[j].Value] {
+					want.Content = append(want.Content, old.Content[j], old.Content[j+1])
+				}
+			}
 		}
 		m.Content[i+1] = &want
 		return true, writeYAMLDoc(path, &doc)
@@ -69,6 +99,9 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tracker"}, &want)
 	return true, writeYAMLDoc(path, &doc)
 }
+
+// knownTrackerKeys are the tracker block keys SetTrackerConfig rewrites.
+var knownTrackerKeys = map[string]bool{"backend": true, "config": true, "status_map": true, "mirror": true, "comments": true, "timeout": true}
 
 func writeYAMLDoc(path string, doc *yaml.Node) error {
 	var buf bytes.Buffer

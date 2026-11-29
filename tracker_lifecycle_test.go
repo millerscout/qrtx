@@ -175,7 +175,7 @@ func TestTrackerArchive(t *testing.T) {
 		root, dir := fakeRepo(t, "")
 		seedFake(t, dir, Issue{ID: "F-1", Title: "X", Status: IssueStatus{Category: CategoryStarted}})
 		readyChange(t, root, "a", []string{"fake:F-1"})
-		readyChange(t, root, "b", []string{"F-1"})
+		readyChange(t, root, "b", []string{"fake:F-1"})
 		if err := ArchiveChange(root, "a"); err != nil {
 			t.Fatal(err)
 		}

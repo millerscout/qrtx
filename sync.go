@@ -568,6 +568,7 @@ func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.
 		return fmt.Errorf("claim: pass an issue ref or <slug>/<task id>")
 	}
 	set := loadSyncSettings(repoRoot)
+	key = claimKey(repoRoot, key)
 	full := syncScope(repoRoot) + "|" + key
 	return withSync(repoRoot, now, 0, false, func(tx *syncTx) error {
 		held, ok := tx.state.Claims[full]
@@ -720,4 +721,19 @@ func (e SyncEvent) Summary() string {
 		return fmt.Sprintf("remote_change %s: %s", e.Key, e.Detail)
 	}
 	return e.Kind + " " + e.Key
+}
+
+// claimKey resolves an issue-ref claim key (it holds ":" but no "/") through
+// tracker moves, so a moved ref and its new ref claim the same issue. Task
+// keys (<slug>/<task id>) are kept as they are.
+func claimKey(repoRoot, key string) string {
+	if !strings.Contains(key, ":") || strings.Contains(key, "/") {
+		return key
+	}
+	current := fileBackendName
+	if s, _, err := loadTrackerSettings(repoRoot); err == nil {
+		current = s.Backend
+	}
+	b, id := resolveIssueRef(repoRoot, key, current)
+	return b + ":" + id
 }

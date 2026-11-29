@@ -57,6 +57,20 @@ type TrackerConfig struct {
 	Comments string `yaml:"comments"`
 	// Timeout is the per-call plugin timeout in seconds (default 30).
 	Timeout int `yaml:"timeout"`
+	// Previous lists trackers this repo switched away from, newest last.
+	// qrtx tracker setup appends to it; a keep or copy entry keeps its
+	// backend's refs and queued writes working. Unstable until v1.
+	Previous []PreviousTracker `yaml:"previous,omitempty"`
+}
+
+// PreviousTracker is one entry of tracker.previous. Mode is copy, keep or
+// none: how the switch away from it was made.
+type PreviousTracker struct {
+	Backend   string            `yaml:"backend"`
+	Config    map[string]any    `yaml:"config,omitempty"`
+	StatusMap map[string]string `yaml:"status_map,omitempty"`
+	Timeout   int               `yaml:"timeout,omitempty"`
+	Mode      string            `yaml:"mode"`
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.
