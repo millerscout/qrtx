@@ -4,6 +4,7 @@
 package fakeapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -173,14 +174,24 @@ func (s *Server) list(id string) *List {
 
 func finite(l *List) bool { return l.Type == "active" || l.Type == "closed" }
 
-func write(w http.ResponseWriter, status int, v any) {
+func encode(v any) []byte {
+	var b bytes.Buffer
+	_ = json.NewEncoder(&b).Encode(v)
+	return b.Bytes()
+}
+
+func write(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(body)
+}
+
+func failure(code, msg string) map[string]string {
+	return map[string]string{"code": code, "message": msg}
 }
 
 func fail(w http.ResponseWriter, status int, code, msg string) {
-	write(w, status, map[string]string{"code": code, "message": msg})
+	write(w, status, encode(failure(code, msg)))
 }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
@@ -209,16 +220,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	id := parts[2]
 	stall := time.Duration(0)
 	status, out := s.route(route, id, parts, r, body, &stall)
+	if status >= 400 {
+		msg, _ := out.(string)
+		out = failure("E_FAIL", msg)
+	}
+	// out points at stored objects, so it is encoded before another request
+	// can change them.
+	res := encode(out)
 	s.Mu.Unlock()
 	if stall > 0 {
 		time.Sleep(stall)
 	}
-	if status >= 400 {
-		msg, _ := out.(string)
-		fail(w, status, "E_FAIL", msg)
-		return
-	}
-	write(w, status, out)
+	write(w, status, res)
 }
 
 func (s *Server) route(route, id string, parts []string, r *http.Request, body map[string]any, stall *time.Duration) (int, any) {
