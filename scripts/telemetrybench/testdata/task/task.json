@@ -1,0 +1,8 @@
+{
+  "name": "merge-ranges",
+  "prompt": "prompt.md",
+  "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"],
+  "allowed": ["Read", "Edit", "Write", "Glob", "Grep", "Bash(go test *)", "Bash(go build *)", "Bash(go vet *)", "Bash(gofmt *)"],
+  "check": ["go", "test", "-count=1", "-timeout", "120s", "."],
+  "timeout_seconds": 600
+}
