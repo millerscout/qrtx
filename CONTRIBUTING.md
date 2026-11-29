@@ -22,4 +22,12 @@ Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the Apache License 2.0 (see [LICENSE](LICENSE)).
+qrtx is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)).
+
+Before a contribution can be merged you need to agree to the [Contributor License Agreement](CLA.md). You keep your copyright; the agreement also lets the maintainer offer your contribution under other licence terms. To agree, add this line to every commit message, with the commit author's email:
+
+```
+CLA-Signed-off-by: Your Name <you@example.com>
+```
+
+The `cla` check on your pull request verifies it.
