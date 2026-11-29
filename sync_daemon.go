@@ -143,10 +143,22 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 	_ = withSync(repoRoot, time.Now(), 0, true, func(tx *syncTx) error { return trimEventsLocked(tx.dir, tx.now) })
 
 	var busy int32
+	stopRequested := func() bool {
+		_, err := os.Stat(filepath.Join(dir, daemonStopFile))
+		return err == nil
+	}
+	// A pass starts no further step once a stop is requested: StopDaemon
+	// waits only a few seconds, and each step starts several git processes.
 	runRoots := func(roots []string) {
 		for _, r := range roots {
+			if stopRequested() {
+				return
+			}
 			drainRoot(r, logf)
 			for _, w := range daemonRootWork {
+				if stopRequested() {
+					return
+				}
 				w(r, logw)
 			}
 		}
@@ -154,8 +166,7 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 	var known []string
 	for {
 		refreshLock(lockPath)
-		_, stopErr := os.Stat(filepath.Join(dir, daemonStopFile))
-		stop := stopErr == nil
+		stop := stopRequested()
 		var roots []string
 		err := withSync(repoRoot, time.Now(), 0, true, func(tx *syncTx) error {
 			roots = liveRoots(tx)
@@ -168,6 +179,9 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 			known = roots
 		}
 		if stop || len(roots) == 0 {
+			if stop && atomic.LoadInt32(&busy) == 1 {
+				logf("stop requested: waiting for the running step")
+			}
 			for i := 0; i < 600 && atomic.LoadInt32(&busy) == 1; i++ {
 				time.Sleep(50 * time.Millisecond)
 			}

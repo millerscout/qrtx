@@ -1,6 +1,6 @@
 ```change
 name: daemon-stop-latency
-status: planning
+status: complete
 packages: []
 ```
 
@@ -59,6 +59,15 @@ Rollback: n/a (nothing new persists; revert the commit).
 - Same wrapper on a scratch copy with added log lines: at 0.3s per call, `sync stop` exited 1 with `sync daemon did not stop within 5s`. A pass over two roots took 4.8s; from the stop call, the daemon saw the request after 1.3s, waited 4.0s for the pass, and needed 1.0s more to exit. At 0.12s and 0.2s the stop succeeded in 3.2s and 4.5s. `sync.log` held one `started (` line each time, so no second daemon was involved.
 - `detach_windows.go` starts the daemon with `DETACHED_PROCESS`, so it has no console for its `git` children to inherit. Whether this makes their start slow on the runner is not measured.
 - `watchRoot` and `pollRoot` store what they saw in `state.json` (`watch`, `remote`) and report differences from it (`sync_watch.go`).
+- Apply, 2026-11-29 (task 1.1): before the code change `go test . -run TestDaemonStopSkipsRestOfPass -count=3` failed three times (no waiting line, `1 steps started after the stop request`); after it `-count=20` passed.
+- Apply, 2026-11-29: duration of the `sync stop` command in `TestDaemonTwoRoots`, three runs per delay of the `git` wrapper, scratch copy of `08b6c01` before and the same copy with the new `sync_daemon.go` after:
+  - 0.2s: 4.4s before, 2.3s after;
+  - 0.3s: 6.0s and `did not stop within 5s` before, 3.2s after;
+  - 0.4s: 6.3s and a timeout before, 4.3s after;
+  - 0.5s: 6.6s and a timeout before; 5.0s to 5.2s after, reported as stopped.
+
+  The command's duration includes its own start and its `git` calls, outside the 5s wait.
+- Apply, 2026-11-29: `go test ./...`, `go test -race ./...`, `go test -tags e2e ./e2e/`, `go vet ./...` and `GOOS=windows go vet ./...` passed on macOS. Nothing ran on Windows.
 
 ## Assumptions
 
@@ -76,12 +85,12 @@ Rollback: n/a (nothing new persists; revert the commit).
 
 ## Tasks
 
-- [ ] 1.1 In `sync_daemon.go` `RunDaemon`, check for the stop file before each root's `drainRoot` and before each `daemonRootWork` function, and skip the rest of the pass when it exists. Log `stop requested: waiting for the running step` before waiting. First add `TestDaemonStopSkipsRestOfPass` (root package), which replaces `daemonRootWork` with a blocking and a recording function, queues an outbox entry while the first blocks, and checks the log line, the final send and the exit; see it fail. verify: `go test . -run TestDaemonStopSkipsRestOfPass -count=20` fails before the code change and passes after it. covers S1,S2,S4
-- [ ] 1.2 In `cli/daemon_test.go`, make `stopDaemonCleanup` fail with a message built by a helper from the pid, the output and error of `sync stop`, and `sync.log` of the root's state directory. verify: `go test ./cli -run TestDaemonLingerReport -count=1` passes for a git subdirectory root and a plain root. covers S3
+- [x] 1.1 In `sync_daemon.go` `RunDaemon`, check for the stop file before each root's `drainRoot` and before each `daemonRootWork` function, and skip the rest of the pass when it exists. Log `stop requested: waiting for the running step` before waiting. First add `TestDaemonStopSkipsRestOfPass` (root package), which replaces `daemonRootWork` with a blocking and a recording function, queues an outbox entry while the first blocks, and checks the log line, the final send and the exit; see it fail. verify: `go test . -run TestDaemonStopSkipsRestOfPass -count=20` fails before the code change and passes after it. covers S1,S2,S4
+- [x] 1.2 In `cli/daemon_test.go`, make `stopDaemonCleanup` fail with a message built by a helper from the pid, the output and error of `sync stop`, and `sync.log` of the root's state directory. verify: `go test ./cli -run TestDaemonLingerReport -count=1` passes for a git subdirectory root and a plain root. covers S3
 
 ## Validate
 
-- [ ] V1.1 `go test ./... -count=1` covers S1,S2,S3,S4
+- [x] V1.1 `go test ./... -count=1` covers S1,S2,S3,S4
 
 ## Constitution
 
