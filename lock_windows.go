@@ -97,10 +97,20 @@ func tryCreateLock(path string) (owner string, ok bool, err error) {
 	return "", false, nil
 }
 
+// releaseWait bounds how long a release retries removing its lock file.
+const releaseWait = time.Second
+
+// releaser removes the lock while it still names owner. Windows refuses to
+// delete a file that is open, and a waiter reads the owner on every attempt,
+// so a failed removal is retried.
 func releaser(path, owner string) func() {
 	return func() {
-		if ownsLock(path, owner) {
-			_ = os.Remove(path)
+		deadline := time.Now().Add(releaseWait)
+		for ownsLock(path, owner) {
+			if os.Remove(path) == nil || time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
 	}
 }

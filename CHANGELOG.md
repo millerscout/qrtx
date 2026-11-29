@@ -17,7 +17,7 @@
 - **Manifest `issues:` editing:** `tracker start` no longer corrupts a manifest whose list spans several lines or whose ```` ```change ```` line carries text. A block it cannot edit safely is an error.
 - **Outbox count:** `sync status` reports pending tracker writes before sync has ever run.
 - **`claim --release`** no longer extends the session's lease or re-creates an expired session.
-- **Windows:** a killed daemon's lock is taken over at once instead of after 60s.
+- **Windows:** a killed daemon's lock is taken over at once instead of after 60s. A release retries while another process is reading the lock file, so the lock is not left behind.
 
 ### Added
 

@@ -48,6 +48,7 @@ After v0.5.0 the user asked to plan improvements, with tests to prevent regressi
 - Q7 On Windows, a lock file holding a complete `<pid> <16 hex>` owner whose process has exited (`OpenProcess` fails, or `GetExitCodeProcess` is not `STILL_ACTIVE`) SHALL be treated as stale at once. A takeover SHALL remove the file only if it still holds that same owner string. An incomplete or unreadable owner falls back to the 60s rule.
 - Q8 `claim --release` SHALL NOT change the session's lease or re-create an expired session. Heartbeat, begin and claim (new or re-claim) extend it.
 - Q9 The existing behaviour and tests, the JSON goldens and the e2e scenarios SHALL stay green. JSON fields SHALL only be added (`unattributed`, omitted when false), never renamed or removed, so the existing goldens stay unchanged.
+- Q10 On Windows, releasing a lock the caller still owns SHALL remove the lock file even when another handle has it open briefly: a failed removal is retried for up to 1s, only while the file still holds the caller's owner string. (Added 2026-11-29.)
 
 ## Scenarios
 
@@ -60,6 +61,7 @@ After v0.5.0 the user asked to plan improvements, with tests to prevent regressi
 - S7 (Q7) WHEN `TestDaemonAutostart` runs on `windows-latest` without its skip THEN a killed daemon disappears from status within 3s, and the next heartbeat starts a new one. The test releases its process handle. A Windows-only unit test starts a child, waits for it to exit, writes that child's pid into a lock file, and shows it is taken over at once, while a lock naming the test's own pid is not. A half-written owner (`12`) falls back to the 60s rule.
 - S8 (Q8) WHEN session A releases a claim after its lease has ended THEN `sync status` still shows A expired; today's code re-creates A as live. The soak checks, at every sample, that a live session has a running daemon within 1s.
 - S9 (Q9) WHEN CI runs the full matrix, `-race`, fuzz and e2e THEN all are green. The goldens are unchanged (`unattributed` is omitted when false).
+- S10 (Q10) WHEN a Windows-only unit test holds the lock file open for reading, releases the lock, and closes the handle 100ms later THEN the file is gone once the release returns.
 
 ## Decisions
 
@@ -112,6 +114,9 @@ Rollback: install the previous release; `state.json` written by this version sti
 - Apply, 2026-11-28 (task 3.1): with the guards removed, the committed multi-line seed and the "```changename: 0" seed failed on the old code and pass now. Besides the shared-line case, `setManifestIssues` returns an error, writing nothing, for a `{…}` change mapping, a block that is not a mapping, invalid YAML, text before the key on its line, and an anchor inside the entry that another key uses. As Q5 says, comment lines between the entry and the next key are inside the replaced span.
 - Apply, 2026-11-28 (task 4.1): the code and `lock_windows_test.go` are written and pass `GOOS=windows go vet ./...` and `go test -c`, but nothing has run on Windows, so 4.1 stays unchecked until `windows-latest` CI.
 - Apply, 2026-11-28 (evidence for 4.2 and V1.5, which stay open): the Claude Code session that applied this change, a hooked one running the installed `fb1cb6a` build, had `QRTX_SESSION` in its Bash, equal to its session id, and its shell snapshot showed the `export`. This change does not touch the export in `BeginSession`. `qrtx sync status` was not run for it, and nothing was installed.
+- 2026-11-29: `ci` on `main` after millerscout/qrtx#8 failed on `windows-latest` (run 46218074806), though the PR's run passed on the same tree. `TestTrackerLock` had 10 lock timeouts in about 62s. Likely cause, from the code: 4.1 makes a waiter read the lock file on each attempt, Go opens files on Windows without `FILE_SHARE_DELETE`, and `releaser` drops the `os.Remove` error, so the file stays until the 60s rule. Task 4.3 fixes it. `TestDaemonTwoRoots` also failed ("still running after stop"), as it did before this change (run 46141993852).
+- 2026-11-29 (tasks 4.1, 4.3): on the test-only commit `2b26c16` (run 46270864466) the Windows job failed `TestLockReleaseWhileRead` ("lock file left behind after release") and `TestTrackerLock` (10 lock timeouts, count 90); the other 12 jobs passed. With the retry, `a6bea4e` (run 46270869804) passed all 13 jobs. `TestDaemonAutostart` is unskipped there.
+- 2026-11-29 (V1.4): checked at the user's decision on millerscout/qrtx#9's green run 46270869804. The run on `main` after millerscout/qrtx#8 failed; #9 fixes its lock failure. The intermittent `TestDaemonTwoRoots` failure is not addressed.
 
 ## Assumptions
 
@@ -146,7 +151,7 @@ Rollback: install the previous release; `state.json` written by this version sti
 - [x] V1.1 `go test ./... -count=1` covers S2,S3,S5,S6,S8,S9
 - [x] V1.2 `go test -tags e2e ./e2e/ -count=1` covers S1,S2,S3,S4,S6
 - [x] V1.3 `go test -run '^$' -fuzz FuzzSetManifestIssues -fuzztime 20s .` covers S5
-- [ ] V1.4 manual: the PR's CI is green on all jobs, including `windows-latest` with `TestDaemonAutostart` unskipped. covers S7,S9
+- [x] V1.4 manual: the PR's CI is green on all jobs, including `windows-latest` with `TestDaemonAutostart` unskipped. covers S7,S9
 - [ ] V1.5 manual: start a new Claude Code session in a qrtx project with the global hooks, run `echo $QRTX_SESSION` in its Bash, and record the result. covers S4
 
 ## Constitution
