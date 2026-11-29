@@ -171,8 +171,8 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 	}
 
 	bin := "qrtx-tracker-" + backend
-	if _, err := exec.LookPath(bin); err != nil {
-		steps = append(steps, step{"skipped", "check: " + bin + " is not on PATH; install it with: go install github.com/millerscout/qrtx/cmd/" + bin + "@latest"})
+	if _, err := qrtx.FindPlugin(backend); err != nil {
+		steps = append(steps, step{"skipped", "check: " + err.Error() + "; install it with: go install github.com/millerscout/qrtx/cmd/" + bin + "@latest"})
 		printSteps(stdout, steps)
 		return steps, nil
 	}

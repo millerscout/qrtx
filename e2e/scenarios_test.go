@@ -104,10 +104,9 @@ func TestOutboxDrain(t *testing.T) {
 	}
 }
 
-// Known bug 1: a hook-started daemon under a minimal PATH cannot find the
-// tracker plugin installed next to qrtx.
+// A hook-started daemon under a minimal PATH finds the tracker plugin
+// installed next to qrtx.
 func TestPluginMinimalPath(t *testing.T) {
-	knownBug(t, "the daemon resolves qrtx-tracker-* on PATH only")
 	r := newRepo(t, "1h", "tracker:\n  backend: fake\n")
 	r.write(r.fake, "state.json", `{"issues":[{"id":"F-1","title":"one","status":{"category":"unstarted"},"updated_at":"0"}]}`)
 	r.write(r.fake, "mode", "bump")

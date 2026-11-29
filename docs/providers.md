@@ -8,7 +8,7 @@ qrtx keeps the project backlog in an issue tracker (see [tracker-protocol.md](tr
 | `github` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-github@latest` | first-party |
 | `jira` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-jira@latest` | first-party (Jira Cloud) |
 | GitLab, Linear, Azure DevOps | planned (`tracker-providers-more`) | — |
-| anything else | any `qrtx-tracker-<name>` on `PATH` that passes `qrtx tracker check --allow-writes` | community |
+| anything else | any `qrtx-tracker-<name>` qrtx [can find](#where-plugins-are-found) that passes `qrtx tracker check --allow-writes` | community |
 
 ## One-step setup
 
@@ -28,10 +28,22 @@ qrtx tracker setup jira --url https://acme.atlassian.net --project SHOP \
 Setup runs these steps in order:
 1. It writes the `tracker:` block into `.sdd.yaml`, keeping your other keys and comments.
 2. It shows the credentials binding it wants to add, and asks before writing it (`--yes` skips the question).
-3. It checks that the plugin is on `PATH`, or prints the `go install` line.
+3. It checks that the plugin can be found (see [Where plugins are found](#where-plugins-are-found)), or prints the `go install` line.
 4. It runs a read-only `qrtx tracker check`.
 
 Without a terminal (agents, CI), a missing value is an error that names the flag; setup never guesses.
+
+## Where plugins are found
+
+qrtx looks for `qrtx-tracker-<name>` (`.exe` on Windows):
+1. in the directory of the running `qrtx`, as started and then with symlinks resolved;
+2. on `PATH`.
+
+So a plugin installed next to `qrtx` (`go install` puts both in the same directory) is found even when `PATH` lacks that directory, as in a sync daemon started from a desktop app. When the plugin is missing, the error names every place searched.
+
+qrtx does not change `PATH` for the plugin. Programs the plugin itself runs, such as `gh` in a `token_command`, must still be on the `PATH` of the process that starts qrtx, or be written as full paths.
+
+A program that embeds qrtx under another binary sets the directories with `qrtx.SetPluginDirs`.
 
 ## Credentials
 

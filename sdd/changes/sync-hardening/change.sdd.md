@@ -106,6 +106,7 @@ Rollback: install the previous release; `state.json` written by this version sti
 - On Windows, `os.FindProcess` succeeds for an exited process while a handle is open (the test keeps `p` from `FindProcess`).
 - `main` gained `f2d6559` (`no-legacy-sdd`, 2026-11-28). It wraps `daemonRunning` and `RunDaemon`'s `tryLockFile(daemon.lock)` in a new `daemon.guard` lock. Phase 4's owner check runs inside `tryCreateLock`, under that guard, so it keeps working; the guard also serializes the two contenders R14 worried about. Task 0.1's rebase picks it up.
 - This session's Bash has no `QRTX_SESSION`, but it started before the hooks existed, so the `SessionStart` export is still unconfirmed.
+- Apply, 2026-11-28 (task 0.1): at the user's request `origin/main` was merged (`1e6fea6`), not rebased onto. `sync-marks` reached `main` squashed as `fb1cb6a` (millerscout/qrtx#7), so `ad5f734` and `d032c26` are not on `main`; their content is. `go test ./...` passed on the merged branch, and the Observed lines above about the code still held.
 
 ## Assumptions
 
