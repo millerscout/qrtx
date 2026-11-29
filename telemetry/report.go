@@ -44,23 +44,26 @@ type Usage struct {
 }
 
 func (u *Usage) add(a map[string]any) {
-	num := func(k string) float64 {
-		switch v := a[k].(type) {
-		case float64:
-			return v
-		case string:
-			var f float64
-			_, _ = fmt.Sscan(v, &f)
-			return f
-		}
-		return 0
-	}
+	num := func(k string) float64 { return number64(a[k]) }
 	u.Requests++
 	u.InputTokens += int64(num("input_tokens"))
 	u.OutputTokens += int64(num("output_tokens"))
 	u.CacheReadTokens += int64(num("cache_read_tokens"))
 	u.CacheWriteTokens += int64(num("cache_creation_tokens"))
 	u.CostUSD += num("cost_usd")
+}
+
+// number64 reads an attribute stored as a number or as text.
+func number64(v any) float64 {
+	switch v := v.(type) {
+	case float64:
+		return v
+	case string:
+		var f float64
+		_, _ = fmt.Sscan(v, &f)
+		return f
+	}
+	return 0
 }
 
 // ChangeReport is one change of one project.
@@ -150,8 +153,7 @@ func BuildReport(dir, only string) (Report, error) {
 			continue
 		}
 		session := text(e, "session.id")
-		// A retried export repeats events.
-		key := fmt.Sprintf("%s/%v/%d", session, e.Attrs["event.sequence"], e.At.UnixNano())
+		key := eventKey(session, e)
 		if seen[key] {
 			continue
 		}

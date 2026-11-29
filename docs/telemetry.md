@@ -6,6 +6,7 @@ Opt-in collection of Claude Code and qrtx telemetry on this machine. qrtx sends 
 qrtx telemetry enable            # edits the user's Claude Code settings; every project
 qrtx telemetry status
 qrtx telemetry report            # per change: commands, tokens and cost
+qrtx telemetry report --session <id>   # one session: models, tools, errors
 qrtx telemetry disable           # keeps the data
 qrtx telemetry disable --purge   # deletes it too
 ```
@@ -41,3 +42,5 @@ qrtx records commands run inside a qrtx project, except `telemetry` commands and
 ## The report
 
 Usage counts toward the change named by the latest earlier command in the same session. Usage before a session's first such command is unattributed. `missing` means no usage arrived, which is not zero.
+
+`report --session <id>` shows one Claude Code session instead: requests, tokens and cost per model, query source and agent name, calls, failed calls and result bytes per tool, and API errors. `--json` gives the same as data, with `"usage": null` when no request is stored. It cannot be combined with `--change`.

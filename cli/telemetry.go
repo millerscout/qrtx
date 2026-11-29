@@ -20,7 +20,7 @@ import (
 	"github.com/millerscout/qrtx/telemetry"
 )
 
-const telemetryUsage = "Usage: %s telemetry enable [--port <n>] | disable [--purge] | status [--json] | start [--hook] | stop | serve | report [--change <slug>] [--json]\n" +
+const telemetryUsage = "Usage: %s telemetry enable [--port <n>] | disable [--purge] | status [--json] | start [--hook] | stop | serve | report [--change <slug> | --session <id>] [--json]\n" +
 	"  Collects Claude Code and qrtx telemetry on this machine only; qrtx sends it nowhere.\n" +
 	"  enable edits the user's Claude Code settings, so it covers every project.\n"
 
@@ -35,7 +35,7 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 	sub, rest := args[0], args[1:]
 	flags := map[string][]string{
 		"enable": {"--port"}, "disable": {"--purge"}, "status": {"--json"},
-		"start": {"--hook"}, "stop": {}, "serve": {}, "report": {"--change", "--json"},
+		"start": {"--hook"}, "stop": {}, "serve": {}, "report": {"--change", "--session", "--json"},
 	}
 	known, ok := flags[sub]
 	if !ok {
@@ -47,7 +47,7 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 			usage()
 			return fmt.Errorf("unknown flag: %s", rest[i])
 		}
-		if rest[i] == "--port" || rest[i] == "--change" {
+		if rest[i] == "--port" || rest[i] == "--change" || rest[i] == "--session" {
 			if i++; i >= len(rest) {
 				return fmt.Errorf("telemetry %s: %s needs a value", sub, rest[i-1])
 			}
@@ -155,6 +155,23 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 		printStatus(stdout, st)
 		return nil
 	default: // report
+		if hasFlag(rest, "--session") {
+			if hasFlag(rest, "--change") {
+				return fmt.Errorf("telemetry report: --session and --change cannot be used together")
+			}
+			id := flagValue(rest, "--session")
+			if !sessionRE.MatchString(id) || strings.HasPrefix(id, "-") {
+				return fmt.Errorf("telemetry report: --session needs a session id")
+			}
+			rep, err := telemetry.BuildSession(dir, id)
+			if err != nil {
+				return err
+			}
+			if hasFlag(rest, "--json") {
+				return writeJSON(stdout, rep)
+			}
+			return printSession(stdout, rep)
+		}
 		rep, err := telemetry.BuildReport(dir, flagValue(rest, "--change"))
 		if err != nil {
 			return err
@@ -279,6 +296,47 @@ func printReport(w io.Writer, r telemetry.Report) error {
 	}
 	if r.BrokenLines > 0 {
 		fmt.Fprintf(w, "skipped %d broken line(s)\n", r.BrokenLines)
+	}
+	return nil
+}
+
+func printSession(w io.Writer, s telemetry.SessionReport) error {
+	fmt.Fprintf(w, "session: %s\n", s.Session)
+	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	dash := func(v string) string {
+		if v == "" {
+			return "-"
+		}
+		return v
+	}
+	row := func(model, source, agent string, u telemetry.Usage) {
+		fmt.Fprintf(t, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%.4f\n", model, source, agent,
+			u.Requests, u.InputTokens, u.CacheWriteTokens, u.CacheReadTokens, u.OutputTokens, u.CostUSD)
+	}
+	if s.Usage == nil {
+		fmt.Fprintln(w, "usage: missing (no request is stored for this session)")
+	} else {
+		fmt.Fprintln(t, "MODEL\tSOURCE\tAGENT\tREQUESTS\tIN\tCACHE WRITE\tCACHE READ\tOUT\tCOST USD")
+		for _, m := range s.Models {
+			row(dash(m.Model), dash(m.QuerySource), dash(m.Agent), m.Usage)
+		}
+		row("total", "", "", *s.Usage)
+		if err := t.Flush(); err != nil {
+			return err
+		}
+	}
+	if len(s.Tools) > 0 {
+		fmt.Fprintln(t, "TOOL\tCALLS\tFAILED\tRESULT BYTES")
+		for _, u := range s.Tools {
+			fmt.Fprintf(t, "%s\t%d\t%d\t%d\n", dash(u.Tool), u.Calls, u.Failures, u.ResultBytes)
+		}
+		if err := t.Flush(); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(w, "api errors: %d\n", s.APIErrors)
+	if s.BrokenLines > 0 {
+		fmt.Fprintf(w, "skipped %d broken line(s)\n", s.BrokenLines)
 	}
 	return nil
 }
