@@ -1,6 +1,6 @@
 ```change
 name: sync-hardening
-status: applying
+status: complete
 packages: []
 ```
 
@@ -59,7 +59,7 @@ After v0.5.0 the user asked to plan improvements, with tests to prevent regressi
 - S5 (Q5) WHEN `setManifestIssues` edits a block whose `issues:` is a block list (`issues:` followed by `  - a` and `  - b`), a flow list wrapped over lines with `]` on its own line, a single line, or absent, or whose fence line is "```changename: x", or whose body starts with blank lines THEN the result parses, `issues` equals the new refs, and the other lines are unchanged. A body where `issues` shares a line with another key returns an error. `FuzzSetManifestIssues` runs without its two narrowing guards, and the saved seeds (including the multi-line one, now committed) pass.
 - S6 (Q6) WHEN a write is queued while no session has ever run THEN `qrtx sync status --json` shows `"enabled": false` and `"outbox": 1`. e2e `TestOutboxDrain` checks the outbox before starting any session.
 - S7 (Q7) WHEN `TestDaemonAutostart` runs on `windows-latest` without its skip THEN a killed daemon disappears from status within 3s, and the next heartbeat starts a new one. The test releases its process handle. A Windows-only unit test starts a child, waits for it to exit, writes that child's pid into a lock file, and shows it is taken over at once, while a lock naming the test's own pid is not. A half-written owner (`12`) falls back to the 60s rule.
-- S8 (Q8) WHEN session A releases a claim after its lease has ended THEN `sync status` still shows A expired; today's code re-creates A as live. The soak checks, at every sample, that a live session has a running daemon within 1s.
+- S8 (Q8) WHEN session A releases a claim after its lease has ended THEN `sync status` does not show A as live: the release neither extends A's lease nor re-creates A (code before this change re-created A as live). The soak checks, at every sample, that a live session has a running daemon within 1s.
 - S9 (Q9) WHEN CI runs the full matrix, `-race`, fuzz and e2e THEN all are green. The goldens are unchanged (`unattributed` is omitted when false).
 - S10 (Q10) WHEN a Windows-only unit test holds the lock file open for reading, releases the lock, and closes the handle 100ms later THEN the file is gone once the release returns.
 
@@ -117,6 +117,9 @@ Rollback: install the previous release; `state.json` written by this version sti
 - 2026-11-29: `ci` on `main` after millerscout/qrtx#8 failed on `windows-latest` (run 46218074806), though the PR's run passed on the same tree. `TestTrackerLock` had 10 lock timeouts in about 62s. Likely cause, from the code: 4.1 makes a waiter read the lock file on each attempt, Go opens files on Windows without `FILE_SHARE_DELETE`, and `releaser` drops the `os.Remove` error, so the file stays until the 60s rule. Task 4.3 fixes it. `TestDaemonTwoRoots` also failed ("still running after stop"), as it did before this change (run 46141993852).
 - 2026-11-29 (tasks 4.1, 4.3): on the test-only commit `2b26c16` (run 46270864466) the Windows job failed `TestLockReleaseWhileRead` ("lock file left behind after release") and `TestTrackerLock` (10 lock timeouts, count 90); the other 12 jobs passed. With the retry, `a6bea4e` (run 46270869804) passed all 13 jobs. `TestDaemonAutostart` is unskipped there.
 - 2026-11-29 (V1.4): checked at the user's decision on millerscout/qrtx#9's green run 46270869804. The run on `main` after millerscout/qrtx#8 failed; #9 fixes its lock failure. The intermittent `TestDaemonTwoRoots` failure is not addressed.
+- 2026-11-29: `ci` on `main` after millerscout/qrtx#9 (`87f43f8`, run 46272693510) passed all 13 jobs on the first attempt.
+- 2026-11-29 (task 4.2, V1.5): after `go install github.com/millerscout/qrtx/cmd/...@87f43f87682b` and stopping the three running daemons, a new Claude Code session (`1a2fd6df-a9d6-411b-9a53-567a36d46316`, started through the desktop app at the user's request) ran `echo "$QRTX_SESSION"` and got its own session id, as the app reports it. `qrtx sync status` showed `daemon: running (pid 87933 since 2026-11-29T11:38:51-03:00)` and that session live, not `(unattributed)`.
+- 2026-11-29: S8 was reworded at the user's request to match the behaviour recorded for task 2.5.
 
 ## Assumptions
 
@@ -152,7 +155,7 @@ Rollback: install the previous release; `state.json` written by this version sti
 - [x] V1.2 `go test -tags e2e ./e2e/ -count=1` covers S1,S2,S3,S4,S6
 - [x] V1.3 `go test -run '^$' -fuzz FuzzSetManifestIssues -fuzztime 20s .` covers S5
 - [x] V1.4 manual: the PR's CI is green on all jobs, including `windows-latest` with `TestDaemonAutostart` unskipped. covers S7,S9
-- [ ] V1.5 manual: start a new Claude Code session in a qrtx project with the global hooks, run `echo $QRTX_SESSION` in its Bash, and record the result. covers S4
+- [x] V1.5 manual: start a new Claude Code session in a qrtx project with the global hooks, run `echo $QRTX_SESSION` in its Bash, and record the result. covers S4
 
 ## Constitution
 
