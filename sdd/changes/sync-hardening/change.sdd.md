@@ -110,6 +110,7 @@ Rollback: install the previous release; `state.json` written by this version sti
 - Apply, 2026-11-28 (task 2.2): the migration runs in `syncTxLocked` before `expire()`. Running it after would expire an expired session's old and new key twice. S3's `ReadSyncStatus` dedupe finds a claim's scope from `.git` on disk (`scopeFromFiles`), so it runs no git.
 - Apply, 2026-11-28 (task 2.5): S8's "`sync status` still shows A expired" does not hold literally. The release loads the state under the lock, and `expire()` (unchanged, present before this change) then removes A and its claims, so status no longer lists A. Q8 holds: the lease is untouched and the session is not re-created. `TestSyncReleaseKeepsLease` asserts expired before the release and absent after it.
 - Apply, 2026-11-28 (task 3.1): with the guards removed, the committed multi-line seed and the "```changename: 0" seed failed on the old code and pass now. Besides the shared-line case, `setManifestIssues` returns an error, writing nothing, for a `{…}` change mapping, a block that is not a mapping, invalid YAML, text before the key on its line, and an anchor inside the entry that another key uses. As Q5 says, comment lines between the entry and the next key are inside the replaced span.
+- Apply, 2026-11-28 (task 4.1): the code and `lock_windows_test.go` are written and pass `GOOS=windows go vet ./...` and `go test -c`, but nothing has run on Windows, so 4.1 stays unchecked until `windows-latest` CI.
 
 ## Assumptions
 

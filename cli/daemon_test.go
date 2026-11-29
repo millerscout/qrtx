@@ -273,13 +273,12 @@ func TestDaemonAutostart(t *testing.T) {
 	if n := strings.Count(string(logb), "started ("); n != 1 {
 		t.Fatalf("%d daemons started:\n%s", n, logb)
 	}
-	// A killed daemon is replaced by the next heartbeat. On Windows a killed
-	// holder's lock file looks held until the 60s stale rule (filed for
-	// sync-hardening: check whether the owner pid is alive).
-	skipOnWindows(t, "detecting a killed lock holder before the 60s stale rule")
+	// A killed daemon is replaced by the next heartbeat.
 	pid := syncStatus(t, root).Daemon.PID
 	if p, err := os.FindProcess(pid); err == nil {
 		_ = p.Signal(syscall.SIGKILL)
+		// On Windows an open handle keeps the exited process around.
+		_ = p.Release()
 	}
 	waitFor(t, "daemon gone", 3*time.Second, func() bool { return syncStatus(t, root).Daemon == nil })
 	if out, _ := qrtxAt(t, root, nil, "sync", "heartbeat", "--session", "C"); !strings.Contains(out, "started sync daemon") {
