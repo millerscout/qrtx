@@ -1,6 +1,6 @@
 ```change
 name: ci-skip-plans
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -46,6 +46,8 @@ Rollback: n/a (revert the two `paths-ignore` lines).
 
 ## Observed
 
+- 2026-11-29: PR #22 (plan-only archive of tracker-migrate) got only the `cla` check; `gh run list --branch archive-tracker-migrate` shows no `ci` run (V1.1, S1).
+
 - `.github/workflows/ci.yml:3-6` triggers on `push` to `main` and on every `pull_request`, with no path filters. Its jobs are test (matrix), race, fuzz and e2e.
 - No test depends on the repository's own `sdd/` folder today. Fixtures that mention it use temp dirs (`cli/setup_test.go:209,250`). Three dogfood tests resolve the real repo root through `RepoRoot()`: `change_validation_test.go:44` skips because its slug is absent, and `planning_test.go:10` and `graph_test.go:10` find no `contract.sdd.md` under `sdd/`. The only `go:embed` is `skills/sdd-*/SKILL.md` (`skills/skills.go:15`). The `example plan verifies` step reads `examples/tic-tac-toe/sdd/`, which `sdd/**` does not match.
 - `gh api repos/millerscout/qrtx/branches/main/protection` → HTTP 404 "Branch not protected"; `gh api repos/millerscout/qrtx/rulesets` and `.../rules/branches/main` → `[]`; `allow_auto_merge` is false.
@@ -70,7 +72,7 @@ Rollback: n/a (revert the two `paths-ignore` lines).
 
 ## Validate
 
-- [ ] V1.1 manual: this PR shows a `ci` run (S2/S3); after merge, push a no-op commit to PR #16's branch (or the next plan-only PR) and confirm no `ci` run starts (S1). covers S1,S2,S3
+- [x] V1.1 manual: this PR shows a `ci` run (S2/S3); after merge, push a no-op commit to PR #16's branch (or the next plan-only PR) and confirm no `ci` run starts (S1). covers S1,S2,S3
 
 ## Constitution
 
