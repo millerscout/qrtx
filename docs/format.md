@@ -40,6 +40,25 @@ Roadmap phases carry an attribute line that apply reads:
 
 `status="review"` waits for the user; apply implements only `status="accepted"` phases.
 
+### Model tiers
+
+`qrtx change route --change <slug>` gives every roadmap phase a tier, `standard` or `strong`, and the model configured for it. It writes nothing. It only reports: it starts no model.
+
+- **Rules:** phase text with a risk word where a word starts (after any character that is not a letter or digit, case ignored) is `strong`: `migrat`, `concurren`, `race`, `deadlock`, `credential`, `secret`, `authoriz`, `delet`, `data loss`, `lock`, `goroutin`, `rewrit`, `listener`, `worktree`. Other phase text is `standard`. A phase file that is missing, unnamed, empty, unreadable or outside the change directory is `strong`.
+- **Override:** `tier="standard"` or `tier="strong"` on the attribute line wins over the rules. Any other value is an error.
+- **A change without phase files** gets one entry for its `phases/*.md`, or else its `## Tasks` section. A `tier` attribute is an error there.
+
+```markdown
+### Phase move the claims
+{: id="phase-02" status="review" file="phases/02-move-the-claims.md" tier="strong"}
+```
+
+The words are a short list tried against one repository's archived phases. They can miss risky work, so review the tiers and override where needed.
+
+`--json` prints `slug`, `configured`, `enabled`, `models` (the model of both tiers) and `phases`; each phase has `id`, `phase`, `file`, `status`, `tier`, `model`, `source` (`rules` or `override`) and `reasons`. `id`, `phase`, `file` and `status` are empty for a whole-change entry.
+
+`qrtx change route-log --change <slug> [--phase <id>] --attempt <1|2> --result <pass|fail> [--model <name>] [--agent <id>]` records one attempt. Pass `--phase` for every entry that has an id, and omit it for a whole-change entry. `--model` is the model qrtx chose; omit it when it chose none. It needs the [`routing` block](config.md#routing). The record goes to the [local telemetry store](telemetry.md#routing-records), never into the repository.
+
 `qrtx change verify` rejects template `(TBD …)` text left in a required section, a scenario with no requirement and a requirement with no scenario. `finish-propose` and `finish-apply` add the coverage and review checks described in the skills.
 
 ## Constitution

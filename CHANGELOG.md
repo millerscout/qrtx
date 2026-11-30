@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Model routing hints** (change `task-route-hints`): `qrtx change route` gives each phase a tier, `standard` or `strong`, from fixed rules or a `tier` attribute on the roadmap line, with the model that a new `routing:` block in `.sdd.yaml` names (off by default). `qrtx change route-log` records attempts in the local telemetry store, which `telemetry disable --purge` also deletes. qrtx starts no model. See [docs/format.md](docs/format.md#model-tiers).
+- **Routing in apply** (change `task-route-hints`): with `routing.enabled: true`, `sdd-apply` runs each phase in a subagent on its tier's model when the host allows it, and retries a failed `standard` phase once on `strong`. With `false` it applies as before and records attempts; without the block nothing changes. Reinstall the skills to get it (`qrtx skills install`, with `--force` for an edited copy). The saving is unmeasured. See [README.md](README.md#model-routing).
 - **Comparing versions with telemetry** (change `telemetry-compare`): `qrtx telemetry report --session <id>` shows one session's usage, `qrtx telemetry compare` gives a verdict between two versions from runs files, and the developer program `scripts/telemetrybench` runs a smoke test or a task for two versions. Runs are matched against the stored metrics, which include advisor usage. The program starts Claude Code only with `QRTX_TELEMETRY_BENCH=1`. See [docs/telemetry.md](docs/telemetry.md).
 
 ## v0.8.1 — 2026-11-29
