@@ -1,6 +1,6 @@
 ```change
 name: telemetry-compare
-status: planning
+status: complete
 packages: []
 ```
 
@@ -103,6 +103,7 @@ Rollback: n/a (no stored data is changed; removing the code leaves the store and
 - `qrtx change propose-context --change telemetry-compare` scores this `simple` with domain `(none)`. The archived `local-telemetry` plan used three phases, as this one does.
 - Test inputs exist in `testdata/telemetry/logs.json` and `testdata/telemetry/metrics.json`.
 - Live smoke test, 2026-11-30, `smoke --advisor` on `368466b`: `plain`, `subagent`, `parallel` and `change` passed; `advisor` failed with `model "claude-opus-5-5" is reported but not stored`. The advisor session stored one request event, for the main model, whose cost equalled the run's total, and no event for the advisor. Its stored metrics held both models with the reported tokens and costs. In every smoke session the metric tokens per model equalled the reported ones.
+- Live smoke test rerun, 2026-11-30, `smoke --advisor` at `0daeca1`: `plain`, `subagent`, `parallel`, `change` and `advisor` all passed.
 - Longer interactive sessions: in some without an advisor, metric tokens added as stored matched event tokens, including identical points that were separate series, so removing them lost tokens. In two sessions that consulted an advisor, the main model's own metric tokens fell short of its events: by 2 input tokens in one, and by about 2,400 output and 590,000 cache read tokens in another that spanned receiver restarts. Lost exports are a likely cause, not confirmed. The six sessions of the smoke run matched exactly. The points behaved as changes since the last export, not running totals.
 
 ## Assumptions
@@ -143,7 +144,7 @@ Rollback: n/a (no stored data is changed; removing the code leaves the store and
 - [x] V1.6 `go test ./... -count=1 -run 'TestTelemetryCompareVerdict'` covers S6,S7,S8,S9,S10,S11
 - [x] V1.3 `go test ./scripts/telemetrybench -count=1 -run 'TestOptIn|TestPreconditions|TestStop|TestSmoke'` covers S12,S13,S14,S16,S17
 - [x] V1.7 `go test ./scripts/telemetrybench -count=1 -run 'TestRun'` covers S15,S18
-- [ ] V1.4 manual: with the user's go-ahead and no other usage measurement running, `QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench smoke`, and record each check's result in this change; covers S13,S14
+- [x] V1.4 manual: with the user's go-ahead and no other usage measurement running, `QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench smoke`, and record each check's result in this change; covers S13,S14
 - [x] V1.5 `go test ./... -count=1`
 
 ## Constitution
