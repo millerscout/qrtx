@@ -208,15 +208,16 @@ func (b *bench) checks() []check {
 			if err != nil {
 				return err
 			}
-			for _, m := range s.Models {
+			// An advisor sends no request event; its usage is in the metrics.
+			for _, m := range s.ModelTotals {
 				if strings.Contains(m.Model, b.advisorModel) && !strings.Contains(m.Model, advisorMain) {
 					return nil
 				}
 			}
 			if n := res.calls["advisor"]; n > 0 {
-				return fmt.Errorf("the advisor was called %d time(s), but no request of the advisor model %q is stored", n, b.advisorModel)
+				return fmt.Errorf("the advisor was called %d time(s), but no usage of the advisor model %q is stored", n, b.advisorModel)
 			}
-			return fmt.Errorf("the advisor was never called, so no request of the advisor model %q is stored", b.advisorModel)
+			return fmt.Errorf("the advisor was never called, so no usage of the advisor model %q is stored", b.advisorModel)
 		})
 	}
 	list := []check{{"plain", plain}, {"subagent", subagent}, {"parallel", parallel}, {"change", change}}

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Comparing versions with telemetry** (change `telemetry-compare`): `qrtx telemetry report --session <id>` shows one session's usage, `qrtx telemetry compare` gives a verdict between two versions from runs files, and the developer program `scripts/telemetrybench` runs a smoke test or a task for two versions. The program starts Claude Code only with `QRTX_TELEMETRY_BENCH=1`. See [docs/telemetry.md](docs/telemetry.md).
+- **Comparing versions with telemetry** (change `telemetry-compare`): `qrtx telemetry report --session <id>` shows one session's usage, `qrtx telemetry compare` gives a verdict between two versions from runs files, and the developer program `scripts/telemetrybench` runs a smoke test or a task for two versions. Runs are matched against the stored metrics, which include advisor usage. The program starts Claude Code only with `QRTX_TELEMETRY_BENCH=1`. See [docs/telemetry.md](docs/telemetry.md).
 
 ## v0.8.1 — 2026-11-29
 

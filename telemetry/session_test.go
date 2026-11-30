@@ -28,6 +28,9 @@ func storeEvents(t *testing.T, events ...Record) string {
 	if err := Append(dir, sourceEvents, sessionBase, events); err != nil {
 		t.Fatal(err)
 	}
+	if err := Append(dir, sourceMetrics, sessionBase, metricsOf(events)); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -68,8 +71,43 @@ func TestTelemetrySessionMissing(t *testing.T) {
 			t.Fatalf("%q: %v %+v", id, err, r.Usage)
 		}
 		raw, _ := json.Marshal(r)
-		if !strings.Contains(string(raw), `"usage":null`) || !strings.Contains(string(raw), `"models":[]`) {
+		if !strings.Contains(string(raw), `"usage":null`) || !strings.Contains(string(raw), `"models":[]`) || !strings.Contains(string(raw), `"model_totals":[]`) {
 			t.Fatalf("%q: %s", id, raw)
 		}
 	}
+}
+
+// metricsOf returns the metric points a session sends for its requests, once
+// per request however often the event was exported.
+func metricsOf(events []Record) []Record {
+	var out []Record
+	seen := map[string]bool{}
+	for _, e := range events {
+		if e.Name != "api_request" {
+			continue
+		}
+		session, _ := e.Attrs["session.id"].(string)
+		if key := eventKey(session, e); !seen[key] {
+			seen[key] = true
+		} else {
+			continue
+		}
+		point := func(name, kind, attr string) {
+			v := number64(toFloat(e.Attrs[attr]))
+			out = append(out, Record{At: e.At, Name: name, Value: &v, Attrs: map[string]any{"session.id": session, "model": e.Attrs["model"], "type": kind}})
+		}
+		point(tokenMetric, "input", "input_tokens")
+		point(tokenMetric, "output", "output_tokens")
+		point(tokenMetric, "cacheRead", "cache_read_tokens")
+		point(tokenMetric, "cacheCreation", "cache_creation_tokens")
+		point(costMetric, "", "cost_usd")
+	}
+	return out
+}
+
+func toFloat(v any) any {
+	if n, ok := v.(int); ok {
+		return float64(n)
+	}
+	return v
 }

@@ -15,7 +15,7 @@ import (
 func compareFiles(t *testing.T) (store, runs, calibration string) {
 	t.Helper()
 	store, dir := t.TempDir(), t.TempDir()
-	var events strings.Builder
+	var events, metrics strings.Builder
 	file := func(name string, versions ...string) string {
 		var lines strings.Builder
 		for i := 0; i < 5; i++ {
@@ -23,6 +23,8 @@ func compareFiles(t *testing.T) (store, runs, calibration string) {
 				id := fmt.Sprintf("%s-%s-%d", name, v, i)
 				cost := map[string]float64{"a": 1, "b": 0.5}[v]
 				fmt.Fprintf(&events, `{"at":"2026-11-29T12:00:00Z","name":"api_request","attrs":{"session.id":%q,"event.sequence":1,"model":"m","output_tokens":2,"cost_usd":%v}}`+"\n", id, cost)
+				fmt.Fprintf(&metrics, `{"at":"2026-11-29T12:00:00Z","name":"claude_code.token.usage","value":2,"attrs":{"session.id":%q,"model":"m","type":"output"}}`+"\n", id)
+				fmt.Fprintf(&metrics, `{"at":"2026-11-29T12:00:00Z","name":"claude_code.cost.usage","value":%v,"attrs":{"session.id":%q,"model":"m"}}`+"\n", cost, id)
 				fmt.Fprintf(&lines, `{"format":1,"run":%q,"version":%q,"task":"t","session_id":%q,"model":"m","effort":"low","claude_version":"1","ended":"ok","passed":true,"models":{"m":{"output_tokens":2}}}`+"\n", id, v, id)
 			}
 		}
@@ -32,6 +34,7 @@ func compareFiles(t *testing.T) (store, runs, calibration string) {
 	}
 	runs, calibration = file("runs", "a", "b"), file("cal", "a")
 	write(t, filepath.Join(store, "events-2026-11-29.jsonl"), events.String())
+	write(t, filepath.Join(store, "metrics-2026-11-29.jsonl"), metrics.String())
 	t.Setenv(telemetry.EnvDir, store)
 	return store, runs, calibration
 }

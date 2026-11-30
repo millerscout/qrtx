@@ -5,6 +5,11 @@ import (
 	"sort"
 )
 
+const (
+	tokenMetric = "claude_code.token.usage"
+	costMetric  = "claude_code.cost.usage"
+)
+
 // SessionModel is the usage of one model in a session, per query source and
 // agent name, so subagent and advisor requests stay visible.
 type SessionModel struct {
@@ -12,6 +17,15 @@ type SessionModel struct {
 	QuerySource string `json:"query_source"`
 	Agent       string `json:"agent"`
 	Usage
+}
+
+// ModelTotal is what the stored metrics hold about one model of a session.
+// It includes models that send no request event, such as an advisor, whose
+// event cost is counted under the model that consulted it.
+type ModelTotal struct {
+	Model string `json:"model"`
+	Tokens
+	CostUSD float64 `json:"cost_usd"`
 }
 
 // ToolUse sums the tool_result events of one tool.
@@ -26,11 +40,13 @@ type ToolUse struct {
 type SessionReport struct {
 	Session string `json:"session"`
 	// Usage is nil when no request was stored, which differs from zero.
-	Usage       *Usage         `json:"usage"`
-	Models      []SessionModel `json:"models"`
-	Tools       []ToolUse      `json:"tools"`
-	APIErrors   int            `json:"api_errors"`
-	BrokenLines int            `json:"broken_lines"`
+	Usage  *Usage         `json:"usage"`
+	Models []SessionModel `json:"models"`
+	// ModelTotals comes from the metrics; empty when none was stored.
+	ModelTotals []ModelTotal `json:"model_totals"`
+	Tools       []ToolUse    `json:"tools"`
+	APIErrors   int          `json:"api_errors"`
+	BrokenLines int          `json:"broken_lines"`
 }
 
 // eventKey identifies an event, because a retried export repeats events.
@@ -44,13 +60,18 @@ func BuildSession(dir, session string) (SessionReport, error) {
 	if err != nil {
 		return SessionReport{}, err
 	}
+	metrics, brokenMetrics, err := Read(dir, sourceMetrics)
+	if err != nil {
+		return SessionReport{}, err
+	}
 	out := sessionReport(events, session)
-	out.BrokenLines = broken
+	out.ModelTotals = modelTotals(metrics, session)
+	out.BrokenLines = broken + brokenMetrics
 	return out, nil
 }
 
 func sessionReport(events []Record, session string) SessionReport {
-	out := SessionReport{Session: session, Models: []SessionModel{}, Tools: []ToolUse{}}
+	out := SessionReport{Session: session, Models: []SessionModel{}, ModelTotals: []ModelTotal{}, Tools: []ToolUse{}}
 	type group struct{ model, source, agent string }
 	models := map[group]*Usage{}
 	tools := map[string]*ToolUse{}
@@ -110,5 +131,48 @@ func sessionReport(events []Record, session string) SessionReport {
 		out.Tools = append(out.Tools, *t)
 	}
 	sort.Slice(out.Tools, func(i, j int) bool { return out.Tools[i].Tool < out.Tools[j].Tool })
+	return out
+}
+
+// modelTotals sums the token and cost metrics of one session per model.
+//
+// Points are added as stored. Claude Code sends the change since its last
+// export, and two series can look identical once unlisted attributes are
+// dropped, so removing repeats would lose usage. A repeated export therefore
+// counts twice, and the run then fails to match what was reported.
+func modelTotals(metrics []Record, session string) []ModelTotal {
+	totals := map[string]*ModelTotal{}
+	for _, m := range metrics {
+		id, _ := m.Attrs["session.id"].(string)
+		if id != session || session == "" || m.Value == nil || m.Name != tokenMetric && m.Name != costMetric {
+			continue
+		}
+		model, _ := m.Attrs["model"].(string)
+		t := totals[model]
+		if t == nil {
+			t = &ModelTotal{Model: model}
+			totals[model] = t
+		}
+		if m.Name == costMetric {
+			t.CostUSD += *m.Value
+			continue
+		}
+		n := int64(*m.Value)
+		switch kind, _ := m.Attrs["type"].(string); kind {
+		case "input":
+			t.Input += n
+		case "output":
+			t.Output += n
+		case "cacheRead":
+			t.CacheRead += n
+		case "cacheCreation":
+			t.CacheWrite += n
+		}
+	}
+	out := []ModelTotal{}
+	for _, t := range totals {
+		out = append(out, *t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
 	return out
 }

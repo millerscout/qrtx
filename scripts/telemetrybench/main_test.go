@@ -94,7 +94,7 @@ func fakeClaude() {
 		}
 	}
 	request("claude-haiku-x", "sdk", "")
-	lost := -1
+	lost, advised := -1, false
 	switch {
 	case strings.Contains(prompt, "Agent tool") && !has("no-subagent"):
 		request("claude-haiku-x", "agent:builtin:general-purpose", "general-purpose")
@@ -102,7 +102,7 @@ func fakeClaude() {
 			lost = len(events) - 1
 		}
 	case strings.Contains(prompt, "advisor") && !has("no-advisor") && !has("advisor-unstored"):
-		request("claude-opus-x", "advisor", "")
+		advised = true
 	case strings.Contains(prompt, "qrtx change status"):
 		slug := strings.Fields(prompt[strings.Index(prompt, "--change ")+len("--change "):])[0]
 		slug = strings.TrimSuffix(slug, "`")
@@ -118,6 +118,27 @@ func fakeClaude() {
 		events = slices.Delete(events, lost, lost+1)
 	}
 	if err := telemetry.Append(store, "events", at, events); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var metrics []telemetry.Record
+	point := func(name, model, kind string, v float64) {
+		metrics = append(metrics, telemetry.Record{At: at, Name: name, Value: &v, Attrs: map[string]any{"session.id": session, "model": model, "type": kind}})
+	}
+	for _, e := range events {
+		model := e.Attrs["model"].(string)
+		for kind, attr := range map[string]string{"input": "input_tokens", "output": "output_tokens", "cacheRead": "cache_read_tokens", "cacheCreation": "cache_creation_tokens"} {
+			point("claude_code.token.usage", model, kind, float64(e.Attrs[attr].(int)))
+		}
+		point("claude_code.cost.usage", model, "", e.Attrs["cost_usd"].(float64))
+	}
+	// An advisor shows up in the metrics and the result, with no request event.
+	if advised {
+		point("claude_code.token.usage", "claude-opus-x", "input", 7)
+		point("claude_code.cost.usage", "claude-opus-x", "", 0.001)
+		models["claude-opus-x"] = map[string]int{"inputTokens": 7}
+	}
+	if err := telemetry.Append(store, "metrics", at, metrics); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -353,7 +374,7 @@ func TestSmokeFaults(t *testing.T) {
 		{"serial", "parallel", "did not overlap"},
 		{"other-session", "change", "no command record"},
 		{"no-advisor", "advisor", "advisor was never called"},
-		{"advisor-unstored", "advisor", "advisor was called 1 time(s), but no request"},
+		{"advisor-unstored", "advisor", "advisor was called 1 time(s), but no usage"},
 	} {
 		t.Run(c.fault, func(t *testing.T) {
 			e := newEnv(t)

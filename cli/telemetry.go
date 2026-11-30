@@ -356,6 +356,16 @@ func printSession(w io.Writer, s telemetry.SessionReport) error {
 			return err
 		}
 	}
+	if len(s.ModelTotals) > 0 {
+		fmt.Fprintln(w, "per model, from metrics (includes models without request events, such as an advisor):")
+		fmt.Fprintln(t, "MODEL\tIN\tCACHE WRITE\tCACHE READ\tOUT\tCOST USD")
+		for _, m := range s.ModelTotals {
+			fmt.Fprintf(t, "%s\t%d\t%d\t%d\t%d\t%.4f\n", dash(m.Model), m.Input, m.CacheWrite, m.CacheRead, m.Output, m.CostUSD)
+		}
+		if err := t.Flush(); err != nil {
+			return err
+		}
+	}
 	if len(s.Tools) > 0 {
 		fmt.Fprintln(t, "TOOL\tCALLS\tFAILED\tRESULT BYTES")
 		for _, u := range s.Tools {
