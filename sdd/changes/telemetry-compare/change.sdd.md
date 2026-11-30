@@ -31,7 +31,7 @@ qrtx can say what a change cost, but not whether one version of a tool or workfl
 - Q8 `compare` SHALL only read the store and the runs files, start no process and call nothing over the network.
 - Q9 A bench program in `scripts/telemetrybench` SHALL call Claude Code only when `QRTX_TELEMETRY_BENCH=1`, and otherwise exit without calling it.
 - Q10 `smoke` SHALL check one plain run, a run that uses a subagent, two runs at once and a run that names a new throwaway change, and, only with `--advisor`, an advisor run; a check passes only when every session it started reconciles and the store shows what it tests (a subagent request, an advisor model request, overlapping request times, a command record of that session), and `smoke` SHALL exit non-zero when a requested check fails or does not run.
-- Q11 `run` SHALL run the shipped task a given number of times for one version (calibration) or two alternating versions, judge each run with a hidden test, and write one runs line per run, including how it ended, into a new directory outside any repository; it SHALL disable the advisor tool and clear inherited model, effort, subagent model and session variables.
+- Q11 `run` SHALL run the shipped task, or the task in `--task <dir>`, a given number of times for one version (calibration) or two alternating versions, judge each run with a hidden test, and write one runs line per run, including how it ended, into a new directory outside any repository; it SHALL disable the advisor tool and clear inherited model, effort, subagent model and session variables.
 - Q12 The bench SHALL use the store named in the user settings, refuse to start unless telemetry is enabled and its receiver is running, check the receiver before and after each run, and refuse a `--settings` file that sets a telemetry variable or disables hooks; after the first start it SHALL start no further run when the last finished run reported five-hour utilization at or above the limit (default 0.70) or reported none.
 - Q13 A bench that stops or is interrupted SHALL end the Claude Code processes it started, keep the lines of finished runs, and never edit user settings.
 
@@ -73,6 +73,7 @@ qrtx can say what a change cost, but not whether one version of a tool or workfl
 - D13 The bench starts the receiver itself and checks it around each run, so a version whose `qrtx` runs the session hook cannot silently replace it. Rejected: refusing a `--path` that holds `qrtx` because comparing two qrtx builds is a main use.
 - D14 One comparison covers one task; more tasks are compared one at a time. Rejected: pooling tasks because the spread between tasks would hide or fake a difference.
 - D15 The advisor tool is disabled in bench runs except the advisor check, and `run` cannot compare advisor setups. Rejected: leaving it to user settings and instructions because it would change cost from run to run.
+- D16 A task is a directory with `task.json`, starting files, hidden files and a check command, and `--task` selects one, because the shipped task does not use the tools being measured. Rejected: only the shipped task because it cannot show a change made to planning or to tier choice. The user asked to run tasks that measure the token reducer and compressor work.
 
 ## Risks
 
@@ -127,19 +128,20 @@ Rollback: n/a (no stored data is changed; removing the code leaves the store and
 {: id="phase-01" status="accepted" file="phases/01-sessions.md"}
 
 ### Phase pipeline smoke test
-{: id="phase-02" status="review" file="phases/02-smoke.md"}
+{: id="phase-02" status="accepted" file="phases/02-smoke.md"}
 
 ### Phase two-version comparison and verdict
-{: id="phase-03" status="review" file="phases/03-compare.md"}
+{: id="phase-03" status="accepted" file="phases/03-compare.md"}
 
 ## Validate
 
 - [x] V1.1 `go test ./... -count=1 -run 'TestTelemetrySession'` covers S1,S2,S3
 - [x] V1.2 `go test ./... -count=1 -run 'TestTelemetryCompareRuns'` covers S4,S5
-- [ ] V1.6 `go test ./... -count=1 -run 'TestTelemetryCompareVerdict'` covers S6,S7,S8,S9,S10,S11
-- [ ] V1.3 `go test ./scripts/telemetrybench -count=1` covers S12,S13,S14,S15,S16,S17,S18
+- [x] V1.6 `go test ./... -count=1 -run 'TestTelemetryCompareVerdict'` covers S6,S7,S8,S9,S10,S11
+- [x] V1.3 `go test ./scripts/telemetrybench -count=1 -run 'TestOptIn|TestPreconditions|TestStop|TestSmoke'` covers S12,S13,S14,S16,S17
+- [x] V1.7 `go test ./scripts/telemetrybench -count=1 -run 'TestRun'` covers S15,S18
 - [ ] V1.4 manual: with the user's go-ahead and no other usage measurement running, `QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench smoke`, and record each check's result in this change; covers S13,S14
-- [ ] V1.5 `go test ./... -count=1`
+- [x] V1.5 `go test ./... -count=1`
 
 ## Constitution
 

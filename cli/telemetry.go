@@ -20,9 +20,13 @@ import (
 	"github.com/millerscout/qrtx/telemetry"
 )
 
-const telemetryUsage = "Usage: %s telemetry enable [--port <n>] | disable [--purge] | status [--json] | start [--hook] | stop | serve | report [--change <slug> | --session <id>] [--json]\n" +
+const telemetryUsage = "Usage: %s telemetry enable [--port <n>] | disable [--purge] | status [--json] | start [--hook] | stop | serve | report [--change <slug> | --session <id>] [--json] |\n" +
+	"  compare --runs <file> --calibration <file> --a <version> --b <version> [--json]\n" +
 	"  Collects Claude Code and qrtx telemetry on this machine only; qrtx sends it nowhere.\n" +
 	"  enable edits the user's Claude Code settings, so it covers every project.\n"
+
+// telemetryValueFlags are the telemetry flags that take a value.
+var telemetryValueFlags = []string{"--port", "--change", "--session", "--runs", "--calibration", "--a", "--b"}
 
 var sessionRE = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
@@ -36,6 +40,7 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 	flags := map[string][]string{
 		"enable": {"--port"}, "disable": {"--purge"}, "status": {"--json"},
 		"start": {"--hook"}, "stop": {}, "serve": {}, "report": {"--change", "--session", "--json"},
+		"compare": {"--runs", "--calibration", "--a", "--b", "--json"},
 	}
 	known, ok := flags[sub]
 	if !ok {
@@ -47,7 +52,7 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 			usage()
 			return fmt.Errorf("unknown flag: %s", rest[i])
 		}
-		if rest[i] == "--port" || rest[i] == "--change" || rest[i] == "--session" {
+		if slices.Contains(telemetryValueFlags, rest[i]) {
 			if i++; i >= len(rest) {
 				return fmt.Errorf("telemetry %s: %s needs a value", sub, rest[i-1])
 			}
@@ -154,6 +159,32 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 		}
 		printStatus(stdout, st)
 		return nil
+	case "compare":
+		files := map[string]string{}
+		for _, name := range []string{"--runs", "--calibration", "--a", "--b"} {
+			v := flagValue(rest, name)
+			if v == "" || strings.HasPrefix(v, "--") {
+				usage()
+				return fmt.Errorf("telemetry compare: %s is required", name)
+			}
+			files[name] = v
+		}
+		runs, err := telemetry.ReadRuns(files["--runs"])
+		if err != nil {
+			return fmt.Errorf("telemetry compare: %w", err)
+		}
+		calibration, err := telemetry.ReadRuns(files["--calibration"])
+		if err != nil {
+			return fmt.Errorf("telemetry compare: %w", err)
+		}
+		c, err := telemetry.Compare(dir, calibration, runs, files["--a"], files["--b"])
+		if err != nil {
+			return fmt.Errorf("telemetry compare: %w", err)
+		}
+		if hasFlag(rest, "--json") {
+			return writeJSON(stdout, c)
+		}
+		return printComparison(stdout, c)
 	default: // report
 		if hasFlag(rest, "--session") {
 			if hasFlag(rest, "--change") {
@@ -338,6 +369,40 @@ func printSession(w io.Writer, s telemetry.SessionReport) error {
 	if s.BrokenLines > 0 {
 		fmt.Fprintf(w, "skipped %d broken line(s)\n", s.BrokenLines)
 	}
+	return nil
+}
+
+func printComparison(w io.Writer, c telemetry.Comparison) error {
+	fmt.Fprintf(w, "verdict: %s\n", c.Verdict)
+	for _, cause := range c.Causes {
+		fmt.Fprintf(w, "  %s\n", cause)
+	}
+	t := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(t, "GROUP\tVERSION\tRUNS\tUSABLE\tPASSED\tMEDIAN COST USD\tMODEL")
+	for _, g := range []struct {
+		name string
+		v    telemetry.VersionSummary
+	}{{"calibration", c.Calibration}, {"A", c.A}, {"B", c.B}} {
+		median := "missing"
+		if g.v.MedianCostUSD != nil {
+			median = fmt.Sprintf("%.4f", *g.v.MedianCostUSD)
+		}
+		fmt.Fprintf(t, "%s\t%s\t%d\t%d\t%d/%d\t%s\t%s\n", g.name, g.v.Version, g.v.Runs, g.v.Usable, g.v.Passed, g.v.Runs, median, strings.Join(g.v.Models, ", "))
+	}
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	percent := func(v *float64) string {
+		if v == nil {
+			return "missing"
+		}
+		return fmt.Sprintf("%.1f%%", 100**v)
+	}
+	allowed := "-"
+	if c.AllowedFailures != nil {
+		allowed = strconv.Itoa(*c.AllowedFailures)
+	}
+	fmt.Fprintf(w, "noise band: %s (smallest cost change that can be reported)\nchange: %s\nallowed failures: %s\n", percent(c.Band), percent(c.Change), allowed)
 	return nil
 }
 

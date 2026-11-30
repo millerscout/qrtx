@@ -44,3 +44,80 @@ qrtx records commands run inside a qrtx project, except `telemetry` commands and
 Usage counts toward the change named by the latest earlier command in the same session. Usage before a session's first such command is unattributed. `missing` means no usage arrived, which is not zero.
 
 `report --session <id>` shows one Claude Code session instead: requests, tokens and cost per model, query source and agent name, calls, failed calls and result bytes per tool, and API errors. `--json` gives the same as data, with `"usage": null` when no request is stored. It cannot be combined with `--change`.
+
+## Smoke test
+
+From a clone of this repository, check whether stored usage can be trusted before comparing anything:
+
+```bash
+QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench smoke
+```
+
+**It starts Claude Code and spends your usage.** Without `QRTX_TELEMETRY_BENCH=1` it starts nothing. Do not run it while another usage measurement is running: it cannot detect one, and other use voids such a measurement.
+
+| Check | Runs | Passes when |
+|---|---|---|
+| `plain` | 1 | stored tokens equal the run's reported tokens for every model |
+| `subagent` | 1 | the same, and a subagent request is stored under the session |
+| `parallel` | 2 at once | both sessions match and their requests overlap in time |
+| `change` | 1 | the same, a command naming a new change is recorded for the session, and `report` credits usage to it |
+| `advisor` | 1, only with `--advisor` | the same, and a request of the advisor model is stored |
+
+Each is `pass`, `fail` or `not run`, and the command exits non-zero unless every requested check passes. A setup whose check does not pass cannot be compared.
+
+Before starting, telemetry must be enabled and its receiver running; the installed `qrtx` on `PATH` is used to start it. `--settings` may not set a telemetry variable or disable hooks. The first run starts unconditionally. Each later one starts only if the run before it reported a five-hour utilization below `--max-utilization` (default 0.70). Runs use `haiku` unless `--model` says otherwise. The advisor run uses `sonnet` as its main model, and `--advisor-model` defaults to `opus`. Apart from the advisor check, the advisor tool is disabled.
+
+Run output, including replies, goes to a new directory outside any repository (`--out`, else a temporary one). **The runs stay in the telemetry store**, counted as unattributed usage, and the `change` check leaves a `telemetry-smoke-…` row in `report`.
+
+## Comparing two versions
+
+Answers one question: on one task, does version B use more or less than version A, without passing less often?
+
+**It starts Claude Code many times and spends your usage**, and runs on your machine, unsandboxed, whatever code the task's check executes, including code Claude wrote. Run `smoke` first.
+
+```bash
+# 1. Calibration: version a alone, at least 5 runs. Its spread is the noise band.
+QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench run --version name=a --out ~/bench/cal
+# 2. Both versions, alternating.
+QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench run \
+  --version name=a --version name=b,path=$HOME/bench/qrtx-new --out ~/bench/ab
+# 3. Verdict. Reads only.
+qrtx telemetry compare --calibration ~/bench/cal/runs.jsonl --runs ~/bench/ab/runs.jsonl --a a --b b
+```
+
+A version is `name=` plus optional `model=` (default `haiku`), `effort=` (default `medium`), `path=<dir>` put first on `PATH`, and `settings=<file>` passed to Claude Code. `--runs` sets runs per version (default 5). The advisor tool is disabled. The utilization limit of `smoke` applies: a stop leaves the finished lines in `runs.jsonl`, and a run that reports no utilization stops the bench.
+
+### The verdict
+
+The measure is the stored cost of each run's session. The noise band is (highest − lowest) / median over the calibration runs. With the change = (median B − median A) / median A:
+
+| Verdict | When |
+|---|---|
+| `regression` | B passes fewer runs than A by more than the allowed failures, or the change is above the band |
+| `improvement` | the change is below minus the band and B passes at least as many runs as A |
+| `no difference` | otherwise |
+| `inconclusive` | any run is not usable; fewer than 5 runs in a group; A and B counts differ; calibration is not version A or more than 1 in 5 of it failed; task or Claude Code version differ; model or effort differ within a version, or between calibration and A; a session appears twice |
+
+Allowed failures = calibration failures × runs per version ÷ calibration runs, rounded down. A and B may use different models or effort. The band is the smallest change that can be reported, so a noisy task hides small savings. The rule is fixed: decide it is the right one before running, and keep the first verdict.
+
+### Tasks
+
+The shipped task (`scripts/telemetrybench/testdata/task`) is a small Go function with a hidden test. **It does not use qrtx planning**, so it shows differences between models, effort levels or settings, not changes to how `qrtx` helps a plan. For those, write a task directory and pass `--task <dir>`:
+
+```
+task.json   name, prompt (a file), tools, allowed, check (command), timeout_seconds
+start/      copied into the run's working directory
+hidden/     copied over a copy of that directory before the check runs
+```
+
+The run passes when the check exits 0. A file name ending `.in` loses that ending when copied. Compare one task at a time.
+
+### Another harness
+
+`compare` accepts runs files from any harness: one JSON object per line.
+
+```json
+{"format":1,"run":"a-1","version":"a","task":"merge-ranges","session_id":"<id>","model":"haiku","effort":"medium","claude_version":"2.1.0","ended":"ok","passed":true,"models":{"<model id>":{"input_tokens":4,"output_tokens":181,"cache_read_tokens":58199,"cache_write_tokens":15784}}}
+```
+
+`models` holds the totals Claude Code reported per model, and is `null` for a run with no result. `ended` is `ok` or how the run was cut short. A run is usable only when the stored tokens of its session equal those totals for every model. A harness that disables hooks must start the receiver itself.

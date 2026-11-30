@@ -97,3 +97,20 @@ func TestTelemetryCompareRunsRefused(t *testing.T) {
 		t.Fatalf("null totals: %v %+v", err, runs)
 	}
 }
+
+// The example in the documentation is a line compare accepts.
+func TestTelemetryCompareRunsDocumented(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "docs", "telemetry.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(doc), "```json\n{\"format\"")
+	if !ok {
+		t.Fatal("no example line in docs/telemetry.md")
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	runs, err := ReadRuns(runsFile(t, `{"format"`+line))
+	if err != nil || len(runs) != 1 || len(runs[0].Models) != 1 {
+		t.Fatalf("%v %+v", err, runs)
+	}
+}

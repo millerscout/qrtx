@@ -11,6 +11,8 @@ Do not run these commands on a checkout you do not trust, and review manifest `V
 
 `qrtx` itself makes no network calls beyond this machine. Hosts that embed it may plug in providers that do.
 
+The developer program `scripts/telemetrybench`, which is not part of the `qrtx` binary, starts Claude Code, and so uses the network and your usage, only when `QRTX_TELEMETRY_BENCH=1` is set. Its `run` command executes a task's check, which can run code Claude wrote, on your machine without a sandbox.
+
 After `qrtx telemetry enable`, a receiver listens on loopback only and writes allowlisted telemetry fields to files readable by the owner (see [docs/telemetry.md](docs/telemetry.md)). Any local program can post records to it, so treat the report as local measurement, not as an audit log.
 
 ## Reporting a vulnerability
