@@ -116,12 +116,12 @@ func parseRun(line []byte) (Run, error) {
 // CheckRuns matches each run with its stored session. Pass every run of a
 // comparison at once, so a session id used twice is seen.
 func CheckRuns(dir string, runs []Run) ([]CheckedRun, error) {
-	events, _, err := Read(dir, sourceEvents)
+	metrics, _, err := Read(dir, sourceMetrics)
 	if err != nil {
 		return nil, err
 	}
 	bySession := map[string][]Record{}
-	for _, e := range events {
+	for _, e := range metrics {
 		s, _ := e.Attrs["session.id"].(string)
 		bySession[s] = append(bySession[s], e)
 	}
@@ -132,7 +132,11 @@ func CheckRuns(dir string, runs []Run) ([]CheckedRun, error) {
 	out := make([]CheckedRun, 0, len(runs))
 	for _, r := range runs {
 		c := CheckedRun{Run: r}
-		s := sessionReport(bySession[r.SessionID], r.SessionID)
+		totals := modelTotals(bySession[r.SessionID], r.SessionID)
+		var cost float64
+		for _, t := range totals {
+			cost += t.CostUSD
+		}
 		switch {
 		case uses[r.SessionID] > 1:
 			c.Reason = "session id is used by more than one run"
@@ -140,16 +144,16 @@ func CheckRuns(dir string, runs []Run) ([]CheckedRun, error) {
 			c.Reason = "run ended: " + r.Ended
 		case len(r.Models) == 0:
 			c.Reason = "no per-model totals"
-		case s.Usage == nil:
-			c.Reason = "no stored request for the session"
+		case len(totals) == 0:
+			c.Reason = "no stored metrics for the session"
 		default:
-			c.Reason = mismatch(r.Models, s.Models)
-			if c.Reason == "" && !(s.Usage.CostUSD > 0) {
+			c.Reason = mismatch(r.Models, totals)
+			if c.Reason == "" && !(cost > 0) {
 				c.Reason = "stored cost is zero"
 			}
 		}
 		if c.Reason == "" {
-			c.Usable, c.CostUSD = true, s.Usage.CostUSD
+			c.Usable, c.CostUSD = true, cost
 		}
 		out = append(out, c)
 	}
@@ -158,15 +162,10 @@ func CheckRuns(dir string, runs []Run) ([]CheckedRun, error) {
 
 // mismatch names the first difference between the reported and the stored
 // tokens of each model, or is empty when they are equal.
-func mismatch(reported map[string]*Tokens, stored []SessionModel) string {
+func mismatch(reported map[string]*Tokens, stored []ModelTotal) string {
 	sums := map[string]Tokens{}
 	for _, m := range stored {
-		t := sums[m.Model]
-		t.Input += m.InputTokens
-		t.Output += m.OutputTokens
-		t.CacheRead += m.CacheReadTokens
-		t.CacheWrite += m.CacheWriteTokens
-		sums[m.Model] = t
+		sums[m.Model] = m.Tokens
 	}
 	names := make([]string, 0, len(reported)+len(sums))
 	for name := range reported {

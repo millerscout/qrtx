@@ -57,7 +57,7 @@ func TestTelemetryCompareRunsReconcile(t *testing.T) {
 		{"one request lost", "stored input/output", func(r *Run) { r.Models["big"].Output++ }},
 		{"model not reported", `"small" is stored but not reported`, func(r *Run) { r.SessionID = "two" }},
 		{"model not stored", `"other" is reported but not stored`, func(r *Run) { r.Models["other"] = &Tokens{} }},
-		{"no events", "no stored request", func(r *Run) { r.SessionID = "absent" }},
+		{"no metrics", "no stored metrics", func(r *Run) { r.SessionID = "absent" }},
 		{"zero cost", "stored cost is zero", func(r *Run) { r.SessionID = "free" }},
 	}
 	for _, c := range cases {
@@ -112,5 +112,33 @@ func TestTelemetryCompareRunsDocumented(t *testing.T) {
 	runs, err := ReadRuns(runsFile(t, `{"format"`+line))
 	if err != nil || len(runs) != 1 || len(runs[0].Models) != 1 {
 		t.Fatalf("%v %+v", err, runs)
+	}
+}
+
+// An advisor's usage is only in the metrics, and identical points are two
+// series, not a repeat.
+func TestTelemetryCompareRunsFromMetrics(t *testing.T) {
+	// The event counts the advisor's cost under the model that consulted it.
+	dir := storeEvents(t, request(1, "s", "main", "sdk", "", 4, 30, 6, 3, 0.75))
+	var extra []Record
+	point := func(name, kind string, v float64) {
+		extra = append(extra, Record{At: sessionBase, Name: name, Value: &v, Attrs: map[string]any{"session.id": "s", "model": "advisor", "type": kind}})
+	}
+	point(tokenMetric, "input", 100)
+	point(tokenMetric, "input", 100)
+	point(costMetric, "", 0.5)
+	main := -0.5 // the main model's own cost is 0.25 of the event's 0.75
+	extra = append(extra, Record{At: sessionBase, Name: costMetric, Value: &main, Attrs: map[string]any{"session.id": "s", "model": "main"}})
+	if err := Append(dir, sourceMetrics, sessionBase, extra); err != nil {
+		t.Fatal(err)
+	}
+	run := Run{SessionID: "s", Ended: RunEnded, Models: map[string]*Tokens{"main": {4, 30, 6, 3}, "advisor": {Input: 200}}}
+	got, err := CheckRuns(dir, []Run{run})
+	if err != nil || !got[0].Usable || got[0].CostUSD != 0.75 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	report, err := BuildSession(dir, "s")
+	if err != nil || len(report.Models) != 1 || len(report.ModelTotals) != 2 || report.ModelTotals[0].Input != 200 {
+		t.Fatalf("%v %+v", err, report)
 	}
 }

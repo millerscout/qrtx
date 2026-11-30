@@ -21,26 +21,26 @@ qrtx can say what a change cost, but not whether one version of a tool or workfl
 
 ## Requirements
 
-- Q1 `qrtx telemetry report --session <id> [--json]` SHALL show that session's requests and tokens, cost and API errors from stored events, split by model, query source and agent name, and its tool calls, failed calls and result bytes per tool, counting a repeated export once.
+- Q1 `qrtx telemetry report --session <id> [--json]` SHALL show that session's requests and tokens, cost and API errors from stored events, split by model, query source and agent name, its per-model token and cost totals from stored metrics, and its tool calls, failed calls and result bytes per tool, counting a repeated event once.
 - Q2 A session with no stored request SHALL be shown as missing, never as zero.
 - Q3 `telemetry report` without `--session` SHALL keep its output.
-- Q4 `qrtx telemetry compare --runs <file> --calibration <file> --a <version> --b <version> [--json]` SHALL treat a run as usable only when it ended normally, its runs line holds per-model totals, for every model the stored input, output, cache read and cache write totals of its session equal those totals, its stored cost is above zero, and no other line has its session id; it SHALL name every other run with the reason.
-- Q5 `compare` SHALL measure each run as the sum of stored `cost_usd` of its session, and compute the noise band from the calibration runs as (highest − lowest) / median; calibration SHALL be at least 5 runs of version A, all usable, with at most 1 in 5 failed.
+- Q4 `qrtx telemetry compare --runs <file> --calibration <file> --a <version> --b <version> [--json]` SHALL treat a run as usable only when it ended normally, its runs line holds per-model totals, for every model the input, output, cache read and cache write totals in the stored metrics of its session equal those totals, its stored metric cost is above zero, and no other line has its session id; it SHALL name every other run with the reason.
+- Q5 `compare` SHALL measure each run as the sum of the stored cost metrics of its session, and compute the noise band from the calibration runs as (highest − lowest) / median; calibration SHALL be at least 5 runs of version A, all usable, with at most 1 in 5 failed.
 - Q6 With d = (median B − median A) / median A and allowed failures = calibration failures × runs per version / calibration runs, rounded down, `compare` SHALL answer `regression` when B passes fewer runs than A by more than the allowed failures or d is above the band; else `improvement` when d is below minus the band and B passes at least as many runs as A; else `no difference`; a d within 1e-9 of the band is inside it.
 - Q7 `compare` SHALL answer `inconclusive`, and give no other verdict, when any calibration, A or B run is not usable; Q5's calibration limits are not met; A or B has fewer than 5 runs or their counts differ; the task or Claude Code version differs among all runs; model or effort differs within a version or between calibration and A; or a session id appears in both files. A and B may differ in model and effort.
 - Q8 `compare` SHALL only read the store and the runs files, start no process and call nothing over the network.
 - Q9 A bench program in `scripts/telemetrybench` SHALL call Claude Code only when `QRTX_TELEMETRY_BENCH=1`, and otherwise exit without calling it.
-- Q10 `smoke` SHALL check one plain run, a run that uses a subagent, two runs at once and a run that names a new throwaway change, and, only with `--advisor`, an advisor run; a check passes only when every session it started reconciles and the store shows what it tests (a subagent request, an advisor model request, overlapping request times, a command record of that session), and `smoke` SHALL exit non-zero when a requested check fails or does not run.
+- Q10 `smoke` SHALL check one plain run, a run that uses a subagent, two runs at once and a run that names a new throwaway change, and, only with `--advisor`, an advisor run; a check passes only when every session it started reconciles and the store shows what it tests (a subagent request, advisor model usage, overlapping request times, a command record of that session), and `smoke` SHALL exit non-zero when a requested check fails or does not run.
 - Q11 `run` SHALL run the shipped task, or the task in `--task <dir>`, a given number of times for one version (calibration) or two alternating versions, judge each run with a hidden test, and write one runs line per run, including how it ended, into a new directory outside any repository; it SHALL disable the advisor tool and clear inherited model, effort, subagent model and session variables.
 - Q12 The bench SHALL use the store named in the user settings, refuse to start unless telemetry is enabled and its receiver is running, check the receiver before and after each run, and refuse a `--settings` file that sets a telemetry variable or disables hooks; after the first start it SHALL start no further run when the last finished run reported five-hour utilization at or above the limit (default 0.70) or reported none.
 - Q13 A bench that stops or is interrupted SHALL end the Claude Code processes it started, keep the lines of finished runs, and never edit user settings.
 
 ## Scenarios
 
-- S1 (Q1) WHEN stored events hold two models, a subagent request and a repeated export THEN `report --session` shows each group once with its totals, and tool calls, failures and result bytes per tool.
+- S1 (Q1) WHEN stored events hold two models, a subagent request and a repeated export THEN `report --session` shows each group once with its totals, and tool calls, failures and result bytes per tool. A model present only in the metrics, such as an advisor, appears in the per-model totals.
 - S2 (Q2) WHEN the session id has no stored request THEN the text says `missing`, `--json` has `usage: null`, and the exit code is 0.
 - S3 (Q3) WHEN `report` and `report --change <slug>` run on the same store as before THEN their text and JSON are unchanged; WHEN `--session` and `--change` are both given THEN it exits 1.
-- S4 (Q4) WHEN a run timed out or errored, has null totals, stored totals miss one request, hold a model the line lacks or lack one it has, has no events or zero stored cost, or shares its session id THEN it is listed as not usable with that reason.
+- S4 (Q4) WHEN a run timed out or errored, has null totals, stored totals miss one request, hold a model the line lacks or lack one it has, has no stored metrics or zero stored cost, or shares its session id THEN it is listed as not usable with that reason.
 - S5 (Q4) WHEN a runs file has a broken line, lacks `run`, `version`, `task`, `session_id`, `model`, `effort`, `claude_version`, `ended` or `passed`, or has a `format` newer than known THEN `compare` exits 1 naming the line, and gives no verdict; null totals are not a broken line.
 - S6 (Q5) WHEN calibration costs are 1.0, 1.1, 1.0, 1.2 and 1.0 THEN the band shown is 0.20; WHEN there are 4 runs, one is not usable, 2 of 5 failed, or they are not version A THEN the verdict is `inconclusive`.
 - S7 (Q6) WHEN the band is 0.20, median A is 1.0 and passes match THEN median B of 0.80, 1.0 and 1.20 give `no difference`.
@@ -60,7 +60,7 @@ qrtx can say what a change cost, but not whether one version of a tool or workfl
 
 - D1 qrtx sums the stored `api_request` events of one session, counting a repeated export once as `BuildReport` does, and keeps `model`, `query_source` and `agent.name` apart so subagent and advisor requests stay visible. Rejected: reading only Claude Code's result output because it lacks per-request detail and tool result sizes.
 - D2 A comparison reads runs files that a harness writes (`format` 1, one JSON line per run). Rejected: qrtx judging quality because telemetry stores no replies; pass or fail comes from the harness.
-- D3 A run counts only when stored tokens equal the reported tokens for every model; its cost is the stored one. Rejected: checking top-level totals because they cannot show a lost subagent or advisor model; rejected: a cost from the runs line because nothing would check it.
+- D3 A run counts only when the tokens in the session's stored metrics equal the reported tokens for every model; its cost is the stored metric cost. Metric points are added as stored, so a repeated export fails the match. Rejected: matching events, because an advisor sends no request event; rejected: removing identical metric points, because two series can look identical once unlisted attributes are dropped; rejected: checking top-level totals because they cannot show a lost subagent or advisor model; rejected: a cost from the runs line because nothing would check it.
 - D4 Anything that calls Claude Code runs only with `QRTX_TELEMETRY_BENCH=1`. Rejected: running it with the tests because they have no sign-in and it spends the usage limit.
 - D5 `telemetry report` without `--session` keeps its output. Rejected: changing its table because `local-telemetry` promised it.
 - D6 One primary measure, stored cost per run, with the band and allowed failures of Q5 and Q6; both are fixed here, and changing them is a new change. Rejected: judging several token counts because with enough measures one always moves; rejected: a significance test because a spread is readable without statistics.
@@ -84,6 +84,7 @@ qrtx can say what a change cost, but not whether one version of a tool or workfl
 - A wide spread hides small improvements → `compare` prints the band, which is the smallest change it can report.
 - Prompt caching and order change cost → versions alternate; the calibration spread includes the first, uncached run.
 - Subagent or advisor usage may never match → `smoke` shows which; those setups are then not comparable.
+- A metric export that is lost, repeated or sent as running totals → the session does not match and the run is not usable, so no verdict rests on it (S4).
 - A runs line can be edited by hand → results are only as honest as the harness; `compare` proves agreement with the store, not that the harness judged well.
 
 Deploy: ship the qrtx binary first, then use the bench from a clone at the same commit. The new commands need the new binary; an older one rejects them. The store format is unchanged.
@@ -101,6 +102,8 @@ Rollback: n/a (no stored data is changed; removing the code leaves the store and
 - `cli/cli.go` and `sync.go`: sync and telemetry session hooks run the `qrtx` on `PATH`, and a session id comes from the hook, then `QRTX_SESSION`, which a child process inherits.
 - `qrtx change propose-context --change telemetry-compare` scores this `simple` with domain `(none)`. The archived `local-telemetry` plan used three phases, as this one does.
 - Test inputs exist in `testdata/telemetry/logs.json` and `testdata/telemetry/metrics.json`.
+- Live smoke test, 2026-11-30, `smoke --advisor` on `368466b`: `plain`, `subagent`, `parallel` and `change` passed; `advisor` failed with `model "claude-opus-5-5" is reported but not stored`. The advisor session stored one request event, for the main model, whose cost equalled the run's total, and no event for the advisor. Its stored metrics held both models with the reported tokens and costs. In every smoke session the metric tokens per model equalled the reported ones.
+- Longer interactive sessions: in some without an advisor, metric tokens added as stored matched event tokens, including identical points that were separate series, so removing them lost tokens. In two sessions that consulted an advisor, the main model's own metric tokens fell short of its events: by 2 input tokens in one, and by about 2,400 output and 590,000 cache read tokens in another that spanned receiver restarts. Lost exports are a likely cause, not confirmed. The six sessions of the smoke run matched exactly. The points behaved as changes since the last export, not running totals.
 
 ## Assumptions
 
@@ -165,3 +168,4 @@ Rollback: n/a (no stored data is changed; removing the code leaves the store and
 - R14 Deploy older binaries reject the new commands → Deploy reworded.
 - R15 hint [omitempty-vs-presence session] `sync.go` → not a conflict because the session view of task 1.2 is a new type in `telemetry`, not the sync struct, and S2 requires its `usage` to appear as null.
 - R16 hint [omitempty-vs-presence task] `sync.go` → not a conflict because runs lines are a new type read by task 1.4, not the sync struct, and S5 rejects a line without `task`.
+- R17 D3,Q4,Q5 the live smoke test showed advisor tokens are missing from events → matching and cost use the stored metrics (D3), S1 and Q1 show them, and captured data tests it.

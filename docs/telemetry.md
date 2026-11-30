@@ -43,7 +43,7 @@ qrtx records commands run inside a qrtx project, except `telemetry` commands and
 
 Usage counts toward the change named by the latest earlier command in the same session. Usage before a session's first such command is unattributed. `missing` means no usage arrived, which is not zero.
 
-`report --session <id>` shows one Claude Code session instead: requests, tokens and cost per model, query source and agent name, calls, failed calls and result bytes per tool, and API errors. `--json` gives the same as data, with `"usage": null` when no request is stored. It cannot be combined with `--change`.
+`report --session <id>` shows one Claude Code session instead: requests, tokens and cost per model, query source and agent name, per-model totals from metrics, calls, failed calls and result bytes per tool, and API errors. A model such as an advisor sends no request event: its tokens appear only in the metric totals, and the event rows count its cost under the model that consulted it. `--json` gives the same as data, with `"usage": null` when no request is stored. It cannot be combined with `--change`.
 
 ## Smoke test
 
@@ -57,11 +57,11 @@ QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench smoke
 
 | Check | Runs | Passes when |
 |---|---|---|
-| `plain` | 1 | stored tokens equal the run's reported tokens for every model |
+| `plain` | 1 | tokens in the stored metrics equal the run's reported tokens for every model |
 | `subagent` | 1 | the same, and a subagent request is stored under the session |
 | `parallel` | 2 at once | both sessions match and their requests overlap in time |
 | `change` | 1 | the same, a command naming a new change is recorded for the session, and `report` credits usage to it |
-| `advisor` | 1, only with `--advisor` | the same, and a request of the advisor model is stored |
+| `advisor` | 1, only with `--advisor` | the same, and usage of the advisor model is stored |
 
 Each is `pass`, `fail` or `not run`, and the command exits non-zero unless every requested check passes. A setup whose check does not pass cannot be compared.
 
@@ -89,7 +89,7 @@ A version is `name=` plus optional `model=` (default `haiku`), `effort=` (defaul
 
 ### The verdict
 
-The measure is the stored cost of each run's session. The noise band is (highest − lowest) / median over the calibration runs. With the change = (median B − median A) / median A:
+The measure is the stored metric cost of each run's session. The noise band is (highest − lowest) / median over the calibration runs. With the change = (median B − median A) / median A:
 
 | Verdict | When |
 |---|---|
@@ -120,4 +120,4 @@ The run passes when the check exits 0. A file name ending `.in` loses that endin
 {"format":1,"run":"a-1","version":"a","task":"merge-ranges","session_id":"<id>","model":"haiku","effort":"medium","claude_version":"2.1.0","ended":"ok","passed":true,"models":{"<model id>":{"input_tokens":4,"output_tokens":181,"cache_read_tokens":58199,"cache_write_tokens":15784}}}
 ```
 
-`models` holds the totals Claude Code reported per model, and is `null` for a run with no result. `ended` is `ok` or how the run was cut short. A run is usable only when the stored tokens of its session equal those totals for every model. A harness that disables hooks must start the receiver itself.
+`models` holds the totals Claude Code reported per model, and is `null` for a run with no result. `ended` is `ok` or how the run was cut short. A run is usable only when the tokens in the stored metrics of its session equal those totals for every model; its cost is the stored metric cost. If an export is received twice, the totals no longer match and the run is not usable. A harness that disables hooks must start the receiver itself.
