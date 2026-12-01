@@ -8,6 +8,7 @@ qrtx keeps the project backlog in an issue tracker (see [tracker-protocol.md](tr
 | `github` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-github@latest` | first-party |
 | `jira` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-jira@latest` | first-party (Jira Cloud) |
 | `planka` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-planka@latest` | first-party (Planka v2, tested on 2.3.1) |
+| `kaneo` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-kaneo@latest` | first-party (Kaneo, tested on 2.50.0) |
 | GitLab, Linear, Azure DevOps | planned (`tracker-providers-more`) | — |
 | anything else | any `qrtx-tracker-<name>` qrtx [can find](#where-plugins-are-found) that passes `qrtx tracker check --allow-writes` | community |
 
@@ -26,6 +27,8 @@ qrtx tracker setup jira --url https://acme.atlassian.net --project SHOP \
   --email-env JIRA_EMAIL --token-env JIRA_API_TOKEN
 qrtx tracker setup planka --url http://localhost:3000 --board 1357158568008091264 \
   --token-env PLANKA_API_KEY
+qrtx tracker setup kaneo --url http://localhost:5173 --project <project id> \
+  --token-env KANEO_API_KEY
 ```
 
 Setup runs these steps in order:
@@ -191,8 +194,55 @@ How each operation works:
 - **Idempotency:** a replayed create scans the board's cards, Archive included, for the `sdd:v1` marker with its client ref. Planka reads from Postgres, so one scan is enough. A first create (`fresh`) skips the scan.
 - **Priority and links** live in the `sdd-prec` line of the card description, as with GitHub.
 
+## Kaneo
+
+[Kaneo](https://kaneo.app) is a self-hosted, MIT-licensed project board. `examples/kaneo/` runs 2.50.0 locally with Docker Compose; its README covers the first account, the projects and the API key. qrtx is tested against 2.50.0; older versions are not supported.
+
+```yaml
+tracker:
+  backend: kaneo
+  config:
+    url: http://localhost:5173         # required; http only for localhost
+    project: "<project id>"            # required; from the project's URL
+    columns:                           # optional; column slugs, these are the defaults
+      unstarted: to-do
+      started: [in-progress, in-review]
+      # completed: done                # default: the only final column
+  timeout: 90                          # written by setup; see Rate limit
+```
+
+One project holds one repo's issues; its id is also the credential scope:
+
+```yaml
+hosts:
+  localhost:5173: {token_env: KANEO_API_KEY, scopes: ["<project id>"]}
+```
+
+| Kaneo status | qrtx category |
+|---|---|
+| `planned` (the Backlog tab) | backlog |
+| a final column | completed |
+| a column in `columns.started` | started |
+| any other column | unstarted |
+| `archived` | canceled |
+
+A column keeps its slug when renamed. A rerun of setup for the same url and project keeps `columns`.
+
+How each operation works:
+- **Auth:** an API key, sent as `Authorization: Bearer`. A 401 or 403 names the key, and a 403 the missing permission. A task of another project is `not_found`.
+- **The `qrtx` field:** the `client_ref`, `sdd` links and issue links live in a text custom field named `qrtx`, because Kaneo's editor drops hidden comments from descriptions. The first write to a project creates the field, which needs an owner or admin. It shows as a chip on each task; do not edit it. qrtx never overwrites a value it cannot read: clear the field to let qrtx rewrite it. Deleting the field loses those links.
+- **Create:** a task is created directly in the status for its category (`planned` by default), with its `qrtx` value in the same request.
+- **Transitions:** the status changes to the one for the category; `status_map`'s native name, when set, names a column slug or name, `planned` or `archived`, and wins. A missing column, a configured column of the wrong kind, or several final columns with no `columns.completed` is `invalid_transition`.
+- **Priority** is Kaneo's own field: 1 urgent, 2 high, 3 medium, 4 low.
+- **Labels** are task labels. They are not added to the workspace's label list.
+- **Listing:** 100 tasks a page, newest first, planned and archived included. Assignees are not read, so an `assignee` filter matches nothing.
+- **`updated_at`:** Kaneo returns no modification time when reading tasks, so this is the creation second with a fraction derived from the task's content. It changes when the task changes; it is not a time of change.
+- **Idempotency:** a replayed create looks for its client ref in the project's `qrtx` values, adds any missing label, and returns that task.
+- **Rate limit:** Kaneo allows 100 requests a minute per API key. The plugin waits and resends when the wait fits the timeout, which is why setup writes `timeout: 90`. Comments are never resent by the plugin; the outbox retries them.
+- **Comments** over 10,000 characters are cut, with a note.
+
 ## Writing a provider
 
 See "Writing a provider with the kit" in [tracker-protocol.md](tracker-protocol.md). Run `qrtx tracker check --backend <name> --allow-writes` against a scratch project before publishing. Against a plugin it waits 10 seconds before retrying the create, as a real retry would (`QRTX_CHECK_RETRY_DELAY` changes the wait).
 
-Already run against real services: GitHub (2026-11-26). Jira Cloud is tested only against the API fake so far.
+Already run against real services: GitHub (2026-11-26), a local Kaneo 2.50.0 (2026-11-30). Jira Cloud is tested only against the API fake so far.

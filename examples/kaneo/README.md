@@ -1,0 +1,66 @@
+# Local Kaneo for qrtx
+
+Runs [Kaneo](https://kaneo.app) 2.50.0 on `http://localhost:5173` so qrtx can keep a repo's backlog in a Kaneo project, through the `qrtx-tracker-kaneo` plugin. The port is bound to `127.0.0.1`, so only this machine can reach it. Kaneo is MIT licensed.
+
+## 1. Start it
+
+```bash
+cd examples/kaneo
+cp .env.example .env
+```
+
+In `.env`, set `AUTH_SECRET` and `POSTGRES_PASSWORD`, each to its own output of `openssl rand -hex 32`, and keep them: changing them later breaks sign-in or the database connection. `.env` is git-ignored; never commit it.
+
+```bash
+docker compose up -d
+```
+
+Open `http://localhost:5173` and create the first account. It becomes the instance admin. Further sign-ups are disabled.
+
+Port 5173 is also Vite's default. To use another, change the published port in `docker-compose.yml` (for example `127.0.0.1:5280:5173`) and `KANEO_CLIENT_URL` in `.env` together.
+
+## 2. Create the projects
+
+1. Create a workspace, for example "Acme".
+2. In it, create one project per repo. Keep the default columns:
+
+   | Kaneo status | qrtx category |
+   |---|---|
+   | Backlog tab (`planned`) | backlog (where `qrtx tracker add` puts tasks) |
+   | To Do | unstarted |
+   | In Progress, In Review | started (`qrtx tracker start` uses In Progress) |
+   | Done (final) | completed (`qrtx tracker close`) |
+   | Archived | canceled (`qrtx tracker close --canceled`) |
+
+   If Kaneo added sample tasks to a new project, delete them first: qrtx lists every task in the project.
+
+   Copying issues from another tracker needs a `to-do` column and exactly one final column. To use other columns, add `tracker.config.columns` after setup (see `docs/providers.md`).
+
+## 3. Create an API key
+
+Sign in as an owner or admin of the workspace, then open Settings → Account → API keys. Choose the expiry deliberately: qrtx stops working when the key expires. Kaneo shows the key once. Store it in your shell profile, not in the repo:
+
+```bash
+export KANEO_API_KEY=...
+```
+
+The first write to a project creates a text custom field named `qrtx`, which only an owner or admin may do. It holds qrtx's links for each task and shows as a chip on the task. Do not edit or delete it.
+
+## 4. Connect a repo
+
+The project id is in the project's URL: `…/workspace/<workspace id>/project/<project id>/board`.
+
+```bash
+qrtx tracker setup kaneo --url http://localhost:5173 --project <project id> --token-env KANEO_API_KEY --yes
+```
+
+This writes the `tracker:` block to `.sdd.yaml` and binds `localhost:5173` to that project in your user-level `credentials.yaml`, then runs a read-only check. `qrtx tracker check --allow-writes` creates, moves and archives one test task.
+
+A repo that already has issues in another tracker is asked whether to copy them; add `--migrate copy --migrate-scope all` to copy without a prompt. Kaneo allows 100 requests a minute per key, so a large copy pauses and continues. If it stops, run the same command again. Comments and attachments are not copied.
+
+## Stop or reset
+
+```bash
+docker compose down          # stop, keep data
+docker compose down -v       # stop and delete all projects
+```
