@@ -58,6 +58,8 @@ Rollback: n/a (nothing persists).
 
 ## Tasks
 
+### Phase one-page game
+
 - [ ] 1.1 Add `index.html` with a 3×3 board of buttons and a status line. verify: opening the page shows nine empty squares. covers S1
 - [ ] 1.2 Alternate X and O on click and ignore taken squares. verify: clicking a taken square keeps its mark. covers S1
 - [ ] 1.3 Detect a win or a full board, show the result and disable the board. verify: a won game shows "X wins" and ignores clicks. covers S2,S3
