@@ -7,18 +7,31 @@ import (
 	"strings"
 )
 
-// checkedScenarioCitations collects S-ids cited by checked (`- [x]`) lines of
+// checkedScenarioCitations collects S-ids cited by checked (`- [x]`) items of
 // Validate, Tasks and phase task files. It is the apply-time counterpart of
 // scenarioCitations, which counts any citation at propose time.
+//
+// An item is its checkbox line plus the blank, indented and `{:` attribute lines
+// after it. Any other unindented line ends it, and a nested checkbox starts its
+// own item.
 func checkedScenarioCitations(repoRoot, slug, text string) map[string]bool {
 	cited := map[string]bool{}
 	add := func(s string) {
+		checked := false // whether the current line belongs to a checked item
 		for _, line := range strings.Split(s, "\n") {
-			m := sddCheckboxRE.FindStringSubmatch(strings.TrimSpace(line))
-			if m == nil || !strings.EqualFold(m[1], "x") {
+			trimmed := strings.TrimSpace(line)
+			content := trimmed
+			if m := sddCheckboxRE.FindStringSubmatch(trimmed); m != nil {
+				checked = strings.EqualFold(m[1], "x")
+				content = m[2]
+			} else if trimmed != "" && !strings.HasPrefix(trimmed, "{:") &&
+				!strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+				checked = false
+			}
+			if !checked {
 				continue
 			}
-			for _, c := range scenarioCiteRE.FindAllStringSubmatch(m[2], -1) {
+			for _, c := range scenarioCiteRE.FindAllStringSubmatch(content, -1) {
 				cited["S"+c[1]] = true
 			}
 		}
@@ -37,7 +50,7 @@ func checkedScenarioCitations(repoRoot, slug, text string) map[string]bool {
 }
 
 // checkScenarioCoverage fails when a manifest with a Scenarios section has a
-// scenario that no checked task or Validate line cites. Manifests without the
+// scenario that no checked task or Validate item cites. Manifests without the
 // section are unaffected.
 func checkScenarioCoverage(repoRoot, slug, text string) error {
 	if !hasSection(text, "Scenarios") {

@@ -1,6 +1,6 @@
 ```change
 name: covers-continuation
-status: planning
+status: complete
 packages: []
 ```
 
@@ -64,11 +64,11 @@ Rollback: n/a (nothing persists; revert the commit)
 
 ## Tasks
 
-- [ ] 1.1 In `apply_coverage.go`, collect each checkbox item's continuation lines (D1) and read S-ids from the checkbox line plus its continuation when checked; add `TestFinishApplyScenarioContinuation` in `apply_coverage_test.go` with the S1–S4 fixtures and a run-validate case for S5. verify: `go test ./... -run 'TestFinishApply|TestExtractValidateCommand|TestRunValidate'` passes. covers S1,S2,S3,S4,S5
+- [x] 1.1 In `apply_coverage.go`, collect each checkbox item's continuation lines (D1) and read S-ids from the checkbox line plus its continuation when checked; add `TestFinishApplyScenarioContinuation` in `apply_coverage_test.go` with the S1–S4 fixtures and a run-validate case for S5. verify: `go test ./... -run 'TestFinishApply|TestExtractValidateCommand|TestRunValidate'` passes. covers S1,S2,S3,S4,S5
 
 ## Validate
 
-- [ ] V1.1 `go test ./...` covers S1,S2,S3,S4,S5
+- [x] V1.1 `go test ./...` covers S1,S2,S3,S4,S5
 
 ## Constitution
 
