@@ -5,6 +5,7 @@
 ### Fixed
 
 - **Wrapped `covers` notes** (`change finish-apply`; change `covers-continuation`): a scenario id on a continuation line of a checked task or Validate item, such as an indented `verify: … covers S1` paragraph, now counts as covered. Before, `change verify` and `finish-propose` accepted it and `finish-apply` reported it as uncovered. An item ends at the next unindented line (a `{:` attribute line does not end it) or at a nested checkbox.
+- **Stopping the sync daemon** (`sync stop`; change `daemon-stop-latency`): a stop request now skips the rest of the daemon's background pass (outbox drains, watch and poll steps). The daemon waits only for the step already running, at most 30s as before, then does the final drain and exits. One slow step or that drain can still make `sync stop` report a timeout. Restart a running daemon to get it.
 
 ### Added
 
