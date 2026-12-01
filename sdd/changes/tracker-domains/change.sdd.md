@@ -24,10 +24,10 @@ A backlog of a few hundred issues is a flat list. The project already says what 
 ## Requirements
 
 - Q1 Domains SHALL live in the committed file `sdd/domains.yaml`: for each, an `id` slug, a `title`, optional `paths` and optional `match` words.
-- Q2 `qrtx domain propose` SHALL build candidates from top-level code directories, package contracts and bracketed tags in issue titles, with the evidence and issue count for each, without calling a model or the network beyond listing issues. It SHALL print them, write the file only with `--write` when none exists, and never overwrite one.
+- Q2 `qrtx domain propose` SHALL build candidates from top-level code directories, package contracts, bracketed tags in issue titles and issue labels, with the evidence and issue count for each, without calling a model or the network beyond listing issues. It SHALL print them, write the file only with `--write` when none exists, and never overwrite one.
 - Q3 With a domains file, a change's domain id SHALL be the manifest's `domain:` field, else the single domain whose `paths` cover the files the request or Observed names, else none; `propose-context` SHALL show it as `domain_id`, leaving `domain` (a directory) as it is. An unknown id SHALL fail `finish-propose` and only warn in `verify`, `finish-apply` and `archive`.
 - Q4 `qrtx tracker domain <ref> <id>` SHALL make the issue a subtask of the domain's parent issue, creating that issue once, identified by a client ref from repository and domain id and carrying an `sdd` ref with `role: domain` and a new `domain` field holding the id. An existing parent SHALL be found by role, repository and domain id. It SHALL require a backend with parent support.
-- Q5 `qrtx domain apply` SHALL list, for each open issue without a parent and without role `domain` or `phase`, the one domain whose `match` words appear in its title, and name issues matching none or several. It SHALL write only with `--yes`, skip issues that have a parent, report failures, and be safe to repeat.
+- Q5 `qrtx domain apply` SHALL list, for each open issue without a parent and without role `domain` or `phase`, the one domain whose `match` words appear in its title or equal one of its labels (ignoring case), and name issues matching none or several. It SHALL write only with `--yes`, skip issues that have a parent, report failures, and be safe to repeat.
 - Q6 A domain parent SHALL be left out of `tracker list` without `--all` and of the propose backlog before any limit, and `tracker start` SHALL refuse it, whether or not the domains file exists.
 - Q7 A change started from an issue under a domain SHALL get that domain in its manifest when it has none.
 - Q8 Without `sdd/domains.yaml` and without domain parents on the board, `propose-context`, `change verify` and tracker commands SHALL behave as before.
@@ -35,10 +35,10 @@ A backlog of a few hundred issues is a flat list. The project already says what 
 ## Scenarios
 
 - S1 (Q1) WHEN the file has a repeated id, a bad slug or an unknown key THEN commands that read it fail naming the line.
-- S2 (Q2) WHEN propose runs on a fixture with two code directories and issues tagged `[A]` and `[B]` THEN it prints those candidates with evidence and writes nothing; with `--write` it creates the file; run again it refuses to overwrite.
+- S2 (Q2) WHEN propose runs on a fixture with two code directories and issues tagged `[A]` and labelled `B` THEN it prints those candidates with evidence and writes nothing; with `--write` it creates the file; run again it refuses to overwrite.
 - S3 (Q3) WHEN a request names a file under one domain's path THEN `propose-context` shows it as `domain_id` and `domain` is still the directory; under two, no `domain_id`; with a `domain:` field, the field; with an unknown id, `finish-propose` fails naming it while `finish-apply` and `archive` warn.
 - S4 (Q4) WHEN two issues are assigned to a new domain THEN one parent issue exists with both as subtasks. WHEN the backend has no parent support THEN the command fails with `unsupported` and creates nothing. WHEN the parent came from a tracker copy THEN no second parent is made.
-- S5 (Q5) WHEN apply runs without `--yes` THEN it prints the assignments, unmatched and ambiguous issues and writes nothing; with `--yes` it assigns them, leaves an issue with a parent alone, and a second run writes nothing. WHEN a domain parent's title holds its own match word THEN apply leaves it and any phase subtask alone.
+- S5 (Q5) WHEN apply runs without `--yes` THEN it prints the assignments, unmatched and ambiguous issues and writes nothing; with `--yes` it assigns them, leaves an issue with a parent alone, and a second run writes nothing. WHEN an issue's title lacks a domain's match word but a label equals it THEN apply lists it under that domain. WHEN a domain parent's title holds its own match word THEN apply leaves it and any phase subtask alone.
 - S6 (Q6) WHEN domain parents exist THEN `tracker list` and the propose backlog omit them, and `tracker start` on one fails saying it is a domain. WHEN the domains file is then deleted THEN the same holds.
 - S7 (Q7) WHEN a change starts from an issue under domain `a` THEN its manifest says `domain: a`; an existing field is kept.
 - S8 (Q8) WHEN no domains file and no domain parent exist THEN `propose-context` prints no `domain_id` and `go test ./...` passes with golden changes only in added usage text.
@@ -53,7 +53,7 @@ A backlog of a few hundred issues is a flat list. The project already says what 
 
 ## Risks
 
-- Title tags often name overlapping or repeated areas → propose shows counts and evidence, and the user merges them before anything is assigned.
+- Title tags and labels often name overlapping or repeated areas → propose shows counts and evidence, and the user merges them before anything is assigned.
 - Assigning a few hundred issues under a rate limit takes minutes → apply is previewed, resumable and skips what is done.
 - Three levels of subtasks may be hard to read on a board → check on a local Kaneo before accepting (V1.3).
 - A domain removed from the file leaves its parent issue → apply and verify name unknown domains; qrtx deletes nothing.
@@ -70,7 +70,7 @@ Rollback: delete `sdd/domains.yaml`; clear parents with `qrtx tracker parent <re
 
 ## Assumptions
 
-- Bracketed title tags are a useful hint of areas; a project without them gets candidates from its code only.
+- Bracketed title tags and labels are useful hints of areas (`tracker-title-tags` turns one into the other); a project with neither gets candidates from its code only.
 
 ## Non-goals
 
@@ -80,7 +80,7 @@ Rollback: delete `sdd/domains.yaml`; clear parents with `qrtx tracker parent <re
 
 ## Deferred
 
-- Writing the domains file for a particular repository, assigning its backlog, and adding labels and priority from its descriptions: setup in that repository after release.
+- Writing the domains file for a particular repository, and assigning its backlog (labels from title tags are `tracker-title-tags`): setup in that repository after release.
 
 ## Tasks
 
@@ -110,3 +110,4 @@ Rollback: delete `sdd/domains.yaml`; clear parents with `qrtx tracker parent <re
 - R6 Q3 vs blocking archive after a rename → fail only at finish-propose.
 - R7 Q6,Q8 vs a deleted file → filtering stays; Q8 and Rollback say so.
 - R8 task 2.1 lacking a manifest writer → named in the phase file.
+- R9 Q2,Q5 reading titles only vs `tracker-title-tags` removing the tags → both read labels too.
