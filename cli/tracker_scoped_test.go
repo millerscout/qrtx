@@ -253,3 +253,78 @@ func TestTrackerSetupHandEdit(t *testing.T) {
 	}
 	mustRun(t, "tracker", "priority", "github:1", "1")
 }
+
+// D19: while plans refer to an old place that cannot be read, setup refuses
+// every mode before asking or writing; removing the refs, or giving the plugin
+// credentials again, lets the move through even when the old repo is gone.
+func TestTrackerSetupScopedOldUnreadable(t *testing.T) {
+	prepare := func(t *testing.T) (g twoRepos, root, creds string, move []string) {
+		t.Helper()
+		g = newTwoRepos(t)
+		root, creds = scopedRoot(t)
+		t.Setenv("T_GH", "tok")
+		setup := func(repo string, extra ...string) []string {
+			return append([]string{"tracker", "setup", "github", "--repo", repo, "--api-url", g.url, "--token-env", "T_GH", "--yes"}, extra...)
+		}
+		mustRun(t, setup("o/r")...)
+		mustRun(t, "tracker", "add", "first")
+		mustRun(t, "change", "new", "p1")
+		editFile(t, filepath.Join(root, "sdd", "changes", "p1", "change.sdd.md"), "packages: []\n", "packages: []\nissues: [\"github:1\"]\n")
+		// Set up before places were recorded, then lose the token and the repo.
+		path := filepath.Join(root, ".sdd.yaml")
+		before, _, _ := strings.Cut(fileText(t, path), "  applied:")
+		if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g.old.Close()
+		t.Setenv("T_GH", "")
+		return g, root, creds, setup("o/other")
+	}
+
+	t.Run("refused in every mode", func(t *testing.T) {
+		_, root, creds, move := prepare(t)
+		before, credsBefore := snapshotDir(t, root), fileText(t, creds)
+		for _, extra := range [][]string{nil, {"--migrate", "none"}, {"--migrate", "keep"}, {"--migrate", "copy"}} {
+			for _, cmd := range [][]string{move, append([]string{"init", "--tracker", "github"}, move[3:]...)} {
+				_, _, err := run(t, append(append([]string{}, cmd...), extra...)...)
+				if err == nil || !strings.Contains(err.Error(), "no move was made, in any mode") || !strings.Contains(err.Error(), "T_GH") || !strings.Contains(err.Error(), "plans refer") {
+					t.Fatalf("%v %v: %v", cmd[0], extra, err)
+				}
+			}
+		}
+		// On a terminal it does not ask a question every answer would fail.
+		isTerminal = func() bool { return true }
+		promptIn, promptReader = strings.NewReader("none\n"), nil
+		out, _, err := run(t, move...)
+		if err == nil || strings.Contains(out, "Move the issues") {
+			t.Fatalf("terminal: %v\n%s", err, out)
+		}
+		if !sameMap(before, snapshotDir(t, root)) || fileText(t, creds) != credsBefore {
+			t.Fatal("a refusal wrote something")
+		}
+	})
+
+	t.Run("any token reads the place of a repo that is gone", func(t *testing.T) {
+		g, root, _, move := prepare(t)
+		t.Setenv("T_GH", "any-value")
+		mustRun(t, append(move, "--migrate", "none")...)
+		b := block(t, root)
+		if len(b.Previous) != 1 || b.Previous[0].Scope != g.scope("o/r") {
+			t.Fatalf("%+v", b.Previous)
+		}
+		if got := fileText(t, filepath.Join(root, "sdd", "changes", "p1", "change.sdd.md")); !strings.Contains(got, "github@"+g.scope("o/r")+":1") {
+			t.Fatalf("plan not scoped:\n%s", got)
+		}
+	})
+
+	t.Run("removing the refs", func(t *testing.T) {
+		_, root, _, move := prepare(t)
+		editFile(t, filepath.Join(root, "sdd", "changes", "p1", "change.sdd.md"), "issues: [\"github:1\"]\n", "")
+		// The token is still missing: with nothing referring to the old place the
+		// move is allowed; only setup's check afterwards fails, for the token.
+		out, _, err := run(t, append(move, "--migrate", "none")...)
+		if err == nil || !strings.Contains(err.Error(), "check(s) failed") || block(t, root).Config["repo"] != "o/other" || !strings.Contains(out, "left github behind") {
+			t.Fatalf("not moved: %v\n%s", err, out)
+		}
+	})
+}

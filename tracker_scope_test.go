@@ -514,26 +514,74 @@ func checkOffMirrorFixture(t *testing.T, root, slug string) {
 	}
 }
 
-// D19: a move whose old place cannot be read is refused while plans refer to
-// it.
+// D19: a move whose old place cannot be read is refused in every mode while
+// plans or queued writes refer to it, and allowed with neither.
 func TestMigrateScopedOldUnreadable(t *testing.T) {
-	root, dir := placeRepo(t, "o/r")
-	seedPlace(t, "o/r", openIssue("15", "a"))
-	writePlan(t, root, "p1", "fake:15")
-	cfg, _ := LoadRepoConfig(root)
-	raw, _ := os.ReadFile(filepath.Join(root, RepoConfigFile))
-	_ = os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(strings.Split(string(raw), "  applied:")[0]), 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "bound"), []byte("o/other"), 0o644)
-	next := placeCfg("o/other")
-	rep, err := DetectSwitch(root, next)
-	if err != nil || !rep.Switch || rep.ScopeErr == nil {
-		t.Fatalf("%+v %v %+v", rep, err, cfg)
+	unreadable := func(t *testing.T) (root string, next TrackerConfig) {
+		t.Helper()
+		root, dir := placeRepo(t, "o/r")
+		seedPlace(t, "o/r", openIssue("15", "a"))
+		// Set up before places were recorded: no applied scope to fall back on.
+		raw, err := os.ReadFile(filepath.Join(root, RepoConfigFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _, _ := strings.Cut(string(raw), "  applied:")
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(block), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "bound"), []byte("o/other"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return root, placeCfg("o/other")
 	}
-	before := snapshot(t, root)
-	if _, err := Migrate(root, rep, MigrateOptions{Next: next, Mode: MigrateKeep}); err == nil || !strings.Contains(err.Error(), "cannot be read") {
-		t.Fatalf("keep: %v", err)
+	refer := map[string]func(t *testing.T, root string){
+		"plans": func(t *testing.T, root string) { writePlan(t, root, "p1", "fake:15") },
+		"queued write": func(t *testing.T, root string) {
+			e, err := queueEntry(root, "k", OpComment, "fake", "", "15", outboxCommentArgs{Markdown: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := appendOutbox(root, []OutboxEntry{e}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"nothing": func(*testing.T, string) {},
 	}
-	if !sameSnapshot(before, snapshot(t, root)) {
-		t.Fatal("refusal wrote")
+	for what, add := range refer {
+		for _, mode := range []string{MigrateKeep, MigrateNone, MigrateCopy} {
+			t.Run(what+"/"+mode, func(t *testing.T) {
+				root, next := unreadable(t)
+				add(t, root)
+				rep, err := DetectSwitch(root, next)
+				if err != nil || rep.ScopeErr == nil {
+					t.Fatalf("%+v %v", rep, err)
+				}
+				if what == "nothing" {
+					// With nothing referring to it there is no switch to make, or
+					// none is refused for the unread place.
+					if err := rep.Refuse(root); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if !rep.Switch {
+					t.Fatalf("not a switch: %+v", rep)
+				}
+				before := snapshot(t, root)
+				_, err = Migrate(root, rep, MigrateOptions{Next: next, Mode: mode})
+				// A copy is refused earlier, because the old place cannot be listed.
+				want := "cannot be read"
+				if mode == MigrateCopy {
+					want = "could not be read"
+				}
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("%v", err)
+				}
+				if !sameSnapshot(before, snapshot(t, root)) {
+					t.Fatal("refusal wrote")
+				}
+			})
+		}
 	}
 }
