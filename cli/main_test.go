@@ -15,6 +15,8 @@ func TestMain(m *testing.M) {
 	// test binary. Tests that need a daemon run the built qrtx binary and
 	// clear this variable in its environment.
 	os.Setenv("QRTX_NO_DAEMON", "1")
+	// No test reads the developer's tracker credentials.
+	os.Setenv("QRTX_CREDENTIALS", filepath.Join(os.TempDir(), "qrtx-test-no-credentials", "credentials.yaml"))
 	// Run records commands when telemetry is enabled: never use the
 	// developer's own store, and never run the test binary as the receiver.
 	dir, err := os.MkdirTemp("", "qrtx-telemetry-test-")

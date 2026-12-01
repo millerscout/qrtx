@@ -52,6 +52,7 @@ type mirrorPlan struct {
 	t        *Tracker
 	impl     IssueTracker
 	backend  string
+	scope    string
 	parent   string
 	steps    []mirrorStep
 	skipped  string
@@ -233,9 +234,13 @@ func planMirror(repoRoot, dir, slug string) (*mirrorPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	backend, id := t.ResolveRef(man.Issues[0])
-	m := &mirrorPlan{t: t, backend: backend}
-	if m.impl, err = parentBackend(t, backend, OpUpdateIssue); err != nil {
+	r, err := t.ResolveRef(man.Issues[0])
+	if err != nil {
+		return nil, err
+	}
+	backend, id := r.Backend, r.ID
+	m := &mirrorPlan{t: t, backend: backend, scope: r.Scope}
+	if m.impl, err = parentBackend(t, backend, r.Scope, OpUpdateIssue); err != nil {
 		return nil, err
 	}
 	parent, err := m.impl.GetIssue(id)
@@ -292,7 +297,7 @@ func planMirror(repoRoot, dir, slug string) (*mirrorPlan, error) {
 			return have[i].ID < have[j].ID
 		})
 		if len(have) > 1 {
-			m.warnings = append(m.warnings, fmt.Sprintf("phase %s of %s has %d subtasks; only %s is kept up to date", want.ID, slug, len(have), t.Ref(backend, have[0].ID)))
+			m.warnings = append(m.warnings, fmt.Sprintf("phase %s of %s has %d subtasks; only %s is kept up to date", want.ID, slug, len(have), t.Ref(backend, m.scope, have[0].ID)))
 		}
 		m.steps = append(m.steps, m.diff(have[0], want))
 	}
@@ -338,7 +343,7 @@ func (m *mirrorPlan) apply(res *MirrorResult) error {
 				return fail(err)
 			}
 			if step.update.SetParent != nil && parentID(is, m.backend) != m.parent {
-				return fail(fmt.Errorf("tracker %s did not store the parent of %s", m.backend, m.t.Ref(m.backend, step.id)))
+				return fail(fmt.Errorf("tracker %s did not store the parent of %s", m.backend, m.t.Ref(m.backend, m.scope, step.id)))
 			}
 		}
 		if step.category != "" {
@@ -434,16 +439,17 @@ func archiveMirrorEntries(repoRoot, slug string) ([]OutboxEntry, error) {
 		if step.id == "" {
 			continue
 		}
-		key := "archive:" + slug + ":subtask:" + m.backend + ":" + step.id
+		key := "archive:" + slug + ":subtask:" + m.t.Ref(m.backend, m.scope, step.id)
+		scope := m.t.stampScope(m.backend, m.scope)
 		if step.update != nil {
-			e, err := queueEntry(repoRoot, key+":update", OpUpdateIssue, m.backend, step.id, outboxUpdateArgs{Input: *step.update})
+			e, err := queueEntry(repoRoot, key+":update", OpUpdateIssue, m.backend, scope, step.id, outboxUpdateArgs{Input: *step.update})
 			if err != nil {
 				return nil, err
 			}
 			entries = append(entries, e)
 		}
 		if step.category != "" {
-			e, err := queueEntry(repoRoot, key+":transition", OpTransitionIssue, m.backend, step.id, outboxTransitionArgs{Category: step.category, Native: m.t.Native(step.category)})
+			e, err := queueEntry(repoRoot, key+":transition", OpTransitionIssue, m.backend, scope, step.id, outboxTransitionArgs{Category: step.category, Native: m.t.Native(step.category)})
 			if err != nil {
 				return nil, err
 			}

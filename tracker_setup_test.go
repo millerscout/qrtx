@@ -9,6 +9,12 @@ import (
 )
 
 func TestSetTrackerConfig(t *testing.T) {
+	// SetTrackerConfig asks the plugin for its scope: run no installed plugin
+	// and read no real credentials.
+	t.Setenv("PATH", t.TempDir())
+	prev := pluginDirs
+	pluginDirs = func() []string { return nil }
+	t.Cleanup(func() { pluginDirs = prev })
 	root := t.TempDir()
 	path := filepath.Join(root, RepoConfigFile)
 	orig := "# team settings\nproject: shop # the product\nquick_check: go test ./...\n"

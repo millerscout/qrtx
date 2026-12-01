@@ -57,12 +57,6 @@ func gitBranch(repoRoot string) string {
 	return b
 }
 
-// normalizeRef makes a manifest ref canonical: <backend>:<id>.
-func normalizeRef(ref, defaultBackend string) string {
-	b, id := ParseIssueRef(ref, defaultBackend)
-	return b + ":" + id
-}
-
 // StartResult says what StartFromIssue did.
 type StartResult struct {
 	Slug    string
@@ -112,8 +106,8 @@ func (e *BlockedError) Unwrap() error { return e.Cause }
 // checkBlockers lists the open issues on impl and returns those that block
 // ref. A listing that fails or stops at the page cap is incomplete; a backend
 // that cannot list issues yields a warning.
-func checkBlockers(impl IssueTracker, backend, id string) (blockers []string, warning string, incomplete bool, cause error) {
-	ref := backend + ":" + id
+func checkBlockers(t *Tracker, impl IssueTracker, backend, scope, id string) (blockers []string, warning string, incomplete bool, cause error) {
+	ref := t.Ref(backend, scope, id)
 	caps, err := impl.Capabilities()
 	if err == nil && !caps.Has(OpListIssues) {
 		return nil, fmt.Sprintf("blockers of %s were not checked: %s cannot list issues", ref, backend), false, nil
@@ -125,7 +119,12 @@ func checkBlockers(impl IssueTracker, backend, id string) (blockers []string, wa
 	if err != nil {
 		return nil, "", true, err
 	}
-	return BlockerIndex(backend, open)[ref], "", !complete, nil
+	// BlockerIndex keys issues as backend:id within the listed place.
+	for _, by := range BlockerIndex(backend, open)[formatRef(backend, "", id)] {
+		_, blocker := ParseIssueRef(by, backend)
+		blockers = append(blockers, t.Ref(backend, scope, blocker))
+	}
+	return blockers, "", !complete, nil
 }
 
 // ActiveLink is an active change that links an issue. Worktree is empty for
@@ -137,7 +136,7 @@ type ActiveLink struct {
 
 // activeLinksTo returns the active changes in every worktree of repoRoot's
 // repository whose manifests list ref, except slug in repoRoot itself.
-func activeLinksTo(repoRoot, defaultBackend, ref, slug string) []ActiveLink {
+func activeLinksTo(repoRoot string, t *Tracker, ref, slug string) []ActiveLink {
 	here := canonicalRoot(repoRoot)
 	var out []ActiveLink
 	for _, wt := range worktreesOf(repoRoot) {
@@ -159,7 +158,7 @@ func activeLinksTo(repoRoot, defaultBackend, ref, slug string) []ActiveLink {
 				continue
 			}
 			for _, r := range man.Issues {
-				if normalizeRef(r, defaultBackend) == ref {
+				if t.canonicalRef(r) == ref {
 					link := ActiveLink{Slug: s}
 					if dir != here {
 						link.Worktree = dir
@@ -191,17 +190,25 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	if !ValidChangeSlug(slug) {
 		return StartResult{}, fmt.Errorf("invalid change slug %q", slug)
 	}
-	backend, id := t.ResolveRef(ref)
-	impl, err := t.For(backend)
+	r, err := t.ResolveRef(ref)
 	if err != nil {
 		return StartResult{}, err
 	}
-	is, err := impl.GetIssue(id)
+	backend := r.Backend
+	impl, err := t.For(backend, r.Scope)
 	if err != nil {
 		return StartResult{}, err
 	}
-	res := StartResult{Slug: slug, Ref: backend + ":" + is.ID}
-	blockers, warn, incomplete, cause := checkBlockers(impl, backend, is.ID)
+	is, err := impl.GetIssue(r.ID)
+	if err != nil {
+		return StartResult{}, err
+	}
+	// Refused before the change or its manifest is written.
+	if err := t.checkHandEdit(); err != nil {
+		return StartResult{}, err
+	}
+	res := StartResult{Slug: slug, Ref: t.Ref(backend, r.Scope, is.ID)}
+	blockers, warn, incomplete, cause := checkBlockers(t, impl, backend, r.Scope, is.ID)
 	if warn != "" {
 		res.Warnings = append(res.Warnings, warn)
 	}
@@ -214,7 +221,7 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	case len(blockers) > 0 || incomplete:
 		res.Forced = true
 	}
-	res.AlsoActive = activeLinksTo(repoRoot, t.Backend, res.Ref, slug)
+	res.AlsoActive = activeLinksTo(repoRoot, t, res.Ref, slug)
 	path := changeFilePath(repoRoot, slug)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		if err := NewChange(repoRoot, slug); err != nil {
@@ -245,7 +252,7 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	refs := []string{}
 	have := false
 	for _, r := range man.Issues {
-		n := normalizeRef(r, t.Backend)
+		n := t.canonicalRef(r)
 		refs = append(refs, n)
 		have = have || n == res.Ref
 	}
@@ -259,11 +266,12 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 		return res, err
 	}
 	sref := SDDRef{Repo: RepoName(repoRoot), Project: t.Project(), Change: slug, Branch: gitBranch(repoRoot)}
-	upd, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":update", OpUpdateIssue, backend, is.ID, outboxUpdateArgs{Input: UpdateIssueInput{AddRefs: []SDDRef{sref}}})
+	scope := t.stampScope(backend, r.Scope)
+	upd, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":update", OpUpdateIssue, backend, scope, is.ID, outboxUpdateArgs{Input: UpdateIssueInput{AddRefs: []SDDRef{sref}}})
 	if err != nil {
 		return res, err
 	}
-	tr, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":transition", OpTransitionIssue, backend, is.ID, outboxTransitionArgs{Category: CategoryStarted, Native: t.Native(CategoryStarted)})
+	tr, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":transition", OpTransitionIssue, backend, scope, is.ID, outboxTransitionArgs{Category: CategoryStarted, Native: t.Native(CategoryStarted)})
 	if err != nil {
 		return res, err
 	}
@@ -324,7 +332,7 @@ func QueueDeferredIssues(repoRoot string, t *Tracker, slug string) (int, error) 
 			Refs:        []SDDRef{{Repo: repo, Project: t.Project(), Change: slug, Role: "deferred"}},
 			ClientRef:   cref,
 		}
-		e, err := queueEntry(repoRoot, "deferred:"+slug+":"+cref, OpCreateIssue, t.Backend, "", in)
+		e, err := queueEntry(repoRoot, "deferred:"+slug+":"+cref, OpCreateIssue, t.Backend, t.Scope(), "", in)
 		if err != nil {
 			return 0, err
 		}
@@ -345,6 +353,10 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 	if err != nil {
 		return nil, err
 	}
+	t, err := OpenTracker(repoRoot)
+	if err != nil {
+		return nil, err
+	}
 	others := map[string]bool{}
 	slugs, err := ListChanges(repoRoot)
 	if err != nil {
@@ -359,7 +371,7 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 			continue
 		}
 		for _, r := range om.Issues {
-			others[normalizeRef(r, s.Backend)] = true
+			others[t.canonicalRef(r)] = true
 		}
 	}
 	repo := RepoName(repoRoot)
@@ -369,9 +381,13 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range man.Issues {
-		backend, id := resolveIssueRef(repoRoot, r, s.Backend)
-		ref := backend + ":" + id
+	for _, issue := range man.Issues {
+		r, err := t.ResolveRef(issue)
+		if err != nil {
+			return nil, err
+		}
+		backend, id := r.Backend, r.ID
+		ref := t.Ref(backend, r.Scope, id)
 		if s.Comments != "off" {
 			msg := fmt.Sprintf("qrtx change `%s` was archived in %s as `%s`.", slug, repo, archivedAs)
 			if s.Comments == "summary" && requirements > 0 {
@@ -380,7 +396,7 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 			if others[ref] {
 				msg += " Another active change still links this issue, so it stays open."
 			}
-			e, err := queueEntry(repoRoot, "archive:"+slug+":"+ref+":comment", OpComment, backend, id, outboxCommentArgs{Markdown: msg})
+			e, err := queueEntry(repoRoot, "archive:"+slug+":"+ref+":comment", OpComment, backend, t.stampScope(backend, r.Scope), id, outboxCommentArgs{Markdown: msg})
 			if err != nil {
 				return nil, err
 			}
@@ -388,7 +404,7 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 			entries = append(entries, e)
 		}
 		if !others[ref] {
-			e, err := queueEntry(repoRoot, "archive:"+slug+":"+ref+":transition", OpTransitionIssue, backend, id, outboxTransitionArgs{Category: CategoryCompleted, Native: s.StatusMap[CategoryCompleted]})
+			e, err := queueEntry(repoRoot, "archive:"+slug+":"+ref+":transition", OpTransitionIssue, backend, t.stampScope(backend, r.Scope), id, outboxTransitionArgs{Category: CategoryCompleted, Native: s.StatusMap[CategoryCompleted]})
 			if err != nil {
 				return nil, err
 			}

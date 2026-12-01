@@ -723,17 +723,18 @@ func (e SyncEvent) Summary() string {
 	return e.Kind + " " + e.Key
 }
 
-// claimKey resolves an issue-ref claim key (it holds ":" but no "/") through
-// tracker moves, so a moved ref and its new ref claim the same issue. Task
+// claimKey resolves an issue-ref claim key through tracker moves, so a moved
+// ref and its new ref claim the same issue. A key is an issue ref when it
+// holds ":" and the text before the first "@" or ":" is a backend name; task
 // keys (<slug>/<task id>) are kept as they are.
 func claimKey(repoRoot, key string) string {
-	if !strings.Contains(key, ":") || strings.Contains(key, "/") {
+	i := strings.IndexAny(key, "@:")
+	if i <= 0 || !strings.Contains(key, ":") || !ValidBackendName(key[:i]) {
 		return key
 	}
-	current := fileBackendName
-	if s, _, err := loadTrackerSettings(repoRoot); err == nil {
-		current = s.Backend
+	t, err := OpenTracker(repoRoot)
+	if err != nil {
+		return key
 	}
-	b, id := resolveIssueRef(repoRoot, key, current)
-	return b + ":" + id
+	return t.canonicalMoved(key)
 }

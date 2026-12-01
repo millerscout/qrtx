@@ -14,6 +14,8 @@ func TestMain(m *testing.M) {
 	}
 	// In-process tests never start the sync daemon (the test binary is not qrtx).
 	os.Setenv("QRTX_NO_DAEMON", "1")
+	// No test reads the developer's tracker credentials.
+	os.Setenv("QRTX_CREDENTIALS", filepath.Join(os.TempDir(), "qrtx-test-no-credentials", "credentials.yaml"))
 	querySymbolHits = func(string, string, int) []CodeHit { return nil }
 	queryEmbeddingHits = func(string, string, int) []CodeHit { return nil }
 	os.Exit(m.Run())

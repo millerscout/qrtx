@@ -1,6 +1,6 @@
 ```change
 name: tracker-migrate-scoped
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -33,7 +33,7 @@ Plan the deferred `tracker-migrate-scoped` work: refs that carry a scope for mov
 - Q1 A tracker plugin SHALL report the place its config points at as `scope` in its capabilities response: github `owner/repo` lowercased, prefixed with the API host and `/` when `api_url` names a host other than `api.github.com`, jira the lowercased site host plus `/` plus the project key, planka the URL's host plus `/` plus the board id as a decimal string, kaneo the URL's host plus `/` plus the project id. In the github, planka and kaneo scopes the host is lowercased and carries its port only when the URL names one other than the scheme's default (80 for http, 443 for https). A plugin that reports none has no scope.
 - Q2 Issue refs SHALL accept `<backend>@<scope>:<id>`. A ref whose text before the first `:` is a valid backend name parses as today; a ref with `@` before its first `:` matches the scope against the current and `tracker.previous` scopes of that backend (longest match) and takes the rest as the id; any other scoped ref is an error naming the known scopes. An unscoped ref means the current scope, and a ref scoped to the current scope means the same as the unscoped one.
 - Q3 Every place that formats, compares or keys a ref SHALL keep its scope when the scope is not the current one: `Tracker.Ref`, `ResolveRef`, moves records and copy client refs, plan rewrites, link normalisation, overlap ordering, claim keys, the recent-creates cache, the outbox's blocked-ref map, remote-change keys, label, priority and parent command output, mirror reports and the outbox keys of archived subtasks. A parent in another place (backend plus scope) is refused as one on another backend is today, and mirroring keeps a change's subtasks in the place of its first issue.
-- Q4 `qrtx tracker setup` and `qrtx init --tracker` SHALL treat a scope change within one backend as a switch, with the same counts, prompts, flags and refusals as a switch between backends; an edit that leaves backend and scope unchanged SHALL not be a switch.
+- Q4 `qrtx tracker setup` and `qrtx init --tracker` SHALL treat a scope change within one backend as a switch, with the same counts, prompts, flags and refusals as a switch between backends; an edit that leaves backend and scope unchanged SHALL not be a switch. When the config changed within one backend and either place's scope cannot be read, setup SHALL treat it as a move and name the error; a keep or copy, or queued writes, SHALL be refused while plans or the outbox refer to an old place whose scope cannot be read.
 - Q5 Copy, keep and none SHALL work for a move within one backend, and setup SHALL offer to resume an unfinished copy even when the block already names the copy's target: `tracker.previous` entries carry `scope`; `Tracker.For` builds the old place from the matching entry; `ResolveMovedRef`, its self-heal, resume detection and the queued-writes check compare backend plus scope; keep rewrites this worktree's plan refs to the scoped form; none makes a ref scoped to the old place fail with the "left behind" error.
 - Q6 Outbox entries SHALL carry the scope they were queued for, and a drain SHALL send each to that place. Entries queued before the upgrade carry none; setup stamps them with the old scope before it writes a new block, and a drain treats any other unscoped entry as the current scope.
 - Q7 Setup (and a finished migration) SHALL record the place it applied as `tracker.applied` (backend, scope, config, and `previous_count`, the number of `tracker.previous` entries in the block as written, counting those `SetTrackerConfig` keeps from the existing block), including when the rest of the block is unchanged. qrtx SHALL detect a hand edit when `tracker.applied` exists and the block's backend differs from it, or its config differs and the scope the plugin reports for it differs from `applied.scope` (or cannot be read), unless a `previous` entry added after `applied` was written (at position `previous_count` or later) names the applied place.
@@ -65,6 +65,7 @@ Plan the deferred `tracker-migrate-scoped` work: refs that carry a scope for mov
 - S19 (Q12) WHEN setup is re-run for the same place THEN `status_map`, `comments`, `timeout` and `mirror` are kept; and WHEN it switches to another backend THEN the old `status_map`, `comments` and `timeout` are not in the new block, apart from values setup sets itself, and `mirror` is kept.
 - S20 (Q3) WHEN, in a repo on a parent-capable plugin moved with keep, `tracker parent` is given a child in the old place and a parent in the current one THEN it fails and writes nothing; WHEN a change whose first issue is scoped to the old place is mirrored and archived THEN its subtasks are created, updated and queued in the old place; and WHEN the move was a copy THEN parents are set between the copies.
 - S21 (Q7) WHEN the move of S4 has run THEN `applied` names `o/other`; and WHEN only `timeout` is edited by hand afterwards THEN writes work and a setup re-run asks no migration question.
+- S22 (Q4) WHEN the plugin refuses `capabilities` for a place its credentials do not cover THEN a setup to a new place asks copy, keep or none and names the error, refuses without a terminal before writing anything, and after the binding records the new scope; and WHEN the binding then shows the place is the same THEN no `previous` entry is written.
 - S14 (Q11) WHEN a repo with a scope-less plugin and no moves runs the existing tracker, sync and migrate tests THEN they pass with only `applied` added to setup's expected block, and the JSON goldens are unchanged.
 
 ## Decisions
@@ -77,6 +78,7 @@ Plan the deferred `tracker-migrate-scoped` work: refs that carry a scope for mov
 - D6 Hand edits are found by comparing the block with `tracker.applied`, which setup and `Migrate` write (the user's choice after review). Rejected: walking git history because merges have no single parent, edits made before this release would be refused, and the old place's scope is unknown when its plugin is down (review R9–R11).
 - D7 Detection costs nothing when backend and config equal `applied`, compared after a recursive normalisation: scalars by their canonical string (`12`, `12.0` and `"12"` are equal, booleans as `true`/`false`), maps by key, lists in order, and a null value equal to an absent key. Only a differing config spawns the plugin's capabilities to compare scopes. It runs on write paths and in setup only. Rejected: running it in every `qrtx tracker` command because `list` and `get` would pay a plugin start (review R8); this narrows the earlier "tracker commands" choice to the commands that write, matching "reads still work".
 - D8 For a differing config, a plugin that cannot start is treated as a hand edit, with the plugin's error in the message, because a write would fail on that plugin anyway; a plugin that starts but reports no scope is not checked for config edits, only for a backend change (Q11). Rejected: treating a scope-less plugin's config edit as a hand edit, because third-party plugins would then refuse writes after any config change (review R30).
+- D19 Setup treats a changed config whose scope cannot be read as a move (the user's choice during apply, extending D8 to setup): released plugins look up credentials before `capabilities`, and setup reads the new place before it binds them. After binding, `Migrate` reads the new scope and writes no move when it equals the old one. A move whose old scope cannot be read is refused while plans or queued writes refer to it, because they could not be scoped. Rejected: changing the plugins to look up credentials on the first request, which moves auth errors for every provider; and treating an unread scope as unchanged, which is the silent rewrite.
 - D9 `previous` entries are matched by backend plus scope; an entry without `scope` (written by `tracker-migrate`) matches its backend with any scope, so existing repos keep working. Rejected: requiring a scope on every entry because old `.sdd.yaml` files would fail validation.
 - D10 Setup stamps unscoped queued entries of the backend it moves away from with the old scope before writing the new block; a drain sends any other unscoped entry to the current scope. Rejected: refusing a move while unscoped entries are queued, because a keep is meant to let those writes finish later.
 - D12 Setup always includes `applied` in the block it writes, so re-running setup with unchanged values on a repo set up before this release reports the block as updated and turns detection on. Rejected: leaving `applied` out of the unchanged check like `previous`, because such repos would then never get it.
@@ -150,10 +152,10 @@ Rollback: revert the release. Before downgrading, drain the outbox (`qrtx tracke
 
 ## Validate
 
-- [ ] V1.1 `go test ./providers/... -run 'Scope' -count=1` covers S1
-- [ ] V1.2 `go test . -run 'TestScopedRef|TestMigrateScoped|TestHandEdit' -count=1` covers S2,S3,S6,S7,S8,S9,S11,S12,S13,S16,S17,S18,S20
-- [ ] V1.3 `go test ./cli/ -run 'TestTrackerSetupScoped|TestTrackerSetupHandEdit' -count=1` covers S4,S5,S10,S15,S19,S21
-- [ ] V1.4 `go test ./... -count=1` passes with `git status --short testdata/golden` empty, and `go test -tags e2e ./e2e/ -count=1` passes. covers S14
+- [x] V1.1 `go test ./providers/... -run 'Scope' -count=1` covers S1
+- [x] V1.2 `go test . -run 'TestScopedRef|TestMigrateScoped|TestHandEdit' -count=1` covers S2,S3,S6,S7,S8,S9,S11,S12,S13,S16,S17,S18,S20
+- [x] V1.3 `go test ./cli/ -run 'TestTrackerSetupScoped|TestTrackerSetupHandEdit|TestTrackerSetupApplied' -count=1` covers S4,S5,S10,S15,S19,S21,S22
+- [x] V1.4 `go test ./... -count=1` passes with `git status --short testdata/golden` empty, and `go test -tags e2e ./e2e/ -count=1` passes. covers S14
 
 ## Constitution
 
@@ -204,3 +206,5 @@ Rollback: revert the release. Before downgrading, drain the outbox (`qrtx tracke
 - R41 task 2.3 stamped the current scope on writes meant for a kept place → it stamps the ref's scope.
 - R42 phase order: S3 needed a keep, S4 an `applied` and task 4.1 setup tests → task 1.3 writes the `previous` entry by hand, S21 holds the `applied` checks, task 3.1 the test expectation.
 - R43 a kept place on the same host shares its token source; two unbuilt tracker plans add writes → Risks.
+- R44 (apply) D1 and task 2.1 vs plugins that need credentials before `capabilities` (`providers/kit` `NewClient` in `Init`) → D19; S22, task 2.1.
+- R45 (apply) S1 spells a loopback URL `http://LocalHost:3000`, which `providers/kit/http.go` rejected as not https → `isLoopback` compares `localhost` ignoring case; host names are case-insensitive.

@@ -76,7 +76,12 @@ func (p *Provider) Init(raw json.RawMessage) error {
 
 // Capabilities declares every tracker op.
 func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
+	scope := ""
+	if host := kit.PlaceHost(p.cfg.URL); host != "" && p.cfg.Project != "" {
+		scope = host + "/" + p.cfg.Project
+	}
 	return tracker.TrackerCaps{
+		Scope:      scope,
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,

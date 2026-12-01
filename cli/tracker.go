@@ -61,7 +61,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		list = qrtx.WithRecentCreates(root, t.Backend, f, list, t.GetIssue)
+		// The listing above asked the plugin for its capabilities, so its scope
+		// costs no further call.
+		list = qrtx.WithRecentCreates(root, t.Backend, t.Scope(), f, list, t.GetIssue)
 		qrtx.SortByPriority(list)
 		// Phase subtasks are left out of the listing unless asked for; blocker
 		// checks still see every open issue.
@@ -74,11 +76,11 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		blockers := listBlockers(t, f, list, stderr)
 		for _, is := range shown {
-			fmt.Fprintf(stdout, "%s\t%s\t%s", t.Ref("", is.ID), is.Status.Category, is.Title)
+			fmt.Fprintf(stdout, "%s\t%s\t%s", t.Ref("", "", is.ID), is.Status.Category, is.Title)
 			if is.Priority != nil && *is.Priority > 0 {
 				fmt.Fprintf(stdout, "\tP%d", *is.Priority)
 			}
-			if by := blockers[t.Ref("", is.ID)]; len(by) > 0 && qrtx.OpenCategory(is.Status.Category) {
+			if by := blockers[t.Ref("", "", is.ID)]; len(by) > 0 && qrtx.OpenCategory(is.Status.Category) {
 				fmt.Fprintf(stdout, "\tblocked by %s", strings.Join(by, ", "))
 			}
 			fmt.Fprintln(stdout)
@@ -89,19 +91,22 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if ref == "" {
 			return fmt.Errorf("tracker get: pass an issue ref")
 		}
-		backend, id := t.ResolveRef(ref)
-		impl, err := t.For(backend)
+		r, err := t.ResolveRef(ref)
 		if err != nil {
 			return err
 		}
-		is, err := impl.GetIssue(id)
+		impl, err := t.For(r.Backend, r.Scope)
+		if err != nil {
+			return err
+		}
+		is, err := impl.GetIssue(r.ID)
 		if err != nil {
 			return err
 		}
 		if asJSON {
 			return writeJSON(stdout, is)
 		}
-		fmt.Fprintf(stdout, "%s  [%s] %s\n", t.Ref(backend, is.ID), is.Status.Category, is.Title)
+		fmt.Fprintf(stdout, "%s  [%s] %s\n", t.Ref(r.Backend, r.Scope, is.ID), is.Status.Category, is.Title)
 		if is.Description != "" {
 			fmt.Fprintf(stdout, "\n%s\n", is.Description)
 		}
@@ -109,10 +114,10 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "  priority: %d\n", *is.Priority)
 		}
 		if is.Parent != "" {
-			fmt.Fprintf(stdout, "  parent: %s\n", t.Ref(backend, is.Parent))
+			fmt.Fprintf(stdout, "  parent: %s\n", t.Ref(r.Backend, r.Scope, is.Parent))
 		}
 		for _, l := range is.Links {
-			fmt.Fprintf(stdout, "  %s %s\n", l.Type, t.Ref(backend, l.ID))
+			fmt.Fprintf(stdout, "  %s %s\n", l.Type, t.Ref(r.Backend, r.Scope, l.ID))
 		}
 		for _, r := range displayRefs(is.Refs) {
 			fields := []string{}
@@ -185,16 +190,16 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 					extra += fmt.Sprintf(" --priority %d", *priority)
 				}
 				if parent != "" {
-					extra += " --parent " + shQuote(t.Ref("", parent))
+					extra += " --parent " + shQuote(t.Ref("", "", parent))
 				}
 				fmt.Fprintf(stderr, "the issue may or may not have been created; to retry without a duplicate run:\n  %s tracker add %s --description %s%s --client-ref %s\n", qrtx.CLIName, shQuote(title), shQuote(flagValue(args, "--description")), extra, shQuote(cref))
 			}
 			return err
 		}
-		qrtx.RecordCreated(root, t.Backend, is)
-		fmt.Fprintf(stdout, "added %s\n", t.Ref("", is.ID))
+		qrtx.RecordCreated(root, t.Backend, t.Scope(), is)
+		fmt.Fprintf(stdout, "added %s\n", t.Ref("", "", is.ID))
 		if missing := qrtx.MissingLabels(is.Labels, labels); len(missing) > 0 {
-			return fmt.Errorf("tracker %s did not store label %q on %s (create_issue ignored labels)", t.Backend, missing[0], t.Ref("", is.ID))
+			return fmt.Errorf("tracker %s did not store label %q on %s (create_issue ignored labels)", t.Backend, missing[0], t.Ref("", "", is.ID))
 		}
 		if parent != "" {
 			return qrtx.CheckParent(t, is, parent)
@@ -205,8 +210,11 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if ref == "" {
 			return fmt.Errorf("tracker close: pass an issue ref")
 		}
-		backend, id := t.ResolveRef(ref)
-		impl, err := t.For(backend)
+		r, err := t.ResolveRef(ref)
+		if err != nil {
+			return err
+		}
+		impl, err := t.For(r.Backend, r.Scope)
 		if err != nil {
 			return err
 		}
@@ -214,11 +222,11 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if hasFlag(args, "--canceled") {
 			cat = qrtx.CategoryCanceled
 		}
-		is, err := impl.TransitionIssue(id, cat, t.Native(cat))
+		is, err := impl.TransitionIssue(r.ID, cat, t.Native(cat))
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "%s %s\n", t.Ref(backend, is.ID), is.Status.Category)
+		fmt.Fprintf(stdout, "%s %s\n", t.Ref(r.Backend, r.Scope, is.ID), is.Status.Category)
 		return nil
 	case "link", "unlink":
 		pos := positionals(args[1:])
@@ -230,13 +238,19 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		backend, _ := t.ResolveRef(pos[0])
+		a, err := t.ResolveRef(pos[0])
+		if err != nil {
+			return err
+		}
 		verb := "linked"
 		if remove {
 			verb = "unlinked"
 		}
-		_, bID := t.ResolveRef(pos[2])
-		fmt.Fprintf(stdout, "%s %s %s %s\n", verb, t.Ref(backend, is.ID), pos[1], t.Ref(backend, bID))
+		b, err := t.ResolveRef(pos[2])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "%s %s %s %s\n", verb, t.Ref(a.Backend, a.Scope, is.ID), pos[1], t.Ref(b.Backend, b.Scope, b.ID))
 		return nil
 	case "label":
 		pos := positionals(args[1:])
@@ -253,8 +267,11 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		backend, _ := t.ResolveRef(pos[1])
-		fmt.Fprintf(stdout, "%s labels: %s\n", t.Ref(backend, is.ID), strings.Join(is.Labels, ", "))
+		r, err := t.ResolveRef(pos[1])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "%s labels: %s\n", t.Ref(r.Backend, r.Scope, is.ID), strings.Join(is.Labels, ", "))
 		return nil
 	case "parent":
 		pos := positionals(args[1:])
@@ -270,11 +287,14 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		backend, _ := t.ResolveRef(pos[0])
+		r, err := t.ResolveRef(pos[0])
+		if err != nil {
+			return err
+		}
 		if is.Parent == "" {
-			fmt.Fprintf(stdout, "%s has no parent\n", t.Ref(backend, is.ID))
+			fmt.Fprintf(stdout, "%s has no parent\n", t.Ref(r.Backend, r.Scope, is.ID))
 		} else {
-			fmt.Fprintf(stdout, "%s parent %s\n", t.Ref(backend, is.ID), t.Ref(backend, is.Parent))
+			fmt.Fprintf(stdout, "%s parent %s\n", t.Ref(r.Backend, r.Scope, is.ID), t.Ref(r.Backend, r.Scope, is.Parent))
 		}
 		return nil
 	case "relink":
@@ -311,8 +331,11 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		backend, _ := t.ResolveRef(pos[0])
-		fmt.Fprintf(stdout, "%s priority %d\n", t.Ref(backend, is.ID), n)
+		r, err := t.ResolveRef(pos[0])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "%s priority %d\n", t.Ref(r.Backend, r.Scope, is.ID), n)
 		return nil
 	case "start":
 		pos := positionals(args[1:])
@@ -466,8 +489,18 @@ func trackerOutbox(root string, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stdout, "outbox empty")
 		return nil
 	}
+	// An entry for a place other than the current one shows its scope; only a
+	// scoped entry needs the plugin to tell.
+	t, err := qrtx.OpenTracker(root)
+	if err != nil {
+		t = nil
+	}
 	for _, e := range entries {
-		fmt.Fprintf(stdout, "%d\t%s\t%s:%s\tattempts=%d\t%s\n", e.Seq, e.Op, e.Backend, e.IssueID, e.Attempts, e.LastError)
+		ref := qrtx.IssueRef{Backend: e.Backend, ID: e.IssueID}.String()
+		if t != nil && e.Scope != "" {
+			ref = t.Ref(e.Backend, e.Scope, e.IssueID)
+		}
+		fmt.Fprintf(stdout, "%d\t%s\t%s\tattempts=%d\t%s\n", e.Seq, e.Op, ref, e.Attempts, e.LastError)
 	}
 	return nil
 }

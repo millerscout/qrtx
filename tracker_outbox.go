@@ -14,11 +14,14 @@ import (
 // OutboxEntry is one tracker write waiting to be sent. Entries live in the
 // shared state directory and leave it only after the backend confirms them.
 type OutboxEntry struct {
-	Seq       int             `json:"seq"`
-	Key       string          `json:"key"`
-	RepoRoot  string          `json:"repo_root"`
-	Op        string          `json:"op"`
-	Backend   string          `json:"backend"`
+	Seq      int    `json:"seq"`
+	Key      string `json:"key"`
+	RepoRoot string `json:"repo_root"`
+	Op       string `json:"op"`
+	Backend  string `json:"backend"`
+	// Scope is the backend's place the write was queued for; entries queued
+	// before places were recorded have none and go to the current one.
+	Scope     string          `json:"scope,omitempty"`
 	IssueID   string          `json:"issue_id,omitempty"`
 	Args      json.RawMessage `json:"args"`
 	ClientRef string          `json:"client_ref,omitempty"`
@@ -95,13 +98,17 @@ func writeOutbox(path string, entries []OutboxEntry) error {
 	return os.Rename(tmp, path)
 }
 
-// queueEntry builds an entry for this root; args is marshalled now.
-func queueEntry(repoRoot, key, op, backend, issueID string, args any) (OutboxEntry, error) {
+// queueEntry builds an entry for this root, for backend's place scope; args is
+// marshalled now. It refuses while the tracker block was edited by hand.
+func queueEntry(repoRoot, key, op, backend, scope, issueID string, args any) (OutboxEntry, error) {
+	if err := detectHandEdit(repoRoot); err != nil {
+		return OutboxEntry{}, err
+	}
 	b, err := json.Marshal(args)
 	if err != nil {
 		return OutboxEntry{}, err
 	}
-	return OutboxEntry{Key: key, RepoRoot: canonicalRoot(repoRoot), Op: op, Backend: backend, IssueID: issueID, Args: b,
+	return OutboxEntry{Key: key, RepoRoot: canonicalRoot(repoRoot), Op: op, Backend: backend, Scope: scope, IssueID: issueID, Args: b,
 		QueuedAt: time.Now().UTC().Format(time.RFC3339)}, nil
 }
 
@@ -218,6 +225,14 @@ func DrainOutbox(repoRoot string, t *Tracker) DrainReport {
 		return rep
 	}
 	me := canonicalRoot(repoRoot)
+	// A hand-edited tracker block stops every write; the entries stay queued.
+	if list, lerr := ListOutbox(repoRoot); lerr == nil && len(list) > 0 {
+		if err := t.checkHandEdit(); err != nil {
+			rep.Pending = len(list)
+			rep.Warnings = append(rep.Warnings, "outbox: not sent: "+err.Error())
+			return rep
+		}
+	}
 	drainLock := filepath.Join(dir, "outbox-drain-"+rootKey(repoRoot)+".lock")
 	unlockDrain, ok, err := tryLockFile(drainLock)
 	if err != nil || !ok {
@@ -242,7 +257,7 @@ func DrainOutbox(repoRoot string, t *Tracker) DrainReport {
 				if e.RepoRoot != me || done[e.Seq] {
 					continue
 				}
-				issueKey := e.Backend + ":" + e.IssueID
+				issueKey := t.Ref(e.Backend, e.Scope, e.IssueID)
 				if e.Failed || (e.IssueID != "" && blocked[issueKey]) {
 					done[e.Seq] = true
 					continue
@@ -261,7 +276,7 @@ func DrainOutbox(repoRoot string, t *Tracker) DrainReport {
 		}
 		e := *next
 		done[e.Seq] = true
-		issueKey := e.Backend + ":" + e.IssueID
+		issueKey := t.Ref(e.Backend, e.Scope, e.IssueID)
 		sendErr := sendEntry(t, e)
 		refreshLock(drainLock)
 		// Record the outcome under the outbox lock.
@@ -329,7 +344,7 @@ type outboxCommentArgs struct {
 }
 
 func sendEntry(t *Tracker, e OutboxEntry) error {
-	impl, err := t.For(e.Backend)
+	impl, err := t.For(e.Backend, e.Scope)
 	if err != nil {
 		return err
 	}

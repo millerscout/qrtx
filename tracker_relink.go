@@ -58,6 +58,11 @@ func Relink(t *Tracker, opts RelinkOptions) (RelinkResult, error) {
 	if !caps.NativeLinks {
 		return res, fmt.Errorf("tracker relink: backend %s does not declare native_links, so there is nothing to move (is its plugin up to date?)", t.Backend)
 	}
+	if !opts.DryRun {
+		if err := t.checkHandEdit(); err != nil {
+			return res, err
+		}
+	}
 	var issues []Issue
 	if err := waitingOut(func() (err error) { issues, err = t.ListIssues(IssueFilter{}); return err }); err != nil {
 		return res, err
@@ -68,7 +73,7 @@ func Relink(t *Tracker, opts RelinkOptions) (RelinkResult, error) {
 			if l.Type != "blocks" && l.Type != "relates" {
 				continue
 			}
-			what := fmt.Sprintf("%s %s %s", t.Ref("", is.ID), l.Type, t.Ref("", l.ID))
+			what := fmt.Sprintf("%s %s %s", t.Ref("", "", is.ID), l.Type, t.Ref("", "", l.ID))
 			if !opts.DryRun {
 				err := waitingOut(func() error {
 					_, err := t.UpdateIssue(is.ID, UpdateIssueInput{AddLinks: []IssueLink{l}})

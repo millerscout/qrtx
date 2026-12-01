@@ -128,8 +128,9 @@ func checkBareRefs(repoRoot, slug, text, path string) error {
 		current = s.Backend
 	}
 	for _, r := range man.Issues {
-		if b, id := ParseIssueRef(r, ""); b == "" {
-			return fmt.Errorf("%s: issues: %q has no backend; write it as %q", slug, r, current+":"+id)
+		if refBackend(r, "") == "" {
+			_, id := ParseIssueRef(r, "")
+			return fmt.Errorf("%s: issues: %q has no backend; write it as %q", slug, r, formatRef(current, "", id))
 		}
 	}
 	return nil

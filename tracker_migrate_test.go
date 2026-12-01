@@ -158,7 +158,7 @@ func TestMigrateCopy(t *testing.T) {
 	writePlan(t, root, "p1", "file:"+a.ID, "file:"+c.ID)
 
 	// Queued writes for the old backend block a copy.
-	e, _ := queueEntry(root, "k1", OpTransitionIssue, "file", c.ID, outboxTransitionArgs{Category: CategoryCompleted})
+	e, _ := queueEntry(root, "k1", OpTransitionIssue, "file", "", c.ID, outboxTransitionArgs{Category: CategoryCompleted})
 	if _, err := appendOutbox(root, []OutboxEntry{e}); err != nil {
 		t.Fatal(err)
 	}
@@ -226,10 +226,10 @@ func TestMigrateCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, id := tr.ResolveRef("file:" + a.ID); b != "fake" || id != na.ID {
-		t.Fatalf("ResolveRef %s %s", b, id)
+	if r, err := tr.ResolveRef("file:" + a.ID); err != nil || r.Backend != "fake" || r.ID != na.ID {
+		t.Fatalf("ResolveRef %+v %v", r, err)
 	}
-	if b, _ := tr.ResolveRef("file:" + c.ID); b != "file" {
+	if r, _ := tr.ResolveRef("file:" + c.ID); r.Backend != "file" {
 		t.Fatal("uncopied issue should stay on file")
 	}
 	if got := claimKey(root, "file:"+a.ID); got != "fake:"+na.ID {
@@ -294,7 +294,7 @@ func TestMigrateCopyResume(t *testing.T) {
 func TestMigrateKeep(t *testing.T) {
 	root, dir := fakeRepo(t, "")
 	seedFake(t, dir, Issue{ID: "F-3", Title: "old", Status: IssueStatus{Category: CategoryUnstarted}})
-	e, _ := queueEntry(root, "k3", OpTransitionIssue, "fake", "F-3", outboxTransitionArgs{Category: CategoryStarted})
+	e, _ := queueEntry(root, "k3", OpTransitionIssue, "fake", "", "F-3", outboxTransitionArgs{Category: CategoryStarted})
 	if _, err := appendOutbox(root, []OutboxEntry{e}); err != nil {
 		t.Fatal(err)
 	}
@@ -314,12 +314,15 @@ func TestMigrateKeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, id := tr.ResolveRef("fake:F-3")
-	impl, err := tr.For(b)
+	r, err := tr.ResolveRef("fake:F-3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if is, err := impl.GetIssue(id); err != nil || is.Title != "old" {
+	impl, err := tr.For(r.Backend, r.Scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is, err := impl.GetIssue(r.ID); err != nil || is.Title != "old" {
 		t.Fatalf("get: %+v %v", is, err)
 	}
 	if rep := DrainOutbox(root, tr); rep.Pending != 0 {
@@ -354,7 +357,7 @@ func TestMigrateNone(t *testing.T) {
 		t.Fatalf("bare ref not qualified: %v", refs)
 	}
 	tr, _ := OpenTracker(root)
-	if _, err := tr.For("fake"); err == nil || !strings.Contains(err.Error(), "left behind") {
+	if _, err := tr.For("fake", ""); err == nil || !strings.Contains(err.Error(), "left behind") {
 		t.Fatalf("want left-behind error, got %v", err)
 	}
 }
@@ -427,5 +430,26 @@ func TestMigrateResolveHealsLostFinal(t *testing.T) {
 	}
 	if got := ResolveMovedRef(root, "file:a", "jira"); got != "file:a" {
 		t.Fatalf("healed for the wrong backend: %s", got)
+	}
+}
+
+// Leaving the file backend behind keeps its local store readable.
+func TestMigrateNoneKeepsFileReadable(t *testing.T) {
+	root, dir := fileRepo(t)
+	a := fileIssue(t, root, "a", CategoryUnstarted)
+	t.Setenv("QRTX_FAKE_DIR", dir)
+	rep, err := DetectSwitch(root, fakeNext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Migrate(root, rep, MigrateOptions{Next: fakeNext, Mode: MigrateNone}); err != nil {
+		t.Fatal(err)
+	}
+	impl, err := openT(t, root).For("file", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is, err := impl.GetIssue(a.ID); err != nil || is.Title != "a" {
+		t.Fatalf("%+v %v", is, err)
 	}
 }

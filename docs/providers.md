@@ -41,7 +41,7 @@ Without a terminal (agents, CI), a missing value is an error that names the flag
 
 ## Switching backends
 
-`qrtx tracker setup <backend>` (and `qrtx init --tracker <backend>`) checks whether the backend changes while the current one still holds issues or queued writes. If so, it prints what it found and asks:
+`qrtx tracker setup <backend>` (and `qrtx init --tracker <backend>`) checks whether the backend, or the place within it (another GitHub repository, Jira project, Planka board or Kaneo project), changes while the current one still holds issues or queued writes. If so, it prints what it found and asks:
 
 ```
 12 issues (8 open) and 0 queued writes in file
@@ -63,7 +63,37 @@ Without a terminal, setup refuses before writing anything unless you pass `--mig
 - **One place at a time:** run a migration from one clone only. Two clones copying the same backlog at the same time create duplicates.
 - **Upgrade first:** upgrade qrtx in every clone before switching.
 
-Moves within one backend (another GitHub repo, another Planka board) and hand-edited `tracker:` blocks are not detected yet; see the planned `tracker-migrate-scoped`.
+Setup keeps `comments` and `timeout` from the block while the backend stays the same, `status_map` only while the place stays the same too, and `mirror` always.
+
+### Moves within one backend
+
+Each plugin names the place its config points at (its *scope*, such as `owner/repo`). Pointing a repo at another place is a switch like any other, with the same questions and flags. Editing only a setting that keeps the place, such as `timeout` or a Planka `lists` name, asks nothing.
+
+A ref can name a place: `github@owner/repo:15`. A ref without one, `github:15`, always means the current place.
+
+| Choice | What happens to refs |
+|---|---|
+| `copy` | This worktree's plans get the new, unscoped refs of the copies; refs to issues not copied are scoped to the old place. `github@old/repo:15` resolves to the copy. |
+| `keep` | This worktree's plans are rewritten to `github@old/repo:15`, which keeps reading and writing the old place, as do writes queued before the move. |
+| `none` | Plans are rewritten the same way, and a ref to the old place fails with the "left behind" message. |
+
+- **Other worktrees** are not rewritten: after a move, their `github:15` means issue 15 of the *new* place. Merge the rewritten plans, or edit their refs, before using them.
+- **Parents, links and phase subtasks** stay within one place.
+- **When the new place cannot be read:** the released plugins check credentials before they answer anything, and setup binds a new repository's credentials only after asking. So a changed config whose place cannot be read is treated as a move: setup says why and asks. If, once bound, it proves to be the same place, nothing moves.
+- **When the old place cannot be read** (a missing token, say) while plans or queued writes refer to it, a move that would leave them pointing at the new place is refused until it can be read.
+- **One token per host:** a kept old place on the same host is read with the binding setup wrote last, so that token must reach both places.
+
+### Hand-edited tracker blocks
+
+Setup records the place it applied as `tracker.applied`. Only setup writes it; do not edit it. If the `tracker:` block is then changed by hand to another place, committed or not, every tracker write (`add`, `close`, `link`, `priority`, `label`, `relink`, `parent`, `start`, archive's tracker step and the daemon's queued writes) is refused, naming both places; queued writes stay queued, and a mirror run only warns. Reads keep working. Run `qrtx tracker setup <backend> …` with the settings you want: it treats the applied place as the one you are moving from and asks copy, keep or none.
+
+- A repository set up by an earlier qrtx has no `tracker.applied` and is not checked until its next setup.
+- A plugin that names no scope is checked for a change of backend only.
+- A move made with an earlier qrtx records only the place it left, so hand edits after it are not detected until this version runs setup again.
+
+### Going back to an earlier qrtx
+
+An earlier version ignores scopes. Before downgrading, send or drop the queued writes (`qrtx tracker outbox` shows it empty), or it would send a kept place's writes to the current one, and remove or rewrite refs such as `github@owner/repo:15`, which it reads as bare ids.
 
 Issue refs in plans must name their backend (`github:15`, not `15`): `qrtx change verify` rejects a bare ref, because it would silently change meaning after a switch.
 

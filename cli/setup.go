@@ -80,6 +80,7 @@ type setupPlan struct {
 	host, scope string
 	bind        kit.Binding
 	noBind      bool
+	root        string
 	rep         qrtx.SwitchReport
 	migrate     qrtx.MigrateOptions
 }
@@ -98,7 +99,7 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 // how to migrate (asking on a terminal). It writes nothing.
 func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error) {
 	pos := positionals(args)
-	p := &setupPlan{}
+	p := &setupPlan{root: root}
 	if len(pos) > 0 {
 		p.backend = pos[0]
 	}
@@ -225,6 +226,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		return nil, err
 	}
 	p.rep = rep
+	p.migrate.Next = rep.Carry(p.migrate.Next)
 	if rep.Unreachable != nil && !rep.Switch {
 		fmt.Fprintf(stdout, "warning: the current backend %s could not be read (%v); nothing local refers to it, so its issues are left there\n", rep.FromBackend(), rep.Unreachable)
 	}
@@ -240,7 +242,10 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 
 // decideMigration reads --migrate/--migrate-scope or asks on a terminal.
 func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
-	rep, from := p.rep, p.rep.FromBackend()
+	rep, from := p.rep, p.rep.FromPlace()
+	if rep.ScopeErr != nil {
+		fmt.Fprintf(stdout, "warning: could not tell whether this is the same %s place (%v), so it is treated as a move\n", rep.To, rep.ScopeErr)
+	}
 	if rep.Unreachable != nil {
 		fmt.Fprintf(stdout, "warning: the current backend %s could not be read (%v); its issues can be kept or left, not copied\n", from, rep.Unreachable)
 	} else if rep.Auth == nil {
@@ -251,11 +256,11 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 		return fmt.Errorf("tracker setup: %s refused its credentials (%v); fix its binding in credentials.yaml, or pass --migrate keep|none", from, rep.Auth)
 	}
 	if rep.Resume != "" {
-		fmt.Fprintf(stdout, "an unfinished copy from %s to %s exists\n", from, rep.To)
+		fmt.Fprintf(stdout, "an unfinished copy from %s to %s exists\n", from, rep.ToPlace())
 	}
 	if mode == "" {
 		if !isTerminal() {
-			return fmt.Errorf("tracker setup: switching from %s to %s would leave %d issues and %d queued writes behind; pass --migrate copy|keep|none (and --migrate-scope open|all for copy)", from, rep.To, rep.Total, rep.Queued)
+			return fmt.Errorf("tracker setup: switching from %s to %s would leave %d issues and %d queued writes behind; pass --migrate copy|keep|none (and --migrate-scope open|all for copy)%s", from, rep.ToPlace(), rep.Total, rep.Queued, scopeNote(rep))
 		}
 		if rep.Resume != "" && rep.Unreachable == nil {
 			if a := strings.ToLower(ask(stdout, "Resume that copy? [Y/n] ")); a == "" || strings.HasPrefix(a, "y") {
@@ -283,6 +288,9 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 	if mode == qrtx.MigrateCopy && rep.Unreachable != nil {
 		return fmt.Errorf("tracker setup: copy needs %s, which could not be read; pass --migrate keep|none", from)
 	}
+	if err := rep.Refuse(p.root, mode); err != nil {
+		return err
+	}
 	// Refuse a copy here, before anything is written (credentials, plans).
 	if mode == qrtx.MigrateCopy && rep.Queued > 0 {
 		return fmt.Errorf("tracker setup: %d queued writes for %s must be sent or dropped before a copy; see %s tracker outbox", rep.Queued, from, qrtx.CLIName)
@@ -309,6 +317,15 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 		p.migrate.Scope = scope
 	}
 	return nil
+}
+
+// scopeNote repeats why a place could not be read, for a refusal that stands
+// alone.
+func scopeNote(rep qrtx.SwitchReport) string {
+	if rep.ScopeErr == nil {
+		return ""
+	}
+	return fmt.Sprintf("; the place could not be read: %v", rep.ScopeErr)
 }
 
 // kaneoTimeout is the plugin timeout, in seconds, setup writes for Kaneo: long
@@ -424,6 +441,16 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 		}
 		steps = append(steps, blockStep(true))
 	}
+	if !switching {
+		// The place can be read once its credentials are bound.
+		changed, err := qrtx.SetTrackerConfig(root, p.migrate.Next)
+		if err != nil {
+			return steps, err
+		}
+		if changed {
+			steps[0] = blockStep(true)
+		}
+	}
 	steps = append(steps, bindSteps...)
 
 	bin := "qrtx-tracker-" + p.backend
@@ -462,7 +489,11 @@ func runMigrate(root string, p *setupPlan, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	from := p.rep.FromBackend()
+	from := p.rep.FromPlace()
+	if res.SamePlace {
+		fmt.Fprintf(stdout, "unchanged  %s is the same place as before; nothing to move\n", p.backend)
+		return nil
+	}
 	switch opts.Mode {
 	case qrtx.MigrateCopy:
 		fmt.Fprintf(stdout, "migrated   copied %d issues from %s to %s (%d already copied)\n", res.Copied, from, p.backend, res.Skipped)
@@ -477,7 +508,12 @@ func runMigrate(root string, p *setupPlan, stdout io.Writer) error {
 	case qrtx.MigrateNone:
 		fmt.Fprintf(stdout, "migrated   left %s behind (tracker.previous)\n", from)
 		for _, is := range res.LeftBehind {
-			fmt.Fprintf(os.Stderr, "warning: left behind %s:%s %s\n", from, is.ID, is.Title)
+			// Within one backend the left issues are named with their old place.
+			old := qrtx.IssueRef{Backend: p.rep.FromBackend(), ID: is.ID}
+			if p.rep.FromBackend() == p.rep.To {
+				old.Scope = p.rep.FromScope
+			}
+			fmt.Fprintf(os.Stderr, "warning: left behind %s %s\n", old, is.Title)
 		}
 	}
 	for _, slug := range res.Plans {

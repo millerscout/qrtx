@@ -9,7 +9,7 @@
   ],
   "properties": {
     "result": {
-      "description": "capabilities: {protocols, interfaces?, ops, link_types?, native_links?, parent?}; list_issues: {issues, cursor?}; get_issue, create_issue, update_issue, transition_issue: an issue (issue.json); comment: {}."
+      "description": "capabilities: {protocols, interfaces?, ops, link_types?, native_links?, parent?, scope?}; list_issues: {issues, cursor?}; get_issue, create_issue, update_issue, transition_issue: an issue (issue.json); comment: {}."
     },
     "error": {
       "type": "object",

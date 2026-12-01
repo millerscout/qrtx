@@ -11,7 +11,9 @@ import (
 
 // SetTrackerConfig writes c as the `tracker:` block of .sdd.yaml, keeping the
 // file's other keys and comments. It leaves the file untouched and returns
-// changed=false when the block already holds the same values. Unstable until v1.
+// changed=false when the block already holds the same values. It also records
+// the place written as tracker.applied, which may start the backend's plugin to
+// ask for its scope. Unstable until v1.
 func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 	path := filepath.Join(repoRoot, RepoConfigFile)
 	raw, err := os.ReadFile(path)
@@ -37,10 +39,6 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 	if len(c.Previous) > 0 {
 		block["previous"] = c.Previous
 	}
-	var want yaml.Node
-	if err := want.Encode(block); err != nil {
-		return false, err
-	}
 	var doc yaml.Node
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -54,6 +52,26 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 		return false, fmt.Errorf("%s: top level is not a mapping", RepoConfigFile)
 	}
 	m := doc.Content[0]
+	// applied records the place written, and how many previous entries the
+	// block holds once the kept ones are counted.
+	var old TrackerConfig
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == "tracker" {
+			_ = m.Content[i+1].Decode(&old)
+		}
+	}
+	if hostTracker == nil {
+		count := len(c.Previous)
+		if count == 0 {
+			count = len(old.Previous)
+		}
+		block["applied"] = appliedFor(repoRoot, c, old.Applied, count)
+		blockWrites.Add(1)
+	}
+	var want yaml.Node
+	if err := want.Encode(block); err != nil {
+		return false, err
+	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value != "tracker" {
 			continue
@@ -93,15 +111,40 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 				}
 			}
 		}
+		appliedLast(&want)
 		m.Content[i+1] = &want
 		return true, writeYAMLDoc(path, &doc)
 	}
+	appliedLast(&want)
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tracker"}, &want)
 	return true, writeYAMLDoc(path, &doc)
 }
 
 // knownTrackerKeys are the tracker block keys SetTrackerConfig rewrites.
-var knownTrackerKeys = map[string]bool{"backend": true, "config": true, "status_map": true, "mirror": true, "comments": true, "timeout": true}
+var knownTrackerKeys = map[string]bool{"backend": true, "config": true, "status_map": true, "mirror": true, "comments": true, "timeout": true, "applied": true}
+
+// appliedLast moves applied to the end of the block, below what people edit.
+func appliedLast(block *yaml.Node) {
+	for i := 0; i+1 < len(block.Content); i += 2 {
+		if block.Content[i].Value == "applied" {
+			pair := []*yaml.Node{block.Content[i], block.Content[i+1]}
+			block.Content = append(append(block.Content[:i:i], block.Content[i+2:]...), pair...)
+			return
+		}
+	}
+}
+
+// appliedFor is the tracker.applied for writing c. A scope already recorded for
+// the same place is kept without asking the plugin.
+func appliedFor(repoRoot string, c TrackerConfig, was *AppliedTracker, previous int) AppliedTracker {
+	a := AppliedTracker{Backend: backendName(c), Config: c.Config, PreviousCount: previous}
+	if was != nil && was.Scope != "" && was.Backend == a.Backend && sameConfig(was.Config, a.Config) {
+		a.Scope = was.Scope
+	} else if a.Backend != fileBackendName {
+		a.Scope, _ = placeOf(repoRoot, c)
+	}
+	return a
+}
 
 func writeYAMLDoc(path string, doc *yaml.Node) error {
 	var buf bytes.Buffer

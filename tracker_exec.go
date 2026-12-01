@@ -23,6 +23,15 @@ type execTracker struct {
 	timeout time.Duration
 	stderr  io.Writer
 	caps    *TrackerCaps
+	// guard, when set, refuses writes (see Tracker.checkHandEdit).
+	guard func() error
+}
+
+func (e *execTracker) refused() error {
+	if e.guard == nil {
+		return nil
+	}
+	return e.guard()
 }
 
 func newExecTracker(name string, config map[string]any, timeout time.Duration) (*execTracker, error) {
@@ -294,6 +303,9 @@ func noParentSupport() *AdapterError {
 }
 
 func (e *execTracker) CreateIssue(in CreateIssueInput) (Issue, error) {
+	if err := e.refused(); err != nil {
+		return Issue{}, err
+	}
 	if in.Parent != "" {
 		if err := e.needParent(OpCreateIssue); err != nil {
 			return Issue{}, err
@@ -307,6 +319,9 @@ func (e *execTracker) CreateIssue(in CreateIssueInput) (Issue, error) {
 }
 
 func (e *execTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error) {
+	if err := e.refused(); err != nil {
+		return Issue{}, err
+	}
 	args := map[string]any{"id": id}
 	if in.Title != nil {
 		args["title"] = *in.Title
@@ -343,6 +358,9 @@ func (e *execTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error)
 }
 
 func (e *execTracker) TransitionIssue(id, category, native string) (Issue, error) {
+	if err := e.refused(); err != nil {
+		return Issue{}, err
+	}
 	args := map[string]any{"id": id, "category": category}
 	if native != "" {
 		args["native"] = native
@@ -355,6 +373,9 @@ func (e *execTracker) TransitionIssue(id, category, native string) (Issue, error
 }
 
 func (e *execTracker) Comment(id, markdown, clientRef string) error {
+	if err := e.refused(); err != nil {
+		return err
+	}
 	return e.call(OpComment, map[string]any{"id": id, "markdown": markdown, "client_ref": clientRef}, nil)
 }
 

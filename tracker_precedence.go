@@ -10,17 +10,25 @@ import (
 // between issues of one backend, so a bare id belongs to backend.
 func normalizeLink(id, backend string) string {
 	b, i := ParseIssueRef(id, backend)
-	return b + ":" + i
+	return formatRef(b, "", i)
 }
 
-// sameBackend resolves both refs and fails when they name different backends.
-func sameBackend(t *Tracker, aRef, bRef string) (backend, aID, bID string, err error) {
-	ab, aID := t.ResolveRef(aRef)
-	bb, bID := t.ResolveRef(bRef)
-	if ab != bb {
-		return "", "", "", fmt.Errorf("tracker link: %s and %s are on different backends (%s, %s); links join issues on the same backend", aRef, bRef, ab, bb)
+// samePlace resolves both refs and fails when they name different backends or
+// places.
+func samePlace(t *Tracker, aRef, bRef string) (a, b IssueRef, err error) {
+	if a, err = t.ResolveRef(aRef); err != nil {
+		return a, b, err
 	}
-	return ab, aID, bID, nil
+	if b, err = t.ResolveRef(bRef); err != nil {
+		return a, b, err
+	}
+	if a.Backend != b.Backend {
+		return a, b, fmt.Errorf("tracker link: %s and %s are on different backends (%s, %s); links join issues on the same backend", aRef, bRef, a.Backend, b.Backend)
+	}
+	if a.Scope != b.Scope {
+		return a, b, fmt.Errorf("tracker link: %s and %s are in different places of %s; links join issues in the same place", aRef, bRef, a.Backend)
+	}
+	return a, b, nil
 }
 
 // SetLink adds (or, with remove, drops) a typed link from issue aRef to bRef,
@@ -30,37 +38,37 @@ func SetLink(t *Tracker, aRef, linkType, bRef string, remove bool) (Issue, error
 	if !ValidLinkType(linkType) {
 		return Issue{}, fmt.Errorf("tracker link: type %q is not one of %s", linkType, strings.Join(LinkTypes, ", "))
 	}
-	backend, aID, bID, err := sameBackend(t, aRef, bRef)
+	a, b, err := samePlace(t, aRef, bRef)
 	if err != nil {
 		return Issue{}, err
 	}
-	if aID == bID {
+	if a.ID == b.ID {
 		return Issue{}, fmt.Errorf("tracker link: %s cannot be linked to itself", aRef)
 	}
-	impl, err := t.For(backend)
+	impl, err := t.For(a.Backend, a.Scope)
 	if err != nil {
 		return Issue{}, err
 	}
-	link := IssueLink{Type: linkType, ID: bID}
+	link := IssueLink{Type: linkType, ID: b.ID}
 	in := UpdateIssueInput{AddLinks: []IssueLink{link}}
 	if remove {
 		in = UpdateIssueInput{RemoveLinks: []IssueLink{link}}
 	}
-	is, err := impl.UpdateIssue(aID, in)
+	is, err := impl.UpdateIssue(a.ID, in)
 	if err != nil {
 		return Issue{}, err
 	}
 	held := false
 	for _, l := range is.Links {
-		if l.Type == linkType && normalizeLink(l.ID, backend) == backend+":"+bID {
+		if l.Type == linkType && normalizeLink(l.ID, a.Backend) == formatRef(a.Backend, "", b.ID) {
 			held = true
 		}
 	}
 	switch {
 	case !remove && !held:
-		return is, fmt.Errorf("tracker %s did not store the link %s %s %s (update_issue ignored add_links)", backend, aRef, linkType, bRef)
+		return is, fmt.Errorf("tracker %s did not store the link %s %s %s (update_issue ignored add_links)", a.Backend, aRef, linkType, bRef)
 	case remove && held:
-		return is, fmt.Errorf("tracker %s did not remove the link %s %s %s (update_issue ignored remove_links)", backend, aRef, linkType, bRef)
+		return is, fmt.Errorf("tracker %s did not remove the link %s %s %s (update_issue ignored remove_links)", a.Backend, aRef, linkType, bRef)
 	}
 	return is, nil
 }
@@ -74,17 +82,20 @@ func SetPriority(t *Tracker, ref string, p int) (Issue, error) {
 	if !ValidPriority(p) {
 		return Issue{}, fmt.Errorf("tracker priority: %d is not between 0 (none) and 4 (low)", p)
 	}
-	backend, id := t.ResolveRef(ref)
-	impl, err := t.For(backend)
+	r, err := t.ResolveRef(ref)
 	if err != nil {
 		return Issue{}, err
 	}
-	is, err := impl.UpdateIssue(id, UpdateIssueInput{Priority: &p})
+	impl, err := t.For(r.Backend, r.Scope)
+	if err != nil {
+		return Issue{}, err
+	}
+	is, err := impl.UpdateIssue(r.ID, UpdateIssueInput{Priority: &p})
 	if err != nil {
 		return Issue{}, err
 	}
 	if is.Priority == nil || *is.Priority != p {
-		return is, fmt.Errorf("tracker %s did not store priority %d for %s (update_issue ignored priority)", backend, p, ref)
+		return is, fmt.Errorf("tracker %s did not store priority %d for %s (update_issue ignored priority)", r.Backend, p, ref)
 	}
 	return is, nil
 }
@@ -126,7 +137,7 @@ func BlockerIndex(backend string, open []Issue) map[string][]string {
 		if !OpenCategory(is.Status.Category) {
 			continue
 		}
-		from := backend + ":" + is.ID
+		from := formatRef(backend, "", is.ID)
 		for _, l := range is.Links {
 			if l.Type != "blocks" {
 				continue
