@@ -61,11 +61,11 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 
 | Op | `args` | `result` |
 |---|---|---|
-| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false,"scope":"owner/repo"}` |
+| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false,"assign":false,"scope":"owner/repo"}` |
 | `list_issues` | `{"filter":{"categories":[…],"labels":[…],"assignee":"","text":"","change":"","limit":0,"cursor":""}}` | `{"issues":[…],"cursor":"…"}` |
 | `get_issue` | `{"id":"…"}` | an issue |
 | `create_issue` | `{"title","description","category","labels","sdd":[…],"priority","parent","client_ref","fresh"}` | the issue |
-| `update_issue` | `{"id","title","description","labels","add_sdd":[…],"add_links":[…],"remove_links":[…],"priority","set_parent"}`; absent fields are left alone | the issue |
+| `update_issue` | `{"id","title","description","labels","add_sdd":[…],"add_links":[…],"remove_links":[…],"priority","set_parent","set_assignee"}`; absent fields are left alone | the issue |
 | `transition_issue` | `{"id","category","native"}`; `native` is set when `status_map` names one | the issue |
 | `comment` | `{"id","markdown","client_ref"}` | `{}` |
 
@@ -97,6 +97,8 @@ See [`schema/tracker/v1/issue.json`](schema/tracker/v1/issue.json). The required
 - **Scope:** `scope` names the place the plugin's config points at, so qrtx can tell a move within one backend (another repository or board) from an edit that leaves the place alone. It is a string that is equal for every config reaching the same issues and different otherwise, compared exactly; omit it when the plugin cannot tell. The released plugins report: GitHub `owner/repo` lowercased, after the API host and `/` when that is not `api.github.com`; Jira the site host, `/`, the project key; Planka the host, `/`, the board id; Kaneo the host, `/`, the project id. The host is lowercased and carries a port only when it is not the scheme's default. qrtx writes it into refs (`github@owner/repo:15`) and `.sdd.yaml`, so changing a plugin's rule needs a migration note. A plugin may refuse `capabilities` for a place its credentials do not cover (the released ones answer `auth`); setup then treats a changed config as a move.
 - **Parent:** a plugin that can make one issue a subtask of another declares `"parent": true` in its capabilities. It then MUST accept `parent` on `create_issue` and `set_parent` on `update_issue` (a bare id on the same backend; an empty `set_parent` clears it), and return `parent` from every operation that returns an issue, `list_issues` included. A create replayed by `client_ref` MUST set a missing parent. qrtx sends neither field to a plugin that does not declare it, and fails with `unsupported`. `qrtx tracker parent` and `add --parent` refuse an issue as its own ancestor and a parent on another backend, so a plugin need not.
 
+- **Assignees:** `assignee_ids` lists the stable ids of every assignee (a GitHub login, a Jira account id, a Planka or Kaneo user id) and `assignee` the name shown for the first. A plugin that can store assignees declares `"assign": true`; it then MUST accept `set_assignee` on `update_issue` (an id makes that user the only assignee, an empty string clears them) and return `assignee_ids` from every operation that returns an issue, `list_issues` included. qrtx sends `set_assignee` only to a plugin that declares `assign`, and otherwise fails with `unsupported`. The built-in `file` backend never declares it, because its store is committed. `qrtx tracker check --allow-writes` clears the assignees of its test issue as a check.
+
 - **Links and priority:** `add_links` and `remove_links` are lists of `{"type":"blocks|relates|duplicates","id":"…"}`, held on the source issue (`A.links` has `{blocks, B}`; `id` is a bare id on the same backend). Both are idempotent. `priority` is 0 (none) to 4 (low), 1 being urgent; 0 clears it. A plugin that declares `update_issue` SHOULD store them and return them as the issue's `links` and `priority`. `qrtx tracker link`, `unlink` and `priority` read the returned issue and report a backend that did not store the change. `qrtx tracker start` lists the open issues and refuses to start an issue that an open one blocks, so `list_issues` SHOULD return `links` too (without `list_issues` the check is skipped with a warning).
 
 ### Keeping `sdd` refs in a backend that has no field for them
@@ -122,7 +124,7 @@ Labels such as `sdd:change/dark-mode` and `sdd:project/shop` are optional extras
 
 | qrtx command | Tracker writes (queued in the outbox, then sent) |
 |---|---|
-| `qrtx tracker start <ref> <slug>` | `transition_issue(started)` and `update_issue(add_sdd)` |
+| `qrtx tracker start <ref> <slug>` | `update_issue(add_sdd)` and `transition_issue(started)`, then `update_issue(set_assignee)` when the user is known, the plugin declares `assign` and the issue has no assignee (see Assignees below) |
 | `qrtx change archive <slug>` | `comment` (unless `comments: off`; dropped if the plugin has no `comment`), then `transition_issue(completed)` only when no other active change lists the issue in its `issues:` |
 | `qrtx tracker from-deferred --change <slug>` | `create_issue` per `## Deferred` bullet, with `role: deferred` |
 | `qrtx tracker parent <ref> <parent-ref>\|--none`, `qrtx tracker add --parent <ref>` | `update_issue(set_parent)` or `create_issue(parent)`, sent at once and checked |
@@ -132,6 +134,7 @@ Labels such as `sdd:change/dark-mode` and `sdd:project/shop` are optional extras
 - **Titles:** `qrtx tracker title <ref> <title>` calls `update_issue` with `title` at once and fails unless the returned issue carries it. `qrtx tracker retag [--yes]` moves bracketed title tags into labels: labels first, then, once a fresh `get_issue` shows them, the title in a separate `update_issue`.
 - **Native links:** a plugin that stores links as the backend's own relations declares `native_links`. `qrtx tracker relink [--dry-run]` then sends every issue's `blocks` and `relates` links back through `update_issue` `add_links`, one at a time, so links the plugin holds elsewhere move into relations. Adding a stored link MUST be a no-op. Links refused as `invalid` or `not_found` are listed and left alone; a tracker copy likewise drops them and continues.
 - **Direct writes:** `qrtx tracker link`, `unlink`, `priority` and `title` call `update_issue` at once, as `close` does, and check the issue it returns. They are not queued, because the re-read would run before the outbox drained.
+- **Assignees:** `qrtx tracker start` reads the issue's `assignee_ids`. When the user (see [providers.md](providers.md#who-you-are-assignees)) is not among them it refuses before creating anything and names the holders; `--force` starts and leaves them, `--take` starts and replaces them with the user (`--force` also skips the blockers refusal, `--take` does not). An unassigned issue gets one `update_issue(set_assignee)` queued last; when it is sent, qrtx reads the issue first and drops the write, with a warning, if someone else holds it by then. A refused write (`invalid`, `not_found`, `unsupported`) is dropped with a warning and never blocks the issue's other entries. `qrtx tracker assign <ref> [--take]` and `unassign <ref> [--force]` write at once and fail unless the returned issue shows the change. `change archive` and `sync claim` never touch assignees.
 - **Where the outbox lives:** in `<git common dir>/sdd/`, or in `.sdd/` outside git.
 - **Draining:** each `qrtx tracker` command drains the outbox before and after its own work.
 - **Watching it:** `qrtx tracker outbox` shows what is pending.

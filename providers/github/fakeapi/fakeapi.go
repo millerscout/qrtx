@@ -23,6 +23,7 @@ type Issue struct {
 	StateReason string
 	Labels      []string
 	Creator     string
+	Assignees   []string
 	PR          bool
 	Comments    []string
 }
@@ -39,6 +40,8 @@ type Server struct {
 	// StallCreate makes the next create store the issue and then sleep this
 	// long before answering.
 	StallCreate time.Duration
+	// Unassignable lists logins GitHub refuses to assign (HTTP 422).
+	Unassignable map[string]bool
 	// HideFromListOnce hides issue number (as a string) from the next list.
 	HideFromListOnce string
 }
@@ -95,6 +98,16 @@ func (s *Server) render(is *Issue) map[string]any {
 		"labels": labels, "user": map[string]string{"login": is.Creator},
 		"html_url":   fmt.Sprintf("https://github.example/%s/issues/%d", s.Repo, is.Number),
 		"updated_at": "2026-11-26T00:00:00Z",
+	}
+	assignees := []map[string]string{}
+	for _, a := range is.Assignees {
+		assignees = append(assignees, map[string]string{"login": a})
+	}
+	m["assignees"] = assignees
+	if len(assignees) > 0 {
+		m["assignee"] = assignees[0]
+	} else {
+		m["assignee"] = nil
 	}
 	if is.StateReason != "" {
 		m["state_reason"] = is.StateReason
@@ -264,6 +277,18 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			if v, ok := str("state_reason"); ok && is.State == "closed" {
 				is.StateReason = v
+			}
+			if raw, ok := body["assignees"]; ok {
+				var logins []string
+				_ = json.Unmarshal(raw, &logins)
+				for _, l := range logins {
+					if s.Unassignable[l] {
+						s.Mu.Unlock()
+						s.json(w, 422, map[string]any{"message": "Validation Failed", "errors": []map[string]string{{"resource": "Issue", "code": "invalid", "field": "assignees"}}})
+						return
+					}
+				}
+				is.Assignees = logins
 			}
 			if raw, ok := body["labels"]; ok {
 				var labels []string

@@ -61,6 +61,20 @@ type CardLabel struct {
 	LabelID string `json:"labelId"`
 }
 
+// User is a Planka user.
+type User struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Username string `json:"username"`
+}
+
+// CardMembership puts a user on a card.
+type CardMembership struct {
+	ID     string `json:"id"`
+	CardID string `json:"cardId"`
+	UserID string `json:"userId"`
+}
+
 // Server is the fake. Lock Mu before touching fields while it serves.
 type Server struct {
 	*httptest.Server
@@ -71,6 +85,8 @@ type Server struct {
 	Cards      []*Card
 	Labels     []*Label
 	CardLabels []*CardLabel
+	Users      []*User
+	Members    []*CardMembership
 	// Requests is "METHOD path?query" per request.
 	Requests []string
 	// Keys is the X-Api-Key and Authorization headers seen, per request.
@@ -252,6 +268,7 @@ func (s *Server) route(route, id string, parts []string, r *http.Request, body m
 		}
 		return 200, map[string]any{"item": map[string]string{"id": s.BoardID}, "included": map[string]any{
 			"lists": lists, "cards": nonNil(cards), "labels": nonNil(s.Labels), "cardLabels": s.cardLabelsOf(cards),
+			"users": nonNil(s.Users), "cardMemberships": s.membersOf(cards),
 		}}
 	case "GET lists/:id/cards":
 		l := s.list(id)
@@ -286,7 +303,7 @@ func (s *Server) route(route, id string, parts []string, r *http.Request, body m
 		if len(cards) > PageSize {
 			cards = cards[:PageSize]
 		}
-		return 200, map[string]any{"items": nonNil(cards), "included": map[string]any{"cardLabels": s.cardLabelsOf(cards)}}
+		return 200, map[string]any{"items": nonNil(cards), "included": map[string]any{"cardLabels": s.cardLabelsOf(cards), "cardMemberships": s.membersOf(cards), "users": nonNil(s.Users)}}
 	case "POST lists/:id/cards":
 		l := s.list(id)
 		if l == nil {
@@ -310,7 +327,7 @@ func (s *Server) route(route, id string, parts []string, r *http.Request, body m
 		if c == nil {
 			return 404, "Card not found"
 		}
-		return 200, map[string]any{"item": c, "included": map[string]any{"cardLabels": s.cardLabelsOf([]*Card{c})}}
+		return 200, map[string]any{"item": c, "included": map[string]any{"cardLabels": s.cardLabelsOf([]*Card{c}), "cardMemberships": s.membersOf([]*Card{c}), "users": nonNil(s.Users)}}
 	case "PATCH cards":
 		c := s.card(id)
 		if c == nil {
@@ -377,6 +394,31 @@ func (s *Server) route(route, id string, parts []string, r *http.Request, body m
 			}
 		}
 		return 404, "Label not in card"
+	case "POST cards/:id/card-memberships":
+		if s.card(id) == nil {
+			return 404, "Card not found"
+		}
+		uid, _ := body["userId"].(string)
+		if s.user(uid) == nil {
+			return 404, "User not found"
+		}
+		for _, m := range s.Members {
+			if m.CardID == id && m.UserID == uid {
+				return 409, "userAlreadyCardMember"
+			}
+		}
+		m := &CardMembership{ID: s.id(), CardID: id, UserID: uid}
+		s.Members = append(s.Members, m)
+		return 200, map[string]any{"item": m}
+	case "DELETE cards/:id/card-memberships":
+		uid := strings.TrimPrefix(strings.Join(parts[4:], "/"), "userId:")
+		for i, m := range s.Members {
+			if m.CardID == id && m.UserID == uid {
+				s.Members = append(s.Members[:i], s.Members[i+1:]...)
+				return 200, map[string]any{"item": m}
+			}
+		}
+		return 404, "User not in card"
 	case "POST cards/:id/comments":
 		c := s.card(id)
 		if c == nil {
@@ -407,6 +449,43 @@ func (s *Server) cardLabelsOf(cards []*Card) []*CardLabel {
 		}
 	}
 	return out
+}
+
+func (s *Server) membersOf(cards []*Card) []*CardMembership {
+	out := []*CardMembership{}
+	for _, m := range s.Members {
+		for _, c := range cards {
+			if m.CardID == c.ID {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) user(id string) *User {
+	for _, u := range s.Users {
+		if u.ID == id {
+			return u
+		}
+	}
+	return nil
+}
+
+// AddUser stores a user and returns it.
+func (s *Server) AddUser(name string) *User {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	u := &User{ID: s.id(), Name: name, Username: strings.ToLower(name)}
+	s.Users = append(s.Users, u)
+	return u
+}
+
+// Assign puts a user on a card.
+func (s *Server) Assign(cardID, userID string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.Members = append(s.Members, &CardMembership{ID: s.id(), CardID: cardID, UserID: userID})
 }
 
 func nonNil[T any](v []T) []T {

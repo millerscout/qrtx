@@ -312,6 +312,10 @@ func DrainOutbox(repoRoot string, t *Tracker) DrainReport {
 		case sendErr == nil:
 			rep.Sent++
 		case errors.Is(sendErr, errDropEntry):
+			var dw *dropWarning
+			if errors.As(sendErr, &dw) {
+				rep.Warnings = append(rep.Warnings, "outbox: "+dw.msg)
+			}
 		default:
 			code := adapterCode(sendErr)
 			if code != "" && !(&AdapterError{Code: code}).Retryable() {
@@ -332,6 +336,9 @@ var errDropEntry = errors.New("entry dropped")
 
 type outboxUpdateArgs struct {
 	Input UpdateIssueInput `json:"input"`
+	// Take says a queued assignment replaces any holder; without it the send
+	// reads the issue first and leaves someone else's assignment alone.
+	Take bool `json:"take,omitempty"`
 }
 
 type outboxTransitionArgs struct {
@@ -361,6 +368,9 @@ func sendEntry(t *Tracker, e OutboxEntry) error {
 		var a outboxUpdateArgs
 		if err := json.Unmarshal(e.Args, &a); err != nil {
 			return &AdapterError{Code: ErrCodeInvalid, Message: err.Error()}
+		}
+		if a.Input.SetAssignee != nil && *a.Input.SetAssignee != "" {
+			return sendAssignment(impl, e, a)
 		}
 		_, err := impl.UpdateIssue(e.IssueID, a.Input)
 		return err

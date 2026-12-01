@@ -86,6 +86,8 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		Scope:      scope,
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
+		// A card's members are its assignees.
+		Assign: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
 			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
 	}, nil
@@ -149,6 +151,68 @@ type boardSnap struct {
 	labels     []pLabel
 	cards      []pCard
 	cardLabels []pCardLabel
+	// users and members are what Planka included: the board's users and the
+	// users on each card.
+	users   []pUser
+	members []pMember
+}
+
+type pUser struct {
+	ID       string  `json:"id"`
+	Name     *string `json:"name"`
+	Username *string `json:"username"`
+}
+
+type pMember struct {
+	CardID string `json:"cardId"`
+	UserID string `json:"userId"`
+}
+
+// absorb adds the users and memberships a response included.
+func (b *boardSnap) absorb(users []pUser, members []pMember) {
+	for _, u := range users {
+		found := false
+		for _, have := range b.users {
+			found = found || have.ID == u.ID
+		}
+		if !found {
+			b.users = append(b.users, u)
+		}
+	}
+	for _, m := range members {
+		found := false
+		for _, have := range b.members {
+			found = found || (have.CardID == m.CardID && have.UserID == m.UserID)
+		}
+		if !found {
+			b.members = append(b.members, m)
+		}
+	}
+}
+
+// assignees returns the ids of the users on a card, and the name shown for
+// the first of them (its username, else the id).
+func (b *boardSnap) assignees(cardID string) (ids []string, name string) {
+	for _, m := range b.members {
+		if m.CardID == cardID {
+			ids = append(ids, m.UserID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, ""
+	}
+	name = ids[0]
+	for _, u := range b.users {
+		if u.ID == ids[0] {
+			switch {
+			case u.Name != nil && *u.Name != "":
+				name = *u.Name
+			case u.Username != nil && *u.Username != "":
+				name = *u.Username
+			}
+		}
+	}
+	return ids, name
 }
 
 // do sends req and words a 401 for Planka's API keys.
@@ -166,10 +230,12 @@ func (p *Provider) do(req kit.Request, out any) error {
 func (p *Provider) load() (*boardSnap, error) {
 	var resp struct {
 		Included struct {
-			Lists      []pList      `json:"lists"`
-			Labels     []pLabel     `json:"labels"`
-			Cards      []pCard      `json:"cards"`
-			CardLabels []pCardLabel `json:"cardLabels"`
+			Lists           []pList      `json:"lists"`
+			Labels          []pLabel     `json:"labels"`
+			Cards           []pCard      `json:"cards"`
+			CardLabels      []pCardLabel `json:"cardLabels"`
+			Users           []pUser      `json:"users"`
+			CardMemberships []pMember    `json:"cardMemberships"`
 		} `json:"included"`
 	}
 	if err := p.do(kit.Request{Method: "GET", Path: "/api/boards/" + url.PathEscape(p.board)}, &resp); err != nil {
@@ -177,6 +243,7 @@ func (p *Provider) load() (*boardSnap, error) {
 	}
 	in := resp.Included
 	p.snap = &boardSnap{lists: in.Lists, labels: in.Labels, cards: in.Cards, cardLabels: in.CardLabels}
+	p.snap.absorb(in.Users, in.CardMemberships)
 	return p.snap, nil
 }
 
@@ -258,11 +325,13 @@ func (p *Provider) toIssue(c pCard, b *boardSnap, cardLabels []pCardLabel) track
 	if c.UpdatedAt != nil {
 		updated = *c.UpdatedAt
 	}
-	return tracker.Issue{
+	is := tracker.Issue{
 		ID: c.ID, URL: strings.TrimRight(p.cfg.URL, "/") + "/cards/" + c.ID, Title: c.Name, Description: desc,
 		Status: tracker.IssueStatus{Name: l.name(), Category: p.category(l)}, Labels: labels, UpdatedAt: updated,
 		Refs: m.Refs, ClientRef: m.ClientRef, Links: prec.Links, Priority: prec.Priority,
 	}
+	is.AssigneeIDs, is.Assignee = b.assignees(c.ID)
+	return is
 }
 
 func hasRefChange(is tracker.Issue, change string) bool {
@@ -274,8 +343,8 @@ func hasRefChange(is tracker.Issue, change string) bool {
 	return false
 }
 
-// matches applies the filter in-process. Card members are not read, so an
-// assignee filter never matches.
+// matches applies the filter in-process. An assignee filter matches the name
+// shown for the card's first member.
 func matches(is tracker.Issue, f tracker.IssueFilter) bool {
 	if len(f.Categories) > 0 {
 		ok := false
@@ -301,7 +370,7 @@ func matches(is tracker.Issue, f tracker.IssueFilter) bool {
 	if f.Text != "" && !strings.Contains(strings.ToLower(is.Title+"\n"+is.Description), strings.ToLower(f.Text)) {
 		return false
 	}
-	return f.Assignee == ""
+	return f.Assignee == "" || f.Assignee == is.Assignee
 }
 
 const archiveCursor = "archive"
@@ -323,12 +392,15 @@ func (p *Provider) archivePage(b *boardSnap, before string) (cards []pCard, card
 	var resp struct {
 		Items    []pCard `json:"items"`
 		Included struct {
-			CardLabels []pCardLabel `json:"cardLabels"`
+			CardLabels      []pCardLabel `json:"cardLabels"`
+			Users           []pUser      `json:"users"`
+			CardMemberships []pMember    `json:"cardMemberships"`
 		} `json:"included"`
 	}
 	if err := p.do(kit.Request{Method: "GET", Path: "/api/lists/" + url.PathEscape(arch.ID) + "/cards", Query: q}, &resp); err != nil {
 		return nil, nil, "", err
 	}
+	b.absorb(resp.Included.Users, resp.Included.CardMemberships)
 	if len(resp.Items) >= 50 {
 		last := resp.Items[len(resp.Items)-1]
 		next = archiveCursor + ":" + last.ListChangedAt + "|" + last.ID
@@ -381,7 +453,9 @@ func (p *Provider) get(id string) (pCard, []pCardLabel, *boardSnap, error) {
 	var resp struct {
 		Item     pCard `json:"item"`
 		Included struct {
-			CardLabels []pCardLabel `json:"cardLabels"`
+			CardLabels      []pCardLabel `json:"cardLabels"`
+			Users           []pUser      `json:"users"`
+			CardMemberships []pMember    `json:"cardMemberships"`
 		} `json:"included"`
 	}
 	if strings.Trim(id, "0123456789") != "" || id == "" {
@@ -397,6 +471,7 @@ func (p *Provider) get(id string) (pCard, []pCardLabel, *boardSnap, error) {
 	if err != nil {
 		return pCard{}, nil, nil, err
 	}
+	b.absorb(resp.Included.Users, resp.Included.CardMemberships)
 	return resp.Item, resp.Included.CardLabels, b, nil
 }
 
@@ -623,7 +698,7 @@ func (p *Provider) setLabels(id string, have []string, want []string) error {
 // UpdateIssue patches title, description, labels, sdd refs, links and
 // priority (the last three in the description's marker and sdd-prec line).
 func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.Issue, error) {
-	c, cls, _, err := p.get(id)
+	c, cls, snap, err := p.get(id)
 	if err != nil {
 		return tracker.Issue{}, err
 	}
@@ -663,7 +738,36 @@ func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.
 			return tracker.Issue{}, err
 		}
 	}
+	if in.SetAssignee != nil {
+		if err := p.setAssignee(id, snap, *in.SetAssignee); err != nil {
+			return tracker.Issue{}, err
+		}
+	}
 	return p.GetIssue(id)
+}
+
+// setAssignee leaves the user the only member of the card, or with an empty
+// id removes every member. A member already in place is not added again.
+func (p *Provider) setAssignee(id string, b *boardSnap, user string) error {
+	have, _ := b.assignees(id)
+	for _, u := range have {
+		if u == user {
+			continue
+		}
+		path := "/api/cards/" + id + "/card-memberships/userId:" + url.PathEscape(u)
+		if err := p.do(kit.Request{Method: "DELETE", Path: path}, nil); err != nil {
+			return err
+		}
+	}
+	if user == "" {
+		return nil
+	}
+	for _, u := range have {
+		if u == user {
+			return nil
+		}
+	}
+	return p.do(kit.Request{Method: "POST", Path: "/api/cards/" + id + "/card-memberships", Body: map[string]string{"userId": user}}, nil)
 }
 
 // TransitionIssue moves the card to the list for category, or to the list

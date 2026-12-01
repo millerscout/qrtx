@@ -74,6 +74,16 @@ func ConformanceWith(impl IssueTracker, allowWrites bool, retryDelay time.Durati
 		}
 		record(OpUpdateIssue, err, "")
 	}
+	if caps.Has(OpUpdateIssue) && caps.Assign {
+		// Clearing is the one assignee write safe against a real backend: it
+		// needs no user id, and a fresh issue has none to lose.
+		none := ""
+		got, err := impl.UpdateIssue(first.ID, UpdateIssueInput{SetAssignee: &none})
+		if err == nil && len(got.AssigneeIDs) != 0 {
+			err = fmt.Errorf("assignees %v after an empty set_assignee", got.AssigneeIDs)
+		}
+		record(OpUpdateIssue+" (set_assignee)", err, "")
+	}
 	if caps.Has(OpTransitionIssue) {
 		got, err := impl.TransitionIssue(first.ID, CategoryStarted, "")
 		if err == nil && got.Status.Category != CategoryStarted {

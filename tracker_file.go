@@ -283,6 +283,10 @@ func (f *fileTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error)
 	if err := f.refused(); err != nil {
 		return Issue{}, err
 	}
+	// The store is committed, so qrtx never writes a user id into it.
+	if in.SetAssignee != nil {
+		return Issue{}, noAssignSupport()
+	}
 	return f.change(id, func(is *Issue) (bool, error) {
 		changed := false
 		if in.Title != nil && *in.Title != is.Title {

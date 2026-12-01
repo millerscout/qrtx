@@ -71,7 +71,8 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx tracker setup github\|jira [flags]` | Configure a tracker and bind its credentials |
 | `qrtx tracker add` / `list` / `get` / `close` | The project backlog: `sdd/issues.jsonl` by default, or any tracker plugin. `add --priority N` sets a priority; `list` orders by it and marks blocked issues |
 | `qrtx tracker link <a> blocks\|relates\|duplicates <b>` / `unlink` / `priority <ref> <0-4>` | Record the order between issues and their priority, on any backend |
-| `qrtx tracker start <ref> <slug> [--force]` | Turn an issue into a change and link them both ways; refuses an issue an open issue blocks, unless `--force` |
+| `qrtx tracker start <ref> <slug> [--force] [--take]` | Turn an issue into a change and link them both ways; refuses an issue an open issue blocks or someone else holds, unless `--force` (leaves the assignee) or `--take` (assigns you); assigns you to a free issue when [your id is set](docs/providers.md#who-you-are-assignees) |
+| `qrtx tracker assign <ref> [--take]`, `unassign <ref> [--force]` | Set or clear the assignee at once |
 | `qrtx tracker parent <ref> <parent-ref>\|--none` | Make an issue a subtask of another (`file` and Kaneo); `add --parent` creates one |
 | `qrtx tracker from-deferred --change <slug>` | Put a change's `## Deferred` work in the backlog |
 | `qrtx tracker mirror --change <slug>` | With `tracker.mirror: phases`, bring a change's phase subtasks up to date ([how](docs/tracker-protocol.md#phase-subtasks)) |
