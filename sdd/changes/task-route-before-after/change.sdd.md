@@ -112,7 +112,7 @@ Rollback: n/a (nothing is migrated; removing the key, the folder option and the 
 {: id="phase-02" status="accepted" file="phases/02-route-task.md"}
 
 ### Phase measure and report
-{: id="phase-03" status="review" file="phases/03-measure.md"}
+{: id="phase-03" status="accepted" file="phases/03-measure.md"}
 
 ## Validate
 
