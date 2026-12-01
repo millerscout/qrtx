@@ -1,0 +1,10 @@
+# Phase Kaneo provider
+
+- [x] 1.1 Add `providers/kaneo/fakeapi`, an `httptest` fake of the 2.50.0 routes in Observed: project show; column list; task list (pages, `sortBy=number`, `relatedPage`, deferred descriptions, planned and archived arrays), create (400 on missing required fields), show, delete, the four `PUT` routes; custom field list, create, project values, task values, set value; label list by task, create, unassign; comment create (400 over 10,000). label create requires `color`; Bearer checking, a request log, injectable 401, 403, 429 and stall, and a helper that rewrites a description as the editor does. Unknown routes answer 404. verify: `go test ./providers/kaneo/fakeapi/ -count=1`.
+{: id="phase-01-task-1"}
+- [x] 1.2 Add `providers/kaneo` and `cmd/qrtx-tracker-kaneo`: config `url`, `project`, `columns {unstarted, started, completed}`; Bearer auth and error wording (Q10); status mapping and transitions (Q2, Q3); list newest first with cursor, label paging, deferred descriptions and filters (Q6); get; native priority (Q7); labels (Q8); `updated_at` hash (Q9); comment truncation (Q12). Trim trailing blank and `&nbsp;` lines from descriptions. Task URL is `<url>/dashboard/workspace/<ws>/project/<pid>/task/<id>`. verify: `go test ./providers/kaneo/ -count=1` including `kittest.Run`. covers S1,S2,S3,S6,S7,S8,S9,S10,S13
+{: id="phase-01-task-2"}
+- [x] 1.3 Add the `qrtx` custom field store and idempotent create (Q4, Q5), and update through the single-field PUTs, field value first. verify: `go test ./providers/kaneo/ -run 'TestField|TestCreateRetry' -count=1`. covers S4,S5
+{: id="phase-01-task-3"}
+- [x] 1.4 Add the 429 wait-and-resend wrapper (Q11: never for comments; a create looks up its client ref again) and the transport that reads `missingPermissions`. Create reads everything before its `POST`, builds the result from responses, and returns `unavailable` for later failures. verify: `go test ./providers/kaneo/ -run TestRateLimit -count=1`. covers S5,S10,S11
+{: id="phase-01-task-4"}

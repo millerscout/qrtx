@@ -1,0 +1,39 @@
+# Local Kaneo for qrtx (see README.md). Pinned to the version qrtx-tracker-kaneo
+# is tested against; reachable only from this machine.
+name: qrtx-kaneo
+services:
+  kaneo:
+    image: ghcr.io/usekaneo/kaneo:2.50.0
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      - DATABASE_URL=postgresql://kaneo:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/kaneo
+      # The first account (the admin) can still be created; later sign-ups need
+      # an invitation.
+      - DISABLE_REGISTRATION=true
+      - DISABLE_GUEST_ACCESS=true
+    ports:
+      - 127.0.0.1:5173:5173
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=kaneo
+      - POSTGRES_USER=kaneo
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kaneo -d kaneo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  db-data:

@@ -13,6 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 	ghfake "github.com/millerscout/qrtx/providers/github/fakeapi"
 	jirafake "github.com/millerscout/qrtx/providers/jira/fakeapi"
+	kaneofake "github.com/millerscout/qrtx/providers/kaneo/fakeapi"
 	plankafake "github.com/millerscout/qrtx/providers/planka/fakeapi"
 )
 
@@ -119,6 +120,51 @@ func TestTrackerSetupPlanka(t *testing.T) {
 	}
 	if !strings.Contains(out, "pass capabilities") || !strings.Contains(out, "pass list_issues") {
 		t.Fatalf("check missing:\n%s", out)
+	}
+}
+
+func TestTrackerSetupKaneo(t *testing.T) {
+	noTerminal(t)
+	pluginPath(t, "qrtx-tracker-kaneo")
+	fake := kaneofake.New("kk")
+	defer fake.Close()
+	u, _ := url.Parse(fake.URL)
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	creds := tempCreds(t)
+	t.Setenv("KANEO_API_KEY", "kk")
+	if _, _, err := run(t, "tracker", "setup", "kaneo", "--url", fake.URL, "--token-env", "KANEO_API_KEY", "--yes"); err == nil || !strings.Contains(err.Error(), "--project") {
+		t.Fatalf("want missing --project: %v", err)
+	}
+	args := []string{"tracker", "setup", "kaneo", "--url", fake.URL, "--project", fake.ProjectID, "--token-env", "KANEO_API_KEY", "--yes"}
+	out, _, err := run(t, args...)
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	path := filepath.Join(root, ".sdd.yaml")
+	cfgRaw, _ := os.ReadFile(path)
+	for _, want := range []string{"backend: kaneo", "url: " + fake.URL, "project: " + fake.ProjectID, "timeout: 90"} {
+		if !strings.Contains(string(cfgRaw), want) {
+			t.Fatalf(".sdd.yaml missing %q:\n%s", want, cfgRaw)
+		}
+	}
+	credRaw, _ := os.ReadFile(creds)
+	if !strings.Contains(string(credRaw), u.Host) || !strings.Contains(string(credRaw), "token_env: KANEO_API_KEY") || !strings.Contains(string(credRaw), fake.ProjectID) {
+		t.Fatalf("credentials:\n%s", credRaw)
+	}
+	if !strings.Contains(out, "pass capabilities") || !strings.Contains(out, "pass list_issues") {
+		t.Fatalf("check missing:\n%s", out)
+	}
+	// A rerun keeps hand-added columns and a hand-set timeout.
+	edited := strings.Replace(string(cfgRaw), "timeout: 90", "timeout: 120", 1)
+	edited = strings.Replace(edited, "    url: ", "    columns:\n      completed: done\n    url: ", 1)
+	_ = os.WriteFile(path, []byte(edited), 0o644)
+	if out, _, err = run(t, args...); err != nil {
+		t.Fatalf("rerun: %v\n%s", err, out)
+	}
+	again, _ := os.ReadFile(path)
+	if !strings.Contains(string(again), "completed: done") || !strings.Contains(string(again), "timeout: 120") {
+		t.Fatalf("rerun dropped hand edits:\n%s", again)
 	}
 }
 
@@ -277,7 +323,7 @@ func TestInit(t *testing.T) {
 
 func TestProviderBinaries(t *testing.T) {
 	bin := qrtxBinary(t)
-	pluginPath(t, "qrtx-tracker-github", "qrtx-tracker-jira", "qrtx-tracker-planka")
+	pluginPath(t, "qrtx-tracker-github", "qrtx-tracker-jira", "qrtx-tracker-planka", "qrtx-tracker-kaneo")
 	gh := ghfake.New("o/r")
 	defer gh.Close()
 	jr := jirafake.New("SHOP")
@@ -287,21 +333,25 @@ func TestProviderBinaries(t *testing.T) {
 	pk.AddList("active", "Backlog")
 	pk.AddList("active", "Doing")
 	pk.AddList("closed", "Done")
+	kn := kaneofake.New("T_KN-key")
+	defer kn.Close()
+	knu, _ := url.Parse(kn.URL)
 	ghu, _ := url.Parse(gh.URL)
 	jru, _ := url.Parse(jr.URL)
 	pku, _ := url.Parse(pk.URL)
 	creds := filepath.Join(t.TempDir(), "credentials.yaml")
-	_ = os.WriteFile(creds, []byte(fmt.Sprintf("hosts:\n  %s: {token_env: T_GH, scopes: [o/r]}\n  %s: {email_env: T_EMAIL, token_env: T_JIRA, scopes: [SHOP]}\n  %s: {token_env: T_PK, scopes: [%q]}\n", ghu.Host, jru.Host, pku.Host, pk.BoardID)), 0o600)
+	_ = os.WriteFile(creds, []byte(fmt.Sprintf("hosts:\n  %s: {token_env: T_GH, scopes: [o/r]}\n  %s: {email_env: T_EMAIL, token_env: T_JIRA, scopes: [SHOP]}\n  %s: {token_env: T_PK, scopes: [%q]}\n  %s: {token_env: T_KN, scopes: [%q]}\n", ghu.Host, jru.Host, pku.Host, pk.BoardID, knu.Host, kn.ProjectID)), 0o600)
 	for _, tc := range []struct{ backend, config string }{
 		{"github", fmt.Sprintf("{repo: o/r, api_url: %q}", gh.URL)},
 		{"jira", fmt.Sprintf("{url: %q, project: SHOP}", jr.URL)},
 		{"planka", fmt.Sprintf("{url: %q, board: %q}", pk.URL, pk.BoardID)},
+		{"kaneo", fmt.Sprintf("{url: %q, project: %q}", kn.URL, kn.ProjectID)},
 	} {
 		root := t.TempDir()
 		_ = os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte(fmt.Sprintf("tracker:\n  backend: %s\n  config: %s\n", tc.backend, tc.config)), 0o644)
 		cmd := exec.Command(bin, "tracker", "check", "--backend", tc.backend, "--allow-writes")
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "QRTX_CHECK_RETRY_DELAY=1s", "QRTX_REPO="+root, "QRTX_CREDENTIALS="+creds, "T_GH=tok", "T_EMAIL=me@example.com", "T_JIRA=tok", "T_PK=T_PK-key", "PATH="+os.Getenv("PATH"))
+		cmd.Env = append(os.Environ(), "QRTX_CHECK_RETRY_DELAY=1s", "QRTX_REPO="+root, "QRTX_CREDENTIALS="+creds, "T_GH=tok", "T_EMAIL=me@example.com", "T_JIRA=tok", "T_PK=T_PK-key", "T_KN=T_KN-key", "PATH="+os.Getenv("PATH"))
 		out, err := cmd.CombinedOutput()
 		if err != nil || strings.Contains(string(out), "FAIL") {
 			t.Fatalf("%s: %v\n%s", tc.backend, err, out)

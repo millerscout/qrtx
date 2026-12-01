@@ -103,6 +103,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.backend = pos[0]
 	}
 	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command")}
+	timeout := 0
 	switch p.backend {
 	case "github":
 		repo, err := need(args, "--repo", "GitHub repository (owner/name)", stdout)
@@ -176,8 +177,30 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
 		}
+	case "kaneo":
+		site, err := need(args, "--url", "Kaneo URL (for example http://localhost:5173)", stdout)
+		if err != nil {
+			return nil, err
+		}
+		project, err := need(args, "--project", "Kaneo project id (in the project's URL)", stdout)
+		if err != nil {
+			return nil, err
+		}
+		p.cfg = map[string]any{"url": site, "project": project}
+		if p.host, err = hostOf(site); err != nil {
+			return nil, err
+		}
+		p.scope = project
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Kaneo API key", stdout); err != nil {
+				return nil, fmt.Errorf("missing --token-env or --token-command")
+			}
+		}
+		if timeout, err = kaneoKept(root, p.cfg); err != nil {
+			return nil, err
+		}
 	case "":
-		return nil, fmt.Errorf("tracker setup: name a backend (file, github, jira, planka, or any plugin with --config key=value)")
+		return nil, fmt.Errorf("tracker setup: name a backend (file, github, jira, planka, kaneo, or any plugin with --config key=value)")
 	case "file":
 		p.noBind = true
 	default:
@@ -191,7 +214,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.cfg, p.noBind = cfg, true
 	}
 	p.bind.Scopes = []string{p.scope}
-	p.migrate.Next = qrtx.TrackerConfig{Backend: p.backend, Config: p.cfg}
+	p.migrate.Next = qrtx.TrackerConfig{Backend: p.backend, Config: p.cfg, Timeout: timeout}
 	rep, err := qrtx.DetectSwitch(root, p.migrate.Next)
 	if err != nil {
 		return nil, err
@@ -281,6 +304,31 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 		p.migrate.Scope = scope
 	}
 	return nil
+}
+
+// kaneoTimeout is the plugin timeout, in seconds, setup writes for Kaneo: long
+// enough for the plugin to wait out Kaneo's one-minute rate limit window.
+const kaneoTimeout = 90
+
+// kaneoKept returns the timeout to write for Kaneo, keeping one the current
+// Kaneo block sets. When that block names the same url and project, its
+// hand-written columns are copied into cfg.
+func kaneoKept(root string, cfg map[string]any) (int, error) {
+	have, err := qrtx.LoadRepoConfig(root)
+	if err != nil {
+		return 0, err
+	}
+	cur := have.Tracker
+	if strings.TrimSpace(cur.Backend) != "kaneo" {
+		return kaneoTimeout, nil
+	}
+	if columns, ok := cur.Config["columns"]; ok && cur.Config["url"] == cfg["url"] && cur.Config["project"] == cfg["project"] {
+		cfg["columns"] = columns
+	}
+	if cur.Timeout > 0 {
+		return cur.Timeout, nil
+	}
+	return kaneoTimeout, nil
 }
 
 // configFlags reads repeated --config key=value. Values stay strings unless
