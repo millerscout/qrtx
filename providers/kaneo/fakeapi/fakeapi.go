@@ -74,6 +74,8 @@ type Relation struct {
 	Source string `json:"sourceTaskId"`
 	Target string `json:"targetTaskId"`
 	Type   string `json:"relationType"`
+	// CreatedAt rises with the relation's id; it leaves the task clock alone.
+	CreatedAt string `json:"createdAt"`
 }
 
 // Server is the fake. Lock Mu before touching fields while it serves.
@@ -207,9 +209,15 @@ func (s *Server) EditInEditor(id string) {
 func (s *Server) AddRelation(source, target, typ string) *Relation {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	r := &Relation{ID: s.id("rel"), Source: source, Target: target, Type: typ}
+	r := s.newRelation(source, target, typ)
 	s.Relations = append(s.Relations, r)
 	return r
+}
+
+func (s *Server) newRelation(source, target, typ string) *Relation {
+	id := s.id("rel")
+	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC).Add(time.Duration(s.next) * time.Second)
+	return &Relation{ID: id, Source: source, Target: target, Type: typ, CreatedAt: at.Format(time.RFC3339Nano)}
 }
 
 // RequestLog returns a copy of the requests seen.
@@ -418,7 +426,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		rel := &Relation{ID: s.id("rel"), Source: source, Target: target, Type: typ}
+		rel := s.newRelation(source, target, typ)
 		s.Relations = append(s.Relations, rel)
 		reply(w, 200, rel)
 	case route == "DELETE task-relation" && len(seg) == 2:

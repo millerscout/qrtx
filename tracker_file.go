@@ -120,17 +120,23 @@ func (f *fileTracker) Capabilities() (TrackerCaps, error) {
 		Interfaces: []string{"tracker@v1"},
 		Ops:        []string{OpCapabilities, OpListIssues, OpGetIssue, OpCreateIssue, OpUpdateIssue, OpTransitionIssue},
 		LinkTypes:  []string{"blocks", "relates", "duplicates"},
+		Parent:     true,
 	}, nil
 }
 
 func (f *fileTracker) ListIssues(flt IssueFilter) ([]Issue, error) {
+	return f.listKept(flt, nil)
+}
+
+// listKept is ListIssues over the issues keep accepts (nil keeps all).
+func (f *fileTracker) listKept(flt IssueFilter, keep func(Issue) bool) ([]Issue, error) {
 	lines, _, err := f.load()
 	if err != nil {
 		return nil, err
 	}
 	out := []Issue{}
 	for _, l := range lines {
-		if matchFilter(l.issue, flt) {
+		if matchFilter(l.issue, flt) && (keep == nil || keep(l.issue)) {
 			out = append(out, l.issue)
 			if flt.Limit > 0 && len(out) == flt.Limit {
 				break
@@ -218,6 +224,10 @@ func (f *fileTracker) CreateIssue(in CreateIssueInput) (Issue, error) {
 		taken := map[string]string{}
 		for _, l := range lines {
 			if l.issue.ClientRef == in.ClientRef {
+				// A replay finishes an earlier create that stored no parent.
+				if l.issue.Parent == "" && in.Parent != "" && in.Parent != l.issue.ID {
+					l.issue.Parent, l.issue.UpdatedAt, l.dirty = in.Parent, f.stamp(), true
+				}
 				got = l.issue
 				return lines, nil
 			}
@@ -232,6 +242,7 @@ func (f *fileTracker) CreateIssue(in CreateIssueInput) (Issue, error) {
 			Refs:        in.Refs,
 			Priority:    in.Priority,
 			ClientRef:   in.ClientRef,
+			Parent:      in.Parent,
 			UpdatedAt:   f.stamp(),
 		}
 		return append(lines, &issueLine{issue: got, dirty: true}), nil
@@ -286,6 +297,9 @@ func (f *fileTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error)
 		}
 		if is.SetPriority(in.Priority) {
 			changed = true
+		}
+		if in.SetParent != nil && *in.SetParent != is.Parent {
+			is.Parent, changed = *in.SetParent, true
 		}
 		return changed, nil
 	})

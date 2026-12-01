@@ -43,12 +43,18 @@ type IssueStatus struct {
 	Category string `json:"category"`
 }
 
+// Values of SDDRef.Role.
+const (
+	RoleDeferred = "deferred"
+	RolePhase    = "phase"
+)
+
 // SDDRef ties an issue to the repository, project and change that work on it.
 type SDDRef struct {
 	Repo      string   `json:"repo"`
 	Project   string   `json:"project,omitempty"`
 	Change    string   `json:"change,omitempty"`
-	Role      string   `json:"role,omitempty"` // empty, or "deferred" for work a change split off
+	Role      string   `json:"role,omitempty"` // empty, "deferred" (work a change split off), "phase" or "domain"
 	Phase     string   `json:"phase,omitempty"`
 	Tasks     []string `json:"tasks,omitempty"`
 	Scenarios []string `json:"scenarios,omitempty"`
@@ -186,6 +192,16 @@ func CanonicalJSON(raw []byte) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
+// IsPhase reports whether the issue is the subtask of a change's phase.
+func (i Issue) IsPhase() bool {
+	for _, r := range i.Refs {
+		if r.Role == RolePhase {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks the fields issue.json requires.
 func (i Issue) Validate() error {
 	if i.ID == "" {
@@ -250,6 +266,9 @@ type CreateIssueInput struct {
 	// Priority is 0 (none) to 4 (low), 1 being urgent.
 	Priority  *int   `json:"priority,omitempty"`
 	ClientRef string `json:"client_ref"`
+	// Parent is the id of the issue the new one is a subtask of. Only a
+	// backend that declares parent support receives it.
+	Parent string `json:"parent,omitempty"`
 	// Fresh says ClientRef was never sent before, so a provider may skip
 	// its idempotency lookup. Retries of an earlier create leave it false.
 	Fresh bool `json:"fresh,omitempty"`
@@ -266,6 +285,9 @@ type UpdateIssueInput struct {
 	AddLinks    []IssueLink `json:"add_links,omitempty"`
 	RemoveLinks []IssueLink `json:"remove_links,omitempty"`
 	Priority    *int        `json:"priority,omitempty"`
+	// SetParent sets the parent issue; an empty id clears it. Only a
+	// backend that declares parent support receives it.
+	SetParent *string `json:"set_parent,omitempty"`
 }
 
 // LinkTypes lists the valid IssueLink.Type values.
@@ -346,6 +368,9 @@ type TrackerCaps struct {
 	// NativeLinks says the backend stores links as its own relations, so
 	// `qrtx tracker relink` can move links it holds elsewhere.
 	NativeLinks bool `json:"native_links,omitempty"`
+	// Parent says the backend stores an issue's parent: it accepts parent
+	// on create_issue and set_parent on update_issue, and returns parent.
+	Parent bool `json:"parent,omitempty"`
 }
 
 // Has reports whether op is declared.

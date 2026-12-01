@@ -22,7 +22,7 @@
     "priority": {"type": "integer", "minimum": 0, "maximum": 4, "description": "0 none, 1 urgent … 4 low."},
     "labels": {"type": "array", "items": {"type": "string"}},
     "assignee": {"type": "string"},
-    "parent": {"type": "string"},
+    "parent": {"type": "string", "description": "Id of the issue this one is a subtask of, on the same backend."},
     "links": {
       "type": "array",
       "items": {
@@ -46,7 +46,7 @@
           "repo": {"type": "string"},
           "project": {"type": "string"},
           "change": {"type": "string"},
-          "role": {"enum": ["", "deferred"]},
+          "role": {"enum": ["", "deferred", "phase", "domain"]},
           "phase": {"type": "string"},
           "tasks": {"type": "array", "items": {"type": "string"}},
           "scenarios": {"type": "array", "items": {"type": "string"}},

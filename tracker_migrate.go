@@ -425,6 +425,8 @@ type MigrateResult struct {
 	Copied       int
 	Skipped      int
 	DroppedLinks []string
+	// UnsetParents lists the parents of copied issues that were not set.
+	UnsetParents []string
 	LeftBehind   []Issue
 	Plans        []string
 }
@@ -588,6 +590,28 @@ func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOpti
 			}
 		}
 	}
+	// Parents are set once every issue exists.
+	for _, is := range selected {
+		if is.Parent == "" {
+			continue
+		}
+		old := from + ":" + is.ID
+		parent := normalizeLink(is.Parent, from)
+		nw, ok := newRef[parent]
+		if !ok {
+			res.UnsetParents = append(res.UnsetParents, old+" parent "+parent+" (parent not copied)")
+			continue
+		}
+		_, childID := ParseIssueRef(newRef[old], rep.To)
+		_, parentID := ParseIssueRef(nw, rep.To)
+		unset, err := setCopiedParent(to, childID, parentID)
+		if err != nil {
+			return copyID, fmt.Errorf("tracker migrate: setting the parent of %s: %w (run setup again to resume)", childID, err)
+		}
+		if unset != "" {
+			res.UnsetParents = append(res.UnsetParents, newRef[old]+" parent "+nw+" ("+unset+")")
+		}
+	}
 	plans, err := rewritePlanRefs(repoRoot, func(ref string) string {
 		if nw, ok := newRef[ref]; ok {
 			return nw
@@ -623,6 +647,27 @@ func addCopiedLinks(to *Tracker, id string, add []IssueLink) (dropped []string, 
 		dropped = append(dropped, fmt.Sprintf("%s:%s %s %s (refused: %v)", to.Backend, id, l.Type, l.ID, err))
 	}
 	return dropped, nil
+}
+
+// setCopiedParent puts the copied issue child under parent. It returns why
+// when the destination cannot hold that parent, and an error when the write may
+// succeed later.
+func setCopiedParent(to *Tracker, child, parent string) (unset string, err error) {
+	impl, err := parentBackend(to, to.Backend, OpUpdateIssue)
+	var is Issue
+	if err == nil {
+		is, err = impl.UpdateIssue(child, UpdateIssueInput{SetParent: &parent})
+	}
+	switch code := adapterCode(err); {
+	case code == ErrCodeInvalid || code == ErrCodeNotFound || code == ErrCodeUnsupported:
+		return "refused: " + err.Error(), nil
+	case err != nil:
+		return "", err
+	}
+	if parentID(is, to.Backend) != parent {
+		return "the backend did not store it", nil
+	}
+	return "", nil
 }
 
 // ensureMovesUnion appends the merge=union attribute for MovesFile to

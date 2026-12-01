@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/millerscout/qrtx/providers/kit"
 	"github.com/millerscout/qrtx/tracker"
@@ -19,6 +20,8 @@ const (
 
 	relBlocks  = "blocks"
 	relRelated = "related"
+	// A subtask relation's source is the parent.
+	relSubtask = "subtask"
 )
 
 func native(linkType string) bool { return linkType == linkBlocks || linkType == linkRelates }
@@ -28,6 +31,8 @@ type relation struct {
 	Source string `json:"sourceTaskId"`
 	Target string `json:"targetTaskId"`
 	Type   string `json:"relationType"`
+	// CreatedAt orders a task's parents; Kaneo lists relations unordered.
+	CreatedAt string `json:"createdAt"`
 }
 
 // relations reads every relation joining two tasks of the project.
@@ -35,6 +40,110 @@ func (p *Provider) relations() ([]relation, error) {
 	var out []relation
 	err := p.get("/api/task-relation/project/"+p.cfg.Project, &out)
 	return out, err
+}
+
+// parentRelations returns the subtask relations that make task id a child,
+// oldest first.
+func parentRelations(rels []relation, id string) []relation {
+	var out []relation
+	for _, r := range rels {
+		if r.Type == relSubtask && r.Target == id {
+			out = append(out, r)
+		}
+	}
+	created := func(r relation) time.Time {
+		at, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
+		return at
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := created(out[i]), created(out[j])
+		if !a.Equal(b) {
+			return a.Before(b)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// parentOf is the parent Kaneo shows first for task id, or "".
+func parentOf(rels []relation, id string) string {
+	if p := parentRelations(rels, id); len(p) > 0 {
+		return p[0].Source
+	}
+	return ""
+}
+
+// checkParent refuses a parent that is the task itself or no task of the
+// project.
+func (p *Provider) checkParent(id, parent string) error {
+	if parent == id {
+		return invalid("task " + id + " cannot be its own parent")
+	}
+	if _, err := p.task(parent); err != nil {
+		var ae *tracker.AdapterError
+		if errors.As(err, &ae) && ae.Code == tracker.ErrCodeNotFound {
+			return invalid(fmt.Sprintf("cannot set parent %s: it is not a task of project %s", parent, p.cfg.Project))
+		}
+		return err
+	}
+	return nil
+}
+
+// setParent makes parent the task's only parent, or leaves it without one when
+// parent is empty. The wanted relation is added before the others are removed,
+// and a parent already stored costs no request.
+func (p *Provider) setParent(l *loaded, parent string) error {
+	id := l.t.ID
+	have := false
+	for _, r := range parentRelations(l.rels, id) {
+		have = have || r.Source == parent
+	}
+	if parent != "" && !have {
+		if err := p.checkParent(id, parent); err != nil {
+			return err
+		}
+		var made relation
+		body := map[string]string{"sourceTaskId": parent, "targetTaskId": id, "relationType": relSubtask}
+		if err := p.do(kit.Request{Method: "POST", Path: "/api/task-relation", Body: body}, &made); err != nil {
+			// Kaneo refuses a relation that exists in either direction. It
+			// counts only when the wanted one is there.
+			var ae *tracker.AdapterError
+			if !errors.As(err, &ae) || ae.Code != tracker.ErrCodeInvalid {
+				return err
+			}
+			rels, rerr := p.relations()
+			if rerr != nil {
+				return rerr
+			}
+			l.rels = rels
+			if !hasParent(rels, id, parent) {
+				return err
+			}
+		} else {
+			l.rels = append(l.rels, made)
+		}
+	}
+	// One relation to the wanted parent stays.
+	kept := false
+	for _, r := range parentRelations(l.rels, id) {
+		if r.Source == parent && !kept {
+			kept = true
+			continue
+		}
+		if err := p.deleteRelation(l, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hasParent(rels []relation, id, parent string) bool {
+	for _, r := range parentRelations(rels, id) {
+		if r.Source == parent {
+			return true
+		}
+	}
+	return false
 }
 
 // matching returns the relations that store link l on task id.
@@ -138,22 +247,30 @@ func (p *Provider) addRelation(l *loaded, link tracker.IssueLink) error {
 // removeRelations deletes every relation that stores link on the task.
 func (p *Provider) removeRelations(l *loaded, link tracker.IssueLink) error {
 	for _, r := range matching(l.rels, l.t.ID, link) {
-		if !validID(r.ID) {
-			return invalid("relation id " + r.ID)
-		}
-		err := p.do(kit.Request{Method: "DELETE", Path: "/api/task-relation/" + r.ID}, nil)
-		var ae *tracker.AdapterError
-		if err != nil && (!errors.As(err, &ae) || ae.Code != tracker.ErrCodeNotFound) {
+		if err := p.deleteRelation(l, r); err != nil {
 			return err
 		}
-		var keep []relation
-		for _, have := range l.rels {
-			if have.ID != r.ID {
-				keep = append(keep, have)
-			}
-		}
-		l.rels = keep
 	}
+	return nil
+}
+
+// deleteRelation deletes r; one already gone counts as deleted.
+func (p *Provider) deleteRelation(l *loaded, r relation) error {
+	if !validID(r.ID) {
+		return invalid("relation id " + r.ID)
+	}
+	err := p.do(kit.Request{Method: "DELETE", Path: "/api/task-relation/" + r.ID}, nil)
+	var ae *tracker.AdapterError
+	if err != nil && (!errors.As(err, &ae) || ae.Code != tracker.ErrCodeNotFound) {
+		return err
+	}
+	var keep []relation
+	for _, have := range l.rels {
+		if have.ID != r.ID {
+			keep = append(keep, have)
+		}
+	}
+	l.rels = keep
 	return nil
 }
 
