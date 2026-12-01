@@ -10,7 +10,8 @@ import (
 )
 
 // TextIndex is a CodeIndex that scans source files under Root for
-// definitions. It needs no database. Related and Semantic return nothing.
+// definitions and ranks them against a request. It needs no database.
+// Related and Semantic return nothing.
 type TextIndex struct {
 	Root string
 }
@@ -63,6 +64,12 @@ func (ix TextIndex) Symbols(_ string, name string, limit int) []CodeHit {
 		return nil
 	})
 	return hits
+}
+
+// Ranked returns up to limit source files under Root that best match the
+// request's words, each with its most relevant line. They are guesses.
+func (ix TextIndex) Ranked(_ string, request string, limit int) []CodeHit {
+	return rankText(ix.Root, request, limit)
 }
 
 // Related returns nothing; TextIndex has no graph.

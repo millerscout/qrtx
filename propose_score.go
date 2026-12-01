@@ -7,8 +7,12 @@ import (
 	"unicode"
 )
 
-// sourceGraph is the CodeHit.Source for CodeIndex.Related hits.
-const sourceGraph = "graph"
+const (
+	// sourceGraph is the CodeHit.Source for CodeIndex.Related hits.
+	sourceGraph = "graph"
+	// sourceText marks a ranked guess from RankedIndex.
+	sourceText = "text"
+)
 
 // CodeHit is one propose-context code lookup row.
 type CodeHit struct {
@@ -110,7 +114,17 @@ var (
 	queryRelatedHits   = indexRelatedHits
 	querySymbolHits    = indexSymbolHits
 	queryEmbeddingHits = indexEmbeddingHits
+	queryRankedHits    = indexRankedHits
 )
+
+// indexRankedHits is the ranked text lookup, when the index has one.
+func indexRankedHits(project, request string, limit int) []CodeHit {
+	ranked, ok := codeIndex.(RankedIndex)
+	if !ok {
+		return nil
+	}
+	return withSource(ranked.Ranked(project, request, limit), sourceText)
+}
 
 // indexRelatedHits is the graph lookup.
 func indexRelatedHits(project, query string, limit int) []CodeHit {
@@ -386,14 +400,9 @@ func inDomain(domain, file string) bool {
 	return file == domain || strings.HasPrefix(file, domain+"/")
 }
 
+// collectCodeHits returns up to 3 hits. The exact lookups need a code token and
+// a band other than simple. Ranked text hits fill the slots they leave empty.
 func collectCodeHits(band, project, request string) []CodeHit {
-	if band == "simple" {
-		return nil
-	}
-	tokens := queryTokens(request)
-	if len(tokens) == 0 {
-		return nil
-	}
 	var hits []CodeHit
 	seen := map[string]bool{}
 	add := func(rows []CodeHit) {
@@ -405,18 +414,28 @@ func collectCodeHits(band, project, request string) []CodeHit {
 			hits = append(hits, h)
 		}
 	}
-	for _, tok := range tokens {
-		if isPathToken(tok) || len(hits) >= 3 {
-			continue
+	var tokens []string
+	if band != "simple" {
+		tokens = queryTokens(request)
+	}
+	if len(tokens) > 0 {
+		for _, tok := range tokens {
+			if isPathToken(tok) || len(hits) >= 3 {
+				continue
+			}
+			add(querySymbolHits(project, tok, 3-len(hits)))
 		}
-		add(querySymbolHits(project, tok, 3-len(hits)))
+		q := strings.Join(tokens, " ")
+		if len(hits) < 3 {
+			add(queryRelatedHits(project, q, 3-len(hits)))
+		}
+		if len(hits) < 3 {
+			add(queryEmbeddingHits(project, q, 3-len(hits)))
+		}
 	}
-	q := strings.Join(tokens, " ")
+	// All 3 are asked for, so a file already listed does not leave a slot empty.
 	if len(hits) < 3 {
-		add(queryRelatedHits(project, q, 3-len(hits)))
-	}
-	if len(hits) < 3 {
-		add(queryEmbeddingHits(project, q, 3-len(hits)))
+		add(queryRankedHits(project, request, 3))
 	}
 	return hits
 }

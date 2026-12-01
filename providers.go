@@ -11,6 +11,14 @@ type CodeIndex interface {
 	Semantic(project, query string, limit int) []CodeHit
 }
 
+// RankedIndex is an optional part of a CodeIndex: files ranked against the
+// whole request text. Its hits fill only the slots the exact lookups leave
+// empty, are marked "text", and set neither the domain nor the existing
+// behaviour of a propose report. It may change in any v0 release.
+type RankedIndex interface {
+	Ranked(project, request string, limit int) []CodeHit
+}
+
 // ContextProvider supplies project health for propose preflight. Without
 // one, the report has no issues summary and no known fixes.
 type ContextProvider interface {

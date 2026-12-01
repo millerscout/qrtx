@@ -86,16 +86,18 @@ func runRankRow(t *testing.T, repo, dir string, row rankRow) (rankRowResult, err
 	return res, nil
 }
 
-// todayHits is today's lookup: collectCodeHits with a TextIndex on dir and the
-// lookups TestMain stubs put back. It restores the globals before it returns.
+// todayHits is the lookup as it was before ranked search: collectCodeHits with a
+// TextIndex on dir, the lookups TestMain stubs put back and ranked search off.
+// It restores the globals before it returns.
 func todayHits(t *testing.T, dir, band, request string) []CodeHit {
 	t.Helper()
-	index, related, symbol, embedding := codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits
+	index, related, symbol, embedding, ranked := codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits
 	defer func() {
-		codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits = index, related, symbol, embedding
+		codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits = index, related, symbol, embedding, ranked
 	}()
 	codeIndex = TextIndex{Root: dir}
 	queryRelatedHits, querySymbolHits, queryEmbeddingHits = indexRelatedHits, indexSymbolHits, indexEmbeddingHits
+	queryRankedHits = func(string, string, int) []CodeHit { return nil }
 	return collectCodeHits(band, "rank-bench", request)
 }
 

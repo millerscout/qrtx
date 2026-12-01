@@ -163,9 +163,13 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 	}
 	out.Score = proposeBand(req, bullets, len(out.Overlaps) > 0)
 	out.CodeHits = collectCodeHits(out.Score, project, req)
+	// A text hit is a guess: it sets neither the domain nor the packages whose
+	// promises are shown.
 	var hitPaths []string
 	for _, h := range out.CodeHits {
-		hitPaths = append(hitPaths, h.Path)
+		if h.Source != sourceText {
+			hitPaths = append(hitPaths, h.Path)
+		}
 	}
 	out.Domain = proposeDomain(req, hitPaths, sectionMarkdown(text, "Observed"))
 	dirs := behaviourPackages(repoRoot, out.Packages, text)
