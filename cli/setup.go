@@ -462,7 +462,7 @@ func runMigrate(root string, p *setupPlan, stdout io.Writer) error {
 	case qrtx.MigrateCopy:
 		fmt.Fprintf(stdout, "migrated   copied %d issues from %s to %s (%d already copied)\n", res.Copied, from, p.backend, res.Skipped)
 		for _, l := range res.DroppedLinks {
-			fmt.Fprintf(stdout, "dropped    link %s (target not copied)\n", l)
+			fmt.Fprintf(stdout, "dropped    link %s\n", l)
 		}
 	case qrtx.MigrateKeep:
 		fmt.Fprintf(stdout, "migrated   kept %s readable (tracker.previous)\n", from)

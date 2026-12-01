@@ -125,6 +125,9 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 	return tracker.TrackerCaps{
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
+		LinkTypes:  tracker.LinkTypes,
+		// blocks and relates are Kaneo task relations.
+		NativeLinks: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
 			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
 	}, nil

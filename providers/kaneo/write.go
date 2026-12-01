@@ -60,8 +60,42 @@ func uncertain(id string, err error) error {
 	return out
 }
 
+// workspaceLabel returns the spelling of the workspace label called name
+// (ignoring case), creating it when missing so Kaneo lists it. An existing
+// label is never changed.
+func (p *Provider) workspaceLabel(workspace, name string, have *[]kLabel) (string, error) {
+	if *have == nil {
+		var all []kLabel
+		if !validID(workspace) {
+			return "", invalid("workspace id " + workspace)
+		}
+		if err := p.get("/api/label/workspace/"+workspace, &all); err != nil {
+			return "", err
+		}
+		*have = []kLabel{}
+		for _, l := range all {
+			if l.TaskID == "" {
+				*have = append(*have, l)
+			}
+		}
+	}
+	for _, l := range *have {
+		if strings.EqualFold(l.Name, name) {
+			return l.Name, nil
+		}
+	}
+	var made kLabel
+	body := map[string]string{"name": name, "color": labelColor, "workspaceId": workspace}
+	if err := p.do(kit.Request{Method: "POST", Path: "/api/label", Body: body}, &made); err != nil {
+		return "", err
+	}
+	*have = append(*have, kLabel{ID: made.ID, Name: name})
+	return name, nil
+}
+
 // addLabels adds the wanted labels the task lacks (names ignore case).
 func (p *Provider) addLabels(l *loaded, want []string) error {
+	var listed []kLabel
 	for _, name := range want {
 		has := false
 		for _, h := range l.t.Labels {
@@ -69,6 +103,10 @@ func (p *Provider) addLabels(l *loaded, want []string) error {
 		}
 		if has {
 			continue
+		}
+		name, err := p.workspaceLabel(l.b.workspace, name, &listed)
+		if err != nil {
+			return err
 		}
 		var made kLabel
 		body := map[string]string{"name": name, "color": labelColor, "workspaceId": l.b.workspace, "taskId": l.t.ID}
@@ -192,8 +230,22 @@ func (p *Provider) put(id, what, value string) error {
 	return p.do(kit.Request{Method: "PUT", Path: "/api/task/" + what + "/" + id, Body: map[string]string{what: value}}, nil)
 }
 
-// UpdateIssue writes the qrtx field first, then each changed task field, then
-// labels. Every step can be sent again.
+// sameLinks reports whether a and b hold the same links.
+func sameLinks(a, b []tracker.IssueLink) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	have := tracker.Issue{Links: b}
+	for _, l := range a {
+		if !have.HasLink(l) {
+			return false
+		}
+	}
+	return true
+}
+
+// UpdateIssue writes link relations, then the qrtx field, then each changed
+// task field, then labels. Every step can be sent again.
 func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.Issue, error) {
 	l, err := p.load(id)
 	if err != nil {
@@ -206,19 +258,28 @@ func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.
 		}
 	}
 	d := l.f.data()
-	is := tracker.Issue{Refs: d.Refs, Links: d.Links}
-	changed := is.AddRefs(in.AddRefs)
-	if is.AddLinks(in.AddLinks) {
-		changed = true
+	is := tracker.Issue{Refs: d.Refs}
+	refsChanged := is.AddRefs(in.AddRefs)
+	foreign := func() error {
+		return invalid("task " + id + ": its qrtx custom field holds a value qrtx did not write; clear the field to let qrtx rewrite it")
 	}
-	if is.RemoveLinks(in.RemoveLinks) {
-		changed = true
+	// Refuse before any write when the change needs a field qrtx cannot read.
+	needsField := refsChanged
+	for _, link := range append(append([]tracker.IssueLink(nil), in.AddLinks...), in.RemoveLinks...) {
+		needsField = needsField || !native(link.Type)
 	}
-	if changed {
+	if needsField && !l.f.valid() {
+		return tracker.Issue{}, foreign()
+	}
+	links, err := p.editLinks(&l, d.Links, in)
+	if err != nil {
+		return tracker.Issue{}, err
+	}
+	if refsChanged || !sameLinks(links, d.Links) {
 		if !l.f.valid() {
-			return tracker.Issue{}, invalid("task " + id + ": its qrtx custom field holds a value qrtx did not write; clear the field to let qrtx rewrite it")
+			return tracker.Issue{}, foreign()
 		}
-		d.Refs, d.Links = is.Refs, is.Links
+		d.Refs, d.Links = is.Refs, links
 		if l.f, err = p.store(id, l.f, d); err != nil {
 			return tracker.Issue{}, err
 		}

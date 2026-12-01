@@ -230,11 +230,13 @@ A column keeps its slug when renamed. A rerun of setup for the same url and proj
 
 How each operation works:
 - **Auth:** an API key, sent as `Authorization: Bearer`. A 401 or 403 names the key, and a 403 the missing permission. A task of another project is `not_found`.
-- **The `qrtx` field:** the `client_ref`, `sdd` links and issue links live in a text custom field named `qrtx`, because Kaneo's editor drops hidden comments from descriptions. The first write to a project creates the field, which needs an owner or admin. It shows as a chip on each task; do not edit it. qrtx never overwrites a value it cannot read: clear the field to let qrtx rewrite it. Deleting the field loses those links.
+- **Relations:** `blocks` links are Kaneo `blocks` relations (the blocked task shows "blocked by") and `relates` links are `related` relations, both within the project. Relations drawn in Kaneo are read back, so a blocking one stops `qrtx tracker start`. `duplicates` has no Kaneo relation and stays in the `qrtx` field; `subtask` relations are ignored. Adding `A blocks B` while `B blocks A` exists is refused. Run `qrtx tracker relink` once to turn links an older plugin stored in the field into relations, after everyone who uses the board has upgraded: an older plugin does not see relations.
+- **The `qrtx` field:** the `client_ref`, `sdd` links and `duplicates` links live in a text custom field named `qrtx`, because Kaneo's editor drops hidden comments from descriptions. The first write to a project creates the field, which needs an owner or admin. It shows as a chip on each task; do not edit it. qrtx never overwrites a value it cannot read: clear the field to let qrtx rewrite it. Deleting the field loses those links.
 - **Create:** a task is created directly in the status for its category (`planned` by default), with its `qrtx` value in the same request.
 - **Transitions:** the status changes to the one for the category; `status_map`'s native name, when set, names a column slug or name, `planned` or `archived`, and wins. A missing column, a configured column of the wrong kind, or several final columns with no `columns.completed` is `invalid_transition`.
 - **Priority** is Kaneo's own field: 1 urgent, 2 high, 3 medium, 4 low.
-- **Labels** are task labels. They are not added to the workspace's label list.
+- **Labels** are task labels. A label new to the workspace is also added to its label list (matched ignoring case; existing labels are never changed).
+- **Editor spaces:** trailing spaces at line ends, which Kaneo's editor adds, are ignored.
 - **Listing:** 100 tasks a page, newest first, planned and archived included. Assignees are not read, so an `assignee` filter matches nothing.
 - **`updated_at`:** Kaneo returns no modification time when reading tasks, so this is the creation second with a fraction derived from the task's content. It changes when the task changes; it is not a time of change.
 - **Idempotency:** a replayed create looks for its client ref in the project's `qrtx` values, adds any missing label, and returns that task.

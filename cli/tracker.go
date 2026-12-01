@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--client-ref <ref>] | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | start <ref> <slug> [--force] | from-deferred --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--client-ref <ref>] | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | relink [--dry-run] | start <ref> <slug> [--force] | from-deferred --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -135,8 +135,15 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if fresh {
 			cref = qrtx.NewClientRef(qrtx.RepoName(root), "", title, qrtx.NewNonce())
 		}
+		labels := flagValues(args, "--label")
+		for _, l := range labels {
+			if strings.TrimSpace(l) == "" {
+				return fmt.Errorf("tracker add: a label name is empty")
+			}
+		}
 		is, err := t.CreateIssue(qrtx.CreateIssueInput{
 			Title:       title,
+			Labels:      labels,
 			Description: flagValue(args, "--description"),
 			Refs:        []qrtx.SDDRef{{Repo: qrtx.RepoName(root), Project: t.Project()}},
 			Priority:    priority,
@@ -145,12 +152,22 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		})
 		if err != nil {
 			if qrtx.IsUnavailable(err) {
-				fmt.Fprintf(stderr, "the issue may or may not have been created; to retry without a duplicate run:\n  %s tracker add %s --description %s --client-ref %s\n", qrtx.CLIName, shQuote(title), shQuote(flagValue(args, "--description")), shQuote(cref))
+				extra := ""
+				for _, l := range labels {
+					extra += " --label " + shQuote(l)
+				}
+				if priority != nil {
+					extra += fmt.Sprintf(" --priority %d", *priority)
+				}
+				fmt.Fprintf(stderr, "the issue may or may not have been created; to retry without a duplicate run:\n  %s tracker add %s --description %s%s --client-ref %s\n", qrtx.CLIName, shQuote(title), shQuote(flagValue(args, "--description")), extra, shQuote(cref))
 			}
 			return err
 		}
 		qrtx.RecordCreated(root, t.Backend, is)
 		fmt.Fprintf(stdout, "added %s\n", t.Ref("", is.ID))
+		if missing := qrtx.MissingLabels(is.Labels, labels); len(missing) > 0 {
+			return fmt.Errorf("tracker %s did not store label %q on %s (create_issue ignored labels)", t.Backend, missing[0], t.Ref("", is.ID))
+		}
 		return nil
 	case "close":
 		ref := firstPositional(args[1:])
@@ -189,6 +206,45 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		_, bID := t.ResolveRef(pos[2])
 		fmt.Fprintf(stdout, "%s %s %s %s\n", verb, t.Ref(backend, is.ID), pos[1], t.Ref(backend, bID))
+		return nil
+	case "label":
+		pos := positionals(args[1:])
+		if len(pos) < 3 || pos[0] != "add" && pos[0] != "remove" {
+			return fmt.Errorf("tracker label: pass add|remove <ref> <name>...")
+		}
+		var add, remove []string
+		if pos[0] == "add" {
+			add = pos[2:]
+		} else {
+			remove = pos[2:]
+		}
+		is, err := qrtx.SetLabels(t, pos[1], add, remove)
+		if err != nil {
+			return err
+		}
+		backend, _ := t.ResolveRef(pos[1])
+		fmt.Fprintf(stdout, "%s labels: %s\n", t.Ref(backend, is.ID), strings.Join(is.Labels, ", "))
+		return nil
+	case "relink":
+		dry := hasFlag(args, "--dry-run")
+		res, err := qrtx.Relink(t, qrtx.RelinkOptions{DryRun: dry, Out: stdout})
+		if err != nil {
+			return err
+		}
+		for _, s := range res.Skipped {
+			fmt.Fprintf(stdout, "skipped %s\n", s)
+		}
+		for _, s := range res.Failed {
+			fmt.Fprintf(stderr, "failed %s\n", s)
+		}
+		verb := "relinked"
+		if dry {
+			verb = "would relink"
+		}
+		fmt.Fprintf(stdout, "%s %d links on %d issues; %d skipped, %d failed\n", verb, res.Links, res.Issues, len(res.Skipped), len(res.Failed))
+		if len(res.Failed) > 0 {
+			return fmt.Errorf("tracker relink: %d links failed; run it again", len(res.Failed))
+		}
 		return nil
 	case "priority":
 		pos := positionals(args[1:])
@@ -537,6 +593,18 @@ func hasFlag(args []string, flag string) bool {
 	return false
 }
 
+// flagValues returns every value of a repeatable flag.
+func flagValues(args []string, flag string) []string {
+	var out []string
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == flag {
+			out = append(out, args[i+1])
+			i++
+		}
+	}
+	return out
+}
+
 func flagValue(args []string, flag string) string {
 	for i := 0; i < len(args)-1; i++ {
 		if args[i] == flag {
@@ -556,7 +624,7 @@ func parsePriority(s string) (int, error) {
 }
 
 var valueFlags = map[string]bool{"--priority": true, "--status": true, "--change": true, "--description": true, "--backend": true, "--drop": true,
-	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true}
+	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true, "--label": true}
 
 // positionals returns the arguments that are neither flags nor flag values.
 func positionals(args []string, extraValueFlags ...string) []string {

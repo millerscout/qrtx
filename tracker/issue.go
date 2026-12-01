@@ -343,6 +343,9 @@ type TrackerCaps struct {
 	Ops        []string `json:"ops"`
 	LinkTypes  []string `json:"link_types,omitempty"`
 	Serve      bool     `json:"serve,omitempty"`
+	// NativeLinks says the backend stores links as its own relations, so
+	// `qrtx tracker relink` can move links it holds elsewhere.
+	NativeLinks bool `json:"native_links,omitempty"`
 }
 
 // Has reports whether op is declared.

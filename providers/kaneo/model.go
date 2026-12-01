@@ -49,8 +49,9 @@ type kColumn struct {
 }
 
 type kLabel struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	TaskID string `json:"taskId"`
 }
 
 type kTask struct {
@@ -81,6 +82,10 @@ func (t kTask) body() string {
 			break
 		}
 		lines = lines[:len(lines)-1]
+	}
+	// The editor ends lines with spaces to mark breaks; they carry no meaning.
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " \t\r")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -203,31 +208,39 @@ func (p *Provider) target(b board, category, native string) (string, error) {
 // updatedAt is a change token shaped like a date-time: the task's creation
 // second with a fraction hashed from its content. Kaneo 2.50.0 returns no
 // modification time when reading tasks, and qrtx only compares this value.
-func updatedAt(t kTask, labels []string, f fields) string {
+func updatedAt(t kTask, labels []string, f fields, links []tracker.IssueLink) string {
 	created, err := time.Parse(time.RFC3339Nano, t.CreatedAt)
 	if err != nil {
 		created = time.Unix(0, 0)
 	}
-	b, _ := json.Marshal([]any{t.Title, t.body(), t.Status, t.Priority, labels, f.raw()})
+	parts := []any{t.Title, t.body(), t.Status, t.Priority, labels, f.raw()}
+	// Only an issue with links adds them, so others keep their value.
+	if len(links) > 0 {
+		sorted := append([]tracker.IssueLink(nil), links...)
+		sortLinks(sorted)
+		parts = append(parts, sorted)
+	}
+	b, _ := json.Marshal(parts)
 	sum := sha256.Sum256(b)
 	nanos := binary.BigEndian.Uint64(sum[:8]) % 1e9
 	return created.UTC().Truncate(time.Second).Add(time.Duration(nanos)).Format("2006-01-02T15:04:05.000000000Z")
 }
 
-func (p *Provider) toIssue(t kTask, b board, f fields) tracker.Issue {
+func (p *Provider) toIssue(t kTask, b board, f fields, rels []relation) tracker.Issue {
 	var labels []string
 	for _, l := range t.Labels {
 		labels = append(labels, l.Name)
 	}
 	sort.Strings(labels)
 	d := f.data()
+	links := allLinks(rels, t.ID, d.Links)
 	return tracker.Issue{
 		ID:    t.ID,
 		URL:   fmt.Sprintf("%s/dashboard/workspace/%s/project/%s/task/%s", strings.TrimRight(p.cfg.URL, "/"), url.PathEscape(b.workspace), p.cfg.Project, t.ID),
 		Title: t.Title, Description: t.body(),
 		Status: tracker.IssueStatus{Name: statusName(t.Status, b), Category: p.category(t.Status, b)},
-		Labels: labels, Priority: priorityValue(t.Priority), UpdatedAt: updatedAt(t, labels, f),
-		Refs: d.Refs, ClientRef: d.ClientRef, Links: d.Links,
+		Labels: labels, Priority: priorityValue(t.Priority), UpdatedAt: updatedAt(t, labels, f, links),
+		Refs: d.Refs, ClientRef: d.ClientRef, Links: links,
 	}
 }
 
@@ -264,9 +277,10 @@ func (p *Provider) task(id string) (kTask, error) {
 
 // loaded is a task with everything needed to build or change its issue.
 type loaded struct {
-	t kTask
-	b board
-	f fields
+	t    kTask
+	b    board
+	f    fields
+	rels []relation
 }
 
 func (p *Provider) load(id string) (loaded, error) {
@@ -286,10 +300,13 @@ func (p *Provider) load(id string) (loaded, error) {
 		return l, err
 	}
 	l.b.workspace = l.t.WorkspaceID
+	if l.rels, err = p.relations(); err != nil {
+		return l, err
+	}
 	return l, nil
 }
 
-func (p *Provider) issue(l loaded) tracker.Issue { return p.toIssue(l.t, l.b, l.f) }
+func (p *Provider) issue(l loaded) tracker.Issue { return p.toIssue(l.t, l.b, l.f, l.rels) }
 
 // GetIssue reads one task.
 func (p *Provider) GetIssue(id string) (tracker.Issue, error) {
@@ -324,6 +341,10 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 	byTask := map[string]fields{}
 	for _, v := range values.ours() {
 		byTask[v.TaskID] = append(byTask[v.TaskID], v)
+	}
+	rels, err := p.relations()
+	if err != nil {
+		return nil, "", err
 	}
 	var b board
 	tasks := map[string]*kTask{}
@@ -389,7 +410,7 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 			t.Description = full.Description
 		}
 		t.ProjectID = p.cfg.Project
-		if is := p.toIssue(*t, b, byTask[t.ID]); matches(is, f) {
+		if is := p.toIssue(*t, b, byTask[t.ID], rels); matches(is, f) {
 			out = append(out, is)
 		}
 	}

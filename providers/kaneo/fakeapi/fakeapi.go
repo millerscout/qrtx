@@ -68,6 +68,14 @@ type Label struct {
 	Color       string `json:"color"`
 }
 
+// Relation joins two tasks. Type is blocks, related or subtask.
+type Relation struct {
+	ID     string `json:"id"`
+	Source string `json:"sourceTaskId"`
+	Target string `json:"targetTaskId"`
+	Type   string `json:"relationType"`
+}
+
 // Server is the fake. Lock Mu before touching fields while it serves.
 type Server struct {
 	*httptest.Server
@@ -80,6 +88,7 @@ type Server struct {
 	Fields      []*Field
 	Values      []*Value
 	Labels      []*Label
+	Relations   []*Relation
 	// Comments holds the posted comments per task id.
 	Comments map[string][]string
 	// Requests is "METHOD path?query" per request, refused ones included.
@@ -192,6 +201,15 @@ func (s *Server) EditInEditor(id string) {
 		}
 	}
 	t.Description = strings.TrimRight(strings.Join(keep, "\n"), "\n") + "\n\n\n\n&nbsp;"
+}
+
+// AddRelation stores a relation, as drawn in Kaneo's UI.
+func (s *Server) AddRelation(source, target, typ string) *Relation {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	r := &Relation{ID: s.id("rel"), Source: source, Target: target, Type: typ}
+	s.Relations = append(s.Relations, r)
+	return r
 }
 
 // RequestLog returns a copy of the requests seen.
@@ -373,6 +391,53 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.setValue(task, field, value)
 		reply(w, 200, map[string]any{"taskId": task, "fieldId": field})
+	case route == "GET task-relation" && len(seg) == 3 && seg[1] == "project":
+		in := func(id string) bool { t := s.task(id); return t != nil && t.ProjectID == seg[2] }
+		out := []*Relation{}
+		for _, rel := range s.Relations {
+			if in(rel.Source) && in(rel.Target) {
+				out = append(out, rel)
+			}
+		}
+		reply(w, 200, out)
+	case route == "POST task-relation" && len(seg) == 1:
+		source, _ := str("sourceTaskId")
+		target, _ := str("targetTaskId")
+		typ, _ := str("relationType")
+		switch {
+		case source == target || typ != "blocks" && typ != "related" && typ != "subtask":
+			fail(w, 400, "invalid relation")
+			return
+		case s.task(source) == nil || s.task(target) == nil:
+			fail(w, 404, "Task not found")
+			return
+		}
+		for _, rel := range s.Relations {
+			if rel.Type == typ && (rel.Source == source && rel.Target == target || rel.Source == target && rel.Target == source) {
+				fail(w, 409, "This relation already exists")
+				return
+			}
+		}
+		rel := &Relation{ID: s.id("rel"), Source: source, Target: target, Type: typ}
+		s.Relations = append(s.Relations, rel)
+		reply(w, 200, rel)
+	case route == "DELETE task-relation" && len(seg) == 2:
+		for i, rel := range s.Relations {
+			if rel.ID == seg[1] {
+				s.Relations = append(s.Relations[:i], s.Relations[i+1:]...)
+				reply(w, 200, rel)
+				return
+			}
+		}
+		fail(w, 404, "Task relation not found")
+	case route == "GET label" && len(seg) == 3 && seg[1] == "workspace":
+		out := []*Label{}
+		for _, l := range s.Labels {
+			if l.WorkspaceID == seg[2] {
+				out = append(out, l)
+			}
+		}
+		reply(w, 200, out)
 	case route == "GET label" && len(seg) == 3 && seg[1] == "task":
 		out := []*Label{}
 		// Kaneo gives these in no particular order: newest first here.
@@ -387,7 +452,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		color, _ := str("color")
 		ws, _ := str("workspaceId")
 		task, _ := str("taskId")
-		if name == "" || color == "" || ws != s.WorkspaceID || s.task(task) == nil {
+		if name == "" || color == "" || ws != s.WorkspaceID || task != "" && s.task(task) == nil {
 			fail(w, 400, "invalid label")
 			return
 		}
