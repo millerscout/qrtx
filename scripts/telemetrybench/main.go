@@ -25,10 +25,12 @@ const optIn = "QRTX_TELEMETRY_BENCH"
 
 const usage = `Usage: telemetrybench smoke [--advisor] [--model <m>] [--advisor-model <m>]
        [--out <new dir>] [--settings <file>] [--max-utilization <0-1>] [--claude <program>]
-       telemetrybench run --version name=<n>[,model=,effort=,path=,settings=] [--version ...]
+       telemetrybench run --version name=<n>[,model=,effort=,path=,settings=,files=<dir>] [--version ...]
        [--runs <n>] [--task <dir>] [--out <new dir>] [--max-utilization <0-1>] [--claude <program>]
-  Starts Claude Code and spends your usage. Set QRTX_TELEMETRY_BENCH=1 to allow it.
-  Do not run it while another usage measurement is running.
+       telemetrybench routes --task <dir> --runs <file> [--runs <file>] --off <name> --on <name>
+  smoke and run start Claude Code and spend your usage. Set QRTX_TELEMETRY_BENCH=1 to allow it.
+  Do not run them while another usage measurement is running.
+  routes only reads finished runs, the store and the task; it needs no opt-in.
 `
 
 // Replaced by tests.
@@ -61,6 +63,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprint(out, usage)
 		return errors.New("nothing to do")
+	}
+	if args[0] == "routes" {
+		return routesCommand(args[1:], out)
 	}
 	if args[0] != "smoke" && args[0] != "run" {
 		fmt.Fprint(out, usage)
@@ -127,7 +132,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer) error {
 	var times int
 	f := flag.NewFlagSet("run", flag.ContinueOnError)
 	f.SetOutput(out)
-	f.Var(&list, "version", "a version: name=,model=,effort=,path=,settings= (once for calibration, twice to compare)")
+	f.Var(&list, "version", "a version: name=,model=,effort=,path=,settings=,files= (once for calibration, twice to compare)")
 	f.IntVar(&times, "runs", 5, "runs of each version")
 	f.StringVar(&taskDir, "task", "", "task directory; the shipped task when empty")
 	f.StringVar(&o.out, "out", "", "new directory for run output, outside any git repository")

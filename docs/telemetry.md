@@ -93,7 +93,7 @@ QRTX_TELEMETRY_BENCH=1 go run ./scripts/telemetrybench run \
 qrtx telemetry compare --calibration ~/bench/cal/runs.jsonl --runs ~/bench/ab/runs.jsonl --a a --b b
 ```
 
-A version is `name=` plus optional `model=` (default `haiku`), `effort=` (default `medium`), `path=<dir>` put first on `PATH`, and `settings=<file>` passed to Claude Code. `--runs` sets runs per version (default 5). The advisor tool is disabled. The utilization limit of `smoke` applies: a stop leaves the finished lines in `runs.jsonl`, and a run that reports no utilization stops the bench.
+A version is `name=` plus optional `model=` (default `haiku`), `effort=` (default `medium`), `path=<dir>` put first on `PATH`, `settings=<file>` passed to Claude Code, and `files=<dir>`: the files under it, dot files included, are copied over the task's `start/` before each run of that version (see below). `--runs` sets runs per version (default 5). The advisor tool is disabled. The utilization limit of `smoke` applies: a stop leaves the finished lines in `runs.jsonl`, and a run that reports no utilization stops the bench.
 
 ### The verdict
 
@@ -119,6 +119,22 @@ hidden/     copied over a copy of that directory before the check runs
 ```
 
 The run passes when the check exits 0. A file name ending `.in` loses that ending when copied. Compare one task at a time.
+
+### Two setups of one task
+
+`files=<dir>` on a version gives that version its own files while the task, and so the alternation, stays one. The folder is checked when the flag is read: it must exist, be a folder and hold only folders and regular files (a link stops the command before any run starts, and is checked again at each copy). Its files keep their names, dot names included, and replace those of `start/`. It changes nothing else about the version; only `.in` names are not stripped. The runner also drops `QRTX_REPO` from every run, because it would send a run's `qrtx` commands to another repository.
+
+Each line the runner writes may hold `"utilization"`, the five-hour share the run reported; the key is absent when none was reported. It is shown and never judged, because the window counts all of your Claude Code use, and `compare` gives the same verdict with or without it.
+
+`telemetrybench routes` reads finished runs and needs no opt-in; it starts no Claude Code and no receiver and writes no file:
+
+```bash
+go run ./scripts/telemetrybench routes --task <dir> --runs <runs.jsonl> [--runs <runs.jsonl>] --off <name> --on <name>
+```
+
+The task's `start/sdd/changes/` must hold one change; its slug and roadmap phase ids say what to expect. A run's records are found by the project id of `<folder of runs.jsonl>/<run>/work`, so keep the folders where the bench wrote them. For each run it prints whether it ended `ok`, whether it passed, and one of: `followed`, `stopped` (a phase's last attempt failed, so later phases are not expected), `not followed` with the reason, or `not judged` (the run did not end `ok`); then attempts, retries, the utilization it reported, and the cost by model when its stored usage equals its reported tokens, else why not. An `off` run follows its side with one attempt per phase, `enabled` false, no model, no `Agent` call and no stored subagent request. An `on` run follows with, per phase, an attempt on a `sonnet` model, at most a second on `opus` after a `fail`, one `Agent` call per attempt on a matching model in its stream and a stored subagent request on each attempt's model. The command exits non-zero when a run is not followed or its working directory is missing.
+
+What it does not show: records are what the agent reported, so it cannot tell which phase a subagent worked on, only that the counts and models agree; and a cost is the stored cost of the whole session, never a limit.
 
 ### Another harness
 

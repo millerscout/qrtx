@@ -1,0 +1,8 @@
+{
+  "name": "route-task",
+  "prompt": "prompt.md",
+  "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Agent"],
+  "allowed": ["Read", "Edit", "Write", "Glob", "Grep", "Agent", "Bash(qrtx *)", "Bash(go test *)", "Bash(go vet *)", "Bash(go build *)", "Bash(gofmt *)"],
+  "check": ["go", "test", "-count=1", "-timeout", "120s", "./zzcheck"],
+  "timeout_seconds": 900
+}

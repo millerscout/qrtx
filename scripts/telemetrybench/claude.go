@@ -19,7 +19,7 @@ import (
 
 // inherited variables that would change a run or tie it to the calling session.
 var inherited = []string{
-	"QRTX_SESSION", "CLAUDE_ENV_FILE", "ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL",
+	"QRTX_SESSION", "QRTX_REPO", "CLAUDE_ENV_FILE", "ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL",
 	"CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "PWD", "OLDPWD",
 }
 
