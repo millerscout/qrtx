@@ -246,6 +246,10 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 	if rep.ScopeErr != nil {
 		fmt.Fprintf(stdout, "warning: could not tell whether this is the same %s place (%v), so it is treated as a move\n", rep.To, rep.ScopeErr)
 	}
+	// A move that no mode can make is refused before anything is asked.
+	if err := rep.Refuse(p.root); err != nil {
+		return err
+	}
 	if rep.Unreachable != nil {
 		fmt.Fprintf(stdout, "warning: the current backend %s could not be read (%v); its issues can be kept or left, not copied\n", from, rep.Unreachable)
 	} else if rep.Auth == nil {
@@ -287,9 +291,6 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 	}
 	if mode == qrtx.MigrateCopy && rep.Unreachable != nil {
 		return fmt.Errorf("tracker setup: copy needs %s, which could not be read; pass --migrate keep|none", from)
-	}
-	if err := rep.Refuse(p.root, mode); err != nil {
-		return err
 	}
 	// Refuse a copy here, before anything is written (credentials, plans).
 	if mode == qrtx.MigrateCopy && rep.Queued > 0 {

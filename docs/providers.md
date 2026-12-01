@@ -80,7 +80,9 @@ A ref can name a place: `github@owner/repo:15`. A ref without one, `github:15`, 
 - **Other worktrees** are not rewritten: after a move, their `github:15` means issue 15 of the *new* place. Merge the rewritten plans, or edit their refs, before using them.
 - **Parents, links and phase subtasks** stay within one place.
 - **When the new place cannot be read:** the released plugins check credentials before they answer anything, and setup binds a new repository's credentials only after asking. So a changed config whose place cannot be read is treated as a move: setup says why and asks. If, once bound, it proves to be the same place, nothing moves.
-- **When the old place cannot be read** (a missing token, say) while plans or queued writes refer to it, a move that would leave them pointing at the new place is refused until it can be read.
+- **When the old place cannot be read** (a missing token, say) while active plans or queued writes refer to the backend's issues, setup refuses the move with every choice, `none` included, before asking or writing: those refs would otherwise mean the new place. There is no flag to override it. Either:
+  - make the plugin readable again, then rerun setup. Reading the place needs the plugin, a credentials binding that lists the old repository or project, and a token source that gives a value; the released plugins do not contact the service for it, so this works when the old repository is deleted or your access to it is revoked, even with a token that no longer works. A repository that this version of setup has run in also has the place recorded in `tracker.applied`, and is not stopped while that matches the block;
+  - or remove the backend's refs from every active plan's `issues:` (scoped ones count too) and drop its queued writes (`qrtx tracker outbox --drop <seq>`), then rerun setup. With nothing referring to it, the move is allowed.
 - **One token per host:** a kept old place on the same host is read with the binding setup wrote last, so that token must reach both places.
 
 ### Hand-edited tracker blocks

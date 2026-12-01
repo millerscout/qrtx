@@ -454,23 +454,24 @@ func (r SwitchReport) Carry(next TrackerConfig) TrackerConfig {
 	return next
 }
 
-// Refuse says why the switch cannot be made in mode. Within one backend, an old
-// place whose scope cannot be read cannot be named by refs or queued writes, so
-// anything that refers to it stops the move.
-func (r SwitchReport) Refuse(repoRoot, mode string) error {
+// Refuse says why the switch cannot be made, in any mode. Within one backend,
+// an old place whose scope cannot be read cannot be named by refs or queued
+// writes, so anything that refers to it stops the move: after it they would
+// mean the new place.
+func (r SwitchReport) Refuse(repoRoot string) error {
 	if r.FromBackend() != r.To || r.fromScopeErr == nil {
 		return nil
 	}
 	what := ""
 	switch {
 	case r.Queued > 0:
-		what = fmt.Sprintf("%d queued writes refer to it", r.Queued)
-	case mode != MigrateNone && plansRefer(repoRoot, r.To):
-		what = "plans refer to its issues"
+		what = fmt.Sprintf("%d queued writes refer to it (see `%s tracker outbox`)", r.Queued, CLIName)
+	case plansRefer(repoRoot, r.To):
+		what = "active plans refer to its issues"
 	default:
 		return nil
 	}
-	return fmt.Errorf("tracker migrate: the old %s place cannot be read (%v) and %s; fix its config or credentials, then run %s tracker setup again", r.To, r.fromScopeErr, what, CLIName)
+	return fmt.Errorf("tracker migrate: no move was made, in any mode: the old %s place cannot be read (%v) and %s; fix its config or credentials, or remove what refers to it, then run %s tracker setup again", r.To, r.fromScopeErr, what, CLIName)
 }
 
 // DetectSwitch compares the configured tracker with next. It reads the old
@@ -772,7 +773,7 @@ func Migrate(repoRoot string, rep SwitchReport, opts MigrateOptions) (MigrateRes
 			res.SamePlace = true
 			return res, err
 		}
-		if err := rep.Refuse(repoRoot, opts.Mode); err != nil {
+		if err := rep.Refuse(repoRoot); err != nil {
 			return res, err
 		}
 		if opts.Mode == MigrateCopy && toErr != nil {
