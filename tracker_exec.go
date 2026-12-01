@@ -229,6 +229,12 @@ func (e *execTracker) ListIssues(f IssueFilter) ([]Issue, error) {
 // listComplete is ListIssues that also says whether the listing ended on its
 // own (complete) or at the page cap (not complete).
 func (e *execTracker) listComplete(f IssueFilter) ([]Issue, bool, error) {
+	return e.listKept(f, nil)
+}
+
+// listKept is listComplete over the issues keep accepts (nil keeps all), so a
+// dropped issue never counts toward f.Limit.
+func (e *execTracker) listKept(f IssueFilter, keep func(Issue) bool) ([]Issue, bool, error) {
 	var all []Issue
 	complete := false
 	for page := 0; page < maxListPages; page++ {
@@ -243,8 +249,10 @@ func (e *execTracker) listComplete(f IssueFilter) ([]Issue, bool, error) {
 			if _, err := e.checkIssue(OpListIssues, is); err != nil {
 				return nil, false, err
 			}
+			if keep == nil || keep(is) {
+				all = append(all, is)
+			}
 		}
-		all = append(all, res.Issues...)
 		if res.Cursor == "" || (f.Limit > 0 && len(all) >= f.Limit) {
 			complete = true
 			break
@@ -268,7 +276,29 @@ func (e *execTracker) GetIssue(id string) (Issue, error) {
 	return e.checkIssue(OpGetIssue, is)
 }
 
+// needParent refuses a parent write to a plugin that does not declare parent
+// support, before anything is sent: such a plugin would ignore the field.
+func (e *execTracker) needParent(op string) error {
+	caps, err := e.Capabilities()
+	if err != nil {
+		return err
+	}
+	if !caps.Parent {
+		return e.fail(op, noParentSupport())
+	}
+	return nil
+}
+
+func noParentSupport() *AdapterError {
+	return &AdapterError{Code: ErrCodeUnsupported, Message: "the backend does not declare parent support (is its plugin up to date?)"}
+}
+
 func (e *execTracker) CreateIssue(in CreateIssueInput) (Issue, error) {
+	if in.Parent != "" {
+		if err := e.needParent(OpCreateIssue); err != nil {
+			return Issue{}, err
+		}
+	}
 	var is Issue
 	if err := e.call(OpCreateIssue, in, &is); err != nil {
 		return Issue{}, err
@@ -298,6 +328,12 @@ func (e *execTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error)
 	}
 	if in.Priority != nil {
 		args["priority"] = *in.Priority
+	}
+	if in.SetParent != nil {
+		if err := e.needParent(OpUpdateIssue); err != nil {
+			return Issue{}, err
+		}
+		args["set_parent"] = *in.SetParent
 	}
 	var is Issue
 	if err := e.call(OpUpdateIssue, args, &is); err != nil {

@@ -363,7 +363,12 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 		}
 	}
 	repo := RepoName(repoRoot)
-	var entries []OutboxEntry
+	// Existing phase subtasks reach their final state before the issue they are
+	// under is completed.
+	entries, err := archiveMirrorEntries(repoRoot, slug)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range man.Issues {
 		backend, id := resolveIssueRef(repoRoot, r, s.Backend)
 		ref := backend + ":" + id

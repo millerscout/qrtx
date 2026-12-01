@@ -54,7 +54,8 @@ type TrackerConfig struct {
 	Config map[string]any `yaml:"config"`
 	// StatusMap names the exact native status per category.
 	StatusMap map[string]string `yaml:"status_map"`
-	// Mirror is the granularity of issues qrtx creates; only "change" exists.
+	// Mirror is the granularity of issues qrtx creates: change (default) or
+	// phases, which adds a subtask per roadmap phase.
 	Mirror string `yaml:"mirror"`
 	// Comments is summary (default), minimal or off.
 	Comments string `yaml:"comments"`

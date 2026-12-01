@@ -208,7 +208,7 @@ func (p *Provider) target(b board, category, native string) (string, error) {
 // updatedAt is a change token shaped like a date-time: the task's creation
 // second with a fraction hashed from its content. Kaneo 2.50.0 returns no
 // modification time when reading tasks, and qrtx only compares this value.
-func updatedAt(t kTask, labels []string, f fields, links []tracker.IssueLink) string {
+func updatedAt(t kTask, labels []string, f fields, links []tracker.IssueLink, parent string) string {
 	created, err := time.Parse(time.RFC3339Nano, t.CreatedAt)
 	if err != nil {
 		created = time.Unix(0, 0)
@@ -219,6 +219,9 @@ func updatedAt(t kTask, labels []string, f fields, links []tracker.IssueLink) st
 		sorted := append([]tracker.IssueLink(nil), links...)
 		sortLinks(sorted)
 		parts = append(parts, sorted)
+	}
+	if parent != "" {
+		parts = append(parts, map[string]string{"parent": parent})
 	}
 	b, _ := json.Marshal(parts)
 	sum := sha256.Sum256(b)
@@ -234,12 +237,13 @@ func (p *Provider) toIssue(t kTask, b board, f fields, rels []relation) tracker.
 	sort.Strings(labels)
 	d := f.data()
 	links := allLinks(rels, t.ID, d.Links)
+	parent := parentOf(rels, t.ID)
 	return tracker.Issue{
 		ID:    t.ID,
 		URL:   fmt.Sprintf("%s/dashboard/workspace/%s/project/%s/task/%s", strings.TrimRight(p.cfg.URL, "/"), url.PathEscape(b.workspace), p.cfg.Project, t.ID),
 		Title: t.Title, Description: t.body(),
 		Status: tracker.IssueStatus{Name: statusName(t.Status, b), Category: p.category(t.Status, b)},
-		Labels: labels, Priority: priorityValue(t.Priority), UpdatedAt: updatedAt(t, labels, f, links),
+		Labels: labels, Priority: priorityValue(t.Priority), UpdatedAt: updatedAt(t, labels, f, links, parent), Parent: parent,
 		Refs: d.Refs, ClientRef: d.ClientRef, Links: links,
 	}
 }

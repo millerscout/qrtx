@@ -214,7 +214,12 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.cfg, p.noBind = cfg, true
 	}
 	p.bind.Scopes = []string{p.scope}
-	p.migrate.Next = qrtx.TrackerConfig{Backend: p.backend, Config: p.cfg, Timeout: timeout}
+	have, err := qrtx.LoadRepoConfig(root)
+	if err != nil {
+		return nil, err
+	}
+	// A rerun keeps the repository's mirror setting.
+	p.migrate.Next = qrtx.TrackerConfig{Backend: p.backend, Config: p.cfg, Timeout: timeout, Mirror: have.Tracker.Mirror}
 	rep, err := qrtx.DetectSwitch(root, p.migrate.Next)
 	if err != nil {
 		return nil, err
@@ -463,6 +468,9 @@ func runMigrate(root string, p *setupPlan, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "migrated   copied %d issues from %s to %s (%d already copied)\n", res.Copied, from, p.backend, res.Skipped)
 		for _, l := range res.DroppedLinks {
 			fmt.Fprintf(stdout, "dropped    link %s\n", l)
+		}
+		for _, parent := range res.UnsetParents {
+			fmt.Fprintf(stdout, "not set    %s\n", parent)
 		}
 	case qrtx.MigrateKeep:
 		fmt.Fprintf(stdout, "migrated   kept %s readable (tracker.previous)\n", from)

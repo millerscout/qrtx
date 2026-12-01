@@ -128,6 +128,8 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		LinkTypes:  tracker.LinkTypes,
 		// blocks and relates are Kaneo task relations.
 		NativeLinks: true,
+		// A parent is a subtask relation.
+		Parent: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
 			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
 	}, nil

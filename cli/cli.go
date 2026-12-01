@@ -422,6 +422,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			}
 			reportDrain(qrtx.DrainOutbox(root, t), stderr)
 		}
+		// This finishes what the queued writes could not: subtasks missing
+		// before the archive. Without mirror: phases it does nothing.
+		qrtx.MirrorAfterChange(root, strings.TrimSpace(slug), stderr)
 		return nil
 	default:
 		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)

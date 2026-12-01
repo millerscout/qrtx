@@ -103,7 +103,7 @@ func TestTrackerSchema(t *testing.T) {
 		t.Fatalf("category enum %s != %v", got, StatusCategories)
 	}
 	refProps := props["sdd"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	if got := enumOf(refProps["role"]); len(got) != 2 || got[1] != "deferred" {
+	if got := strings.Join(enumOf(refProps["role"]), ","); got != ",deferred,phase,domain" {
 		t.Fatalf("role enum %v", got)
 	}
 	if _, ok := props["client_ref"]; !ok {
@@ -170,7 +170,7 @@ func TestTrackerConfig(t *testing.T) {
 	if _, err := LoadRepoConfig(root); err != nil {
 		t.Fatalf("LoadRepoConfig must not validate the tracker block: %v", err)
 	}
-	if _, _, err := loadTrackerSettings(root); err == nil || !strings.Contains(err.Error(), "only change is implemented") {
+	if _, _, err := loadTrackerSettings(root); err == nil || !strings.Contains(err.Error(), "use change or phases") {
 		t.Fatalf("mirror tasks: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte("tracker:\n  backend: ../evil\n"), 0o644); err != nil {

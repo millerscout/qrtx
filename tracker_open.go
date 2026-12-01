@@ -246,7 +246,7 @@ func proposeBacklog(repoRoot string) ([]Issue, string) {
 	if t == nil {
 		return nil, warn
 	}
-	list, err := t.ListIssues(IssueFilter{Categories: []string{CategoryBacklog, CategoryUnstarted, CategoryStarted}, Limit: maxBacklog})
+	list, err := listWithoutPhases(t.IssueTracker, IssueFilter{Categories: []string{CategoryBacklog, CategoryUnstarted, CategoryStarted}, Limit: maxBacklog})
 	if err != nil {
 		return nil, "tracker backlog unavailable: " + err.Error()
 	}

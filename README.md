@@ -72,7 +72,9 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx tracker add` / `list` / `get` / `close` | The project backlog: `sdd/issues.jsonl` by default, or any tracker plugin. `add --priority N` sets a priority; `list` orders by it and marks blocked issues |
 | `qrtx tracker link <a> blocks\|relates\|duplicates <b>` / `unlink` / `priority <ref> <0-4>` | Record the order between issues and their priority, on any backend |
 | `qrtx tracker start <ref> <slug> [--force]` | Turn an issue into a change and link them both ways; refuses an issue an open issue blocks, unless `--force` |
+| `qrtx tracker parent <ref> <parent-ref>\|--none` | Make an issue a subtask of another (`file` and Kaneo); `add --parent` creates one |
 | `qrtx tracker from-deferred --change <slug>` | Put a change's `## Deferred` work in the backlog |
+| `qrtx tracker mirror --change <slug>` | With `tracker.mirror: phases`, bring a change's phase subtasks up to date ([how](docs/tracker-protocol.md#phase-subtasks)) |
 | `qrtx sync heartbeat` / `claim` / `inbox` / `status` | Several sessions in one repo: leases, claims, and an inbox of what the others did ([docs/sync.md](docs/sync.md)) |
 | `qrtx tracker outbox` / `check` / `init` | Pending tracker writes; plugin conformance check; register the `issues.jsonl` merge driver |
 

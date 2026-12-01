@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--client-ref <ref>] | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | relink [--dry-run] | start <ref> <slug> [--force] | from-deferred --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | relink [--dry-run] | start <ref> <slug> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -63,11 +63,17 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		list = qrtx.WithRecentCreates(root, t.Backend, f, list, t.GetIssue)
 		qrtx.SortByPriority(list)
+		// Phase subtasks are left out of the listing unless asked for; blocker
+		// checks still see every open issue.
+		shown := list
+		if !hasFlag(args, "--all") && f.Change == "" {
+			shown = qrtx.WithoutPhases(list)
+		}
 		if asJSON {
-			return writeJSON(stdout, list)
+			return writeJSON(stdout, shown)
 		}
 		blockers := listBlockers(t, f, list, stderr)
-		for _, is := range list {
+		for _, is := range shown {
 			fmt.Fprintf(stdout, "%s\t%s\t%s", t.Ref("", is.ID), is.Status.Category, is.Title)
 			if is.Priority != nil && *is.Priority > 0 {
 				fmt.Fprintf(stdout, "\tP%d", *is.Priority)
@@ -102,12 +108,15 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if is.Priority != nil && *is.Priority > 0 {
 			fmt.Fprintf(stdout, "  priority: %d\n", *is.Priority)
 		}
+		if is.Parent != "" {
+			fmt.Fprintf(stdout, "  parent: %s\n", t.Ref(backend, is.Parent))
+		}
 		for _, l := range is.Links {
 			fmt.Fprintf(stdout, "  %s %s\n", l.Type, t.Ref(backend, l.ID))
 		}
 		for _, r := range displayRefs(is.Refs) {
 			fields := []string{}
-			for _, f := range []string{r.Repo, r.Project, r.Change, r.Role} {
+			for _, f := range []string{r.Repo, r.Project, r.Change, r.Role, r.Phase} {
 				if f != "" {
 					fields = append(fields, f)
 				}
@@ -141,7 +150,23 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 				return fmt.Errorf("tracker add: a label name is empty")
 			}
 		}
+		parent := ""
+		if hasFlag(args, "--parent") {
+			ref := flagValue(args, "--parent")
+			if ref == "" {
+				return fmt.Errorf("tracker add: --parent needs an issue ref")
+			}
+			retry := ""
+			if !fresh {
+				retry = cref
+			}
+			var err error
+			if parent, err = qrtx.ParentForCreate(t, ref, retry); err != nil {
+				return err
+			}
+		}
 		is, err := t.CreateIssue(qrtx.CreateIssueInput{
+			Parent:      parent,
 			Title:       title,
 			Labels:      labels,
 			Description: flagValue(args, "--description"),
@@ -159,6 +184,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 				if priority != nil {
 					extra += fmt.Sprintf(" --priority %d", *priority)
 				}
+				if parent != "" {
+					extra += " --parent " + shQuote(t.Ref("", parent))
+				}
 				fmt.Fprintf(stderr, "the issue may or may not have been created; to retry without a duplicate run:\n  %s tracker add %s --description %s%s --client-ref %s\n", qrtx.CLIName, shQuote(title), shQuote(flagValue(args, "--description")), extra, shQuote(cref))
 			}
 			return err
@@ -167,6 +195,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "added %s\n", t.Ref("", is.ID))
 		if missing := qrtx.MissingLabels(is.Labels, labels); len(missing) > 0 {
 			return fmt.Errorf("tracker %s did not store label %q on %s (create_issue ignored labels)", t.Backend, missing[0], t.Ref("", is.ID))
+		}
+		if parent != "" {
+			return qrtx.CheckParent(t, is, parent)
 		}
 		return nil
 	case "close":
@@ -224,6 +255,27 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		backend, _ := t.ResolveRef(pos[1])
 		fmt.Fprintf(stdout, "%s labels: %s\n", t.Ref(backend, is.ID), strings.Join(is.Labels, ", "))
+		return nil
+	case "parent":
+		pos := positionals(args[1:])
+		none := hasFlag(args, "--none")
+		if none && len(pos) != 1 || !none && len(pos) != 2 {
+			return fmt.Errorf("tracker parent: pass <ref> <parent-ref>, or <ref> --none")
+		}
+		parent := ""
+		if !none {
+			parent = pos[1]
+		}
+		is, err := qrtx.SetParent(t, pos[0], parent)
+		if err != nil {
+			return err
+		}
+		backend, _ := t.ResolveRef(pos[0])
+		if is.Parent == "" {
+			fmt.Fprintf(stdout, "%s has no parent\n", t.Ref(backend, is.ID))
+		} else {
+			fmt.Fprintf(stdout, "%s parent %s\n", t.Ref(backend, is.ID), t.Ref(backend, is.Parent))
+		}
 		return nil
 	case "relink":
 		dry := hasFlag(args, "--dry-run")
@@ -303,6 +355,16 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(stdout, "queued %d deferred issue(s) for %s\n", n, slug)
+		return nil
+	case "mirror":
+		slug := strings.TrimSpace(flagValue(args, "--change"))
+		if slug == "" {
+			return fmt.Errorf("tracker mirror: pass --change <slug>")
+		}
+		if err := qrtx.CheckMirrorChange(root, slug); err != nil {
+			return fmt.Errorf("tracker mirror: %w", err)
+		}
+		qrtx.ReportMirror(root, slug, stderr)
 		return nil
 	case "check":
 		results, err := qrtx.CheckTracker(root, flagValue(args, "--backend"), hasFlag(args, "--allow-writes"))
@@ -624,7 +686,7 @@ func parsePriority(s string) (int, error) {
 }
 
 var valueFlags = map[string]bool{"--priority": true, "--status": true, "--change": true, "--description": true, "--backend": true, "--drop": true,
-	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true, "--label": true}
+	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true, "--label": true, "--parent": true}
 
 // positionals returns the arguments that are neither flags nor flag values.
 func positionals(args []string, extraValueFlags ...string) []string {

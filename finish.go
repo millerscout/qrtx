@@ -48,7 +48,11 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	}
 	out := ScoreJSON(sc)
 	enc := json.NewEncoder(stdout)
-	return enc.Encode(out)
+	if err := enc.Encode(out); err != nil {
+		return err
+	}
+	MirrorAfterChange(repoRoot, slug, stderr)
+	return nil
 }
 
 func proposePhasesReady(repoRoot, slug string, overlap bool) error {
@@ -118,7 +122,11 @@ func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	return RunValidateTasks(repoRoot, slug, stdout, stderr)
+	if err := RunValidateTasks(repoRoot, slug, stdout, stderr); err != nil {
+		return err
+	}
+	MirrorAfterChange(repoRoot, slug, stderr)
+	return nil
 }
 
 // RunValidateTasks executes unchecked Validate harness lines (allowlisted).

@@ -424,7 +424,7 @@ var recorded = map[string][]string{
 	"change":       {"new", "list", "status", "verify", "score", "review-packet", "route-log", "lint-active", "propose-context", "finish-propose", "finish-apply", "run-validate", "archive"},
 	"skills":       {"list", "install"},
 	"constitution": {"show", "init"},
-	"tracker":      {"list", "get", "add", "close", "link", "unlink", "priority", "start", "from-deferred", "outbox", "check", "init", "setup"},
+	"tracker":      {"list", "get", "add", "close", "link", "unlink", "parent", "priority", "start", "from-deferred", "mirror", "outbox", "check", "init", "setup"},
 	"sync":         {"begin", "end", "heartbeat", "claim", "inbox", "watch", "status", "stop"},
 }
 

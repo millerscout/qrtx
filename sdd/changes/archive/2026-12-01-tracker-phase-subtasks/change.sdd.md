@@ -1,6 +1,6 @@
 ```change
 name: tracker-phase-subtasks
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -99,9 +99,9 @@ Rollback: set `tracker.mirror` back to `change`; existing subtasks stay on the b
 
 ## Validate
 
-- [ ] V1.1 `go test ./tracker/ ./providers/kaneo/ -count=1`. covers S1,S3
-- [ ] V1.2 `go test . ./cli/ -run 'Parent|Mirror|Migrate' -count=1`. covers S1,S2,S4,S5,S6,S7,S8
-- [ ] V1.3 `go test ./... -count=1`. covers S9
+- [x] V1.1 `go test ./tracker/ ./providers/kaneo/ -count=1`. covers S1,S3
+- [x] V1.2 `go test . ./cli/ -run 'Parent|Mirror|Migrate' -count=1`. covers S1,S2,S4,S5,S6,S7,S8
+- [x] V1.3 `go test ./... -count=1`. covers S9
 
 ## Constitution
 

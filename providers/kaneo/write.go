@@ -147,10 +147,16 @@ func (p *Provider) setLabels(l *loaded, want []string) error {
 	return nil
 }
 
-// replay finishes an earlier create that left the task in l.
-func (p *Provider) replay(l *loaded, labels []string) (tracker.Issue, error) {
+// replay finishes an earlier create that left the task in l. A parent set
+// since then is kept.
+func (p *Provider) replay(l *loaded, labels []string, parent string) (tracker.Issue, error) {
 	if err := p.addLabels(l, labels); err != nil {
 		return tracker.Issue{}, uncertain(l.t.ID, err)
+	}
+	if parent != "" && parentOf(l.rels, l.t.ID) == "" {
+		if err := p.setParent(l, parent); err != nil {
+			return tracker.Issue{}, uncertain(l.t.ID, err)
+		}
 	}
 	return p.issue(*l), nil
 }
@@ -169,7 +175,12 @@ func (p *Provider) CreateIssue(in tracker.CreateIssueInput) (tracker.Issue, erro
 			return tracker.Issue{}, err
 		}
 		if l != nil {
-			return p.replay(l, in.Labels)
+			return p.replay(l, in.Labels, in.Parent)
+		}
+	}
+	if in.Parent != "" {
+		if err := p.checkParent("", in.Parent); err != nil {
+			return tracker.Issue{}, err
 		}
 	}
 	b, err := p.board()
@@ -211,7 +222,7 @@ func (p *Provider) CreateIssue(in tracker.CreateIssueInput) (tracker.Issue, erro
 				return tracker.Issue{}, ferr
 			}
 			if l != nil {
-				return p.replay(l, in.Labels)
+				return p.replay(l, in.Labels, in.Parent)
 			}
 		}
 	}
@@ -222,6 +233,11 @@ func (p *Provider) CreateIssue(in tracker.CreateIssueInput) (tracker.Issue, erro
 	l.t.Labels = nil
 	if err := p.addLabels(&l, in.Labels); err != nil {
 		return tracker.Issue{}, uncertain(t.ID, err)
+	}
+	if in.Parent != "" {
+		if err := p.setParent(&l, in.Parent); err != nil {
+			return tracker.Issue{}, uncertain(t.ID, err)
+		}
 	}
 	return p.issue(l), nil
 }
@@ -244,7 +260,7 @@ func sameLinks(a, b []tracker.IssueLink) bool {
 	return true
 }
 
-// UpdateIssue writes link relations, then the qrtx field, then each changed
+// UpdateIssue writes the parent and link relations, then the qrtx field, then each changed
 // task field, then labels. Every step can be sent again.
 func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.Issue, error) {
 	l, err := p.load(id)
@@ -270,6 +286,11 @@ func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.
 	}
 	if needsField && !l.f.valid() {
 		return tracker.Issue{}, foreign()
+	}
+	if in.SetParent != nil {
+		if err := p.setParent(&l, strings.TrimSpace(*in.SetParent)); err != nil {
+			return tracker.Issue{}, err
+		}
 	}
 	links, err := p.editLinks(&l, d.Links, in)
 	if err != nil {

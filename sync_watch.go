@@ -217,7 +217,7 @@ func pollRoot(root string, logw io.Writer) {
 	if t.Backend == fileBackendName && hostTracker == nil {
 		return
 	}
-	list, err := t.ListIssues(IssueFilter{Limit: 200})
+	list, err := listWithoutPhases(t.IssueTracker, IssueFilter{Limit: 200})
 	if err != nil {
 		fmt.Fprintf(logw, "poll %s: %v\n", root, err)
 		return

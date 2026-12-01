@@ -45,6 +45,7 @@ func TrackerHandler(p Provider) Handler {
 			AddLinks    []tracker.IssueLink `json:"add_links"`
 			RemoveLinks []tracker.IssueLink `json:"remove_links"`
 			Priority    *int                `json:"priority"`
+			SetParent   *string             `json:"set_parent"`
 			Category    string              `json:"category"`
 			Native      string              `json:"native"`
 			Markdown    string              `json:"markdown"`
@@ -92,7 +93,7 @@ func TrackerHandler(p Provider) Handler {
 				return nil, err
 			}
 			return p.UpdateIssue(a.ID, tracker.UpdateIssueInput{Title: a.Title, Description: a.Description, Labels: a.Labels, AddRefs: a.AddRefs,
-				AddLinks: a.AddLinks, RemoveLinks: a.RemoveLinks, Priority: a.Priority})
+				AddLinks: a.AddLinks, RemoveLinks: a.RemoveLinks, Priority: a.Priority, SetParent: a.SetParent})
 		case tracker.OpTransitionIssue:
 			if err := needID(); err != nil {
 				return nil, err

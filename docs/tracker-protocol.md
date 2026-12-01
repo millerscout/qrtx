@@ -15,13 +15,14 @@ tracker:
   status_map:                  # optional: exact native status per category
     started: In Progress
     completed: Done
+  mirror: change               # change | phases (a subtask per roadmap phase)
   comments: summary            # summary | minimal | off (archive comments)
   timeout: 30                  # seconds per plugin call
 ```
 
 - **Names:** a backend name matches `^[a-z0-9-]+$`, and qrtx finds the program as `qrtx-tracker-<name>` on `PATH` only. qrtx never runs a path from inside the repository.
 - **Credentials:** qrtx never puts secrets in the request. A plugin resolves them per host and repo/project from the user-level credentials file (see Credentials below), never from `.sdd.yaml`.
-- **Mirror:** `mirror` is reserved. Only `change` (one issue per change) is implemented.
+- **Mirror:** `change`, the default, keeps one issue per change. `phases` also keeps a subtask per roadmap phase (see [Phase subtasks](#phase-subtasks)).
 
 ## Calling convention
 
@@ -60,11 +61,11 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 
 | Op | `args` | `result` |
 |---|---|---|
-| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false}` |
+| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false}` |
 | `list_issues` | `{"filter":{"categories":[…],"labels":[…],"assignee":"","text":"","change":"","limit":0,"cursor":""}}` | `{"issues":[…],"cursor":"…"}` |
 | `get_issue` | `{"id":"…"}` | an issue |
-| `create_issue` | `{"title","description","category","labels","sdd":[…],"priority","client_ref","fresh"}` | the issue |
-| `update_issue` | `{"id","title","description","labels","add_sdd":[…],"add_links":[…],"remove_links":[…],"priority"}`; absent fields are left alone | the issue |
+| `create_issue` | `{"title","description","category","labels","sdd":[…],"priority","parent","client_ref","fresh"}` | the issue |
+| `update_issue` | `{"id","title","description","labels","add_sdd":[…],"add_links":[…],"remove_links":[…],"priority","set_parent"}`; absent fields are left alone | the issue |
 | `transition_issue` | `{"id","category","native"}`; `native` is set when `status_map` names one | the issue |
 | `comment` | `{"id","markdown","client_ref"}` | `{}` |
 
@@ -92,7 +93,8 @@ See [`schema/tracker/v1/issue.json`](schema/tracker/v1/issue.json). The required
 
 - **Status categories:** `status.category` is one of `backlog`, `unstarted`, `started`, `completed` and `canceled`, the same model as Linear's state types. `status.name` keeps the native status, for example "In Review".
 - **Unknown fields:** a plugin keeps backend fields in `extra`. Unknown top-level keys and `extra` MUST survive a read-modify-write unchanged.
-- **`sdd` refs:** each entry ties the issue to a repo, a project and a change, and can add `role`, `phase`, `tasks`, `scenarios`, `branch` and `commit`. `role: "deferred"` marks work a change split off for later. Archiving that change does not close it.
+- **`sdd` refs:** each entry ties the issue to a repo, a project and a change, and can add `role`, `phase`, `tasks`, `scenarios`, `branch` and `commit`. `role: "deferred"` marks work a change split off for later. Archiving that change does not close it. `role: "phase"` marks the subtask of one roadmap phase, named by `phase`. The schema also reserves `role: "domain"`.
+- **Parent:** a plugin that can make one issue a subtask of another declares `"parent": true` in its capabilities. It then MUST accept `parent` on `create_issue` and `set_parent` on `update_issue` (a bare id on the same backend; an empty `set_parent` clears it), and return `parent` from every operation that returns an issue, `list_issues` included. A create replayed by `client_ref` MUST set a missing parent. qrtx sends neither field to a plugin that does not declare it, and fails with `unsupported`. `qrtx tracker parent` and `add --parent` refuse an issue as its own ancestor and a parent on another backend, so a plugin need not.
 
 - **Links and priority:** `add_links` and `remove_links` are lists of `{"type":"blocks|relates|duplicates","id":"…"}`, held on the source issue (`A.links` has `{blocks, B}`; `id` is a bare id on the same backend). Both are idempotent. `priority` is 0 (none) to 4 (low), 1 being urgent; 0 clears it. A plugin that declares `update_issue` SHOULD store them and return them as the issue's `links` and `priority`. `qrtx tracker link`, `unlink` and `priority` read the returned issue and report a backend that did not store the change. `qrtx tracker start` lists the open issues and refuses to start an issue that an open one blocks, so `list_issues` SHOULD return `links` too (without `list_issues` the check is skipped with a warning).
 
@@ -122,6 +124,8 @@ Labels such as `sdd:change/dark-mode` and `sdd:project/shop` are optional extras
 | `qrtx tracker start <ref> <slug>` | `transition_issue(started)` and `update_issue(add_sdd)` |
 | `qrtx change archive <slug>` | `comment` (unless `comments: off`; dropped if the plugin has no `comment`), then `transition_issue(completed)` only when no other active change lists the issue in its `issues:` |
 | `qrtx tracker from-deferred --change <slug>` | `create_issue` per `## Deferred` bullet, with `role: deferred` |
+| `qrtx tracker parent <ref> <parent-ref>\|--none`, `qrtx tracker add --parent <ref>` | `update_issue(set_parent)` or `create_issue(parent)`, sent at once and checked |
+| With `mirror: phases`: `change finish-propose`, `change finish-apply`, `change archive`, `qrtx tracker mirror --change <slug>` | the phase subtasks (see below) |
 
 - **Labels:** `qrtx tracker add --label` sends `labels` with the create. `qrtx tracker label add|remove <ref> <name>...` reads the issue and sends the whole new set with `update_issue`, ignoring case, so a plugin MUST make `labels` replace the set (keeping any labels it manages itself) and return it. Both report a backend that did not store the labels. A label edit made elsewhere between the read and the write is lost.
 - **Native links:** a plugin that stores links as the backend's own relations declares `native_links`. `qrtx tracker relink [--dry-run]` then sends every issue's `blocks` and `relates` links back through `update_issue` `add_links`, one at a time, so links the plugin holds elsewhere move into relations. Adding a stored link MUST be a no-op. Links refused as `invalid` or `not_found` are listed and left alone; a tracker copy likewise drops them and continues.
@@ -129,6 +133,18 @@ Labels such as `sdd:change/dark-mode` and `sdd:project/shop` are optional extras
 - **Where the outbox lives:** in `<git common dir>/sdd/`, or in `.sdd/` outside git.
 - **Draining:** each `qrtx tracker` command drains the outbox before and after its own work.
 - **Watching it:** `qrtx tracker outbox` shows what is pending.
+
+## Phase subtasks
+
+With `tracker.mirror: phases`, a change that lists an issue gets one subtask per roadmap phase under its first listed issue, on that issue's backend, which must declare `parent`. The `file` backend and the Kaneo plugin do.
+
+- **Identity:** qrtx finds a subtask by its `sdd` ref (repository, change, `role: phase` and phase id), so renaming a phase keeps its subtask and a tracker copy keeps the link. Changing a phase id creates a new subtask and cancels the old one. The `client_ref` only makes the create idempotent.
+- **Content:** the title follows the phase heading and the description lists the phase's tasks as a checklist. qrtx maintains both; edits made in the tracker are overwritten. Descriptions are compared ignoring spaces at line ends and trailing blank lines.
+- **Status:** `unstarted` with no task checked, `started` with some, `completed` with all. A phase removed from the plan has its subtask canceled.
+- **When:** after `change finish-propose`, `finish-apply` and `archive` succeed, and on `qrtx tracker mirror --change <slug>`, which also reads an archived change. Only what differs is written. A failure is a warning, never a failed command; running it again completes the work. A plan whose phases cannot be read, or with no phase files, changes nothing.
+- **Archive:** the final state of existing subtasks is queued in the outbox ahead of the issue's completion. Subtasks that do not exist yet are created by the mirror run after it.
+- **Listings:** `tracker list`, the `propose-context` backlog and the sync poll leave `role: phase` issues out before any limit; `list --all` and `list --change <slug>` show them. Blocker checks still see them.
+- **Turning it on:** upgrade every clone first, because an older qrtx rejects the value and its tracker commands stop. Set `mirror: change` to go back; existing subtasks stay on the board.
 
 ## Credentials
 

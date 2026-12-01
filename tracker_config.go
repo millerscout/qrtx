@@ -11,6 +11,7 @@ type trackerSettings struct {
 	Config    map[string]any
 	StatusMap map[string]string
 	Comments  string
+	Mirror    string
 	Timeout   int
 	Previous  []PreviousTracker
 }
@@ -23,6 +24,7 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 		Config:    c.Config,
 		StatusMap: c.StatusMap,
 		Comments:  strings.TrimSpace(c.Comments),
+		Mirror:    strings.TrimSpace(c.Mirror),
 		Timeout:   c.Timeout,
 		Previous:  c.Previous,
 	}
@@ -32,10 +34,12 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 	if err := checkBackendName(s.Backend); err != nil {
 		return s, fmt.Errorf("%s tracker.backend: %w", RepoConfigFile, err)
 	}
-	switch m := strings.TrimSpace(c.Mirror); m {
-	case "", "change":
+	switch s.Mirror {
+	case "":
+		s.Mirror = mirrorChange
+	case mirrorChange, mirrorPhases:
 	default:
-		return s, fmt.Errorf("%s tracker.mirror %q: only change is implemented", RepoConfigFile, m)
+		return s, fmt.Errorf("%s tracker.mirror %q: use change or phases", RepoConfigFile, s.Mirror)
 	}
 	switch s.Comments {
 	case "":
