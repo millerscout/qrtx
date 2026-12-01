@@ -1,6 +1,6 @@
 ```change
 name: ranked-code-hits
-status: planning
+status: complete
 packages: []
 ```
 
@@ -116,6 +116,7 @@ qrtx at `6ef8a8a`:
 - `providers.go` and `docs/embedding.md`: a host can install its own `CodeIndex`; the CLI installs `TextIndex` (`cmd/qrtx/main.go`).
 - `qrtx change propose-context --change ranked-code-hits` printed `score: simple`, `domain: /github.com/Madhan230205` and `code_hits: (none)`: the URL in the request is read as a file path. So the first pass asked its question as the `context` band does.
 - `task-route-hints` (another worktree) also aims at lower usage, by model tier. It does not touch code lookup.
+- At apply of phase 2 (2026-11-30, rebased on `6fa9ef7`): `url-not-a-path` and `task-route-hints` are on `origin/main`. The lines above describe `6ef8a8a`; since then `propose_score.go` ignores `scheme://` URLs in the band, domain and exact lookups. `finish.go` also calls `ProposeContext` in `finish-propose`, so ranked search runs there too.
 
 ## Assumptions
 
@@ -134,7 +135,6 @@ qrtx at `6ef8a8a`:
 
 ## Deferred
 
-- `url-not-a-path`: `isPathToken` takes any token with `/` as a path, so a request holding a URL scores `simple`, skips code hits and gets a `domain:` made from the URL. Being planned in its own session.
 - `band-reads-prose`: a capitalised word after the first also counts as an identifier, so ordinary prose scores `simple`.
 
 ## Tasks
@@ -150,9 +150,9 @@ qrtx at `6ef8a8a`:
 - [x] V1.1 `go test . -run 'TestTextRank' -v` covers S1,S2,S3,S4
 - [x] V1.2 `go test . -run 'TestRankVerdict|TestRankRow' -v` covers S5,S6
 - [x] V1.3 manual: run `QRTX_RANK_BENCH=1 go test . -run TestRankBench -v` once as in task 1.3, then read `sdd/changes/ranked-code-hits/measure/results.md`. covers S5,S7
-- [ ] V1.4 `go test . -run 'TestCollectCodeHits|TestTextIndex|TestProposeContext|TestGraphHitCount' -v` covers S8,S9,S10
-- [ ] V1.5 `go test ./...` covers S11
-- [ ] V1.6 `CGO_ENABLED=0 go test ./...` covers S11
+- [x] V1.4 `go test . -run 'TestCollectCodeHits|TestTextIndex|TestProposeContext|TestGraphHitCount' -v` covers S8,S9,S10
+- [x] V1.5 `go test ./...` covers S11
+- [x] V1.6 `CGO_ENABLED=0 go test ./...` covers S11
 
 ## Constitution
 

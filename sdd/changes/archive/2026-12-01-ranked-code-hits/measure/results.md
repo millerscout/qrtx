@@ -4,6 +4,7 @@
 - Run once: `QRTX_RANK_BENCH=1 go test . -run TestRankBench -v -count=1`, with `go version go1.27.1 darwin/arm64`
 - Rule and plan frozen in commit `ea7ae27`; ranker, rows and benchmark in `87e0ff4`, the commit that ran
 - Code base: `87e0ff4` sits on `origin/main` `cb58661`, which holds the URL fix. The plan's Observed section describes `6ef8a8a`
+- After the run the branch was rebased for phase 2: `ea7ae27` is now `dc115ac` and `87e0ff4` is now `19a6e9d`, on `origin/main` `6fa9ef7`. The ranker, benchmark, rows and `review_touch.go` do not differ between `87e0ff4` and `19a6e9d`
 - `git status --porcelain` was the same before and after the run
 - Rows were checked against `git show` and `git cat-file` before the run, without ranking
 
