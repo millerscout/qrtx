@@ -134,7 +134,9 @@ func TestTrackerKaneoMigrateFromPlanka(t *testing.T) {
 		statuses[task.Title] = task.Status + " " + task.Priority
 	}
 	for _, l := range kn.Labels {
-		labels = append(labels, l.Name)
+		if l.TaskID != "" {
+			labels = append(labels, l.Name)
+		}
 	}
 	count := len(kn.Tasks)
 	kn.Mu.Unlock()

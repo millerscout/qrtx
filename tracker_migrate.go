@@ -576,12 +576,14 @@ func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOpti
 				_, id := ParseIssueRef(nw, rep.To)
 				add = append(add, IssueLink{Type: l.Type, ID: id})
 			} else {
-				res.DroppedLinks = append(res.DroppedLinks, from+":"+is.ID+" "+l.Type+" "+target)
+				res.DroppedLinks = append(res.DroppedLinks, from+":"+is.ID+" "+l.Type+" "+target+" (target not copied)")
 			}
 		}
 		if len(add) > 0 {
 			_, id := ParseIssueRef(newRef[from+":"+is.ID], rep.To)
-			if _, err := to.UpdateIssue(id, UpdateIssueInput{AddLinks: add}); err != nil {
+			dropped, err := addCopiedLinks(to, id, add)
+			res.DroppedLinks = append(res.DroppedLinks, dropped...)
+			if err != nil {
 				return copyID, fmt.Errorf("tracker migrate: linking %s: %w (run setup again to resume)", id, err)
 			}
 		}
@@ -597,6 +599,30 @@ func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOpti
 	}
 	res.Plans = append(res.Plans, plans...)
 	return copyID, nil
+}
+
+// addCopiedLinks adds links to the copied issue id. When the destination
+// refuses them as invalid or not found, they are sent one at a time and the
+// refused ones are returned instead of stopping the copy.
+func addCopiedLinks(to *Tracker, id string, add []IssueLink) (dropped []string, err error) {
+	refused := func(err error) bool {
+		code := adapterCode(err)
+		return code == ErrCodeInvalid || code == ErrCodeNotFound
+	}
+	if _, err = to.UpdateIssue(id, UpdateIssueInput{AddLinks: add}); err == nil || !refused(err) {
+		return nil, err
+	}
+	for _, l := range add {
+		_, err := to.UpdateIssue(id, UpdateIssueInput{AddLinks: []IssueLink{l}})
+		if err == nil {
+			continue
+		}
+		if !refused(err) {
+			return dropped, err
+		}
+		dropped = append(dropped, fmt.Sprintf("%s:%s %s %s (refused: %v)", to.Backend, id, l.Type, l.ID, err))
+	}
+	return dropped, nil
 }
 
 // ensureMovesUnion appends the merge=union attribute for MovesFile to

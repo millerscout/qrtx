@@ -60,7 +60,7 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 
 | Op | `args` | `result` |
 |---|---|---|
-| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…]}` |
+| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false}` |
 | `list_issues` | `{"filter":{"categories":[…],"labels":[…],"assignee":"","text":"","change":"","limit":0,"cursor":""}}` | `{"issues":[…],"cursor":"…"}` |
 | `get_issue` | `{"id":"…"}` | an issue |
 | `create_issue` | `{"title","description","category","labels","sdd":[…],"priority","client_ref","fresh"}` | the issue |
@@ -123,6 +123,8 @@ Labels such as `sdd:change/dark-mode` and `sdd:project/shop` are optional extras
 | `qrtx change archive <slug>` | `comment` (unless `comments: off`; dropped if the plugin has no `comment`), then `transition_issue(completed)` only when no other active change lists the issue in its `issues:` |
 | `qrtx tracker from-deferred --change <slug>` | `create_issue` per `## Deferred` bullet, with `role: deferred` |
 
+- **Labels:** `qrtx tracker add --label` sends `labels` with the create. `qrtx tracker label add|remove <ref> <name>...` reads the issue and sends the whole new set with `update_issue`, ignoring case, so a plugin MUST make `labels` replace the set (keeping any labels it manages itself) and return it. Both report a backend that did not store the labels. A label edit made elsewhere between the read and the write is lost.
+- **Native links:** a plugin that stores links as the backend's own relations declares `native_links`. `qrtx tracker relink [--dry-run]` then sends every issue's `blocks` and `relates` links back through `update_issue` `add_links`, one at a time, so links the plugin holds elsewhere move into relations. Adding a stored link MUST be a no-op. Links refused as `invalid` or `not_found` are listed and left alone; a tracker copy likewise drops them and continues.
 - **Direct writes:** `qrtx tracker link`, `unlink` and `priority` call `update_issue` at once, as `close` does, and check the issue it returns. They are not queued, because the re-read would run before the outbox drained.
 - **Where the outbox lives:** in `<git common dir>/sdd/`, or in `.sdd/` outside git.
 - **Draining:** each `qrtx tracker` command drains the outbox before and after its own work.

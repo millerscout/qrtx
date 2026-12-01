@@ -1,6 +1,6 @@
 ```change
 name: tracker-relations-labels
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -81,6 +81,11 @@ Rollback: an older plugin ignores relations, so links moved by `relink` stop sho
 - `providers/kaneo/` and `providers/kaneo/fakeapi` hold the plugin and its fake; `tracker.TrackerCaps` (`tracker/issue.go`) has no `native_links` flag yet; `copyIssues` in `tracker_migrate.go` stops at the first refused link; `docs/tracker-protocol.md` describes the protocol.
 - `docs/providers.md` (Kaneo) says today that issue links live in the `qrtx` custom field and that labels are not added to the workspace's label list.
 
+Apply, 2026-12-01:
+- V1.4 ran on a throwaway local Kaneo 2.50.0, deleted afterwards. `TestRealKaneo` passed. Links made by the plugin at commit 6fa9ef7 stayed in the field with no relations; `relink --dry-run` named them, `relink` created the `blocks` and `related` relations, a second run left the relations as they were, and only the `duplicates` link stayed in a field. No link was lost; the `related` pair then showed on both ends.
+- The project relations and workspace labels routes accepted an API key; a duplicate and a reverse relation answered 409, and `qrtx tracker link` of a reverse `blocks` failed naming the existing one. Workspace labels came back with `taskId` null.
+- Kaneo showed "blocked by" on the target. A blocking relation drawn in its UI was read by `tracker list`, and `tracker start` on the blocked task refused. `label add` and `label remove` worked on real tasks.
+
 ## Assumptions
 
 - The API key may create task relations and labels (member role or higher).
@@ -109,10 +114,10 @@ Rollback: an older plugin ignores relations, so links moved by `relink` stop sho
 
 ## Validate
 
-- [ ] V1.1 `go test ./providers/kaneo/... -count=1`. covers S1,S2,S3,S4,S5,S8,S9
-- [ ] V1.2 `go test ./cli/ -run 'TestTrackerRelink|TestTrackerLabel|TestTrackerKaneo' -count=1`. covers S2,S6,S7,S11
-- [ ] V1.3 `go test ./... -count=1`. covers S10
-- [ ] V1.4 manual: on a local Kaneo, `link`, a UI-drawn relation, `start` on the blocked issue, `relink` twice and `label add`; check the Relations section and the label list. covers S1,S2,S6,S8
+- [x] V1.1 `go test ./providers/kaneo/... -count=1`. covers S1,S2,S3,S4,S5,S8,S9
+- [x] V1.2 `go test ./cli/ -run 'TestTrackerRelink|TestTrackerLabel|TestTrackerKaneo' -count=1`. covers S2,S6,S7,S11
+- [x] V1.3 `go test ./... -count=1`. covers S10
+- [x] V1.4 manual: on a local Kaneo, `link`, a UI-drawn relation, `start` on the blocked issue, `relink` twice and `label add`; check the Relations section and the label list. covers S1,S2,S6,S8
 
 ## Constitution
 
