@@ -143,13 +143,13 @@ qrtx at `6ef8a8a`:
 {: id="phase-01" status="accepted" file="phases/01-measure.md"}
 
 ### Phase wire ranked hits
-{: id="phase-02" status="review" file="phases/02-wire.md"}
+{: id="phase-02" status="accepted" file="phases/02-wire.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestTextRank' -v` covers S1,S2,S3,S4
-- [ ] V1.2 `go test . -run 'TestRankVerdict|TestRankRow' -v` covers S5,S6
-- [ ] V1.3 manual: run `QRTX_RANK_BENCH=1 go test . -run TestRankBench -v` once as in task 1.3, then read `sdd/changes/ranked-code-hits/measure/results.md`. covers S5,S7
+- [x] V1.1 `go test . -run 'TestTextRank' -v` covers S1,S2,S3,S4
+- [x] V1.2 `go test . -run 'TestRankVerdict|TestRankRow' -v` covers S5,S6
+- [x] V1.3 manual: run `QRTX_RANK_BENCH=1 go test . -run TestRankBench -v` once as in task 1.3, then read `sdd/changes/ranked-code-hits/measure/results.md`. covers S5,S7
 - [ ] V1.4 `go test . -run 'TestCollectCodeHits|TestTextIndex|TestProposeContext|TestGraphHitCount' -v` covers S8,S9,S10
 - [ ] V1.5 `go test ./...` covers S11
 - [ ] V1.6 `CGO_ENABLED=0 go test ./...` covers S11
