@@ -16,22 +16,22 @@ import (
 )
 
 // version is one side of a comparison.
-type version struct{ name, model, effort, path, settings string }
+type version struct{ name, model, effort, path, settings, files string }
 
 // versions collects repeated --version flags.
 type versions []version
 
 func (v *versions) String() string { return "" }
 
-// Set reads name=<n>[,model=<m>][,effort=<e>][,path=<dir>][,settings=<file>].
+// Set reads name=<n>[,model=<m>][,effort=<e>][,path=<dir>][,settings=<file>][,files=<dir>].
 func (v *versions) Set(spec string) error {
 	n := version{model: "haiku", effort: "medium"}
-	fields := map[string]*string{"name": &n.name, "model": &n.model, "effort": &n.effort, "path": &n.path, "settings": &n.settings}
+	fields := map[string]*string{"name": &n.name, "model": &n.model, "effort": &n.effort, "path": &n.path, "settings": &n.settings, "files": &n.files}
 	for _, part := range strings.Split(spec, ",") {
 		key, value, ok := strings.Cut(part, "=")
 		field := fields[key]
 		if !ok || field == nil || value == "" {
-			return fmt.Errorf("%q: use name=,model=,effort=,path=,settings=", part)
+			return fmt.Errorf("%q: use name=,model=,effort=,path=,settings=,files=", part)
 		}
 		*field = value
 	}
@@ -62,6 +62,16 @@ func (v *versions) Set(spec string) error {
 			return err
 		}
 		n.settings = abs
+	}
+	if n.files != "" {
+		abs, err := filepath.Abs(n.files)
+		if err != nil {
+			return err
+		}
+		if err := checkOverlay(abs); err != nil {
+			return fmt.Errorf("files=%s: %w", n.files, err)
+		}
+		n.files = abs
 	}
 	*v = append(*v, n)
 	return nil
@@ -114,7 +124,7 @@ func (b *bench) compareRuns(ctx context.Context, t task, list versions, times in
 			work := filepath.Join(b.dir, name, "work")
 			r := request{name: name, session: id, prompt: t.prompt, model: v.model, effort: v.effort, path: v.path, settings: v.settings,
 				tools: strings.Join(t.Tools, ","), allowed: t.Allowed, permission: "acceptEdits",
-				timeout: t.timeout(), prepare: func() error { return t.copyTree("start", work) }}
+				timeout: t.timeout(), prepare: func() error { return prepareWork(t, v.files, work) }}
 			results, batchErr := b.batch(ctx, r)
 			if ctx.Err() != nil {
 				return errors.New("interrupted; finished runs are in " + file)
@@ -124,7 +134,7 @@ func (b *bench) compareRuns(ctx context.Context, t task, list versions, times in
 			}
 			res := results[0]
 			line := telemetry.Run{Format: telemetry.RunsFormat, Run: name, Version: v.name, Task: t.Name, SessionID: id,
-				Model: v.model, Effort: v.effort, ClaudeVersion: claude, Ended: res.ended, Models: res.models}
+				Model: v.model, Effort: v.effort, ClaudeVersion: claude, Ended: res.ended, Models: res.models, Utilization: res.utilization}
 			if batchErr != nil {
 				// The receiver was gone afterwards, so the usage cannot be trusted.
 				line.Ended = "error"
@@ -159,4 +169,16 @@ func (b *bench) compareRuns(ctx context.Context, t task, list versions, times in
 	}
 	fmt.Fprintf(out, "cost reported by the runs: %.4f USD (estimate at API prices)\n", b.costUSD)
 	return nil
+}
+
+// prepareWork fills a run's working directory: the task's start files, then
+// the version's own files over them.
+func prepareWork(t task, files, work string) error {
+	if err := t.copyTree("start", work); err != nil {
+		return err
+	}
+	if files == "" {
+		return nil
+	}
+	return copyOverlay(files, work)
 }

@@ -1,0 +1,5 @@
+routing:
+  enabled: false
+  models:
+    standard: sonnet
+    strong: opus

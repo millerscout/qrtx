@@ -135,3 +135,55 @@ func (t task) judge(ctx context.Context, work, out string) (bool, error) {
 	}
 	return err == nil, nil
 }
+
+// checkOverlay refuses a folder that is missing, is not a folder, or holds
+// anything but folders and regular files, links included.
+func checkOverlay(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("not a directory")
+	}
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", path)
+		}
+		return nil
+	})
+}
+
+// copyOverlay writes every file under src into dst with the same relative
+// name, dot names included, replacing what is there. It checks again, so a
+// link added after the flag was read still stops the run.
+func copyOverlay(src, dst string) error {
+	if err := checkOverlay(src); err != nil {
+		return err
+	}
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o700)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		// Never write through a link the run may have left behind.
+		if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return os.WriteFile(to, raw, 0o700)
+	})
+}

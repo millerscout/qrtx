@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -25,13 +26,10 @@ func taskRun(notes, name string, has func(string) bool) {
 	if i := slices.Index(os.Args, "--allowedTools"); i >= 0 {
 		args += " rules=" + strings.Join(os.Args[i+1:], "|")
 	}
+	args += " repo=" + os.Getenv("QRTX_REPO")
 	_ = os.WriteFile(filepath.Join(notes, "args-"+name), []byte(args), 0o600)
 	if source := os.Getenv("TELEMETRYBENCH_SOLUTION"); source != "" && !has("unsolved") {
-		raw, err := os.ReadFile(source)
-		if err == nil {
-			err = os.WriteFile("ranges.go", raw, 0o600)
-		}
-		if err != nil {
+		if err := copySolution(source, "."); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -41,6 +39,23 @@ func taskRun(notes, name string, has func(string) bool) {
 		_ = os.WriteFile(filepath.Join(notes, "hanging"), []byte(strconv.Itoa(os.Getpid())), 0o600)
 		time.Sleep(time.Minute)
 	}
+}
+
+// copySolution writes the solution into dir: a folder is copied whole, and a
+// single file is the shipped task's ranges.go.
+func copySolution(source, dir string) error {
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "ranges.go"), raw, 0o600)
+	}
+	return copyOverlay(source, dir) // replaces files that are there
 }
 
 func taskEnv(t *testing.T) env {
@@ -253,5 +268,140 @@ func TestRunShippedTask(t *testing.T) {
 		if slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "hidden") }) {
 			t.Fatal(names)
 		}
+	}
+}
+
+func writeOverlay(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// S1, S3: each version's folder lands over the start files, dot names kept,
+// the version without one keeps the plain start, and no run gets QRTX_REPO.
+func TestRunFilesOverlay(t *testing.T) {
+	e := taskEnv(t)
+	t.Setenv("QRTX_REPO", "/elsewhere")
+	off := writeOverlay(t, map[string]string{".sdd.yaml": "off", ".claude/skills/x/SKILL.md": "x", "ranges.go.keep": "k"})
+	dir := filepath.Join(t.TempDir(), "out")
+	var out bytes.Buffer
+	args := []string{"run", "--claude", e.claude, "--out", dir, "--runs", "1", "--version", "name=off,files=" + off, "--version", "name=plain"}
+	if err := run(context.Background(), args, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	for _, name := range []string{".sdd.yaml", ".claude/skills/x/SKILL.md", "ranges.go.keep"} {
+		if _, err := os.Stat(filepath.Join(dir, "off-1", "work", name)); err != nil {
+			t.Errorf("off run lacks %s: %v", name, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "plain-1", "work", name)); err == nil {
+			t.Errorf("plain run has %s", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "plain-1", "work", "ranges.go")); err != nil {
+		t.Error("start files missing from the plain run")
+	}
+	notes, _ := filepath.Glob(filepath.Join(e.notes, "args-*"))
+	if len(notes) != 2 {
+		t.Fatalf("%v", notes)
+	}
+	for _, n := range notes {
+		raw, _ := os.ReadFile(n)
+		if !strings.HasSuffix(string(raw), " repo=") {
+			t.Errorf("%s: %s", n, raw)
+		}
+	}
+}
+
+// S2: a folder that is missing, is a file, or holds a link stops the command
+// before Claude Code starts.
+func TestRunFilesRefused(t *testing.T) {
+	e := taskEnv(t)
+	file := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linked := writeOverlay(t, map[string]string{"a": "a"})
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(file, filepath.Join(linked, "link")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := map[string]string{"no such file": "/nonexistent-overlay", "not a directory": file}
+	if runtime.GOOS != "windows" {
+		cases["not a regular file"] = linked
+	}
+	for want, dir := range cases {
+		out, runs, err := e.run(context.Background(), t, "--version", "name=a,files="+dir)
+		if err == nil || !strings.Contains(err.Error()+out, want) || runs != nil {
+			t.Errorf("%s: %v\n%s", want, err, out)
+		}
+	}
+	// A link added after the flag was read still stops that run.
+	dir := writeOverlay(t, map[string]string{"a": "a"})
+	var v versions
+	if err := v.Set("name=a,files=" + dir); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(file, filepath.Join(dir, "late")); err != nil {
+			t.Fatal(err)
+		}
+		if err := copyOverlay(v[0].files, t.TempDir()); err == nil {
+			t.Error("a link added later was copied")
+		}
+	}
+	if n := len(e.starts(t)); n != 0 {
+		t.Fatalf("started %d runs", n)
+	}
+}
+
+// S4: a reported utilization is written to the line; a run that reports none
+// has no key, and compare gives the same verdict for runs with and without it.
+// (The runner starts no second run after one that reported none.)
+func TestRunUtilization(t *testing.T) {
+	e := taskEnv(t)
+	ctx := context.Background()
+	_, with, err := e.run(ctx, t, "--version", "name=a", "--version", "name=b")
+	if err != nil || len(with) != 10 {
+		t.Fatalf("%v %d", err, len(with))
+	}
+	_, cal, err := e.run(ctx, t, "--version", "name=a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range with {
+		if r.Utilization == nil || *r.Utilization != 0.1 {
+			t.Fatalf("%+v", r)
+		}
+	}
+	stripped := slices.Clone(with)
+	for i := range stripped {
+		stripped[i].Utilization = nil
+	}
+	raw, err := json.Marshal(stripped[0])
+	if err != nil || strings.Contains(string(raw), "utilization") {
+		t.Fatalf("%v %s", err, raw)
+	}
+	a, err := telemetry.Compare(e.store, cal, with, "a", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := telemetry.Compare(e.store, cal, stripped, "a", "b")
+	if err != nil || a.Verdict != b.Verdict {
+		t.Fatalf("%v %s %s", err, a.Verdict, b.Verdict)
+	}
+	t.Setenv(behave, "no-utilization")
+	_, none, err := e.run(ctx, t, "--version", "name=a", "--runs", "1")
+	if err != nil || len(none) != 1 || none[0].Utilization != nil {
+		t.Fatalf("%v %+v", err, none)
 	}
 }

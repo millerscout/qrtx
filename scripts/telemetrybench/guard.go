@@ -56,20 +56,30 @@ func checkSettings(path string) error {
 	return nil
 }
 
-// preconditions finds the store named in the user settings, makes sure its
-// receiver runs and returns a check to repeat around each run.
-func preconditions() (string, func() error, error) {
-	path, err := userSettings()
+// settingsStore names the store the user settings point at, and the settings
+// file, without starting anything.
+func settingsStore() (store, path string, err error) {
+	path, err = userSettings()
 	if err != nil {
-		return "", nil, err
+		return "", "", err
 	}
 	env, _, err := readSettings(path)
 	if err != nil {
-		return "", nil, fmt.Errorf("telemetry is not enabled: %w", err)
+		return "", "", fmt.Errorf("telemetry is not enabled: %w", err)
 	}
-	store, _ := env[telemetry.EnvDir].(string)
+	store, _ = env[telemetry.EnvDir].(string)
 	if !filepath.IsAbs(store) {
-		return "", nil, fmt.Errorf("telemetry is not enabled: %s names no store in %s", path, telemetry.EnvDir)
+		return "", "", fmt.Errorf("telemetry is not enabled: %s names no store in %s", path, telemetry.EnvDir)
+	}
+	return store, path, nil
+}
+
+// preconditions finds the store named in the user settings, makes sure its
+// receiver runs and returns a check to repeat around each run.
+func preconditions() (string, func() error, error) {
+	store, path, err := settingsStore()
+	if err != nil {
+		return "", nil, err
 	}
 	check := func() error {
 		st, err := telemetry.Status(store, path)

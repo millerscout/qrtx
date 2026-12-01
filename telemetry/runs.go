@@ -40,6 +40,10 @@ type Run struct {
 	Passed bool   `json:"passed"`
 	// Models is nil when the run reported no result.
 	Models map[string]*Tokens `json:"models"`
+	// Utilization is the share of the five-hour window the run reported, when
+	// it reported one. It is shown and never judged: the window counts all of
+	// the user's use.
+	Utilization *float64 `json:"utilization,omitempty"`
 }
 
 // CheckedRun is a run matched against the store.

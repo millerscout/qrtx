@@ -106,10 +106,10 @@ Rollback: n/a (nothing is migrated; removing the key, the folder option and the 
 ## Tasks
 
 ### Phase runner compares two setups
-{: id="phase-01" status="review" file="phases/01-runner.md"}
+{: id="phase-01" status="accepted" file="phases/01-runner.md"}
 
 ### Phase routing task
-{: id="phase-02" status="review" file="phases/02-route-task.md"}
+{: id="phase-02" status="accepted" file="phases/02-route-task.md"}
 
 ### Phase measure and report
 {: id="phase-03" status="review" file="phases/03-measure.md"}
