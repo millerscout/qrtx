@@ -298,6 +298,23 @@ func (e *execTracker) needParent(op string) error {
 	return nil
 }
 
+// needAssign refuses an assignee write to a plugin that does not declare
+// assign, before anything is sent: such a plugin would ignore the field.
+func (e *execTracker) needAssign(op string) error {
+	caps, err := e.Capabilities()
+	if err != nil {
+		return err
+	}
+	if !caps.Assign {
+		return e.fail(op, noAssignSupport())
+	}
+	return nil
+}
+
+func noAssignSupport() *AdapterError {
+	return &AdapterError{Code: ErrCodeUnsupported, Message: "the backend does not declare assign support (is its plugin up to date?)"}
+}
+
 func noParentSupport() *AdapterError {
 	return &AdapterError{Code: ErrCodeUnsupported, Message: "the backend does not declare parent support (is its plugin up to date?)"}
 }
@@ -349,6 +366,12 @@ func (e *execTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error)
 			return Issue{}, err
 		}
 		args["set_parent"] = *in.SetParent
+	}
+	if in.SetAssignee != nil {
+		if err := e.needAssign(OpUpdateIssue); err != nil {
+			return Issue{}, err
+		}
+		args["set_assignee"] = *in.SetAssignee
 	}
 	var is Issue
 	if err := e.call(OpUpdateIssue, args, &is); err != nil {

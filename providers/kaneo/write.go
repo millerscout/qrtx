@@ -246,6 +246,30 @@ func (p *Provider) put(id, what, value string) error {
 	return p.do(kit.Request{Method: "PUT", Path: "/api/task/" + what + "/" + id, Body: map[string]string{what: value}}, nil)
 }
 
+// setAssignee makes the user the task's only assignee, or with an empty id
+// clears it, then reads the task again for the assignee's name. Sending it
+// again is harmless.
+func (p *Provider) setAssignee(l *loaded, id string) error {
+	if cur, _ := l.t.assignee(); cur == id {
+		return nil
+	}
+	var user any
+	if id != "" {
+		user = id
+	}
+	req := kit.Request{Method: "PUT", Path: "/api/task/assignee/" + l.t.ID, Body: map[string]any{"userId": user}}
+	if err := p.do(req, nil); err != nil {
+		return err
+	}
+	t, err := p.task(l.t.ID)
+	if err != nil {
+		return err
+	}
+	t.Labels = l.t.Labels
+	l.t = t
+	return nil
+}
+
 // sameLinks reports whether a and b hold the same links.
 func sameLinks(a, b []tracker.IssueLink) bool {
 	if len(a) != len(b) {
@@ -323,6 +347,11 @@ func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.
 			return tracker.Issue{}, err
 		}
 		l.t.Priority = priority
+	}
+	if in.SetAssignee != nil {
+		if err := p.setAssignee(&l, *in.SetAssignee); err != nil {
+			return tracker.Issue{}, err
+		}
 	}
 	if in.Labels != nil {
 		if err := p.setLabels(&l, in.Labels); err != nil {

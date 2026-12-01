@@ -66,6 +66,29 @@ type kTask struct {
 	Priority            string   `json:"priority"`
 	CreatedAt           string   `json:"createdAt"`
 	Labels              []kLabel `json:"labels"`
+	// The detail view names the assignee; a listing may carry only userId.
+	UserID       *string `json:"userId"`
+	AssigneeID   *string `json:"assigneeId"`
+	AssigneeName *string `json:"assigneeName"`
+}
+
+// assignee is the id of the user the task is assigned to, and the name shown
+// for them (the id when Kaneo gave no name); both are empty when it has none.
+func (t kTask) assignee() (id, name string) {
+	switch {
+	case t.AssigneeID != nil && *t.AssigneeID != "":
+		id = *t.AssigneeID
+	case t.UserID != nil:
+		id = *t.UserID
+	}
+	if id == "" {
+		return "", ""
+	}
+	name = id
+	if t.AssigneeName != nil && *t.AssigneeName != "" {
+		name = *t.AssigneeName
+	}
+	return id, name
 }
 
 // editorFiller is the empty paragraph Kaneo's editor leaves in a saved
@@ -238,7 +261,8 @@ func (p *Provider) toIssue(t kTask, b board, f fields, rels []relation) tracker.
 	d := f.data()
 	links := allLinks(rels, t.ID, d.Links)
 	parent := parentOf(rels, t.ID)
-	return tracker.Issue{
+	assigneeID, assigneeName := t.assignee()
+	is := tracker.Issue{
 		ID:    t.ID,
 		URL:   fmt.Sprintf("%s/dashboard/workspace/%s/project/%s/task/%s", strings.TrimRight(p.cfg.URL, "/"), url.PathEscape(b.workspace), p.cfg.Project, t.ID),
 		Title: t.Title, Description: t.body(),
@@ -246,6 +270,10 @@ func (p *Provider) toIssue(t kTask, b board, f fields, rels []relation) tracker.
 		Labels: labels, Priority: priorityValue(t.Priority), UpdatedAt: updatedAt(t, labels, f, links, parent), Parent: parent,
 		Refs: d.Refs, ClientRef: d.ClientRef, Links: links,
 	}
+	if assigneeID != "" {
+		is.Assignee, is.AssigneeIDs = assigneeName, []string{assigneeID}
+	}
+	return is
 }
 
 // board reads the project's columns and workspace.
@@ -425,8 +453,8 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 	return out, next, nil
 }
 
-// matches applies the filter in-process. Assignees are not read, so an
-// assignee filter never matches.
+// matches applies the filter in-process. An assignee filter matches the name
+// the issue shows.
 func matches(is tracker.Issue, f tracker.IssueFilter) bool {
 	if len(f.Categories) > 0 {
 		ok := false
@@ -458,5 +486,5 @@ func matches(is tracker.Issue, f tracker.IssueFilter) bool {
 	if f.Text != "" && !strings.Contains(strings.ToLower(is.Title+"\n"+is.Description), strings.ToLower(f.Text)) {
 		return false
 	}
-	return f.Assignee == ""
+	return f.Assignee == "" || f.Assignee == is.Assignee
 }

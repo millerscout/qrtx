@@ -240,3 +240,47 @@ func TestGitHubPrecedence(t *testing.T) {
 		t.Fatalf("unlink: %+v", got)
 	}
 }
+
+// S9: assignees are read in full, set as the only one, cleared, and a login
+// GitHub refuses comes back as invalid.
+func TestGitHubAssignees(t *testing.T) {
+	fake, p, _ := setup(t)
+	fake.Unassignable = map[string]bool{"nobody": true}
+	fake.Add(fakeapi.Issue{Title: "held", Assignees: []string{"ann", "bob"}})
+	fake.Add(fakeapi.Issue{Title: "free"})
+	if caps, _ := p.Capabilities(); !caps.Assign {
+		t.Fatal("github must declare assign")
+	}
+	got, err := p.GetIssue("1")
+	if err != nil || got.Assignee != "ann" || len(got.AssigneeIDs) != 2 || !got.HoldsAssignee("bob") {
+		t.Fatalf("read: %+v %v", got, err)
+	}
+	list, _, err := p.ListIssuesPage(tracker.IssueFilter{})
+	if err != nil || len(list) != 2 {
+		t.Fatal(list, err)
+	}
+	for _, is := range list {
+		if is.Title == "held" && len(is.AssigneeIDs) != 2 {
+			t.Fatalf("list lost ids: %+v", is)
+		}
+	}
+	me := "me"
+	got, err = p.UpdateIssue("1", tracker.UpdateIssueInput{SetAssignee: &me})
+	if err != nil || len(got.AssigneeIDs) != 1 || got.AssigneeIDs[0] != "me" {
+		t.Fatalf("set replaces all: %+v %v", got, err)
+	}
+	none := ""
+	if got, err = p.UpdateIssue("1", tracker.UpdateIssueInput{SetAssignee: &none}); err != nil || len(got.AssigneeIDs) != 0 || got.Assignee != "" {
+		t.Fatalf("clear: %+v %v", got, err)
+	}
+	bad := "nobody"
+	if _, err = p.UpdateIssue("2", tracker.UpdateIssueInput{SetAssignee: &bad}); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Fatalf("422 must be invalid: %v", err)
+	}
+	// An update without an assignee leaves them alone.
+	fake.Add(fakeapi.Issue{Title: "kept", Assignees: []string{"cy"}})
+	title := "renamed"
+	if got, err = p.UpdateIssue("3", tracker.UpdateIssueInput{Title: &title}); err != nil || !got.HoldsAssignee("cy") {
+		t.Fatalf("unrelated update dropped the assignee: %+v %v", got, err)
+	}
+}

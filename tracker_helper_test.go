@@ -124,6 +124,10 @@ func fakeTrackerMain() int {
 	if req.Op == OpCapabilities {
 		caps := TrackerCaps{Protocols: []string{AdapterProtocol}, Ops: []string{OpCapabilities, OpListIssues, OpGetIssue, OpCreateIssue, OpUpdateIssue, OpTransitionIssue, OpComment}}
 		caps.Scope, caps.Parent = fakePlace, req.Config.Parent
+		// An "assign" file makes the fake declare assign support; an
+		// "assign-error" file holds the code a set_assignee update fails with.
+		_, noAssign := os.Stat(filepath.Join(fakeDir(), "assign"))
+		caps.Assign = noAssign == nil
 		if mode == "v2" {
 			caps.Protocols = []string{"sdd.adapter/v2"}
 		}
@@ -209,6 +213,21 @@ func fakeTrackerMain() int {
 		}
 		if raw, ok := a["set_parent"]; ok {
 			_ = json.Unmarshal(raw, &s.Issues[i].Parent)
+		}
+		if raw, ok := a["set_assignee"]; ok {
+			if code, err := os.ReadFile(filepath.Join(fakeDir(), "assign-error")); err == nil {
+				return fakeReply(nil, strings.TrimSpace(string(code)))
+			}
+			var id string
+			_ = json.Unmarshal(raw, &id)
+			// An "assign-ignore" file makes the fake answer without storing it.
+			if _, err := os.Stat(filepath.Join(fakeDir(), "assign-ignore")); err == nil {
+				return fakeReply(s.Issues[i], "")
+			}
+			s.Issues[i].Assignee, s.Issues[i].AssigneeIDs = "", nil
+			if id != "" {
+				s.Issues[i].Assignee, s.Issues[i].AssigneeIDs = "user "+id, []string{id}
+			}
 		}
 		if t := str("title"); t != "" {
 			s.Issues[i].Title = t

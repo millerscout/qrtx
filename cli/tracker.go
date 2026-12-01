@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -83,6 +83,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			if len(is.Labels) > 0 {
 				fmt.Fprintf(stdout, "\tlabels %s", strings.Join(is.Labels, ", "))
 			}
+			if who := qrtx.AssigneeLabel(is); who != "" {
+				fmt.Fprintf(stdout, "\tassignee %s", who)
+			}
 			if by := blockers[t.Ref("", "", is.ID)]; len(by) > 0 && qrtx.OpenCategory(is.Status.Category) {
 				fmt.Fprintf(stdout, "\tblocked by %s", strings.Join(by, ", "))
 			}
@@ -118,6 +121,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		if len(is.Labels) > 0 {
 			fmt.Fprintf(stdout, "  labels: %s\n", strings.Join(is.Labels, ", "))
+		}
+		if who := qrtx.AssigneeLabel(is); who != "" {
+			fmt.Fprintf(stdout, "  assignee: %s\n", who)
 		}
 		if is.Parent != "" {
 			fmt.Fprintf(stdout, "  parent: %s\n", t.Ref(r.Backend, r.Scope, is.Parent))
@@ -395,7 +401,7 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		if len(pos) != 2 {
 			return fmt.Errorf("tracker start: pass <ref> <slug>")
 		}
-		res, err := qrtx.StartFromIssueWith(root, t, pos[0], pos[1], qrtx.StartOptions{Force: hasFlag(args, "--force")})
+		res, err := qrtx.StartFromIssueWith(root, t, pos[0], pos[1], qrtx.StartOptions{Force: hasFlag(args, "--force"), Take: hasFlag(args, "--take")})
 		if err != nil {
 			return err
 		}
@@ -412,6 +418,12 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 				fmt.Fprintf(stdout, "forced: could not check whether %s is blocked\n", res.Ref)
 			}
 		}
+		if res.LeftAssigned != "" {
+			fmt.Fprintf(stdout, "forced: %s is assigned to %s, left as it is\n", res.Ref, res.LeftAssigned)
+		}
+		if res.Taken {
+			fmt.Fprintf(stdout, "taking %s: you will replace its assignee\n", res.Ref)
+		}
 		fmt.Fprintf(stdout, "linked %s to %s\n", res.Ref, res.Slug)
 		for _, a := range res.AlsoActive {
 			where := ""
@@ -419,6 +431,30 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 				where = " (worktree " + a.Worktree + ")"
 			}
 			fmt.Fprintf(stderr, "warning: %s is also linked to active change %s%s\n", res.Ref, a.Slug, where)
+		}
+		return nil
+	case "assign", "unassign":
+		pos := positionals(args[1:])
+		if len(pos) != 1 {
+			return fmt.Errorf("tracker %s: pass an issue ref", args[0])
+		}
+		assign := args[0] == "assign"
+		override := hasFlag(args, "--take")
+		if !assign {
+			override = hasFlag(args, "--force")
+		}
+		is, err := qrtx.SetAssignee(t, pos[0], assign, override)
+		if err != nil {
+			return err
+		}
+		r, err := t.ResolveRef(pos[0])
+		if err != nil {
+			return err
+		}
+		if who := qrtx.AssigneeLabel(is); who != "" {
+			fmt.Fprintf(stdout, "%s assignee %s\n", t.Ref(r.Backend, r.Scope, is.ID), who)
+		} else {
+			fmt.Fprintf(stdout, "%s unassigned\n", t.Ref(r.Backend, r.Scope, is.ID))
 		}
 		return nil
 	case "from-deferred":

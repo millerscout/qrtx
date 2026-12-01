@@ -216,3 +216,41 @@ func TestJiraPrecedence(t *testing.T) {
 		t.Fatalf("unlink: %+v", got)
 	}
 }
+
+// S9: the account id is read beside the display name, set with the assignee
+// endpoint and cleared with null; an unknown account is invalid.
+func TestJiraAssignee(t *testing.T) {
+	fake, p, _ := setup(t)
+	fake.Users = map[string]string{"acc-1": "Ann", "acc-2": "Bob"}
+	is, err := p.CreateIssue(tracker.CreateIssueInput{Title: "work", ClientRef: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caps, _ := p.Capabilities(); !caps.Assign {
+		t.Fatal("jira must declare assign")
+	}
+	if is.Assignee != "" || len(is.AssigneeIDs) != 0 {
+		t.Fatalf("a new issue is free: %+v", is)
+	}
+	a1 := "acc-1"
+	got, err := p.UpdateIssue(is.ID, tracker.UpdateIssueInput{SetAssignee: &a1})
+	if err != nil || got.Assignee != "Ann" || !got.HoldsAssignee("acc-1") {
+		t.Fatalf("set: %+v %v", got, err)
+	}
+	a2 := "acc-2"
+	if got, err = p.UpdateIssue(is.ID, tracker.UpdateIssueInput{SetAssignee: &a2}); err != nil || len(got.AssigneeIDs) != 1 || got.AssigneeIDs[0] != "acc-2" {
+		t.Fatalf("replace: %+v %v", got, err)
+	}
+	title := "renamed"
+	if got, err = p.UpdateIssue(is.ID, tracker.UpdateIssueInput{Title: &title}); err != nil || !got.HoldsAssignee("acc-2") {
+		t.Fatalf("unrelated update dropped it: %+v %v", got, err)
+	}
+	none := ""
+	if got, err = p.UpdateIssue(is.ID, tracker.UpdateIssueInput{SetAssignee: &none}); err != nil || got.Assignee != "" || len(got.AssigneeIDs) != 0 {
+		t.Fatalf("clear: %+v %v", got, err)
+	}
+	ghost := "ghost"
+	if _, err = p.UpdateIssue(is.ID, tracker.UpdateIssueInput{SetAssignee: &ghost}); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Fatalf("unknown account must be invalid: %v", err)
+	}
+}

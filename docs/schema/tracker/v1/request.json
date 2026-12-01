@@ -11,7 +11,7 @@
     "config": {"type": "object", "description": ".sdd.yaml tracker.config, verbatim. Never secrets."},
     "args": {
       "type": "object",
-      "description": "list_issues: {filter}; get_issue: {id}; create_issue: {title, description?, category?, labels?, sdd?, priority?, parent?, client_ref, fresh?}; update_issue: {id, title?, description?, labels?, add_sdd?, add_links?, remove_links?, priority?, set_parent?}; transition_issue: {id, category, native?}; comment: {id, markdown, client_ref}."
+      "description": "list_issues: {filter}; get_issue: {id}; create_issue: {title, description?, category?, labels?, sdd?, priority?, parent?, client_ref, fresh?}; update_issue: {id, title?, description?, labels?, add_sdd?, add_links?, remove_links?, priority?, set_parent?, set_assignee?}; transition_issue: {id, category, native?}; comment: {id, markdown, client_ref}."
     }
   }
 }

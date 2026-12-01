@@ -21,7 +21,8 @@
     "type": {"type": "string", "description": "Native type: Story, Bug, Epic…"},
     "priority": {"type": "integer", "minimum": 0, "maximum": 4, "description": "0 none, 1 urgent … 4 low."},
     "labels": {"type": "array", "items": {"type": "string"}},
-    "assignee": {"type": "string"},
+    "assignee": {"type": "string", "description": "Name shown for the first assignee."},
+    "assignee_ids": {"type": "array", "items": {"type": "string"}, "description": "Stable ids of every assignee (a login, an account id), the form set_assignee takes."},
     "parent": {"type": "string", "description": "Id of the issue this one is a subtask of, on the same backend."},
     "links": {
       "type": "array",

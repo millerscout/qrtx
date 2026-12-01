@@ -135,6 +135,8 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		NativeLinks: true,
 		// A parent is a subtask relation.
 		Parent: true,
+		// An assignee is the task's user, set with the task assignee endpoint.
+		Assign: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
 			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
 	}, nil

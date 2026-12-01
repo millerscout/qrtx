@@ -73,12 +73,22 @@ type StartResult struct {
 	Forced bool
 	// Warnings are checks that could not run (the backend cannot list issues).
 	Warnings []string
+	// LeftAssigned is who held the issue when a --force start went ahead and
+	// left them as it was; Taken says --take replaces them.
+	LeftAssigned string
+	Taken        bool
+	// AssignQueued says an assignment of the user was queued.
+	AssignQueued bool
 }
 
 // StartOptions tunes StartFromIssueWith.
 type StartOptions struct {
-	// Force starts an issue that an open issue blocks.
+	// Force starts an issue that an open issue blocks or that someone else
+	// holds, leaving the assignee as it is.
 	Force bool
+	// Take starts an issue someone else holds and assigns the user, replacing
+	// them. It fails when no identity is set or the plugin cannot assign.
+	Take bool
 }
 
 // BlockedError is returned when an issue cannot be started: an open issue
@@ -208,6 +218,10 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 		return StartResult{}, err
 	}
 	res := StartResult{Slug: slug, Ref: t.Ref(backend, r.Scope, is.ID)}
+	me, canAssign, err := startIdentity(t, impl, backend, r.Scope, res.Ref, opts.Take)
+	if err != nil {
+		return res, err
+	}
 	blockers, warn, incomplete, cause := checkBlockers(t, impl, backend, r.Scope, is.ID)
 	if warn != "" {
 		res.Warnings = append(res.Warnings, warn)
@@ -220,6 +234,10 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 		return res, &BlockedError{Ref: res.Ref, Incomplete: true, Cause: cause}
 	case len(blockers) > 0 || incomplete:
 		res.Forced = true
+	}
+	assign, err := planAssignment(&res, is, me, canAssign, opts)
+	if err != nil {
+		return res, err
 	}
 	res.AlsoActive = activeLinksTo(repoRoot, t, res.Ref, slug)
 	path := changeFilePath(repoRoot, slug)
@@ -275,7 +293,18 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	if err != nil {
 		return res, err
 	}
-	_, err = appendOutbox(repoRoot, []OutboxEntry{upd, tr})
+	entries := []OutboxEntry{upd, tr}
+	if assign {
+		// Last, so that no other write of the issue waits behind it.
+		in := outboxUpdateArgs{Input: UpdateIssueInput{SetAssignee: &me}, Take: opts.Take}
+		as, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":assign", OpUpdateIssue, backend, scope, is.ID, in)
+		if err != nil {
+			return res, err
+		}
+		entries = append(entries, as)
+		res.AssignQueued = true
+	}
+	_, err = appendOutbox(repoRoot, entries)
 	return res, err
 }
 
