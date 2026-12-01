@@ -44,7 +44,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 
 1. **Propose** (`/sdd-propose`). The agent writes the user request, acceptance checks, requirements (`Q1 … SHALL …`), scenarios (`S1 (Q1) WHEN … THEN …`), decisions with rejected alternatives, risks, deploy and rollback notes, and tasks that cite the scenarios they cover. `qrtx change review-packet` produces a summary for a second reader, and `finish-propose` refuses an uncovered scenario, an unanswered review hint or a leftover template line.
    If the project has a constitution, the plan also says under `## Constitution` how it meets each rule it touches, and `finish-propose` checks that every line names a real rule.
-2. **Apply** (`/sdd-apply`). The agent implements accepted phases in order and checks off each task when its test passes. `finish-apply` checks scenario coverage, contract drift and the `Validate` commands.
+2. **Apply** (`/sdd-apply`). The agent implements accepted phases in order and checks off each task when its test passes. `finish-apply` checks scenario coverage, contract drift and the `Validate` commands. With [model routing](#model-routing) on, each phase runs on its tier's model.
 3. **Archive** (`/sdd-archive`). The change moves to `sdd/changes/archive/`, and its requirements and scenarios are appended to the `## Behaviour` section of each touched package's contract. The next proposal for that package sees those promises.
 
 ## Commands
@@ -60,6 +60,8 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx change run-validate --change <slug>` | Run unchecked `Validate` commands (allowlisted) |
 | `qrtx change archive <slug> [--run-validate] [--quick-check]` | Archive a complete change |
 | `qrtx change lint-active` | Check every active change |
+| `qrtx change route --change <slug> [--json]` | Give each phase a model tier, `standard` or `strong`, with reasons. Writes nothing |
+| `qrtx change route-log --change <slug> [--phase <id>] --attempt <1\|2> --result <pass\|fail>` | Record one attempt at a phase in the local telemetry store |
 | `qrtx graph` | Write `.sdd-graph.json`: import edges between packages that have contracts |
 | `qrtx verify-ast [--package <dir>]` | Compare `contract.sdd.md` exports with the Go code |
 | `qrtx sync-from-code [--package <dir>] [--drifted-only]` | Rewrite contract exports from the code |
@@ -73,6 +75,24 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx tracker from-deferred --change <slug>` | Put a change's `## Deferred` work in the backlog |
 | `qrtx sync heartbeat` / `claim` / `inbox` / `status` | Several sessions in one repo: leases, claims, and an inbox of what the others did ([docs/sync.md](docs/sync.md)) |
 | `qrtx tracker outbox` / `check` / `init` | Pending tracker writes; plugin conformance check; register the `issues.jsonl` merge driver |
+
+## Model routing
+
+Off by default. To turn it on, add this to `.sdd.yaml`:
+
+```yaml
+routing:
+  enabled: true
+  models:
+    standard: sonnet
+    strong: opus
+```
+
+`/sdd-apply` then runs each phase in a subagent on the model of its [tier](docs/format.md#model-tiers), when the agent's host allows it, and retries a failed `standard` phase once on `strong`. `enabled: false` turns it off and still records each attempt locally; removing the block stops the records too.
+
+Skills installed before this version don't route: run `qrtx skills install` again, with `--force` for a copy you edited. If you also have a personal `sdd-apply` skill, it may be used instead of the project's copy: update it too, or phases won't be routed.
+
+Whether this saves anything is unmeasured. A subagent starts without the main conversation, and the main session keeps running on its own model, so it can cost more. It can only save when the main session runs a stronger model than `standard`.
 
 ## Backlog and issue trackers
 

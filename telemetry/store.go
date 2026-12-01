@@ -31,10 +31,13 @@ const (
 	sourceMetrics = "metrics"
 	sourceEvents  = "events"
 	sourceQrtx    = "qrtx"
+	// sourceRouting holds `qrtx change route-log` lines. report and status do
+	// not read it; purge deletes it.
+	sourceRouting = "routing"
 )
 
-// ownedPrefixes name the daily record files; with the three files above they
-// are everything qrtx creates in the store.
+// ownedPrefixes name the daily telemetry files; with sourceRouting's files and
+// the three files above they are everything qrtx creates in the store.
 var ownedPrefixes = []string{sourceMetrics, sourceEvents, sourceQrtx}
 
 // Record is one stored line.
@@ -163,12 +166,30 @@ func Append(dir, source string, now time.Time, records []Record) error {
 		buf.Write(line)
 		buf.WriteByte('\n')
 	}
+	return appendDaily(dir, source, now, buf.Bytes())
+}
+
+// AppendRouting adds one JSON line to today's routing file. It creates the
+// store directory, for the owner only, when it is missing: routing records do
+// not depend on telemetry being enabled.
+func AppendRouting(dir string, now time.Time, line any) error {
+	raw, err := json.Marshal(line)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return appendDaily(dir, sourceRouting, now, append(raw, '\n'))
+}
+
+// appendDaily appends data, whole lines, to today's file for source.
+func appendDaily(dir, source string, now time.Time, data []byte) error {
 	path := filepath.Join(dir, source+"-"+now.UTC().Format("2006-01-02")+".jsonl")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	data := buf.Bytes()
 	// A writer killed midway leaves a line without a newline: start a new one.
 	if info, err := f.Stat(); err == nil && info.Size() > 0 {
 		last := make([]byte, 1)
@@ -224,7 +245,7 @@ func Read(dir, source string) ([]Record, int, error) {
 // empty.
 func purge(dir string) error {
 	var files []string
-	for _, p := range ownedPrefixes {
+	for _, p := range append([]string{sourceRouting}, ownedPrefixes...) {
 		files = append(files, sourceFiles(dir, p)...)
 	}
 	for _, name := range []string{stateFile, startErrorFile, logFile} {

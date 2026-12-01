@@ -39,6 +39,14 @@ Only listed attributes are kept (`telemetry/receiver.go`): session id, model, to
 
 qrtx records commands run inside a qrtx project, except `telemetry` commands and the sync hooks that run on every prompt.
 
+## Routing records
+
+`qrtx change route-log` appends one line to `routing-<date>.jsonl` in the same directory, readable by the owner only. It works whether or not telemetry is enabled, and creates the directory if needed; it refuses a directory inside the repository.
+
+Each line has `time`, `project`, `project_hash`, `slug`, `phase`, `tier`, `source`, `enabled`, `attempt`, `result`, `model`, `agent` and `session`. `phase` is the phase id that `change route` shows, empty for a whole change; `model`, `agent` and `session` are empty when unknown. `project` matches the project name in `qrtx-<date>.jsonl`.
+
+`telemetry report` and `telemetry status` do not read these files. `telemetry disable --purge` deletes them, also when telemetry was never enabled. Plain `disable` keeps them, and `disable` does not stop `route-log`: remove the `routing` block for that.
+
 ## The report
 
 Usage counts toward the change named by the latest earlier command in the same session. Usage before a session's first such command is unattributed. `missing` means no usage arrived, which is not zero.

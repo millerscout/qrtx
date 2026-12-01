@@ -11,6 +11,25 @@ Optional, at the repository root. Every key is optional.
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 
+### `routing`
+
+Unstable until v1. Read only by `change route` and `change route-log`; other commands ignore its content.
+
+```yaml
+routing:
+  enabled: false        # default
+  models:
+    standard: sonnet    # default
+    strong: opus        # default
+```
+
+| Key | Meaning |
+|---|---|
+| `enabled` | `true` or `false`. Reported by `change route` for the agent that applies phases. |
+| `models` | A model name for `standard` and for `strong`. No other key is accepted, and a name cannot be empty. |
+
+The block's presence, on or off, is what allows `route-log` to record attempts. See [model tiers](format.md#model-tiers).
+
 ### Which `Validate` commands run
 
 `run-validate` executes an unchecked `- [ ] V… <command>` line only when the command, after any leading `VAR=value` assignments, starts with one of:
@@ -28,7 +47,7 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 |---|---|
 | `QRTX_REPO` | Repository root. Otherwise the nearest directory with `go.mod`, else the working directory. |
 | `QRTX_RUN_VALIDATE=1` | `run-validate` runs commands that are not allowlisted. |
-| `QRTX_TELEMETRY_DIR` | Where [local telemetry](telemetry.md) is stored. `telemetry enable` also writes it into the Claude Code settings. |
+| `QRTX_TELEMETRY_DIR` | Where [local telemetry](telemetry.md) and [routing records](telemetry.md#routing-records) are stored. `telemetry enable` also writes it into the Claude Code settings. |
 | `QRTX_PACKET_PLANS`, `QRTX_PACKET_OUT` | Test-only: `TestReviewPacketSnapshot` writes review packets for a glob of plans, to compare two builds. |
 
 ## Files `qrtx` writes

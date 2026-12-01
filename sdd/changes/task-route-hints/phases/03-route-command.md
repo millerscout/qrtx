@@ -1,0 +1,8 @@
+# Phase route command and toggle
+
+- [x] 3.1 Add `Tier` to `roadmapPhase` in `roadmap.go`, read it in `parseRoadmap` with `blockAttr` and write it in `renderRoadmap` when set. verify: `go test . -run TestRouteTierRoundTrip`. covers S7
+- [x] 3.2 Add `Routing` to `RepoConfig` in `repoconfig.go` as an undecoded YAML node, so a missing block is told apart from a disabled one and only the route code decodes and checks it, with the defaults and errors of Q8. verify: `go test . -run TestRouteConfig`. covers S9,S10
+- [x] 3.3 Add `RouteChange` to `route.go`: toggle state, phase entries with models, the whole-change entry from `phases/*.md` or `## Tasks`, overrides, both tier errors and `strong` for unreadable or outside files. verify: `go test . -run TestRouteChange`. covers S4,S5,S6,S8
+- [x] 3.4 Add the record writer to `route.go`, appending one line to the routing file in the telemetry store directory, reusing the telemetry package's directory and project hash, and taking the session from `ResolveSession`. Check that `telemetry report` and `status` ignore the new file and that `disable --purge` removes it, and say so in `docs/telemetry.md`. verify: `go test . -run TestRouteLog`. covers S13,S14
+- [x] 3.5 Add `route` and `route-log` to `runChange` and its usage string in `cli/cli.go`. verify: `go test ./cli/ -run 'TestChangeRoute'` checks the keys, every error, and that file contents are unchanged after `route`. covers S6,S11,S12,S14
+- [x] 3.6 Document both commands, the `tier` attribute and the `routing` block in `docs/format.md` and `README.md`, list the new exports as unstable in `doc.go`, and add a `CHANGELOG.md` entry. verify: `go test ./...` passes, including `TestExampleChangeIsValid`. covers S11

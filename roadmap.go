@@ -16,6 +16,8 @@ type roadmapPhase struct {
 	File      string
 	Paragraph string
 	Note      string
+	// Tier overrides the routed model tier; see RouteChange.
+	Tier string
 }
 
 func roadmapMarked(tasks string) bool {
@@ -131,7 +133,11 @@ func renderRoadmap(phases []roadmapPhase, deferred []string, question string) (t
 		if id == "" {
 			id = phaseSlug(phase.Heading)
 		}
-		block := phase.Heading + "\n" + fmt.Sprintf("{: id=%q status=%q file=%q}", id, phase.Status, phase.File) + "\n"
+		attrs := fmt.Sprintf("id=%q status=%q file=%q", id, phase.Status, phase.File)
+		if phase.Tier != "" {
+			attrs += fmt.Sprintf(" tier=%q", phase.Tier)
+		}
+		block := phase.Heading + "\n{: " + attrs + "}\n"
 		if phase.Note != "" {
 			block += fmt.Sprintf("{: id=%q}\n%s\n", id+"-note", phase.Note)
 		}
@@ -589,6 +595,11 @@ func parseRoadmap(tasks string) []roadmapPhase {
 		}
 		if cur == nil {
 			continue
+		}
+		if strings.HasPrefix(trim, "{:") && !strings.HasSuffix(blockAttr(trim, "id"), "-note") {
+			if tier := blockAttr(trim, "tier"); tier != "" {
+				cur.Tier = tier
+			}
 		}
 		if id, status, file, ok := parseBlockLine(trim); ok {
 			if strings.HasSuffix(id, "-note") {

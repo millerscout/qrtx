@@ -1,0 +1,3 @@
+module usagecheck
+
+go 1.22
