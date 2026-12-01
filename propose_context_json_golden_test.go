@@ -18,6 +18,7 @@ func TestProposeContextJSONGolden(t *testing.T) {
 		CodeHits: []CodeHit{
 			{Path: "internal/game/board.go", Line: 12, Source: sourceGraph},
 			{Path: "internal/game/ai.go", Line: 3, Source: "embedding"},
+			{Path: "internal/game/rules.go", Line: 40, Source: sourceText},
 		},
 		Packages:          []string{"internal/game"},
 		Overlaps:          []PackageOverlap{{OtherSlug: "city-survival-game", Shared: []string{"internal/game"}}},

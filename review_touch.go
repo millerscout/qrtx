@@ -82,13 +82,17 @@ func loadSources(repoRoot string) []sourceFile {
 		}
 		rel, _ := filepath.Rel(repoRoot, p)
 		rel = filepath.ToSlash(rel)
-		base := filepath.Base(rel)
-		test := strings.HasSuffix(base, "_test.go") || strings.HasPrefix(base, "test_") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") ||
-			(langFamily(rel) != "go" && testDirRE.MatchString(rel))
-		out = append(out, sourceFile{path: rel, lines: strings.Split(string(b), "\n"), test: test})
+		out = append(out, sourceFile{path: rel, lines: strings.Split(string(b), "\n"), test: isTestSource(rel)})
 		return nil
 	})
 	return out
+}
+
+// isTestSource reports whether a slash path under the repo root is a test file.
+func isTestSource(rel string) bool {
+	base := filepath.Base(rel)
+	return strings.HasSuffix(base, "_test.go") || strings.HasPrefix(base, "test_") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") ||
+		(langFamily(rel) != "go" && testDirRE.MatchString(rel))
 }
 
 type storageKey struct {

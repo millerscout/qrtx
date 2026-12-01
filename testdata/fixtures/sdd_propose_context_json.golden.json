@@ -12,6 +12,11 @@
       "path": "internal/game/ai.go",
       "line": 3,
       "source": "embedding"
+    },
+    {
+      "path": "internal/game/rules.go",
+      "line": 40,
+      "source": "text"
     }
   ],
   "packages": [

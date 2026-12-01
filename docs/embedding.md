@@ -39,7 +39,19 @@ type CodeIndex interface {
 qrtx.SetCodeIndex(myIndex)
 ```
 
-Return `Path` (repository-relative) and `Line`; `qrtx` sets `Source`. The `qrtx` binary installs `qrtx.TextIndex{Root: repoRoot}`, which scans source files for definitions and returns nothing for `Related` and `Semantic`.
+Return `Path` (repository-relative) and `Line`; `qrtx` sets `Source`. These three lookups run only for a request that names code (a path, or a dotted, snake_case or mixed-case name) and does not score `simple`.
+
+#### `RankedIndex` (optional, unstable)
+
+```go
+type RankedIndex interface {
+	Ranked(project, request string, limit int) []qrtx.CodeHit
+}
+```
+
+An index that also implements `Ranked` is asked for files that match the whole request text, in every score band. Its hits fill only the slots, of 3 in all, that the lookups above leave empty, skipping files already listed. They have source `text`: they are ranked guesses to open before citing, and they set neither `domain:` nor `existing_behaviour`. An index without the method behaves as if ranked search did not exist.
+
+The `qrtx` binary installs `qrtx.TextIndex{Root: repoRoot}`. It scans source files for definitions, returns nothing for `Related` and `Semantic`, and implements `Ranked` with BM25 over each file's path and text. Ranking runs in memory and stores nothing. It leaves out test files, generated bundles, symlinks, files over 1 MB and directories such as `vendor`, `node_modules`, `sdd`, `testdata` and hidden ones, and returns nothing for a repository with more than 5,000 such files or 50 MB of them.
 
 ### `ContextProvider`
 
