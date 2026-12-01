@@ -84,6 +84,7 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		Scope:      scope,
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
+		Assign:     true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
 			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
 	}, nil
@@ -107,6 +108,7 @@ type jIssue struct {
 			Name string `json:"name"`
 		} `json:"resolution"`
 		Assignee *struct {
+			AccountID   string `json:"accountId"`
 			DisplayName string `json:"displayName"`
 		} `json:"assignee"`
 	} `json:"fields"`
@@ -172,6 +174,9 @@ func (p *Provider) toIssue(j jIssue) tracker.Issue {
 	}
 	if j.Fields.Assignee != nil {
 		is.Assignee = j.Fields.Assignee.DisplayName
+		if j.Fields.Assignee.AccountID != "" {
+			is.AssigneeIDs = []string{j.Fields.Assignee.AccountID}
+		}
 	}
 	if raw, ok := j.Properties[propKey]; ok {
 		var sp sddProp
@@ -376,6 +381,17 @@ func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.
 	}
 	if len(fields) > 0 {
 		if _, err := p.client.Do(kit.Request{Method: "PUT", Path: "/rest/api/3/issue/" + url.PathEscape(id), Body: map[string]any{"fields": fields}}, nil); err != nil {
+			return tracker.Issue{}, err
+		}
+	}
+	if in.SetAssignee != nil {
+		// The assignee endpoint takes an account id; null unassigns.
+		var account any
+		if *in.SetAssignee != "" {
+			account = *in.SetAssignee
+		}
+		req := kit.Request{Method: "PUT", Path: "/rest/api/3/issue/" + url.PathEscape(id) + "/assignee", Body: map[string]any{"accountId": account}}
+		if _, err := p.client.Do(req, nil); err != nil {
 			return tracker.Issue{}, err
 		}
 	}

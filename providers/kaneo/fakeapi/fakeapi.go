@@ -40,6 +40,10 @@ type Task struct {
 	Status      string `json:"status"`
 	Priority    string `json:"priority"`
 	CreatedAt   string `json:"createdAt"`
+	// UserID is the assignee; the name comes from Server.Users.
+	UserID       *string `json:"userId"`
+	AssigneeID   *string `json:"assigneeId"`
+	AssigneeName *string `json:"assigneeName"`
 }
 
 // Field is a project custom field.
@@ -91,6 +95,9 @@ type Server struct {
 	Values      []*Value
 	Labels      []*Label
 	Relations   []*Relation
+	// Users maps a user id to the name Kaneo shows; assigning an id it lacks
+	// is refused with 400.
+	Users map[string]string
 	// Comments holds the posted comments per task id.
 	Comments map[string][]string
 	// Requests is "METHOD path?query" per request, refused ones included.
@@ -342,6 +349,28 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		raw, _ := json.Marshal(t)
 		_ = json.Unmarshal(raw, &out)
 		reply(w, 200, out)
+	case route == "PUT task" && len(seg) == 3 && seg[1] == "assignee":
+		t := s.task(seg[2])
+		if t == nil {
+			fail(w, 404, "Task not found")
+			return
+		}
+		var user *string
+		if raw, ok := body["userId"]; !ok || json.Unmarshal(raw, &user) != nil {
+			fail(w, 400, "missing userId")
+			return
+		}
+		t.UserID, t.AssigneeID, t.AssigneeName = nil, nil, nil
+		if user != nil {
+			name, known := s.Users[*user]
+			if !known {
+				fail(w, 400, "unknown user")
+				return
+			}
+			id := *user
+			t.UserID, t.AssigneeID, t.AssigneeName = &id, &id, &name
+		}
+		reply(w, 200, t)
 	case route == "PUT task" && len(seg) == 3:
 		t := s.task(seg[2])
 		if t == nil {

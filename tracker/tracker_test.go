@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
@@ -87,5 +88,25 @@ func TestIssuePrecedence(t *testing.T) {
 	prec.Apply(UpdateIssueInput{RemoveLinks: []IssueLink{{Type: "blocks", ID: "1"}}})
 	if len(prec.Links) != 0 || prec.Priority == nil {
 		t.Fatalf("remove: %+v", prec)
+	}
+}
+
+// S2: assignee_ids and unknown top-level keys survive a read and write.
+func TestAssigneeIDsRoundtrip(t *testing.T) {
+	in := `{"assignee":"Ann","assignee_ids":["u1","u2"],"future":{"k":1},"id":"1","status":{"category":"backlog"},"title":"t"}`
+	var is Issue
+	if err := json.Unmarshal([]byte(in), &is); err != nil {
+		t.Fatal(err)
+	}
+	if !is.HoldsAssignee("u2") || is.HoldsAssignee("u3") {
+		t.Fatalf("ids %v", is.AssigneeIDs)
+	}
+	out, err := json.Marshal(is)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := CanonicalJSON([]byte(in))
+	if string(out) != string(want) {
+		t.Fatalf("got %s want %s", out, want)
 	}
 }

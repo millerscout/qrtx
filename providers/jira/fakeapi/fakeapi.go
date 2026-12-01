@@ -33,10 +33,13 @@ type Issue struct {
 	Category    string
 	Resolution  string
 	Labels      []string
-	Properties  map[string]json.RawMessage
-	Comments    []json.RawMessage
-	hiddenFor   int
-	seq         int
+	// Assignee is the account id of the assignee, "" for none; its name
+	// comes from Server.Users.
+	Assignee   string
+	Properties map[string]json.RawMessage
+	Comments   []json.RawMessage
+	hiddenFor  int
+	seq        int
 }
 
 // Server is the fake. Lock Mu before touching fields while it serves.
@@ -46,6 +49,9 @@ type Server struct {
 	Project     string
 	Issues      []*Issue
 	Transitions []Transition
+	// Users maps an account id to a display name; assigning another id is
+	// refused with 400.
+	Users map[string]string
 	// HideNewFromSearch hides each new issue from the next N searches.
 	HideNewFromSearch int
 	// StallCreate makes the next create store the issue and then sleep.
@@ -117,6 +123,9 @@ func (s *Server) render(is *Issue, props string) map[string]any {
 			"status":  map[string]any{"name": is.Status, "statusCategory": map[string]string{"key": is.Category}},
 			"updated": "2026-11-26T00:00:00.000+0000", "assignee": nil,
 		},
+	}
+	if is.Assignee != "" {
+		m["fields"].(map[string]any)["assignee"] = map[string]string{"accountId": is.Assignee, "displayName": s.Users[is.Assignee]}
 	}
 	if props != "" {
 		pm := map[string]json.RawMessage{}
@@ -241,6 +250,21 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			if v, ok := f["labels"]; ok {
 				_ = json.Unmarshal(v, &is.Labels)
+			}
+			s.reply(w, 204, nil)
+		case len(rest) == 2 && rest[1] == "assignee" && r.Method == "PUT":
+			var account *string
+			if raw, ok := body["accountId"]; !ok || json.Unmarshal(raw, &account) != nil {
+				s.reply(w, 400, map[string]any{"errorMessages": []string{"accountId is required"}})
+				return
+			}
+			if account == nil {
+				is.Assignee = ""
+			} else if _, ok := s.Users[*account]; !ok {
+				s.reply(w, 400, map[string]any{"errorMessages": []string{"user does not exist"}})
+				return
+			} else {
+				is.Assignee = *account
 			}
 			s.reply(w, 204, nil)
 		case len(rest) == 2 && rest[1] == "transitions" && r.Method == "GET":

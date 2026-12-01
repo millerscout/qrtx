@@ -416,3 +416,56 @@ func TestPlankaFractionalPositions(t *testing.T) {
 		t.Fatalf("transition: %+v %v", got.Status, err)
 	}
 }
+
+// S9: members are read in full, a set leaves the user the only member, an
+// empty id removes everyone, and sending the same user adds nothing.
+func TestPlankaAssignee(t *testing.T) {
+	fake, p, _ := setup(t)
+	backlog := fake.AddList("active", "Backlog")
+	ann, bob := fake.AddUser("Ann"), fake.AddUser("Bob")
+	card := fake.AddCard(backlog.ID, "work", "")
+	fake.Assign(card.ID, ann.ID)
+	fake.Assign(card.ID, bob.ID)
+	if caps, _ := p.Capabilities(); !caps.Assign {
+		t.Fatal("planka must declare assign")
+	}
+	got, err := p.GetIssue(card.ID)
+	if err != nil || got.Assignee != "Ann" || len(got.AssigneeIDs) != 2 || !got.HoldsAssignee(bob.ID) {
+		t.Fatalf("read: %+v %v", got, err)
+	}
+	list, _, err := p.ListIssuesPage(tracker.IssueFilter{})
+	if err != nil || len(list) != 1 || len(list[0].AssigneeIDs) != 2 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if got, err = p.UpdateIssue(card.ID, tracker.UpdateIssueInput{SetAssignee: &bob.ID}); err != nil || len(got.AssigneeIDs) != 1 || got.AssigneeIDs[0] != bob.ID {
+		t.Fatalf("only bob: %+v %v", got, err)
+	}
+	fake.Mu.Lock()
+	before := len(fake.Requests)
+	fake.Mu.Unlock()
+	if _, err = p.UpdateIssue(card.ID, tracker.UpdateIssueInput{SetAssignee: &bob.ID}); err != nil {
+		t.Fatal(err)
+	}
+	fake.Mu.Lock()
+	for _, r := range fake.Requests[before:] {
+		if strings.Contains(r, "card-memberships") {
+			t.Fatalf("an unchanged assignee was written again: %s", r)
+		}
+	}
+	fake.Mu.Unlock()
+	title := "renamed"
+	if got, err = p.UpdateIssue(card.ID, tracker.UpdateIssueInput{Title: &title}); err != nil || !got.HoldsAssignee(bob.ID) {
+		t.Fatalf("an unrelated update dropped the member: %+v %v", got, err)
+	}
+	if list, _, err = p.ListIssuesPage(tracker.IssueFilter{Assignee: "Bob"}); err != nil || len(list) != 1 {
+		t.Fatalf("filter by name: %+v %v", list, err)
+	}
+	none := ""
+	if got, err = p.UpdateIssue(card.ID, tracker.UpdateIssueInput{SetAssignee: &none}); err != nil || len(got.AssigneeIDs) != 0 || got.Assignee != "" {
+		t.Fatalf("clear: %+v %v", got, err)
+	}
+	ghost := "999"
+	if _, err = p.UpdateIssue(card.ID, tracker.UpdateIssueInput{SetAssignee: &ghost}); err == nil {
+		t.Fatal("an unknown user must fail")
+	}
+}

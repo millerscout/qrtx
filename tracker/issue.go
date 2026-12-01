@@ -76,15 +76,18 @@ type IssueLink struct {
 // (docs/schema/tracker/v1/issue.json). Unknown top-level keys survive a
 // decode and encode unchanged.
 type Issue struct {
-	ID          string                     `json:"id"`
-	URL         string                     `json:"url,omitempty"`
-	Title       string                     `json:"title"`
-	Description string                     `json:"description,omitempty"`
-	Status      IssueStatus                `json:"status"`
-	Type        string                     `json:"type,omitempty"`
-	Priority    *int                       `json:"priority,omitempty"`
-	Labels      []string                   `json:"labels,omitempty"`
-	Assignee    string                     `json:"assignee,omitempty"`
+	ID          string      `json:"id"`
+	URL         string      `json:"url,omitempty"`
+	Title       string      `json:"title"`
+	Description string      `json:"description,omitempty"`
+	Status      IssueStatus `json:"status"`
+	Type        string      `json:"type,omitempty"`
+	Priority    *int        `json:"priority,omitempty"`
+	Labels      []string    `json:"labels,omitempty"`
+	Assignee    string      `json:"assignee,omitempty"`
+	// AssigneeIDs are the stable ids of every assignee; Assignee is the name
+	// shown for the first.
+	AssigneeIDs []string                   `json:"assignee_ids,omitempty"`
 	Parent      string                     `json:"parent,omitempty"`
 	Links       []IssueLink                `json:"links,omitempty"`
 	UpdatedAt   string                     `json:"updated_at,omitempty"`
@@ -97,15 +100,18 @@ type Issue struct {
 
 // issueFields mirrors Issue without the custom methods.
 type issueFields struct {
-	ID          string                     `json:"id"`
-	URL         string                     `json:"url,omitempty"`
-	Title       string                     `json:"title"`
-	Description string                     `json:"description,omitempty"`
-	Status      IssueStatus                `json:"status"`
-	Type        string                     `json:"type,omitempty"`
-	Priority    *int                       `json:"priority,omitempty"`
-	Labels      []string                   `json:"labels,omitempty"`
-	Assignee    string                     `json:"assignee,omitempty"`
+	ID          string      `json:"id"`
+	URL         string      `json:"url,omitempty"`
+	Title       string      `json:"title"`
+	Description string      `json:"description,omitempty"`
+	Status      IssueStatus `json:"status"`
+	Type        string      `json:"type,omitempty"`
+	Priority    *int        `json:"priority,omitempty"`
+	Labels      []string    `json:"labels,omitempty"`
+	Assignee    string      `json:"assignee,omitempty"`
+	// AssigneeIDs are the stable ids of every assignee; Assignee is the name
+	// shown for the first.
+	AssigneeIDs []string                   `json:"assignee_ids,omitempty"`
 	Parent      string                     `json:"parent,omitempty"`
 	Links       []IssueLink                `json:"links,omitempty"`
 	UpdatedAt   string                     `json:"updated_at,omitempty"`
@@ -116,7 +122,7 @@ type issueFields struct {
 
 var issueKnownKeys = map[string]bool{
 	"id": true, "url": true, "title": true, "description": true, "status": true,
-	"type": true, "priority": true, "labels": true, "assignee": true, "parent": true,
+	"type": true, "priority": true, "labels": true, "assignee": true, "assignee_ids": true, "parent": true,
 	"links": true, "updated_at": true, "extra": true, "sdd": true, "client_ref": true,
 }
 
@@ -132,7 +138,7 @@ func (i *Issue) UnmarshalJSON(b []byte) error {
 	}
 	*i = Issue{
 		ID: f.ID, URL: f.URL, Title: f.Title, Description: f.Description, Status: f.Status,
-		Type: f.Type, Priority: f.Priority, Labels: f.Labels, Assignee: f.Assignee, Parent: f.Parent,
+		Type: f.Type, Priority: f.Priority, Labels: f.Labels, Assignee: f.Assignee, AssigneeIDs: f.AssigneeIDs, Parent: f.Parent,
 		Links: f.Links, UpdatedAt: f.UpdatedAt, Extra: f.Extra, Refs: f.Refs, ClientRef: f.ClientRef,
 	}
 	for k, v := range all {
@@ -152,7 +158,7 @@ func (i *Issue) UnmarshalJSON(b []byte) error {
 func (i Issue) MarshalJSON() ([]byte, error) {
 	known, err := json.Marshal(issueFields{
 		ID: i.ID, URL: i.URL, Title: i.Title, Description: i.Description, Status: i.Status,
-		Type: i.Type, Priority: i.Priority, Labels: i.Labels, Assignee: i.Assignee, Parent: i.Parent,
+		Type: i.Type, Priority: i.Priority, Labels: i.Labels, Assignee: i.Assignee, AssigneeIDs: i.AssigneeIDs, Parent: i.Parent,
 		Links: i.Links, UpdatedAt: i.UpdatedAt, Extra: i.Extra, Refs: i.Refs, ClientRef: i.ClientRef,
 	})
 	if err != nil {
@@ -288,6 +294,9 @@ type UpdateIssueInput struct {
 	// SetParent sets the parent issue; an empty id clears it. Only a
 	// backend that declares parent support receives it.
 	SetParent *string `json:"set_parent,omitempty"`
+	// SetAssignee makes the user with this id the only assignee; an empty id
+	// clears the assignees. Only a backend that declares assign receives it.
+	SetAssignee *string `json:"set_assignee,omitempty"`
 }
 
 // LinkTypes lists the valid IssueLink.Type values.
@@ -371,6 +380,9 @@ type TrackerCaps struct {
 	// Parent says the backend stores an issue's parent: it accepts parent
 	// on create_issue and set_parent on update_issue, and returns parent.
 	Parent bool `json:"parent,omitempty"`
+	// Assign says the backend stores assignees: it accepts set_assignee on
+	// update_issue and returns assignee_ids.
+	Assign bool `json:"assign,omitempty"`
 	// Scope names the place the backend's config points at, such as a
 	// repository or a board, in the form the provider chooses. Two configs of
 	// one backend with the same scope reach the same issues. Empty means the
@@ -411,4 +423,14 @@ type IssueTracker interface {
 	// the exact backend status (from .sdd.yaml tracker.status_map).
 	TransitionIssue(id, category, native string) (Issue, error)
 	Comment(id, markdown, clientRef string) error
+}
+
+// HoldsAssignee reports whether id is one of the issue's assignees.
+func (i Issue) HoldsAssignee(id string) bool {
+	for _, a := range i.AssigneeIDs {
+		if a == id {
+			return true
+		}
+	}
+	return false
 }

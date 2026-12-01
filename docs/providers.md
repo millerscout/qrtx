@@ -113,6 +113,22 @@ qrtx does not change `PATH` for the plugin. Programs the plugin itself runs, suc
 
 A program that embeds qrtx under another binary sets the directories with `qrtx.SetPluginDirs`.
 
+## Who you are (assignees)
+
+`qrtx tracker start` checks who holds an issue and assigns you to a free one. For that it needs your id on each backend, from a user-level file, never from `.sdd.yaml` (which is committed):
+
+- `$QRTX_IDENTITY`, else
+- `$XDG_CONFIG_HOME/qrtx/identity.yaml` or `~/.config/qrtx/identity.yaml` (`%AppData%\qrtx\identity.yaml` on Windows).
+
+```yaml
+github: octocat                  # a GitHub login
+kaneo@localhost:5173/<project>: <user id>   # a place of one backend; wins over a plain kaneo: key
+```
+
+A key is a backend name, or `backend@scope` with the scope the plugin reports. The environment variable `QRTX_ASSIGNEE_<BACKEND>` (upper case, other characters as `_`) wins over the file. Values are strings: quote an all-digit id. A repeated key or a non-string value fails the command, naming the line.
+
+The value is the backend's stable user id: a GitHub login, a Jira account id, a Planka or Kaneo user id. Without it, `start` works as before and warns only when the issue already has an assignee it cannot compare. A later plugin will learn the id from the backend; this file is the setting until then.
+
 ## Credentials
 
 Tokens never go in `.sdd.yaml`. That file is committed, and a repository you clone could point a plugin at its own server, or at another repository on the same host. Instead, each user keeps a credentials file:
@@ -185,6 +201,7 @@ How each operation works:
 - **Cancelling:** `canceled` uses a done transition and sets the first `canceled_resolutions` value when the transition screen has a Resolution field.
 - **API version:** the plugin uses REST v3. Descriptions and comments are sent as Atlassian Document Format (paragraphs, line breaks, inline code and links).
 - **Idempotency:** a create carries the label `sdd-cref-<client_ref>`, and a create first searches for that label, three times over about 6 seconds, because Jira's search index lags. That label is hidden from `labels`.
+- **Assignees:** the issue's assignee is read with its account id and display name and written with `PUT /rest/api/3/issue/<key>/assignee` (`null` unassigns). Your id for `identity.yaml` is your Jira account id, not your name. Tested only against the plugin's API fake so far.
 - **sdd links:** the `sdd` links are stored in the issue property `sdd`. Issue links (`blocks`, …) and priority are stored in the issue property `sdd-precedence`.
 
 ## Planka
@@ -222,7 +239,8 @@ How each operation works:
 - **Auth:** an API key, sent as `X-Api-Key`. Only an admin can create one (users screen), and the key's user must be an editor of the board. Password login is never used. A 401 names the key, or a server older than v2.0.3, which has no API keys.
 - **Create:** a card goes at the end of the list for its category (Backlog by default), as type `project`. Labels are board labels, created on first use.
 - **Transitions:** a card moves to the list for the category; `status_map`'s native name, when set, names the list and wins. Canceled goes to Archive, never Trash, which Planka empties. A missing list is `invalid_transition` listing the board's lists, as is a board with several closed lists and no `lists.completed`.
-- **Listing:** the board's active and closed cards come in one call, then the Archive list 50 cards a page. Trashed cards are not listed. Filters run in the plugin; card members are not read, so an `assignee` filter matches nothing.
+- **Listing:** the board's active and closed cards come in one call, then the Archive list 50 cards a page. Trashed cards are not listed. Filters run in the plugin; an `assignee` filter matches the name shown for a card's first member.
+- **Assignees:** a card's members are its assignees. Setting one removes the other members and adds the user (`POST /api/cards/<id>/card-memberships`, `DELETE …/card-memberships/userId:<id>`). Your id for `identity.yaml` is your Planka user id. These endpoints were written from Planka's API description and the plugin's fake; check them on your server (`qrtx tracker assign`) before relying on them.
 - **Idempotency:** a replayed create scans the board's cards, Archive included, for the `sdd:v1` marker with its client ref. Planka reads from Postgres, so one scan is enough. A first create (`fresh`) skips the scan.
 - **Priority and links** live in the `sdd-prec` line of the card description, as with GitHub.
 
@@ -270,7 +288,8 @@ How each operation works:
 - **Priority** is Kaneo's own field: 1 urgent, 2 high, 3 medium, 4 low.
 - **Labels** are task labels. A label new to the workspace is also added to its label list (matched ignoring case; existing labels are never changed).
 - **Editor spaces:** trailing spaces at line ends, which Kaneo's editor adds, are ignored.
-- **Listing:** 100 tasks a page, newest first, planned and archived included. Assignees are not read, so an `assignee` filter matches nothing.
+- **Listing:** 100 tasks a page, newest first, planned and archived included. An `assignee` filter matches the assignee's name.
+- **Assignees:** a task's assignee is read (id and name) and written with Kaneo's assignee endpoint, one user at a time; clearing sends `null`. Your id for `identity.yaml` is the `id` that Kaneo's `GET /api/user/me` returns for your API key's user, which the workspace member list also shows.
 - **`updated_at`:** Kaneo returns no modification time when reading tasks, so this is the creation second with a fraction derived from the task's content. It changes when the task changes; it is not a time of change.
 - **Idempotency:** a replayed create looks for its client ref in the project's `qrtx` values, adds any missing label and parent, and returns that task.
 - **Rate limit:** Kaneo allows 100 requests a minute per API key. The plugin waits and resends when the wait fits the timeout, which is why setup writes `timeout: 90`. Comments are never resent by the plugin; the outbox retries them.

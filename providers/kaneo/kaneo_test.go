@@ -540,3 +540,72 @@ func TestCommentTruncated(t *testing.T) {
 		t.Fatalf("truncated to %d units", n)
 	}
 }
+
+// S9: the assignee is read from the task, set with the assignee endpoint and
+// cleared with null; an id Kaneo refuses comes back as invalid, and an update
+// that names no assignee leaves it alone.
+func TestKaneoAssignee(t *testing.T) {
+	fake, p := setup(t)
+	fake.Users = map[string]string{"u1": "Ann", "u2": "Bob"}
+	task := fake.AddTask("to-do", "work", "")
+	if caps, _ := p.Capabilities(); !caps.Assign {
+		t.Fatal("kaneo must declare assign")
+	}
+	got, err := p.GetIssue(task.ID)
+	if err != nil || got.Assignee != "" || len(got.AssigneeIDs) != 0 {
+		t.Fatalf("free task: %+v %v", got, err)
+	}
+	u1 := "u1"
+	if got, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{SetAssignee: &u1}); err != nil || got.Assignee != "Ann" || !got.HoldsAssignee("u1") {
+		t.Fatalf("set: %+v %v", got, err)
+	}
+	u2 := "u2"
+	if got, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{SetAssignee: &u2}); err != nil || len(got.AssigneeIDs) != 1 || got.AssigneeIDs[0] != "u2" {
+		t.Fatalf("replace: %+v %v", got, err)
+	}
+	title := "renamed"
+	if got, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{Title: &title}); err != nil || !got.HoldsAssignee("u2") {
+		t.Fatalf("an unrelated update dropped the assignee: %+v %v", got, err)
+	}
+	list, _, err := p.ListIssuesPage(tracker.IssueFilter{})
+	if err != nil || len(list) != 1 || !list[0].HoldsAssignee("u2") {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	none := ""
+	if got, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{SetAssignee: &none}); err != nil || got.Assignee != "" || len(got.AssigneeIDs) != 0 {
+		t.Fatalf("clear: %+v %v", got, err)
+	}
+	bad := "ghost"
+	if _, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{SetAssignee: &bad}); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Fatalf("unknown user must be invalid: %v", err)
+	}
+	// Setting the same assignee twice sends nothing the second time.
+	before := len(fake.RequestLog())
+	if _, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{SetAssignee: &u1}); err != nil {
+		t.Fatal(err)
+	}
+	mid := len(fake.RequestLog())
+	if _, err = p.UpdateIssue(task.ID, tracker.UpdateIssueInput{SetAssignee: &u1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range fake.RequestLog()[mid:] {
+		if strings.HasPrefix(r, "PUT /api/task/assignee") {
+			t.Fatalf("an unchanged assignee was written again: %v (before %d)", r, before)
+		}
+	}
+}
+
+func TestKaneoAssigneeFilter(t *testing.T) {
+	fake, p := setup(t)
+	fake.Users = map[string]string{"u1": "Ann"}
+	a := fake.AddTask("to-do", "a", "")
+	fake.AddTask("to-do", "b", "")
+	u1 := "u1"
+	if _, err := p.UpdateIssue(a.ID, tracker.UpdateIssueInput{SetAssignee: &u1}); err != nil {
+		t.Fatal(err)
+	}
+	list, _, err := p.ListIssuesPage(tracker.IssueFilter{Assignee: "Ann"})
+	if err != nil || len(list) != 1 || list[0].ID != a.ID {
+		t.Fatalf("%+v %v", list, err)
+	}
+}

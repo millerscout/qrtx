@@ -72,6 +72,7 @@ func (p *Provider) Init(raw json.RawMessage) error {
 func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 	return tracker.TrackerCaps{
 		Scope:      p.scope(),
+		Assign:     true,
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
@@ -106,6 +107,9 @@ type ghIssue struct {
 	Assignee *struct {
 		Login string `json:"login"`
 	} `json:"assignee"`
+	Assignees []struct {
+		Login string `json:"login"`
+	} `json:"assignees"`
 	PullRequest json.RawMessage `json:"pull_request"`
 }
 
@@ -163,8 +167,16 @@ func (p *Provider) toIssue(g ghIssue) tracker.Issue {
 		Status: tracker.IssueStatus{Name: name, Category: cat}, Labels: labels, UpdatedAt: g.UpdatedAt,
 		Refs: m.Refs, ClientRef: m.ClientRef, Links: prec.Links, Priority: prec.Priority,
 	}
+	// assignees lists them all; the singular field is the first one and is
+	// all an older response carries.
+	for _, a := range g.Assignees {
+		is.AssigneeIDs = append(is.AssigneeIDs, a.Login)
+	}
 	if g.Assignee != nil {
 		is.Assignee = g.Assignee.Login
+		if len(is.AssigneeIDs) == 0 {
+			is.AssigneeIDs = []string{g.Assignee.Login}
+		}
 	}
 	return is
 }
@@ -352,7 +364,7 @@ func (p *Provider) CreateIssue(in tracker.CreateIssueInput) (tracker.Issue, erro
 	return p.toIssue(g), nil
 }
 
-// UpdateIssue patches title, description, labels, sdd refs, links and
+// UpdateIssue patches title, description, labels, assignees, sdd refs, links and
 // priority. A labels replace keeps the started label. Links and priority live
 // in the sdd-prec line, which sits before the sdd marker so that an older
 // plugin rewriting the sdd marker leaves it in the description.
@@ -387,6 +399,14 @@ func (p *Provider) UpdateIssue(id string, in tracker.UpdateIssueInput) (tracker.
 			labels = append(labels, p.cfg.StartedLabel)
 		}
 		patch["labels"] = labels
+	}
+	if in.SetAssignee != nil {
+		// A PATCH replaces the whole set; an empty id clears it.
+		logins := []string{}
+		if *in.SetAssignee != "" {
+			logins = append(logins, *in.SetAssignee)
+		}
+		patch["assignees"] = logins
 	}
 	if len(patch) == 0 {
 		return p.toIssue(g), nil
