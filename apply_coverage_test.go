@@ -73,3 +73,71 @@ func TestFinishApplyLegacyManifestWithoutScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFinishApplyScenarioContinuation(t *testing.T) {
+	const scenarios = goodScenarios + "\n- S3 WHEN the list is empty THEN stdout is empty"
+	// The tracker-planka layout: sub-bullets, a blank line, an indented verify paragraph, an attribute line.
+	task := func(mark, ids string) string {
+		return "# Phase x\n\n- [" + mark + "] 1.1 Add the provider. It covers:\n" +
+			"  - the board call;\n" +
+			"  - the card pages.\n\n" +
+			"  verify: the smoke test passes. covers " + ids + "\n" +
+			"{: id=\"phase-01-task-1\"}\n"
+	}
+	const plainValidate = "- [x] V1.1 `go test ./x`"
+	cases := []struct {
+		name, validate, phase, missing string
+	}{
+		{"S1 checked phase task", plainValidate, task("x", "S1,S2,S3"), ""},
+		{"S1 attribute line inside item", plainValidate, "- [x] 1.1 Add the provider\n{: id=\"phase-01-task-1\"}\n\tcovers S1,S2,S3\n", ""},
+		{"S2 checked validate line", plainValidate + "\n\n  verify: it passes. covers S1,S2,S3", "", ""},
+		{"S3 unchecked item", plainValidate + " covers S2,S3", task(" ", "S1"), "S1"},
+		{"S4 nested unchecked child", plainValidate, "- [x] 1.1 Parent\n  covers S1,S2\n  - [ ] 1.1a Child\n    covers S3\n", "S3"},
+		{"S4 nested unchecked child line", plainValidate, "- [x] 1.1 Parent\n  covers S1,S2\n  - [ ] 1.1a Child covers S3\n", "S3"},
+		{"S4 unindented prose", plainValidate, "- [x] 1.1 Parent\n  covers S1,S2\ncovers S3\n", "S3"},
+		{"S4 unindented bullet", plainValidate, "- [x] 1.1 Parent\n  covers S1,S2\n\n- note\n  covers S3\n", "S3"},
+		{"S4 heading", plainValidate, "- [x] 1.1 Parent\n  covers S1,S2\n## Notes covers S3\n", "S3"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, slug := specManifest(t, scenarios, goodDecisions, goodRisks, tc.validate)
+			// Propose-time verify needs every scenario cited somewhere; an unchecked task does that without covering it.
+			editManifest(t, root, slug, func(s string) string {
+				return strings.Replace(s, "- [ ] 1.1 Add the list command", "- [ ] 1.1 Add the list command covers S1,S2,S3", 1)
+			})
+			if tc.phase != "" {
+				dir := filepath.Join(changeDir(root, slug), "phases")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "01-x.md"), []byte(tc.phase), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := FinishApply(root, slug, io.Discard, io.Discard)
+			if tc.missing == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want := "scenario coverage: scenarios not covered by a checked task: " + tc.missing
+			if err == nil || err.Error() != want {
+				t.Fatalf("want %q, got %v", want, err)
+			}
+		})
+	}
+}
+
+func TestRunValidateIgnoresContinuationLines(t *testing.T) {
+	for _, line := range []string{"- [ ] V1.1 `go test ./...`", "- [ ] V1.1 go test ./..."} {
+		boxes := parseValidateCheckboxes("## Validate\n\n" + line + "\n  covers S1\n")
+		if len(boxes) != 1 {
+			t.Fatalf("%q: want one box, got %d", line, len(boxes))
+		}
+		cmd, skip, err := extractValidateCommand(boxes[0].text)
+		if err != nil || skip || cmd != "go test ./..." {
+			t.Fatalf("%q: cmd=%q skip=%v err=%v", line, cmd, skip, err)
+		}
+	}
+}

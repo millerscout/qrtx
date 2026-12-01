@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Wrapped `covers` notes** (`change finish-apply`; change `covers-continuation`): a scenario id on a continuation line of a checked task or Validate item, such as an indented `verify: … covers S1` paragraph, now counts as covered. Before, `change verify` and `finish-propose` accepted it and `finish-apply` reported it as uncovered. An item ends at the next unindented line (a `{:` attribute line does not end it) or at a nested checkbox.
+
 ### Added
 
 - **Ranked code hits** (change `ranked-code-hits`): `change propose-context` now fills the code-hit slots that exact lookups leave empty, up to 3 in all, with files ranked against the words of the request, in every score band. They are marked `text`, are guesses to open before citing, and change neither `domain:` nor `existing_behaviour`. Hosts opt in by implementing `RankedIndex`. Ranking runs in memory with no new dependency. On 10 archived changes of this repository it put an edited file in its top 3 on 7; no usage saving was measured.
