@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -53,11 +54,51 @@ func syncStatus(t *testing.T, root string) qrtx.SyncStatus {
 func stopDaemonCleanup(t *testing.T, root string) {
 	t.Helper()
 	t.Cleanup(func() {
-		_, _ = qrtxAt(t, root, nil, "sync", "stop")
+		out, err := qrtxAt(t, root, nil, "sync", "stop")
 		if st := syncStatus(t, root); st.Daemon != nil {
-			t.Errorf("daemon pid %d still running after stop", st.Daemon.PID)
+			t.Error(daemonLingerReport(root, st.Daemon.PID, out, err))
 		}
 	})
+}
+
+// daemonLingerReport says what is known about a daemon that outlived `sync
+// stop`: the test's directory, and the log in it, are gone after the run.
+func daemonLingerReport(root string, pid int, stopOut string, stopErr error) string {
+	// The state directory is in the git common directory, else in the root.
+	dir := stateDirOf(root)
+	cmd := exec.Command("git", "rev-parse", "--git-common-dir")
+	cmd.Dir = root
+	if out, err := cmd.Output(); err == nil {
+		common := strings.TrimSpace(string(out))
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(root, common)
+		}
+		dir = filepath.Join(common, "sdd")
+	}
+	logb, err := os.ReadFile(filepath.Join(dir, "sync.log"))
+	if err != nil {
+		logb = []byte(err.Error())
+	}
+	return fmt.Sprintf("daemon pid %d still running after stop\nsync stop: %q (error: %v)\nsync.log:\n%s", pid, stopOut, stopErr, logb)
+}
+
+func TestDaemonLingerReport(t *testing.T) {
+	repo := newGitRepo(t, nil)
+	sub := filepath.Join(repo, "a")
+	plain := t.TempDir()
+	_ = os.MkdirAll(sub, 0o755)
+	for root, dir := range map[string]string{sub: filepath.Join(repo, ".git", "sdd"), plain: stateDirOf(plain)} {
+		_ = os.MkdirAll(dir, 0o755)
+		if err := os.WriteFile(filepath.Join(dir, "sync.log"), []byte("the log of "+root), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := daemonLingerReport(root, 42, "did not stop", errors.New("exit status 1"))
+		for _, want := range []string{"daemon pid 42 still running after stop", "did not stop", "exit status 1", "the log of " + root} {
+			if !strings.Contains(got, want) {
+				t.Errorf("report lacks %q:\n%s", want, got)
+			}
+		}
+	}
 }
 
 func waitFor(t *testing.T, what string, d time.Duration, ok func() bool) {
