@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | relink [--dry-run] | start <ref> <slug> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -80,6 +80,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			if is.Priority != nil && *is.Priority > 0 {
 				fmt.Fprintf(stdout, "\tP%d", *is.Priority)
 			}
+			if len(is.Labels) > 0 {
+				fmt.Fprintf(stdout, "\tlabels %s", strings.Join(is.Labels, ", "))
+			}
 			if by := blockers[t.Ref("", "", is.ID)]; len(by) > 0 && qrtx.OpenCategory(is.Status.Category) {
 				fmt.Fprintf(stdout, "\tblocked by %s", strings.Join(by, ", "))
 			}
@@ -112,6 +115,9 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		if is.Priority != nil && *is.Priority > 0 {
 			fmt.Fprintf(stdout, "  priority: %d\n", *is.Priority)
+		}
+		if len(is.Labels) > 0 {
+			fmt.Fprintf(stdout, "  labels: %s\n", strings.Join(is.Labels, ", "))
 		}
 		if is.Parent != "" {
 			fmt.Fprintf(stdout, "  parent: %s\n", t.Ref(r.Backend, r.Scope, is.Parent))
@@ -295,6 +301,53 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "%s has no parent\n", t.Ref(r.Backend, r.Scope, is.ID))
 		} else {
 			fmt.Fprintf(stdout, "%s parent %s\n", t.Ref(r.Backend, r.Scope, is.ID), t.Ref(r.Backend, r.Scope, is.Parent))
+		}
+		return nil
+	case "title":
+		pos := positionals(args[1:])
+		if len(pos) != 2 {
+			return fmt.Errorf("tracker title: pass <ref> <title>, with the title quoted")
+		}
+		is, err := qrtx.SetTitle(t, pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		r, err := t.ResolveRef(pos[0])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "%s %s\n", t.Ref(r.Backend, r.Scope, is.ID), is.Title)
+		return nil
+	case "retag":
+		write := hasFlag(args, "--yes")
+		for _, a := range args[1:] {
+			if a != "--yes" {
+				return fmt.Errorf("tracker retag: unknown argument %q (only --yes)", a)
+			}
+		}
+		res, err := qrtx.Retag(t, qrtx.RetagOptions{Write: write, Out: stdout})
+		if err != nil {
+			return err
+		}
+		for _, s := range res.Skipped {
+			fmt.Fprintf(stdout, "skipped %s\n", s)
+		}
+		for _, s := range res.Failed {
+			fmt.Fprintf(stderr, "failed %s\n", s)
+		}
+		verb := "retagged"
+		if !write {
+			verb = "would retag"
+		}
+		fmt.Fprintf(stdout, "%s %d issues; %d skipped, %d failed\n", verb, res.Issues, len(res.Skipped), len(res.Failed))
+		if !write && res.Issues > 0 {
+			fmt.Fprintln(stdout, "nothing was written; run with --yes to apply")
+		}
+		if res.Truncated {
+			return fmt.Errorf("tracker retag: the listing stopped at the page limit, so more issues may remain")
+		}
+		if n := len(res.Skipped) + len(res.Failed); n > 0 && (write || len(res.Failed) > 0) {
+			return fmt.Errorf("tracker retag: %d issues kept their titles", n)
 		}
 		return nil
 	case "relink":

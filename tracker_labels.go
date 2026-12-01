@@ -81,3 +81,28 @@ func SetLabels(t *Tracker, ref string, add, remove []string) (Issue, error) {
 	}
 	return got, nil
 }
+
+// SetTitle renames the issue ref names and checks the returned issue, so a
+// backend that ignored the change is reported. Unstable until v1.
+func SetTitle(t *Tracker, ref, title string) (Issue, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return Issue{}, fmt.Errorf("tracker title: the title is empty")
+	}
+	r, err := t.ResolveRef(ref)
+	if err != nil {
+		return Issue{}, err
+	}
+	impl, err := t.For(r.Backend, r.Scope)
+	if err != nil {
+		return Issue{}, err
+	}
+	got, err := impl.UpdateIssue(r.ID, UpdateIssueInput{Title: &title})
+	if err != nil {
+		return Issue{}, err
+	}
+	if strings.TrimSpace(got.Title) != title {
+		return got, fmt.Errorf("tracker %s did not store the new title on %s (update_issue ignored title)", r.Backend, ref)
+	}
+	return got, nil
+}
