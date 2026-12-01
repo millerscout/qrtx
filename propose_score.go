@@ -163,7 +163,7 @@ func AcceptanceBulletCount(section string) int {
 // FirstRequestPath returns the first path token in the request.
 func FirstRequestPath(request string) string {
 	for _, tok := range codeTokens(request) {
-		if isPathToken(tok) {
+		if namesPath(tok) {
 			return tok
 		}
 	}
@@ -259,9 +259,16 @@ func withoutURLs(s string) string {
 	return urlRE.ReplaceAllString(s, " ")
 }
 
-// codeTokens are the request tokens that can name code. A URL names none.
+// codeTokens are the request tokens that can name code, without the dots that
+// end a sentence. A URL names none.
 func codeTokens(s string) []string {
-	return requestTokens(withoutURLs(s))
+	var out []string
+	for _, tok := range requestTokens(withoutURLs(s)) {
+		if tok = strings.TrimRight(tok, "."); tok != "" {
+			out = append(out, tok)
+		}
+	}
+	return out
 }
 
 func isPathToken(tok string) bool {
@@ -280,34 +287,61 @@ func isDottedName(tok string) bool {
 	return unicode.IsLetter(rune(tok[0])) && unicode.IsLetter(rune(tok[i+1]))
 }
 
-// identToken reports a code identifier. A single leading capital on the first
-// token of the request is a sentence start, not an identifier. The same shape
-// later in the request, as with Goldfish, is an identifier.
-func identToken(tok string, first bool) bool {
-	if tok == "" || isPathToken(tok) {
+// sourceRoots start a repository directory written without an extension.
+var sourceRoots = map[string]bool{"cmd": true, "internal": true, "pkg": true, "src": true, "lib": true, "sdd": true, "scripts": true, "skills": true, "testdata": true}
+
+// fileNameRE is a last path segment with an extension, as in 404.html.
+var fileNameRE = regexp.MustCompile(`[^.]\.[A-Za-z][A-Za-z0-9]+$`)
+
+// namesPath reports a request token that names a file or directory. A slash
+// alone, as in and/or, names neither.
+func namesPath(tok string) bool {
+	if !isPathToken(tok) {
 		return false
 	}
-	if strings.Contains(tok, "_") || isDottedName(tok) {
+	if !strings.Contains(tok, "/") {
 		return true
 	}
-	ups, internal := 0, false
-	for i, r := range tok {
-		if unicode.IsUpper(r) {
-			ups++
-			if i > 0 {
-				internal = true
-			}
+	if !strings.ContainsFunc(tok, isLetterOrDigit) {
+		return false
+	}
+	if strings.HasPrefix(tok, "./") || strings.HasPrefix(tok, "../") || strings.HasSuffix(tok, "/") {
+		return true
+	}
+	if strings.HasPrefix(tok, "/") && strings.Count(tok, "/") > 1 {
+		return true
+	}
+	segments := strings.Split(tok, "/")
+	if sourceRoots[segments[0]] || fileNameRE.MatchString(segments[len(segments)-1]) {
+		return true
+	}
+	for _, seg := range segments {
+		seg = strings.TrimPrefix(seg, ".")
+		if strings.Contains(seg, "_") || isDottedName(seg) && !isAbbreviation(seg) {
+			return true
 		}
 	}
-	if internal || ups > 1 {
-		return true
+	// A hidden directory, as in .github/workflows.
+	return len(segments[0]) > 1 && segments[0][0] == '.' && segments[0] != ".."
+}
+
+func isLetterOrDigit(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// isAbbreviation reports single letters joined by dots, as in e.g or i.e.
+func isAbbreviation(tok string) bool {
+	for _, part := range strings.Split(strings.Trim(tok, "."), ".") {
+		if len(part) != 1 {
+			return false
+		}
 	}
-	return ups == 1 && !first
+	return strings.Contains(tok, ".")
 }
 
 func hasPath(request string) bool {
 	for _, tok := range codeTokens(request) {
-		if isPathToken(tok) {
+		if namesPath(tok) {
 			return true
 		}
 	}
@@ -315,27 +349,44 @@ func hasPath(request string) bool {
 }
 
 func hasIdentifier(request string) bool {
-	toks := codeTokens(request)
-	for i, tok := range toks {
-		if identToken(tok, i == 0) {
+	for _, tok := range codeTokens(request) {
+		if queryCodeToken(tok) && !namesPath(tok) {
 			return true
 		}
 	}
 	return false
 }
 
-// queryCodeToken is a name worth searching. A single leading capital, as in
-// Score or Goldfish, and an all-caps word, as in SDD, stay sentence words.
-// CamelCase, underscores, dotted names, and paths are kept.
+// queryCodeToken is a name worth searching: a path, a snake_case or dotted
+// name, or a word mixed in case. A single leading capital, as in Score or
+// Goldfish, and an all-caps word, as in SDD or URLs, stay sentence words.
 func queryCodeToken(tok string) bool {
-	if tok == "" {
-		return false
-	}
-	if isPathToken(tok) || strings.Contains(tok, "_") || isDottedName(tok) {
+	if namesPath(tok) {
 		return true
 	}
+	tok = strings.Trim(tok, ".-")
+	if strings.Contains(tok, "/") {
+		return false
+	}
+	if strings.Contains(tok, "_") || isDottedName(tok) && !isAbbreviation(tok) {
+		return true
+	}
+	for _, part := range strings.Split(tok, "-") {
+		if mixedCase(part) {
+			return true
+		}
+	}
+	return false
+}
+
+// mixedCase reports a lower-case letter and a later capital, as in bufferPool
+// or BoardState. The plural of an all-caps word is not one.
+func mixedCase(word string) bool {
+	if pluralCapsRE.MatchString(word) {
+		return false
+	}
 	hasLower, internal := false, false
-	for i, r := range tok {
+	for i, r := range word {
 		if unicode.IsLower(r) {
 			hasLower = true
 		}
@@ -345,6 +396,8 @@ func queryCodeToken(tok string) bool {
 	}
 	return internal && hasLower
 }
+
+var pluralCapsRE = regexp.MustCompile(`^[A-Z0-9]{2,}s$`)
 
 func queryTokens(request string) []string {
 	var out []string
@@ -361,6 +414,16 @@ func queryTokens(request string) []string {
 
 func firstPath(request string) string {
 	for _, tok := range codeTokens(request) {
+		if namesPath(tok) {
+			return strings.TrimPrefix(tok, "./")
+		}
+	}
+	return ""
+}
+
+// hitPath reads a code hit, which is already a file path and not prose.
+func hitPath(hit string) string {
+	for _, tok := range codeTokens(hit) {
 		if isPathToken(tok) {
 			return strings.TrimPrefix(tok, "./")
 		}
@@ -375,7 +438,7 @@ func proposeDomain(request string, hitPaths []string, observed string) string {
 	}
 	if p == "" {
 		for _, h := range hitPaths {
-			if path := firstPath(h); path != "" {
+			if path := hitPath(h); path != "" {
 				p = path
 				break
 			}

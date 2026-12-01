@@ -17,5 +17,5 @@
 {"id":"question-only","band":"context","domain":"(none)"}
 {"id":"golden-script","band":"context","domain":"scripts"}
 {"id":"paired-cases","band":"simple","domain":"scripts/fixtures"}
-{"id":"propose-code-context","band":"context","domain":"internal/sdd"}
+{"id":"propose-code-context","band":"goldfish","domain":"internal/sdd"}
 {"id":"daylist-break","band":"goldfish","domain":"scripts"}

@@ -28,6 +28,8 @@ Operator wants SDD propose quality measured with a deterministic rubric.
 
 ## Tasks
 
+### Phase rubric
+
 - [ ] 1.1 Wire rubric in `internal/sdd/manifest_quality.go`
 
 ## Validate

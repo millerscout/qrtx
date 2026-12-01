@@ -1,6 +1,6 @@
 ```change
 name: band-reads-prose
-status: planning
+status: complete
 packages: []
 ```
 
@@ -99,11 +99,11 @@ Read and run at `10bc4dc`, 2026-12-01.
 
 ## Tasks
 
-- [ ] 1.1 Add `prose_band_test.go` with `TestProseIsNotCode` (S1), `TestCodeNamesStillCount` (S2, S3, S4), `TestProseRequestPlan` (S5) and `TestDottedNamesAndHits` (S7), see all four fail, then apply D1, D3 and D4 in `propose_score.go`, make D6's edits under `testdata/fixtures/` and `examples/tic-tac-toe/`, and add a `### Fixed` line under Unreleased in `CHANGELOG.md`. verify: `go test . -run 'TestProseIsNotCode|TestCodeNamesStillCount|TestProseRequestPlan|TestDottedNamesAndHits' -count=1` fails before the `propose_score.go` edit and passes after. covers S1,S2,S3,S4,S5,S7
+- [x] 1.1 Add `prose_band_test.go` with `TestProseIsNotCode` (S1), `TestCodeNamesStillCount` (S2, S3, S4), `TestProseRequestPlan` (S5) and `TestDottedNamesAndHits` (S7), see all four fail, then apply D1, D3 and D4 in `propose_score.go`, make D6's edits under `testdata/fixtures/` and `examples/tic-tac-toe/`, and add a `### Fixed` line under Unreleased in `CHANGELOG.md`. verify: `go test . -run 'TestProseIsNotCode|TestCodeNamesStillCount|TestProseRequestPlan|TestDottedNamesAndHits' -count=1` fails before the `propose_score.go` edit and passes after. covers S1,S2,S3,S4,S5,S7
 
 ## Validate
 
-- [ ] V1.1 `go test ./... -count=1 && CGO_ENABLED=0 go test ./... -count=1 && go vet ./...` covers S6
+- [x] V1.1 `go test ./... -count=1 && CGO_ENABLED=0 go test ./... -count=1 && go vet ./...` covers S6
 
 ## Constitution
 
