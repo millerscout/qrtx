@@ -1,6 +1,6 @@
 ```change
 name: tracker-title-tags
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -29,7 +29,7 @@ The user asked why the board still had no labels and why some titles carried the
 - Q3 With `--yes` it SHALL, for each issue, read it again, add the missing tag labels, then read the issue once more. From that read, and only when every tag in its title is among its labels, it SHALL send the new title in a separate update and confirm it; otherwise the issue keeps its title and is named. Each retry of the title update SHALL repeat that read and check. Tags equal apart from case SHALL give one label, and existing labels that the backend reports SHALL be kept.
 - Q4 An issue whose title would be left empty, or whose labels or title the backend refuses or ignores, SHALL keep its title, be named with the reason, and not stop the others. A rate limit SHALL be waited out. The command SHALL exit non-zero when any issue failed.
 - Q5 A second run SHALL write nothing for issues already done and SHALL finish ones left half done.
-- Q6 Before changing a title, a run with `--yes` SHALL append the ref, old title and new title to a record file in the tracker state directory (inside git's common directory, or `.sdd/` outside git), whose path it prints; when that write fails the title SHALL NOT be changed.
+- Q6 Before changing a title, a run with `--yes` SHALL append the issue's ref (naming its place, when the backend names one), old title and new title to a record file in the tracker state directory (inside git's common directory, or `.sdd/` outside git), whose path it prints; when that write fails the title SHALL NOT be changed.
 - Q7 `qrtx tracker title <ref> <title>` SHALL change only the title, refuse an empty one, and fail when the backend returns the old one.
 - Q8 `tracker list` and `tracker get` SHALL show labels when an issue has any, and SHALL print as before when it has none.
 - Q9 When the issue listing stops at qrtx's page limit, `retag` SHALL say that more issues may remain and exit non-zero.
@@ -47,6 +47,7 @@ The user asked why the board still had no labels and why some titles carried the
 - S9 (Q8) WHEN an issue has labels THEN `get` prints them and `list` prints them before any `blocked by` field; WHEN it has none THEN their output is unchanged.
 - S10 (Q3) WHEN a tag is added to the title between the label write and the title update THEN the issue keeps its title and is named, and the next run converts it.
 - S11 (Q9) WHEN the listing reaches the page limit THEN the run handles what was listed, says more may remain and exits non-zero.
+- S12 (Q6) WHEN the repository has since moved to another place of the same backend THEN restoring with a recorded ref changes the old place's issue, or fails, and never another issue with the same id.
 
 ## Decisions
 
@@ -58,6 +59,7 @@ The user asked why the board still had no labels and why some titles carried the
 - D6 qrtx works through the existing `update_issue` operation. Rejected: a new protocol operation, because titles and labels are already in it.
 - D7 `retag` covers issues in every status. Rejected: open ones only, because closed issues would keep the old style.
 - D8 `tracker-domains` reads areas from title tags and from labels, so it works before or after a retag; its plan is amended with this one. Rejected: requiring domains to run first, because the order would be easy to get wrong.
+- D9 Recorded refs carry the place (`<backend>@<scope>:<id>`). Rejected: the short ref qrtx prints, because after a move within one backend it names whatever has that id in the new place.
 
 ## Risks
 
@@ -71,7 +73,7 @@ The user asked why the board still had no labels and why some titles carried the
 
 Deploy: release qrtx; plugins are unchanged. Preview on a real board, back it up, then run with `--yes`.
 
-Rollback: stop the run; rename from the record file with `tracker title`. Added labels stay and can be removed with `tracker label remove`.
+Rollback: stop the run; rename from the record file with `tracker title`, passing each recorded ref as written, which keeps reaching its own place after a move. Added labels stay and can be removed with `tracker label remove`.
 
 ## Observed
 
@@ -115,9 +117,9 @@ Rollback: stop the run; rename from the record file with `tracker title`. Added 
 
 ## Validate
 
-- [ ] V1.1 `go test . ./cli/ -run 'Retag|TrackerTitle|TrackerShowsLabels' -count=1`. covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11
-- [ ] V1.2 `go test ./... -count=1`.
-- [ ] V1.3 manual: on a local throwaway Kaneo, preview, run with `--yes` twice, check labels and titles on the board, and restore one title from the record. covers S2,S3,S6,S7
+- [x] V1.1 `go test . ./cli/ -run 'Retag|TrackerTitle|TrackerShowsLabels' -count=1`. covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12
+- [x] V1.2 `go test ./... -count=1`.
+- [x] V1.3 manual: on a real Kaneo board after a database and title backup (the user chose this over a throwaway instance), preview, run with `--yes` twice, check labels and titles on the board, and restore one title from the record. covers S2,S3,S6,S7
 
 ## Constitution
 
@@ -134,4 +136,5 @@ Rollback: stop the run; rename from the record file with `tracker title`. Added 
 - R7 Q2,Q5 vs the page limit → Q9, S11, task 2.1.
 - R8 sync polls at most 200 issues → risk reworded.
 - R9 Observed vs the amended domains plan → reworded.
+- R11 Q6 vs moves within a backend (`tracker-migrate-scoped`) → recorded refs name their place; D9, S12.
 - R10 D8 vs the domains plan → not a conflict because domains only reads labels, and its phase tasks still cover the amended scenarios.

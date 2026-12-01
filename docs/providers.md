@@ -276,6 +276,20 @@ How each operation works:
 - **Rate limit:** Kaneo allows 100 requests a minute per API key. The plugin waits and resends when the wait fits the timeout, which is why setup writes `timeout: 90`. Comments are never resent by the plugin; the outbox retries them.
 - **Comments** over 10,000 characters are cut, with a note.
 
+## Turning title tags into labels
+
+`qrtx tracker retag` is for a backlog whose titles start with bracketed tags, such as `AB-11 [web][ops] Rotate the keys`. Tags are the run of `[...]` groups at the start of a title, or right after a leading key like `AB-11`; brackets elsewhere, blank groups and Markdown links are left alone.
+
+- `qrtx tracker retag` is a preview: for each issue it prints the old title, the new one and the labels to add, and sends no change of its own.
+- `qrtx tracker retag --yes` adds the labels, reads the issue again, and only then removes the tags from the title (`AB-11 Rotate the keys`). A repeated tag gives one label, whatever its case. It covers issues in every status.
+- An issue it cannot finish keeps its title and is named; the command then exits non-zero. Run it again: finished issues are not written again.
+- **Undo:** before each title change the old and new titles are appended to a record file in the tracker state directory (`<git common dir>/sdd/`, or `.sdd/` outside git); the run prints its path. Restore one with `qrtx tracker title <ref> '<old title>'`, using the ref as recorded: it names the place the issue is in, so it still reaches that issue after a move within the backend. Added labels stay; remove them with `qrtx tracker label remove`.
+- Preview, back up the board, then apply, and do not edit it during the run. Under a rate limit a few hundred issues take many minutes. Sync reports renamed issues it polls as changed.
+- Whatever writes your titles should pass tags as `--label` from then on. An add with a known `--client-ref` does not rename the existing issue.
+- **Planka:** the plugin does not report unnamed labels and removes them on any label write, as `tracker label add` does. Check a Planka board for them first.
+
+`qrtx tracker title <ref> <title>` renames one issue. `tracker list` and `tracker get` show labels.
+
 ## Writing a provider
 
 See "Writing a provider with the kit" in [tracker-protocol.md](tracker-protocol.md). Run `qrtx tracker check --backend <name> --allow-writes` against a scratch project before publishing. Against a plugin it waits 10 seconds before retrying the create, as a real retry would (`QRTX_CHECK_RETRY_DELAY` changes the wait).

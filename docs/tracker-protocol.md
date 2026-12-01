@@ -129,8 +129,9 @@ Labels such as `sdd:change/dark-mode` and `sdd:project/shop` are optional extras
 | With `mirror: phases`: `change finish-propose`, `change finish-apply`, `change archive`, `qrtx tracker mirror --change <slug>` | the phase subtasks (see below) |
 
 - **Labels:** `qrtx tracker add --label` sends `labels` with the create. `qrtx tracker label add|remove <ref> <name>...` reads the issue and sends the whole new set with `update_issue`, ignoring case, so a plugin MUST make `labels` replace the set (keeping any labels it manages itself) and return it. Both report a backend that did not store the labels. A label edit made elsewhere between the read and the write is lost.
+- **Titles:** `qrtx tracker title <ref> <title>` calls `update_issue` with `title` at once and fails unless the returned issue carries it. `qrtx tracker retag [--yes]` moves bracketed title tags into labels: labels first, then, once a fresh `get_issue` shows them, the title in a separate `update_issue`.
 - **Native links:** a plugin that stores links as the backend's own relations declares `native_links`. `qrtx tracker relink [--dry-run]` then sends every issue's `blocks` and `relates` links back through `update_issue` `add_links`, one at a time, so links the plugin holds elsewhere move into relations. Adding a stored link MUST be a no-op. Links refused as `invalid` or `not_found` are listed and left alone; a tracker copy likewise drops them and continues.
-- **Direct writes:** `qrtx tracker link`, `unlink` and `priority` call `update_issue` at once, as `close` does, and check the issue it returns. They are not queued, because the re-read would run before the outbox drained.
+- **Direct writes:** `qrtx tracker link`, `unlink`, `priority` and `title` call `update_issue` at once, as `close` does, and check the issue it returns. They are not queued, because the re-read would run before the outbox drained.
 - **Where the outbox lives:** in `<git common dir>/sdd/`, or in `.sdd/` outside git.
 - **Draining:** each `qrtx tracker` command drains the outbox before and after its own work.
 - **Watching it:** `qrtx tracker outbox` shows what is pending.

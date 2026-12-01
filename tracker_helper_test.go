@@ -213,6 +213,9 @@ func fakeTrackerMain() int {
 		if t := str("title"); t != "" {
 			s.Issues[i].Title = t
 		}
+		if raw, ok := a["labels"]; ok {
+			_ = json.Unmarshal(raw, &s.Issues[i].Labels)
+		}
 		saveFake(s)
 		return fakeReply(s.Issues[i], "")
 	case OpTransitionIssue:
