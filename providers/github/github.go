@@ -71,11 +71,25 @@ func (p *Provider) Init(raw json.RawMessage) error {
 // Capabilities declares every tracker op.
 func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 	return tracker.TrackerCaps{
+		Scope:      p.scope(),
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
 			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
 	}, nil
+}
+
+// scope is the repository, lowercased, after the API host when that is not
+// github.com's.
+func (p *Provider) scope() string {
+	repo := strings.ToLower(p.cfg.Repo)
+	if repo == "" {
+		return ""
+	}
+	if host := kit.PlaceHost(p.cfg.APIURL); host != "" && host != "api.github.com" {
+		return host + "/" + repo
+	}
+	return repo
 }
 
 type ghIssue struct {

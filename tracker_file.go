@@ -22,6 +22,8 @@ const IssuesFile = "sdd/issues.jsonl"
 type fileTracker struct {
 	root string
 	now  func() time.Time
+	// guard, when set, refuses writes (see Tracker.checkHandEdit).
+	guard func() error
 }
 
 func newFileTracker(root string) *fileTracker {
@@ -206,6 +208,9 @@ func (f *fileTracker) GetIssue(id string) (Issue, error) {
 }
 
 func (f *fileTracker) CreateIssue(in CreateIssueInput) (Issue, error) {
+	if err := f.refused(); err != nil {
+		return Issue{}, err
+	}
 	if strings.TrimSpace(in.Title) == "" {
 		return Issue{}, &AdapterError{Code: ErrCodeInvalid, Message: "title is required"}
 	}
@@ -275,6 +280,9 @@ func (f *fileTracker) change(id string, fn func(*Issue) (bool, error)) (Issue, e
 }
 
 func (f *fileTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error) {
+	if err := f.refused(); err != nil {
+		return Issue{}, err
+	}
 	return f.change(id, func(is *Issue) (bool, error) {
 		changed := false
 		if in.Title != nil && *in.Title != is.Title {
@@ -306,6 +314,9 @@ func (f *fileTracker) UpdateIssue(id string, in UpdateIssueInput) (Issue, error)
 }
 
 func (f *fileTracker) TransitionIssue(id, category, native string) (Issue, error) {
+	if err := f.refused(); err != nil {
+		return Issue{}, err
+	}
 	if !ValidCategory(category) {
 		return Issue{}, &AdapterError{Code: ErrCodeInvalid, Message: fmt.Sprintf("category %q", category)}
 	}
@@ -320,6 +331,9 @@ func (f *fileTracker) TransitionIssue(id, category, native string) (Issue, error
 }
 
 func (f *fileTracker) Comment(id, markdown, clientRef string) error {
+	if err := f.refused(); err != nil {
+		return err
+	}
 	return &AdapterError{Code: ErrCodeUnsupported, Message: "the file backend keeps no comments"}
 }
 
@@ -342,4 +356,11 @@ func issueIDFrom(clientRef string, taken map[string]string, minLen int) string {
 		}
 	}
 	return "sdd-" + enc
+}
+
+func (f *fileTracker) refused() error {
+	if f.guard == nil {
+		return nil
+	}
+	return f.guard()
 }

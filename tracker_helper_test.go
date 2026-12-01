@@ -38,9 +38,20 @@ func fakeMode() string {
 	return strings.TrimSpace(string(b))
 }
 
+// fakePlace is the scope the running fake plugin's config names ("" for a
+// config without one, which behaves as a plugin that has no places).
+var fakePlace string
+
+func stateFile(place string) string {
+	if place == "" {
+		return "state.json"
+	}
+	return "state-" + strings.NewReplacer("/", "_", ":", "_").Replace(place) + ".json"
+}
+
 func loadFake() fakeState {
 	var s fakeState
-	b, _ := os.ReadFile(filepath.Join(fakeDir(), "state.json"))
+	b, _ := os.ReadFile(filepath.Join(fakeDir(), stateFile(fakePlace)))
 	_ = json.Unmarshal(b, &s)
 	if s.Comments == nil {
 		s.Comments = map[string]int{}
@@ -50,7 +61,7 @@ func loadFake() fakeState {
 
 func saveFake(s fakeState) {
 	b, _ := json.Marshal(s)
-	_ = os.WriteFile(filepath.Join(fakeDir(), "state.json"), b, 0o644)
+	_ = os.WriteFile(filepath.Join(fakeDir(), stateFile(fakePlace)), b, 0o644)
 }
 
 func fakeReply(result any, errCode string) int {
@@ -65,15 +76,33 @@ func fakeReply(result any, errCode string) int {
 func fakeTrackerMain() int {
 	raw, _ := io.ReadAll(os.Stdin)
 	var req struct {
-		Op   string          `json:"op"`
-		Args json.RawMessage `json:"args"`
+		Op     string          `json:"op"`
+		Args   json.RawMessage `json:"args"`
+		Config struct {
+			Scope  string `json:"scope"`
+			Parent bool   `json:"parent"`
+			Broken bool   `json:"broken"`
+		} `json:"config"`
 	}
 	_ = json.Unmarshal(raw, &req)
+	fakePlace = req.Config.Scope
+	if p, err := os.OpenFile(filepath.Join(fakeDir(), "places"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintln(p, req.Op+" "+fakePlace)
+		p.Close()
+	}
 	f, _ := os.OpenFile(filepath.Join(fakeDir(), "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	fmt.Fprintln(f, req.Op)
 	f.Close()
 	mode := fakeMode()
 	_ = os.WriteFile(filepath.Join(fakeDir(), "deadline"), []byte(os.Getenv("QRTX_TRACKER_DEADLINE")), 0o644)
+	if req.Config.Broken {
+		return fakeReply(nil, ErrCodeInvalid)
+	}
+	// A "bound" file lists the places the credentials cover; like the released
+	// plugins, the fake then refuses every op elsewhere, capabilities included.
+	if b, err := os.ReadFile(filepath.Join(fakeDir(), "bound")); err == nil && !containsString(strings.Fields(string(b)), fakePlace) {
+		return fakeReply(nil, ErrCodeAuth)
+	}
 	switch mode {
 	case "down":
 		return fakeReply(nil, ErrCodeUnavailable)
@@ -94,6 +123,7 @@ func fakeTrackerMain() int {
 	}
 	if req.Op == OpCapabilities {
 		caps := TrackerCaps{Protocols: []string{AdapterProtocol}, Ops: []string{OpCapabilities, OpListIssues, OpGetIssue, OpCreateIssue, OpUpdateIssue, OpTransitionIssue, OpComment}}
+		caps.Scope, caps.Parent = fakePlace, req.Config.Parent
 		if mode == "v2" {
 			caps.Protocols = []string{"sdd.adapter/v2"}
 		}
@@ -145,7 +175,7 @@ func fakeTrackerMain() int {
 		if cat == "" {
 			cat = CategoryBacklog
 		}
-		is := Issue{ID: fmt.Sprintf("F-%d", len(s.Issues)+1), Title: in.Title, Description: in.Description, Status: IssueStatus{Category: cat}, Refs: in.Refs, ClientRef: in.ClientRef, Priority: in.Priority, Labels: in.Labels}
+		is := Issue{ID: fmt.Sprintf("F-%d", len(s.Issues)+1), Title: in.Title, Description: in.Description, Status: IssueStatus{Category: cat}, Refs: in.Refs, ClientRef: in.ClientRef, Priority: in.Priority, Labels: in.Labels, Parent: in.Parent}
 		s.Issues = append(s.Issues, is)
 		saveFake(s)
 		// A "lose" file holding N makes the N-th stored issue's answer get
@@ -176,6 +206,9 @@ func fakeTrackerMain() int {
 			if json.Unmarshal(a["priority"], &pr) == nil {
 				s.Issues[i].SetPriority(pr)
 			}
+		}
+		if raw, ok := a["set_parent"]; ok {
+			_ = json.Unmarshal(raw, &s.Issues[i].Parent)
 		}
 		if t := str("title"); t != "" {
 			s.Issues[i].Title = t

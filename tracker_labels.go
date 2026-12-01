@@ -36,8 +36,12 @@ func SetLabels(t *Tracker, ref string, add, remove []string) (Issue, error) {
 			return Issue{}, fmt.Errorf("tracker label: a label name is empty")
 		}
 	}
-	backend, id := t.ResolveRef(ref)
-	impl, err := t.For(backend)
+	r, err := t.ResolveRef(ref)
+	if err != nil {
+		return Issue{}, err
+	}
+	backend, id := r.Backend, r.ID
+	impl, err := t.For(backend, r.Scope)
 	if err != nil {
 		return Issue{}, err
 	}

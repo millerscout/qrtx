@@ -13,6 +13,7 @@ const recentCreateTTL = 60 * time.Second
 
 type recentCreate struct {
 	Backend string    `json:"backend"`
+	Scope   string    `json:"scope,omitempty"`
 	At      time.Time `json:"at"`
 	Issue   Issue     `json:"issue"`
 }
@@ -41,14 +42,14 @@ func readRecentCreates(path string, now time.Time) []recentCreate {
 
 // RecordCreated remembers an issue qrtx just created, so the next list shows
 // it even before the provider's list does. It is best effort.
-func RecordCreated(repoRoot, backend string, is Issue) {
+func RecordCreated(repoRoot, backend, scope string, is Issue) {
 	dir, err := ensureTrackerStateDir(repoRoot)
 	if err != nil {
 		return
 	}
 	path := recentCreatesPath(repoRoot)
 	now := time.Now()
-	list := append(readRecentCreates(path, now), recentCreate{Backend: backend, At: now, Issue: is})
+	list := append(readRecentCreates(path, now), recentCreate{Backend: backend, Scope: scope, At: now, Issue: is})
 	b, err := json.Marshal(list)
 	if err != nil {
 		return
@@ -67,7 +68,7 @@ func RecordCreated(repoRoot, backend string, is Issue) {
 // WithRecentCreates adds issues created in the last minute that list lacks.
 // Each is re-read with get, since it may have changed since it was created.
 // It only applies to plain status filters.
-func WithRecentCreates(repoRoot, backend string, f IssueFilter, list []Issue, get func(id string) (Issue, error)) []Issue {
+func WithRecentCreates(repoRoot, backend, scope string, f IssueFilter, list []Issue, get func(id string) (Issue, error)) []Issue {
 	if f.Change != "" || len(f.Labels) > 0 || f.Cursor != "" {
 		return list
 	}
@@ -77,7 +78,7 @@ func WithRecentCreates(repoRoot, backend string, f IssueFilter, list []Issue, ge
 	}
 	var add []Issue
 	for _, r := range readRecentCreates(recentCreatesPath(repoRoot), time.Now()) {
-		if r.Backend != backend || have[r.Issue.ID] {
+		if r.Backend != backend || r.Scope != scope || have[r.Issue.ID] {
 			continue
 		}
 		is, err := get(r.Issue.ID)

@@ -65,12 +65,26 @@ type TrackerConfig struct {
 	// qrtx tracker setup appends to it; a keep or copy entry keeps its
 	// backend's refs and queued writes working. Unstable until v1.
 	Previous []PreviousTracker `yaml:"previous,omitempty"`
+	// Applied is the place qrtx tracker setup last wrote. Writes stop while the
+	// block names another one. Only setup writes it. Unstable until v1.
+	Applied *AppliedTracker `yaml:"applied,omitempty"`
+}
+
+// AppliedTracker is tracker.applied.
+type AppliedTracker struct {
+	Backend string         `yaml:"backend"`
+	Scope   string         `yaml:"scope,omitempty"`
+	Config  map[string]any `yaml:"config,omitempty"`
+	// PreviousCount is the number of tracker.previous entries when this was
+	// written; a later entry records a move made by an older qrtx.
+	PreviousCount int `yaml:"previous_count,omitempty"`
 }
 
 // PreviousTracker is one entry of tracker.previous. Mode is copy, keep or
 // none: how the switch away from it was made.
 type PreviousTracker struct {
 	Backend   string            `yaml:"backend"`
+	Scope     string            `yaml:"scope,omitempty"`
 	Config    map[string]any    `yaml:"config,omitempty"`
 	StatusMap map[string]string `yaml:"status_map,omitempty"`
 	Timeout   int               `yaml:"timeout,omitempty"`

@@ -16,8 +16,8 @@ func parentID(is Issue, backend string) string {
 
 // parentBackend returns backend's tracker when it declares parent support. It
 // reads capabilities only, so a refusal writes nothing.
-func parentBackend(t *Tracker, backend, op string) (IssueTracker, error) {
-	impl, err := t.For(backend)
+func parentBackend(t *Tracker, backend, scope, op string) (IssueTracker, error) {
+	impl, err := t.For(backend, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -33,8 +33,8 @@ func parentBackend(t *Tracker, backend, op string) (IssueTracker, error) {
 
 // checkAncestors fails when child is parent or one of parent's ancestors, and
 // returns parent as the backend spells its id.
-func checkAncestors(impl IssueTracker, backend, child, parent string) (string, error) {
-	cycle := fmt.Errorf("tracker parent: %s:%s cannot be a subtask of %s:%s: an issue cannot be its own ancestor", backend, child, backend, parent)
+func checkAncestors(t *Tracker, impl IssueTracker, backend, scope, child, parent string) (string, error) {
+	cycle := fmt.Errorf("tracker parent: %s cannot be a subtask of %s: an issue cannot be its own ancestor", t.Ref(backend, scope, child), t.Ref(backend, scope, parent))
 	canonical := ""
 	seen := map[string]bool{}
 	for cur := parent; cur != "" && !seen[cur]; {
@@ -62,16 +62,26 @@ func checkAncestors(impl IssueTracker, backend, child, parent string) (string, e
 // or one that would make an issue its own ancestor, calls UpdateIssue directly
 // and checks the returned issue. Unstable until v1.
 func SetParent(t *Tracker, ref, parentRef string) (Issue, error) {
-	backend, id := t.ResolveRef(ref)
+	r, err := t.ResolveRef(ref)
+	if err != nil {
+		return Issue{}, err
+	}
+	backend, id := r.Backend, r.ID
 	parent := ""
 	if parentRef != "" {
-		pb, pid := t.ResolveRef(parentRef)
-		if pb != backend {
-			return Issue{}, fmt.Errorf("tracker parent: %s and %s are on different backends (%s, %s); a parent is an issue of the same backend", ref, parentRef, backend, pb)
+		p, err := t.ResolveRef(parentRef)
+		if err != nil {
+			return Issue{}, err
 		}
-		parent = pid
+		if p.Backend != backend {
+			return Issue{}, fmt.Errorf("tracker parent: %s and %s are on different backends (%s, %s); a parent is an issue of the same backend", ref, parentRef, backend, p.Backend)
+		}
+		if p.Scope != r.Scope {
+			return Issue{}, fmt.Errorf("tracker parent: %s and %s are in different places of %s; a parent is an issue in the same place", ref, parentRef, backend)
+		}
+		parent = p.ID
 	}
-	impl, err := parentBackend(t, backend, OpUpdateIssue)
+	impl, err := parentBackend(t, backend, r.Scope, OpUpdateIssue)
 	if err != nil {
 		return Issue{}, err
 	}
@@ -81,7 +91,7 @@ func SetParent(t *Tracker, ref, parentRef string) (Issue, error) {
 			return Issue{}, err
 		}
 		id = child.ID
-		if parent, err = checkAncestors(impl, backend, id, parent); err != nil {
+		if parent, err = checkAncestors(t, impl, backend, r.Scope, id, parent); err != nil {
 			return Issue{}, err
 		}
 	}
@@ -104,11 +114,18 @@ func SetParent(t *Tracker, ref, parentRef string) (Issue, error) {
 // issue that create made must not be an ancestor of the parent. Unstable until
 // v1.
 func ParentForCreate(t *Tracker, parentRef, retryRef string) (string, error) {
-	backend, id := t.ResolveRef(parentRef)
+	r, err := t.ResolveRef(parentRef)
+	if err != nil {
+		return "", err
+	}
+	backend, id := r.Backend, r.ID
 	if backend != t.Backend {
 		return "", fmt.Errorf("tracker parent: %s is on backend %s; a new issue is created on %s", parentRef, backend, t.Backend)
 	}
-	impl, err := parentBackend(t, backend, OpCreateIssue)
+	if r.Scope != "" {
+		return "", fmt.Errorf("tracker parent: %s is in another place of %s than the one a new issue is created in", parentRef, backend)
+	}
+	impl, err := parentBackend(t, backend, "", OpCreateIssue)
 	if err != nil {
 		return "", err
 	}
@@ -125,14 +142,14 @@ func ParentForCreate(t *Tracker, parentRef, retryRef string) (string, error) {
 			}
 		}
 	}
-	return checkAncestors(impl, backend, made, id)
+	return checkAncestors(t, impl, backend, "", made, id)
 }
 
 // CheckParent reports whether the issue a create returned is under parent (a
 // bare id on the configured backend). Unstable until v1.
 func CheckParent(t *Tracker, is Issue, parent string) error {
 	if got := parentID(is, t.Backend); got != parent {
-		return fmt.Errorf("tracker %s did not store parent %s on %s (create_issue ignored parent, or the issue already had another)", t.Backend, t.Ref("", parent), t.Ref("", is.ID))
+		return fmt.Errorf("tracker %s did not store parent %s on %s (create_issue ignored parent, or the issue already had another)", t.Backend, t.Ref("", "", parent), t.Ref("", "", is.ID))
 	}
 	return nil
 }

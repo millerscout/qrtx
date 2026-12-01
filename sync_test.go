@@ -564,7 +564,7 @@ func TestSyncStatusWithoutState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := queueEntry(root, "one", OpComment, "fake", "F-1", map[string]string{"markdown": "hi"})
+	entry, err := queueEntry(root, "one", OpComment, "fake", "", "F-1", map[string]string{"markdown": "hi"})
 	if err != nil {
 		t.Fatal(err)
 	}

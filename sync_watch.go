@@ -225,7 +225,7 @@ func pollRoot(root string, logw io.Writer) {
 	err = withSync(root, time.Now(), 0, true, func(tx *syncTx) error {
 		first := tx.state.LastPoll[key].IsZero()
 		for _, is := range list {
-			ref := t.Ref("", is.ID)
+			ref := t.Ref("", "", is.ID)
 			k := key + "|" + ref
 			if !first && tx.state.Remote[k] != is.UpdatedAt {
 				tx.emit(SyncEvent{Kind: EventRemoteChange, Root: canonicalRoot(root), Key: ref, Detail: is.Title + " [" + is.Status.Category + "]"})

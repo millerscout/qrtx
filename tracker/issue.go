@@ -371,6 +371,11 @@ type TrackerCaps struct {
 	// Parent says the backend stores an issue's parent: it accepts parent
 	// on create_issue and set_parent on update_issue, and returns parent.
 	Parent bool `json:"parent,omitempty"`
+	// Scope names the place the backend's config points at, such as a
+	// repository or a board, in the form the provider chooses. Two configs of
+	// one backend with the same scope reach the same issues. Empty means the
+	// plugin does not tell places apart.
+	Scope string `json:"scope,omitempty"`
 }
 
 // Has reports whether op is declared.

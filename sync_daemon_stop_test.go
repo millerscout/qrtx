@@ -56,7 +56,7 @@ func TestDaemonStopSkipsRestOfPass(t *testing.T) {
 	}
 
 	// Queued after this pass's drain, so only the final drain can send it.
-	entry, err := queueEntry(root, "k", OpCreateIssue, fileBackendName, "", CreateIssueInput{Title: "queued"})
+	entry, err := queueEntry(root, "k", OpCreateIssue, fileBackendName, "", "", CreateIssueInput{Title: "queued"})
 	if err != nil {
 		t.Fatal(err)
 	}

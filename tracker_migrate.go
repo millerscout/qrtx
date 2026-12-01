@@ -33,6 +33,8 @@ const MovesFile = "sdd/tracker-moves.jsonl"
 
 // moveRecord is one line of MovesFile. Kind is attempt (before a create),
 // move (after it), final (after the switch) or abandon (a copy given up).
+// FromScope and ToScope are the places copied between, when the backends name
+// them; Old and New then carry them as <backend>@<scope>:<id>.
 type moveRecord struct {
 	Kind string `json:"kind"`
 	Copy string `json:"copy"`
@@ -41,6 +43,9 @@ type moveRecord struct {
 	Old  string `json:"old,omitempty"`
 	New  string `json:"new,omitempty"`
 	At   string `json:"at,omitempty"`
+
+	FromScope string `json:"from_scope,omitempty"`
+	ToScope   string `json:"to_scope,omitempty"`
 }
 
 func movesPath(repoRoot string) string { return filepath.Join(repoRoot, filepath.FromSlash(MovesFile)) }
@@ -98,6 +103,8 @@ func appendMove(repoRoot string, r moveRecord) error {
 // copyState summarises the records of one copy id.
 type copyState struct {
 	id, from, to     string
+	fromScope        string
+	toScope          string
 	final, abandoned bool
 	attempted        map[string]bool
 	moved            map[string]string
@@ -117,6 +124,12 @@ func copyStates(recs []moveRecord) map[string]*copyState {
 		}
 		if r.To != "" {
 			c.to = r.To
+		}
+		if r.FromScope != "" {
+			c.fromScope = r.FromScope
+		}
+		if r.ToScope != "" {
+			c.toScope = r.ToScope
 		}
 		if r.At < c.firstAt || c.firstAt == "" {
 			c.firstAt = r.At
@@ -140,102 +153,229 @@ func copyStates(recs []moveRecord) map[string]*copyState {
 	return out
 }
 
-// unfinishedCopy returns the newest copy from→to that is neither final nor
-// abandoned.
-func unfinishedCopy(repoRoot, from, to string) (*copyState, error) {
+// samePlaceScope reports whether a record's scope may stand for scope: a
+// record without one predates places and matches any.
+func samePlaceScope(recorded, scope string) bool { return recorded == "" || recorded == scope }
+
+// unfinishedCopy returns the newest copy between the two places that is
+// neither final nor abandoned.
+func unfinishedCopy(repoRoot, from, fromScope, to, toScope string) (*copyState, error) {
 	recs, err := readMoves(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 	var best *copyState
 	for _, c := range copyStates(recs) {
-		if c.from == from && c.to == to && !c.final && !c.abandoned && (best == nil || c.lastAt > best.lastAt) {
+		if c.from == from && c.to == to && samePlaceScope(c.fromScope, fromScope) && samePlaceScope(c.toScope, toScope) &&
+			!c.final && !c.abandoned && (best == nil || c.lastAt > best.lastAt) {
 			best = c
 		}
 	}
 	return best, nil
 }
 
-// ResolveMovedRef follows final, unabandoned moves for ref, skipping moves
-// whose old backend is current (the repo switched back), and returns the ref
-// it ends at. Chains are followed; a cycle stops at the last new ref.
-// Unstable until v1.
-func ResolveMovedRef(repoRoot, ref, current string) string {
+// copiesNameScopes reports whether an unfinished copy from→to names the place
+// it copies to.
+func copiesNameScopes(repoRoot, from, to string) bool {
 	recs, err := readMoves(repoRoot)
-	if err != nil || len(recs) == 0 {
+	if err != nil {
+		return false
+	}
+	for _, c := range copyStates(recs) {
+		if c.from == from && c.to == to && c.toScope != "" && !c.final && !c.abandoned {
+			return true
+		}
+	}
+	return false
+}
+
+// unfinishedAfterSwitch returns the unfinished copy whose target the tracker
+// block cur already names: tracker.previous ends with its source in mode copy,
+// so only the final record is missing.
+func unfinishedAfterSwitch(repoRoot string, cur TrackerConfig) (*copyState, PreviousTracker) {
+	if len(cur.Previous) == 0 {
+		return nil, PreviousTracker{}
+	}
+	last := cur.Previous[len(cur.Previous)-1]
+	if last.Mode != MigrateCopy {
+		return nil, last
+	}
+	recs, err := readMoves(repoRoot)
+	if err != nil {
+		return nil, last
+	}
+	to := backendName(cur)
+	var toScope *string
+	var best *copyState
+	for _, c := range copyStates(recs) {
+		if c.final || c.abandoned || c.to != to || c.from != strings.TrimSpace(last.Backend) || !samePlaceScope(c.fromScope, last.Scope) {
+			continue
+		}
+		if c.toScope != "" {
+			if toScope == nil {
+				s, _ := placeOf(repoRoot, cur)
+				toScope = &s
+			}
+			if c.toScope != *toScope {
+				continue
+			}
+		}
+		if best == nil || c.lastAt > best.lastAt {
+			best = c
+		}
+	}
+	return best, last
+}
+
+// backendName is the backend a tracker block names.
+func backendName(c TrackerConfig) string {
+	if b := strings.TrimSpace(c.Backend); b != "" {
+		return b
+	}
+	return fileBackendName
+}
+
+// placeOf asks the plugin of c for its scope.
+func placeOf(repoRoot string, c TrackerConfig) (string, error) {
+	t, err := OpenTrackerWith(repoRoot, c)
+	if err != nil {
+		return "", err
+	}
+	return t.readScope()
+}
+
+// ResolveMovedRef follows final, unabandoned moves for ref, skipping moves
+// whose old place is the current one of backend current (the repo switched
+// back), and returns the ref it ends at. Chains are followed; a cycle stops at
+// the last new ref. Unstable until v1.
+func ResolveMovedRef(repoRoot, ref, current string) string {
+	s, cfg, err := loadTrackerSettings(repoRoot)
+	if err != nil {
+		s = trackerSettings{Backend: current}
+	}
+	t := &Tracker{Root: repoRoot, Backend: current, settings: s, project: projectName(repoRoot, cfg), others: map[string]IssueTracker{}}
+	if current == s.Backend {
+		if impl, err := t.build(current, "", true); err == nil {
+			t.IssueTracker = impl
+		}
+	}
+	if refBackend(ref, "") == "" {
 		return ref
 	}
-	next := map[string]string{}
+	r, err := t.parseRef(ref)
+	if err != nil {
+		return ref
+	}
+	moved := t.followMoves(r)
+	if moved == r {
+		return ref
+	}
+	return t.Ref(moved.Backend, moved.Scope, moved.ID)
+}
+
+// recordedRef reads a ref as a move record of backend's place scope wrote it.
+func recordedRef(ref, backend, scope string) IssueRef {
+	if scope != "" {
+		if id, ok := strings.CutPrefix(ref, formatRef(backend, scope, "")); ok {
+			return IssueRef{Backend: backend, Scope: scope, ID: id}
+		}
+	}
+	b, id := ParseIssueRef(ref, backend)
+	return IssueRef{Backend: b, ID: id}
+}
+
+// followMoves follows the moves of MovesFile from r. It asks a plugin for a
+// scope only when a record names one.
+func (t *Tracker) followMoves(r IssueRef) IssueRef {
+	recs, err := readMoves(t.Root)
+	if err != nil || len(recs) == 0 {
+		return r
+	}
+	next := map[string]IssueRef{}
+	scoped := map[string]bool{} // backends with a record naming its source place
 	states := copyStates(recs)
 	ids := make([]string, 0, len(states))
 	for id := range states {
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return states[ids[i]].firstAt < states[ids[j]].firstAt })
-	healed := finishedBySwitch(repoRoot, current)
+	isCurrent := func(backend, scope string) bool {
+		return backend == t.Backend && (scope == "" || scope == t.Scope())
+	}
+	healed := finishedBySwitch(t.Root, t.Backend)
 	for _, id := range ids {
 		c := states[id]
-		if c.abandoned || c.from == current || !(c.final || (c.to == current && healed[c.from])) {
+		if c.abandoned || isCurrent(c.from, c.fromScope) {
+			continue
+		}
+		if !c.final && !(healed != nil && c.from == strings.TrimSpace(healed.Backend) && samePlaceScope(c.fromScope, healed.Scope) && isCurrent(c.to, c.toScope)) {
 			continue
 		}
 		for old, nw := range c.moved {
-			if _, ok := next[old]; !ok {
-				next[old] = nw
+			from := recordedRef(old, c.from, c.fromScope)
+			key := formatRef(from.Backend, from.Scope, from.ID)
+			if _, ok := next[key]; !ok {
+				next[key] = recordedRef(nw, c.to, c.toScope)
+				if from.Scope != "" {
+					scoped[from.Backend] = true
+				}
 			}
 		}
 	}
-	seen := map[string]bool{ref: true}
+	if len(next) == 0 {
+		return r
+	}
+	seen := map[string]bool{}
 	for {
-		n, ok := next[ref]
-		if !ok || seen[n] {
-			return ref
+		if isCurrent(r.Backend, r.Scope) {
+			return t.normalizeRef(r)
 		}
-		b, _ := ParseIssueRef(ref, "")
-		if b == current {
-			return ref
+		seen[formatRef(r.Backend, r.Scope, r.ID)] = true
+		var n IssueRef
+		ok := false
+		if r.Scope == "" && scoped[r.Backend] {
+			if s := t.unscopedPlace(r.Backend); s != "" {
+				n, ok = next[formatRef(r.Backend, s, r.ID)]
+			}
 		}
-		seen[n] = true
-		ref = n
+		if !ok {
+			n, ok = next[formatRef(r.Backend, r.Scope, r.ID)]
+		}
+		if !ok || seen[formatRef(n.Backend, n.Scope, n.ID)] {
+			return t.normalizeRef(r)
+		}
+		r = n
 	}
 }
 
-// finishedBySwitch returns the backends whose copy to current completed the
-// switch: tracker.previous ends with them in mode copy. A copy whose final
-// record was lost (a crash right after the switch) still counts as final.
-func finishedBySwitch(repoRoot, current string) map[string]bool {
-	out := map[string]bool{}
+// finishedBySwitch returns the tracker.previous entry whose copy to current
+// completed the switch: the newest one, in mode copy. A copy whose final record
+// was lost (a crash right after the switch) still counts as final.
+func finishedBySwitch(repoRoot, current string) *PreviousTracker {
 	cfg, err := LoadRepoConfig(repoRoot)
-	if err != nil {
-		return out
-	}
-	b := strings.TrimSpace(cfg.Tracker.Backend)
-	if b == "" {
-		b = fileBackendName
-	}
-	if b != current || len(cfg.Tracker.Previous) == 0 {
-		return out
+	if err != nil || backendName(cfg.Tracker) != current || len(cfg.Tracker.Previous) == 0 {
+		return nil
 	}
 	if last := cfg.Tracker.Previous[len(cfg.Tracker.Previous)-1]; last.Mode == MigrateCopy {
-		out[strings.TrimSpace(last.Backend)] = true
+		return &last
 	}
-	return out
+	return nil
 }
 
-// resolveIssueRef is ParseIssueRef followed by the moves of MovesFile.
-func resolveIssueRef(repoRoot, ref, current string) (backend, id string) {
-	b, i := ParseIssueRef(ref, current)
-	return ParseIssueRef(ResolveMovedRef(repoRoot, b+":"+i, current), current)
-}
-
-// ResolveRef parses ref with t's backend as default and follows moves.
-func (t *Tracker) ResolveRef(ref string) (backend, id string) {
-	return resolveIssueRef(t.Root, ref, t.Backend)
+// ResolveRef parses ref with t's backend as default and follows moves. It fails
+// for a scoped ref whose scope t does not know.
+func (t *Tracker) ResolveRef(ref string) (IssueRef, error) {
+	r, err := t.parseRef(ref)
+	if err != nil {
+		return r, err
+	}
+	return t.followMoves(r), nil
 }
 
 // SwitchReport is what a switch to another backend would leave behind.
 type SwitchReport struct {
-	// Switch is true when the backend changes and the old one holds issues
-	// or queued writes.
+	// Switch is true when the backend or its place changes and the old one
+	// holds issues or queued writes.
 	Switch bool
 	From   TrackerConfig
 	To     string
@@ -251,7 +391,23 @@ type SwitchReport struct {
 	Host bool
 	// Resume is the unfinished copy for this pair, if any.
 	Resume string
-	issues []Issue
+	// FromScope and ToScope are the old and new places, "" when the plugin
+	// names none or it could not be read.
+	FromScope string
+	ToScope   string
+	// SamePlace is true when next reaches the place From reaches.
+	SamePlace bool
+	// ScopeErr is why a place could not be read; a changed config is then
+	// treated as a move.
+	ScopeErr error
+	// fromScopeErr is set when the old place could not be read.
+	fromScopeErr error
+	// block is the tracker block as it stood.
+	block TrackerConfig
+	// written is true when the block already names the target of the copy being
+	// resumed.
+	written bool
+	issues  []Issue
 }
 
 // FromBackend is the old backend's name.
@@ -260,6 +416,61 @@ func (r SwitchReport) FromBackend() string {
 		return b
 	}
 	return fileBackendName
+}
+
+// FromPlace names the old place: the backend, with its scope for a move within
+// one backend.
+func (r SwitchReport) FromPlace() string {
+	if r.FromBackend() == r.To {
+		return formatPlace(r.To, r.FromScope)
+	}
+	return r.FromBackend()
+}
+
+// ToPlace names the new place, as FromPlace does the old one.
+func (r SwitchReport) ToPlace() string {
+	if r.FromBackend() == r.To {
+		return formatPlace(r.To, r.ToScope)
+	}
+	return r.To
+}
+
+// Carry returns next with the settings of the existing block that survive the
+// setup: comments and timeout while the backend stays, status_map only while
+// the place stays too. A value next already sets wins.
+func (r SwitchReport) Carry(next TrackerConfig) TrackerConfig {
+	if r.Host || backendName(r.block) != r.To {
+		return next
+	}
+	if next.Comments == "" {
+		next.Comments = r.block.Comments
+	}
+	if next.Timeout == 0 {
+		next.Timeout = r.block.Timeout
+	}
+	if next.StatusMap == nil && r.SamePlace {
+		next.StatusMap = r.block.StatusMap
+	}
+	return next
+}
+
+// Refuse says why the switch cannot be made in mode. Within one backend, an old
+// place whose scope cannot be read cannot be named by refs or queued writes, so
+// anything that refers to it stops the move.
+func (r SwitchReport) Refuse(repoRoot, mode string) error {
+	if r.FromBackend() != r.To || r.fromScopeErr == nil {
+		return nil
+	}
+	what := ""
+	switch {
+	case r.Queued > 0:
+		what = fmt.Sprintf("%d queued writes refer to it", r.Queued)
+	case mode != MigrateNone && plansRefer(repoRoot, r.To):
+		what = "plans refer to its issues"
+	default:
+		return nil
+	}
+	return fmt.Errorf("tracker migrate: the old %s place cannot be read (%v) and %s; fix its config or credentials, then run %s tracker setup again", r.To, r.fromScopeErr, what, CLIName)
 }
 
 // DetectSwitch compares the configured tracker with next. It reads the old
@@ -277,59 +488,135 @@ func DetectSwitch(repoRoot string, next TrackerConfig) (SwitchReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	rep.From = cfg.Tracker
-	from := rep.FromBackend()
-	if from == rep.To {
-		return rep, nil
+	rep.From, rep.block = cfg.Tracker, cfg.Tracker
+	// After a hand edit the switch is from the place setup last applied.
+	applied := cfg.Tracker.Applied
+	if applied != nil && detectHandEdit(repoRoot) != nil {
+		rep.From = appliedConfig(cfg.Tracker)
 	}
-	if c, err := unfinishedCopy(repoRoot, from, rep.To); err == nil && c != nil {
+	from := rep.FromBackend()
+	if from == rep.To && sameConfig(rep.From.Config, next.Config) {
+		rep.SamePlace = true
+		c, prev := unfinishedAfterSwitch(repoRoot, rep.block)
+		if c == nil || backendName(rep.block) != rep.To || !sameConfig(rep.block.Config, next.Config) {
+			return rep, nil
+		}
+		rep.From = TrackerConfig{Backend: prev.Backend, Config: prev.Config, StatusMap: prev.StatusMap, Timeout: prev.Timeout, Previous: cfg.Tracker.Previous}
+		rep.Resume, rep.written = c.id, true
+		rep.FromScope, rep.ToScope = c.fromScope, c.toScope
+		return rep.readOld(repoRoot, rep.FromBackend())
+	}
+	rep.FromScope, rep.fromScopeErr = placeOf(repoRoot, rep.From)
+	if rep.fromScopeErr != nil && applied != nil && applied.Scope != "" && applied.Backend == from && sameConfig(applied.Config, rep.From.Config) {
+		rep.FromScope, rep.fromScopeErr = applied.Scope, nil
+	}
+	// The target is asked for its scope only when the answer decides something:
+	// a move within one backend, or which unfinished copy this resumes.
+	var toErr error
+	if from == rep.To || copiesNameScopes(repoRoot, from, rep.To) {
+		rep.ToScope, toErr = placeOf(repoRoot, next)
+	}
+	if from == rep.To {
+		if rep.fromScopeErr == nil && toErr == nil && rep.FromScope == rep.ToScope {
+			rep.SamePlace = true
+			if c, prev := unfinishedAfterSwitch(repoRoot, rep.block); c != nil {
+				rep.From = TrackerConfig{Backend: prev.Backend, Config: prev.Config, StatusMap: prev.StatusMap, Timeout: prev.Timeout, Previous: cfg.Tracker.Previous}
+				rep.Resume, rep.written = c.id, true
+				rep.FromScope = c.fromScope
+				return rep.readOld(repoRoot, rep.FromBackend())
+			}
+			return rep, nil
+		}
+		if rep.ScopeErr = toErr; rep.ScopeErr == nil {
+			rep.ScopeErr = rep.fromScopeErr
+		}
+	}
+	if c, err := unfinishedCopy(repoRoot, from, rep.FromScope, rep.To, rep.ToScope); err == nil && c != nil {
 		rep.Resume = c.id
 	}
-	rep.Queued = len(queuedFor(repoRoot, from))
-	old, err := OpenTrackerWith(repoRoot, cfg.Tracker)
+	return rep.readOld(repoRoot, from)
+}
+
+// readOld counts what the switch would leave behind in the old place.
+func (r SwitchReport) readOld(repoRoot, from string) (SwitchReport, error) {
+	r.Queued = len(queuedFor(repoRoot, from, r.FromScope))
+	if r.written {
+		r.Queued = 0 // writes for a place already switched away from stay queued
+	}
+	old, err := OpenTrackerWith(repoRoot, r.From)
 	if err == nil {
-		rep.issues, err = old.ListIssues(IssueFilter{})
+		r.issues, err = old.ListIssues(IssueFilter{})
 	}
 	switch {
 	case err == nil:
-		for _, is := range rep.issues {
-			rep.Total++
+		for _, is := range r.issues {
+			r.Total++
 			if OpenCategory(is.Status.Category) {
-				rep.Open++
+				r.Open++
 			}
 		}
 	case adapterCode(err) == ErrCodeAuth:
-		rep.Auth = err
+		r.Auth = err
 	default:
-		rep.Unreachable = err
+		r.Unreachable = err
 	}
-	rep.Switch = rep.Total > 0 || rep.Queued > 0 || rep.Unreachable != nil || rep.Auth != nil || rep.Resume != ""
-	if rep.Unreachable != nil && rep.Queued == 0 && !plansRefer(repoRoot, from) {
-		rep.Switch = false
+	r.Switch = r.Total > 0 || r.Queued > 0 || r.Unreachable != nil || r.Auth != nil || r.Resume != ""
+	if r.Unreachable != nil && r.Queued == 0 && !plansRefer(repoRoot, from) {
+		r.Switch = false
 	}
-	return rep, nil
+	return r, nil
 }
 
-// queuedFor lists the outbox entries for backend queued by any worktree of
-// repoRoot's repository.
-func queuedFor(repoRoot, backend string) []OutboxEntry {
+// queuedFor lists the outbox entries for backend's place scope queued by any
+// worktree of repoRoot's repository. An entry without a scope, or an unknown
+// scope, matches the whole backend.
+func queuedFor(repoRoot, backend, scope string) []OutboxEntry {
 	entries, err := readOutbox(outboxPath(repoRoot))
 	if err != nil {
 		return nil
 	}
+	roots := repoRoots(repoRoot)
+	var out []OutboxEntry
+	for _, e := range entries {
+		if e.Backend == backend && (scope == "" || samePlaceScope(e.Scope, scope)) && roots[e.RepoRoot] {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// repoRoots are the roots under which any worktree of repoRoot's repository
+// queues writes.
+func repoRoots(repoRoot string) map[string]bool {
 	roots := map[string]bool{canonicalRoot(repoRoot): true}
 	if rel, err := filepath.Rel(gitToplevel(repoRoot), canonicalRoot(repoRoot)); err == nil {
 		for _, wt := range worktreesOf(repoRoot) {
 			roots[canonicalRoot(filepath.Join(wt.Path, rel))] = true
 		}
 	}
-	var out []OutboxEntry
-	for _, e := range entries {
-		if e.Backend == backend && roots[e.RepoRoot] {
-			out = append(out, e)
-		}
+	return roots
+}
+
+// stampOutbox gives backend's queued entries that name no place the scope they
+// were queued for, before the tracker block stops naming it.
+func stampOutbox(repoRoot, backend, scope string) error {
+	if scope == "" || len(queuedFor(repoRoot, backend, scope)) == 0 {
+		return nil
 	}
-	return out
+	roots := repoRoots(repoRoot)
+	return withStateLock(repoRoot, "outbox", func() error {
+		path := outboxPath(repoRoot)
+		have, err := readOutbox(path)
+		if err != nil {
+			return err
+		}
+		for i, e := range have {
+			if e.Backend == backend && e.Scope == "" && roots[e.RepoRoot] {
+				have[i].Scope = scope
+			}
+		}
+		return writeOutbox(path, have)
+	})
 }
 
 // plansRefer reports whether an active plan in this worktree refers to an
@@ -342,7 +629,7 @@ func plansRefer(repoRoot, backend string) bool {
 			continue
 		}
 		for _, r := range man.Issues {
-			if b, _ := ParseIssueRef(r, backend); b == backend {
+			if refBackend(r, backend) == backend {
 				return true
 			}
 		}
@@ -401,9 +688,9 @@ func rewritePlanRefs(repoRoot string, fn func(ref string) string) ([]string, err
 // <backend>:<id>. Unstable until v1.
 func QualifyBareRefs(repoRoot, backend string) ([]string, error) {
 	return rewritePlanRefs(repoRoot, func(ref string) string {
-		b, id := ParseIssueRef(ref, "")
-		if b == "" {
-			return backend + ":" + id
+		if refBackend(ref, "") == "" {
+			_, id := ParseIssueRef(ref, "")
+			return formatRef(backend, "", id)
 		}
 		return ref
 	})
@@ -429,9 +716,12 @@ type MigrateResult struct {
 	UnsetParents []string
 	LeftBehind   []Issue
 	Plans        []string
+	// SamePlace is true when the new place turned out to be the old one once it
+	// could be read: nothing moved and only the tracker block was written.
+	SamePlace bool
 }
 
-// Migrate switches the repository to opts.Next from the backend in rep,
+// Migrate switches the repository to opts.Next from the place in rep,
 // copying, keeping or leaving the old issues, and writes the new tracker
 // block last. Unstable until v1.
 func Migrate(repoRoot string, rep SwitchReport, opts MigrateOptions) (MigrateResult, error) {
@@ -448,7 +738,7 @@ func Migrate(repoRoot string, rep SwitchReport, opts MigrateOptions) (MigrateRes
 		if rep.Unreachable != nil || rep.Auth != nil {
 			return res, fmt.Errorf("tracker migrate: copy needs the old backend %s, which could not be read; choose keep or none", from)
 		}
-		if q := queuedFor(repoRoot, from); len(q) > 0 {
+		if q := queuedFor(repoRoot, from, rep.FromScope); len(q) > 0 && !rep.written {
 			return res, fmt.Errorf("tracker migrate: %d queued writes for %s must be sent or dropped first; see %s tracker outbox", len(q), from, CLIName)
 		}
 		var err error
@@ -463,19 +753,47 @@ func Migrate(repoRoot string, rep SwitchReport, opts MigrateOptions) (MigrateRes
 	default:
 		return res, fmt.Errorf("tracker migrate: mode %q is not copy, keep or none", opts.Mode)
 	}
+	// The new place may be readable only now that its credentials are bound.
+	var toScope string
+	var toErr error
+	if to != nil {
+		toScope, toErr = to.readScope()
+	} else if from == rep.To {
+		toScope, toErr = placeOf(repoRoot, opts.Next)
+	}
+	within := from == rep.To
+	if within && !rep.written {
+		if rep.fromScopeErr == nil && toErr == nil && toScope == rep.FromScope {
+			next := opts.Next
+			if next.StatusMap == nil {
+				next.StatusMap = rep.block.StatusMap
+			}
+			_, err := SetTrackerConfig(repoRoot, next)
+			res.SamePlace = true
+			return res, err
+		}
+		if err := rep.Refuse(repoRoot, opts.Mode); err != nil {
+			return res, err
+		}
+		if opts.Mode == MigrateCopy && toErr != nil {
+			return res, fmt.Errorf("tracker migrate: copy needs the new %s place, which could not be read: %w", rep.To, toErr)
+		}
+	}
 	if rep.Resume != "" && !(opts.Mode == MigrateCopy && opts.Resume) {
 		if err := appendMove(repoRoot, moveRecord{Kind: "abandon", Copy: rep.Resume, From: from, To: rep.To}); err != nil {
 			return res, err
 		}
 		rep.Resume = ""
 	}
-	qualified, err := QualifyBareRefs(repoRoot, from)
-	if err != nil {
-		return res, err
+	if !rep.written {
+		qualified, err := QualifyBareRefs(repoRoot, from)
+		if err != nil {
+			return res, err
+		}
+		res.Plans = qualified
 	}
-	res.Plans = qualified
-	prev := PreviousTracker{Backend: from, Config: rep.From.Config, StatusMap: rep.From.StatusMap, Timeout: rep.From.Timeout, Mode: opts.Mode}
-	copyID := ""
+	prev := PreviousTracker{Backend: from, Scope: rep.FromScope, Config: rep.From.Config, StatusMap: rep.From.StatusMap, Timeout: rep.From.Timeout, Mode: opts.Mode}
+	var copied *copyRun
 	switch opts.Mode {
 	case MigrateNone:
 		for _, is := range rep.issues {
@@ -484,8 +802,29 @@ func Migrate(repoRoot string, rep SwitchReport, opts MigrateOptions) (MigrateRes
 			}
 		}
 	case MigrateCopy:
-		copyID, err = copyIssues(repoRoot, rep, to, opts, &res)
+		var err error
+		if copied, err = copyIssues(repoRoot, rep, to, toScope, opts, &res); err != nil {
+			return res, err
+		}
+	}
+	// Within one backend an unscoped ref is about to mean the new place, so
+	// refs to the old one are scoped first. A copy then points them at the
+	// copies; both rewrites can be repeated.
+	if within && !rep.written {
+		plans, err := rewritePlanRefs(repoRoot, func(ref string) string {
+			if _, _, scoped := splitScopedRef(ref); scoped || rep.FromScope == "" || refBackend(ref, "") != from {
+				return ref
+			}
+			_, id := ParseIssueRef(ref, "")
+			return formatRef(from, rep.FromScope, id)
+		})
 		if err != nil {
+			return res, err
+		}
+		res.Plans = appendPlans(res.Plans, plans)
+	}
+	if !rep.written {
+		if err := stampOutbox(repoRoot, from, rep.FromScope); err != nil {
 			return res, err
 		}
 	}
@@ -494,35 +833,67 @@ func Migrate(repoRoot string, rep SwitchReport, opts MigrateOptions) (MigrateRes
 		return res, err
 	}
 	next := opts.Next
-	next.Previous = append(append([]PreviousTracker{}, cfg.Tracker.Previous...), prev)
+	if !rep.written || opts.Mode != MigrateCopy {
+		next.Previous = append(append([]PreviousTracker{}, cfg.Tracker.Previous...), prev)
+	}
 	if _, err := SetTrackerConfig(repoRoot, next); err != nil {
 		return res, err
 	}
-	if copyID != "" {
-		if err := appendMove(repoRoot, moveRecord{Kind: "final", Copy: copyID, From: from, To: rep.To}); err != nil {
+	if copied != nil {
+		if within {
+			// A plan names a copied issue's old ref in its scoped form.
+			plans, err := rewritePlanRefs(repoRoot, func(ref string) string {
+				if nw, ok := copied.newRef[ref]; ok {
+					return formatRef(rep.To, "", recordedRef(nw, rep.To, copied.toScope).ID)
+				}
+				return ref
+			})
+			if err != nil {
+				return res, err
+			}
+			res.Plans = appendPlans(res.Plans, plans)
+		}
+		if err := appendMove(repoRoot, moveRecord{Kind: "final", Copy: copied.id, From: from, To: rep.To, FromScope: copied.fromScope, ToScope: copied.toScope}); err != nil {
 			return res, err
 		}
 	}
 	return res, nil
 }
 
-func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOptions, res *MigrateResult) (string, error) {
+func appendPlans(list, more []string) []string {
+	for _, p := range more {
+		list = appendOnce(list, p)
+	}
+	return list
+}
+
+// copyRun is what one copy did: its id, the places and, per old ref, the new
+// one.
+type copyRun struct {
+	id        string
+	fromScope string
+	toScope   string
+	newRef    map[string]string
+}
+
+func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, toScope string, opts MigrateOptions, res *MigrateResult) (*copyRun, error) {
 	from := rep.FromBackend()
-	copyID := rep.Resume
+	run := &copyRun{id: rep.Resume, fromScope: rep.FromScope, toScope: toScope, newRef: map[string]string{}}
 	state := &copyState{attempted: map[string]bool{}, moved: map[string]string{}}
-	if copyID != "" {
+	if run.id != "" {
 		recs, err := readMoves(repoRoot)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if c := copyStates(recs)[copyID]; c != nil {
-			state = c
+		if c := copyStates(recs)[run.id]; c != nil {
+			// A resumed copy keeps writing refs as its first records did.
+			state, run.fromScope, run.toScope = c, c.fromScope, c.toScope
 		}
 	} else {
-		copyID = "c" + NewNonce()
+		run.id = "c" + NewNonce()
 	}
 	if err := ensureMovesUnion(repoRoot); err != nil {
-		return "", err
+		return nil, err
 	}
 	var selected []Issue
 	for _, is := range rep.issues {
@@ -530,18 +901,44 @@ func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOpti
 			selected = append(selected, is)
 		}
 	}
-	newRef := map[string]string{}
+	newRef := run.newRef
 	for old, nw := range state.moved {
 		newRef[old] = nw
 	}
+	oldRef := func(id string) string { return formatRef(from, run.fromScope, id) }
+	// linkKey is the old ref a link or parent id of an old issue names.
+	linkKey := func(id string) string {
+		if b, i := ParseIssueRef(id, from); b != from {
+			return formatRef(b, "", i)
+		} else {
+			return oldRef(i)
+		}
+	}
+	record := func(r moveRecord) error {
+		r.Copy, r.From, r.To, r.FromScope, r.ToScope = run.id, from, rep.To, run.fromScope, run.toScope
+		return appendMove(repoRoot, r)
+	}
+	newID := func(old string) string { return recordedRef(newRef[old], rep.To, run.toScope).ID }
+	// Messages name the destination, about to be current, without its scope,
+	// and the old place with it only within one backend.
+	shownNew := func(old string) string { return formatRef(rep.To, "", newID(old)) }
+	shownOld := func(old string) string {
+		if from == rep.To {
+			return old
+		}
+		r := recordedRef(old, from, run.fromScope)
+		return formatRef(r.Backend, "", r.ID)
+	}
 	for _, is := range selected {
-		old := from + ":" + is.ID
+		old := oldRef(is.ID)
+		// A resume after the block was written lists the old place again; the
+		// copies it already made are skipped here too.
 		if _, ok := newRef[old]; ok {
 			res.Skipped++
 			continue
 		}
-		if err := appendMove(repoRoot, moveRecord{Kind: "attempt", Copy: copyID, From: from, To: rep.To, Old: old}); err != nil {
-			return copyID, err
+		if err := record(moveRecord{Kind: "attempt", Old: old}); err != nil {
+			return nil, err
 		}
 		in := CreateIssueInput{
 			Title: is.Title, Description: is.Description, Labels: is.Labels, Priority: is.Priority,
@@ -550,43 +947,43 @@ func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOpti
 		}
 		made, err := to.CreateIssue(in)
 		if err != nil {
-			return copyID, fmt.Errorf("tracker migrate: copying %s: %w (run setup again to resume)", old, err)
+			return nil, fmt.Errorf("tracker migrate: copying %s: %w (run setup again to resume)", old, err)
 		}
 		if made.Status.Category != is.Status.Category && is.Status.Category != CategoryBacklog {
 			if m, err := to.TransitionIssue(made.ID, is.Status.Category, to.Native(is.Status.Category)); err == nil {
 				made = m
 			}
 		}
-		RecordCreated(repoRoot, rep.To, made)
-		nw := rep.To + ":" + made.ID
-		if err := appendMove(repoRoot, moveRecord{Kind: "move", Copy: copyID, From: from, To: rep.To, Old: old, New: nw}); err != nil {
-			return copyID, err
+		RecordCreated(repoRoot, rep.To, run.toScope, made)
+		nw := formatRef(rep.To, run.toScope, made.ID)
+		if err := record(moveRecord{Kind: "move", Old: old, New: nw}); err != nil {
+			return nil, err
 		}
 		newRef[old] = nw
 		res.Copied++
-		fmt.Fprintf(opts.Out, "copied     %s -> %s %s\n", old, nw, is.Title)
+		fmt.Fprintf(opts.Out, "copied     %s -> %s %s\n", shownOld(old), shownNew(old), is.Title)
 	}
 	// Links between copied issues point at the new refs; others are dropped.
 	for _, is := range selected {
 		if len(is.Links) == 0 {
 			continue
 		}
+		old := oldRef(is.ID)
 		var add []IssueLink
 		for _, l := range is.Links {
-			target := normalizeLink(l.ID, from)
-			if nw, ok := newRef[target]; ok {
-				_, id := ParseIssueRef(nw, rep.To)
-				add = append(add, IssueLink{Type: l.Type, ID: id})
+			target := linkKey(l.ID)
+			if _, ok := newRef[target]; ok {
+				add = append(add, IssueLink{Type: l.Type, ID: newID(target)})
 			} else {
-				res.DroppedLinks = append(res.DroppedLinks, from+":"+is.ID+" "+l.Type+" "+target+" (target not copied)")
+				res.DroppedLinks = append(res.DroppedLinks, shownOld(old)+" "+l.Type+" "+shownOld(target)+" (target not copied)")
 			}
 		}
 		if len(add) > 0 {
-			_, id := ParseIssueRef(newRef[from+":"+is.ID], rep.To)
+			id := newID(old)
 			dropped, err := addCopiedLinks(to, id, add)
 			res.DroppedLinks = append(res.DroppedLinks, dropped...)
 			if err != nil {
-				return copyID, fmt.Errorf("tracker migrate: linking %s: %w (run setup again to resume)", id, err)
+				return nil, fmt.Errorf("tracker migrate: linking %s: %w (run setup again to resume)", id, err)
 			}
 		}
 	}
@@ -595,34 +992,41 @@ func copyIssues(repoRoot string, rep SwitchReport, to *Tracker, opts MigrateOpti
 		if is.Parent == "" {
 			continue
 		}
-		old := from + ":" + is.ID
-		parent := normalizeLink(is.Parent, from)
-		nw, ok := newRef[parent]
-		if !ok {
-			res.UnsetParents = append(res.UnsetParents, old+" parent "+parent+" (parent not copied)")
+		old := oldRef(is.ID)
+		parent := linkKey(is.Parent)
+		if _, ok := newRef[parent]; !ok {
+			res.UnsetParents = append(res.UnsetParents, shownOld(old)+" parent "+shownOld(parent)+" (parent not copied)")
 			continue
 		}
-		_, childID := ParseIssueRef(newRef[old], rep.To)
-		_, parentID := ParseIssueRef(nw, rep.To)
-		unset, err := setCopiedParent(to, childID, parentID)
+		childID := newID(old)
+		unset, err := setCopiedParent(to, childID, newID(parent))
 		if err != nil {
-			return copyID, fmt.Errorf("tracker migrate: setting the parent of %s: %w (run setup again to resume)", childID, err)
+			return nil, fmt.Errorf("tracker migrate: setting the parent of %s: %w (run setup again to resume)", childID, err)
 		}
 		if unset != "" {
-			res.UnsetParents = append(res.UnsetParents, newRef[old]+" parent "+nw+" ("+unset+")")
+			res.UnsetParents = append(res.UnsetParents, shownNew(old)+" parent "+shownNew(parent)+" ("+unset+")")
 		}
 	}
-	plans, err := rewritePlanRefs(repoRoot, func(ref string) string {
-		if nw, ok := newRef[ref]; ok {
-			return nw
+	// Between backends the plans can be rewritten now: a new ref names another
+	// backend than any old one. Within one, Migrate does it around the block.
+	if from != rep.To {
+		plans, err := rewritePlanRefs(repoRoot, func(ref string) string {
+			key := ref
+			if _, _, scoped := splitScopedRef(ref); !scoped && refBackend(ref, "") == from {
+				_, id := ParseIssueRef(ref, "")
+				key = oldRef(id)
+			}
+			if nw, ok := newRef[key]; ok {
+				return formatRef(rep.To, "", recordedRef(nw, rep.To, run.toScope).ID)
+			}
+			return ref
+		})
+		if err != nil {
+			return nil, err
 		}
-		return ref
-	})
-	if err != nil {
-		return copyID, err
+		res.Plans = append(res.Plans, plans...)
 	}
-	res.Plans = append(res.Plans, plans...)
-	return copyID, nil
+	return run, nil
 }
 
 // addCopiedLinks adds links to the copied issue id. When the destination
@@ -644,7 +1048,7 @@ func addCopiedLinks(to *Tracker, id string, add []IssueLink) (dropped []string, 
 		if !refused(err) {
 			return dropped, err
 		}
-		dropped = append(dropped, fmt.Sprintf("%s:%s %s %s (refused: %v)", to.Backend, id, l.Type, l.ID, err))
+		dropped = append(dropped, fmt.Sprintf("%s %s %s (refused: %v)", formatRef(to.Backend, "", id), l.Type, l.ID, err))
 	}
 	return dropped, nil
 }
@@ -653,7 +1057,7 @@ func addCopiedLinks(to *Tracker, id string, add []IssueLink) (dropped []string, 
 // when the destination cannot hold that parent, and an error when the write may
 // succeed later.
 func setCopiedParent(to *Tracker, child, parent string) (unset string, err error) {
-	impl, err := parentBackend(to, to.Backend, OpUpdateIssue)
+	impl, err := parentBackend(to, to.Backend, "", OpUpdateIssue)
 	var is Issue
 	if err == nil {
 		is, err = impl.UpdateIssue(child, UpdateIssueInput{SetParent: &parent})

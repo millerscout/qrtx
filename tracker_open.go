@@ -20,6 +20,9 @@ type Tracker struct {
 	settings trackerSettings
 	project  string
 	others   map[string]IssueTracker
+	own      *scopeRead        // the configured backend's place, once asked
+	entries  map[int]scopeRead // places of unscoped tracker.previous entries
+	guard    handEditCache
 }
 
 // OpenTracker resolves the repository's tracker. It validates the .sdd.yaml
@@ -30,7 +33,7 @@ func OpenTracker(repoRoot string) (*Tracker, error) {
 		return nil, err
 	}
 	t := &Tracker{Root: repoRoot, Backend: s.Backend, settings: s, project: projectName(repoRoot, cfg), others: map[string]IssueTracker{}}
-	impl, err := t.build(s.Backend, true)
+	impl, err := t.build(s.Backend, "", true)
 	if err != nil {
 		return nil, err
 	}
@@ -38,37 +41,48 @@ func OpenTracker(repoRoot string) (*Tracker, error) {
 	return t, nil
 }
 
-func (t *Tracker) build(name string, configured bool) (IssueTracker, error) {
+func (t *Tracker) build(name, scope string, configured bool) (IssueTracker, error) {
 	if configured && hostTracker != nil {
 		return hostTracker, nil
 	}
+	// The file store is always here, whatever tracker.previous says about it.
 	if name == fileBackendName {
-		return newFileTracker(t.Root), nil
+		f := newFileTracker(t.Root)
+		f.guard = t.checkHandEdit
+		return f, nil
 	}
 	var config map[string]any
 	timeout := t.settings.Timeout
 	if configured {
 		config = t.settings.Config
-	} else if p, ok := t.previous(name); ok {
+	} else if p, ok := t.previous(name, scope); ok {
 		if p.Mode == MigrateNone {
-			return nil, fmt.Errorf("tracker backend %s was left behind when this repo switched trackers (%s tracker.previous, mode none); its issues are not reachable from here", name, RepoConfigFile)
+			return nil, fmt.Errorf("tracker backend %s was left behind when this repo switched trackers (%s tracker.previous, mode none); its issues are not reachable from here", formatPlace(name, scope), RepoConfigFile)
 		}
 		config = p.Config
 		if p.Timeout > 0 {
 			timeout = p.Timeout
 		}
+	} else if scope != "" {
+		if _, err := t.readScope(); name == t.Backend && err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("tracker backend %s is not a place %s knows (tracker.backend or tracker.previous)", formatPlace(name, scope), RepoConfigFile)
 	}
-	return newExecTracker(name, config, time.Duration(timeout)*time.Second)
+	e, err := newExecTracker(name, config, time.Duration(timeout)*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	e.guard = t.checkHandEdit
+	return e, nil
 }
 
-// previous returns the newest tracker.previous entry for backend.
-func (t *Tracker) previous(backend string) (PreviousTracker, bool) {
-	for i := len(t.settings.Previous) - 1; i >= 0; i-- {
-		if p := t.settings.Previous[i]; strings.TrimSpace(p.Backend) == backend {
-			return p, true
-		}
+// formatPlace names a backend and, when set, its scope.
+func formatPlace(backend, scope string) string {
+	if scope != "" {
+		return backend + "@" + scope
 	}
-	return PreviousTracker{}, false
+	return backend
 }
 
 // OpenTrackerWith resolves a tracker from c instead of .sdd.yaml, for a
@@ -95,23 +109,30 @@ func OpenTrackerWith(repoRoot string, c TrackerConfig) (*Tracker, error) {
 	return t, nil
 }
 
-// For returns the tracker for backend, which may differ from the configured
-// one (an issue ref such as file:sdd-abc in a repo that uses github).
-func (t *Tracker) For(backend string) (IssueTracker, error) {
-	if backend == "" || backend == t.Backend {
+// For returns the tracker for backend's place scope, which may differ from
+// the configured one (an issue ref such as file:sdd-abc in a repo that uses
+// github, or github@o/r:15 after a move to another repository). An empty
+// backend is the configured one; an empty scope is the place an unscoped ref
+// means.
+func (t *Tracker) For(backend, scope string) (IssueTracker, error) {
+	if backend == "" {
+		backend = t.Backend
+	}
+	if backend == t.Backend && (scope == "" || scope == t.Scope()) {
 		return t.IssueTracker, nil
 	}
 	if err := checkBackendName(backend); err != nil {
 		return nil, err
 	}
-	if impl, ok := t.others[backend]; ok {
+	key := backend + "@" + scope
+	if impl, ok := t.others[key]; ok {
 		return impl, nil
 	}
-	impl, err := t.build(backend, false)
+	impl, err := t.build(backend, scope, false)
 	if err != nil {
 		return nil, err
 	}
-	t.others[backend] = impl
+	t.others[key] = impl
 	return impl, nil
 }
 
@@ -130,14 +151,6 @@ func (t *Tracker) Warnings() []string {
 		return f.Warnings()
 	}
 	return nil
-}
-
-// Ref formats an issue ref for backend and id.
-func (t *Tracker) Ref(backend, id string) string {
-	if backend == "" {
-		backend = t.Backend
-	}
-	return backend + ":" + id
 }
 
 // ParseIssueRef splits "<backend>:<id>"; a bare id uses defaultBackend.
@@ -174,6 +187,12 @@ func CheckTracker(repoRoot, backend string, allowWrites bool) ([]CheckResult, er
 	if backend == "" {
 		backend = t.Backend
 	}
+	// Report a hand-edited block itself, not the creates it would refuse.
+	if allowWrites {
+		if err := t.checkHandEdit(); err != nil {
+			return nil, err
+		}
+	}
 	var impl IssueTracker
 	if backend == fileBackendName && (hostTracker == nil || backend != t.Backend) {
 		tmp, err := os.MkdirTemp("", "qrtx-tracker-check-")
@@ -192,7 +211,7 @@ func CheckTracker(repoRoot, backend string, allowWrites bool) ([]CheckResult, er
 		}
 		impl = newFileTracker(tmp)
 		allowWrites = true
-	} else if impl, err = t.For(backend); err != nil {
+	} else if impl, err = t.For(backend, ""); err != nil {
 		return nil, err
 	}
 	// A plugin backend gets the retried create 10s later, as an outbox retry
@@ -284,23 +303,28 @@ func orderOverlaps(repoRoot, slug string, mine []string, overlaps []PackageOverl
 	}
 	deadline := time.Now().Add(proposeTrackerBudget)
 	cache := map[string]Issue{}
-	norm := func(ref string) (backend, id, full string) {
-		backend, id = t.ResolveRef(ref)
-		return backend, id, backend + ":" + id
+	norm := func(ref string) (r IssueRef, full string, err error) {
+		if r, err = t.ResolveRef(ref); err != nil {
+			return r, strings.TrimSpace(ref), err
+		}
+		return r, t.Ref(r.Backend, r.Scope, r.ID), nil
 	}
 	get := func(ref string) (Issue, error) {
-		backend, id, full := norm(ref)
+		r, full, err := norm(ref)
+		if err != nil {
+			return Issue{}, nil // a ref that names no known place links nothing
+		}
 		if is, ok := cache[full]; ok {
 			return is, nil
 		}
 		if time.Now().After(deadline) {
 			return Issue{}, fmt.Errorf("timed out after %s", proposeTrackerBudget)
 		}
-		impl, err := t.For(backend)
+		impl, err := t.For(r.Backend, r.Scope)
 		if err != nil {
 			return Issue{}, err
 		}
-		is, err := impl.GetIssue(id)
+		is, err := impl.GetIssue(r.ID)
 		if adapterCode(err) == ErrCodeNotFound {
 			err = nil // a stale ref in a manifest links nothing
 		}
@@ -315,10 +339,15 @@ func orderOverlaps(repoRoot, slug string, mine []string, overlaps []PackageOverl
 		if err != nil {
 			return false, err
 		}
-		backend, _, _ := norm(from)
-		_, _, want := norm(to)
+		r, _, err := norm(from)
+		if err != nil {
+			return false, nil
+		}
+		_, want, _ := norm(to)
 		for _, l := range is.Links {
-			if l.Type == "blocks" && normalizeLink(l.ID, backend) == want {
+			// A link joins issues of one place.
+			b, id := ParseIssueRef(l.ID, r.Backend)
+			if l.Type == "blocks" && t.Ref(b, r.Scope, id) == want {
 				return true, nil
 			}
 		}
@@ -328,8 +357,8 @@ func orderOverlaps(repoRoot, slug string, mine []string, overlaps []PackageOverl
 		var firsts []string
 		for _, a := range theirs[o.OtherSlug] {
 			for _, b := range mine {
-				_, _, fa := norm(a)
-				_, _, fb := norm(b)
+				_, fa, _ := norm(a)
+				_, fb, _ := norm(b)
 				ok, err := blocks(a, b)
 				if err != nil {
 					return "order between overlapping changes not checked: tracker unavailable: " + err.Error()
