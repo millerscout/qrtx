@@ -20,6 +20,12 @@ Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 - New exported API is unstable until it is listed as stable in `doc.go`. Prefer unexported helpers.
 - Golden fixtures live in `testdata/fixtures/`. Update them in the same change as the behaviour they pin.
 
+## Releasing
+
+A release is one pull request. Open a dating PR that changes `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z — YYYY-MM-DD` (the version above the latest tag) and merge it. When `ci` succeeds on the merge commit, the `release-tag` workflow pushes the annotated tag `vX.Y.Z` on it; `go install …@vX.Y.Z` then installs it. Nothing else tags: an ordinary merge, a red `ci` run, or a repeat run makes no tag, and a malformed or non-increasing heading fails the workflow run.
+
+If `ci` was red on the dating commit, rerun it there and the workflow tags it, or run `release-tag` by hand with the dating commit's sha (`gh workflow run release-tag.yml -f sha=<sha>`) once `ci` is green on it. A fix commit alone tags nothing. The decision is in `scripts/release-tag.sh`, which `go test . -run ReleaseTag` exercises.
+
 ## License
 
 qrtx is licensed under the Apache License 2.0 (see [LICENSE](LICENSE)).
