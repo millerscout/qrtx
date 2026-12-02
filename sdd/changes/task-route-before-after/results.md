@@ -1,0 +1,55 @@
+# Results: routing off against on
+
+Written before any run. Numbers are filled in after the measured phase.
+
+## Conditions (fixed 2026-12-02)
+
+- Runner and task: `scripts/telemetrybench` and `scripts/telemetrybench/testdata/route-task` at the commit of the pull request that adds this file. The file hashes (sha256) of the task:
+
+| File | sha256 |
+|---|---|
+| `prompt.md` | `8f666576abc3866e9ef203332099d24d04aa9ff94e965dc580689705f4fa9fd0` |
+| `task.json` | `d06566752c50ee4444c63793d796a937d1ee7a71fbab99f39d0515805777da95` |
+| `hidden/zzcheck/zz_test.go` | `2fdbc3bab3f0780f21bf21968ef4a894f7913bf77f880a5f29c5358a40465af2` |
+| `start/sdd/changes/tally/change.sdd.md` | `41c24ce2edd4169ee4683f6fc2271422589fad500c3785ecfa4ba44caeb6f333` |
+| `start/.claude/skills/sdd-apply/SKILL.md` | `83e3357654f5db3d32574e2c3ca40d3ff99e2753ac69904ebd6300871fbe9be1` |
+| `versions/off/.sdd.yaml` | `61c8e364d56eccfdc2cfc47d7dc49e8c3772a4a68231b6420e6a0a05ba4fb502` |
+| `versions/on/.sdd.yaml` | `58b8597ce64a49c830c82a2224ec4b747c25713de0a465f276aec320b105fc06` |
+
+- `qrtx` on `PATH`: module `github.com/millerscout/qrtx` at a build after v0.9.0 (`v0.9.1-0.20261201185649-b655b94a258d`), built with go1.27.1. Claude Code 2.1.332 with `DISABLE_AUTOUPDATER=1`; the version is checked before each command.
+- Both sides: `model=opus,effort=medium`; routing `standard` on `sonnet`, `strong` on `opus`; the advisor tool disabled by the runner. Side `off` has `routing.enabled: false`, side `on` has `true`.
+- Decisions D2 to D5: the `compare` rule is unchanged, calibration is `off` alone for 5 runs, then `off` and `on` alternate 5 each. Only `improvement` supports recommending routing; `no difference` or `regression` leaves it off and stands. One full rerun is allowed only as D3 says, decided before the verdict is seen.
+
+## Pre-checks (task 3.0)
+
+- Sync claim: checked in a scratch copy without spending usage. `qrtx sync claim` wrote a real claim to the live sync daemon and `--release` removed it. The task prompt now tells runs not to claim, the same for both sides.
+- Hooks: the telemetry export variables and the receiver hook exist only in the user settings, so runs load the user settings. `qrtx sync inbox --hook --brief` printed nothing in a scratch project. The pilot confirms it.
+- Join: the pilot must show `routes` finding records for phase-01 on both sides; otherwise stop.
+
+## Commands
+
+All from a clone of the repository with `QRTX_TELEMETRY_BENCH=1` and `DISABLE_AUTOUPDATER=1`. T is `scripts/telemetrybench/testdata/route-task`. Folders are outside any repository and new.
+
+```
+go run ./scripts/telemetrybench smoke --model haiku
+go run ./scripts/telemetrybench run --task T --runs 1 --out ~/bench/rba-pilot \
+  --version name=off,model=opus,effort=medium,files=T/versions/off \
+  --version name=on,model=opus,effort=medium,files=T/versions/on
+go run ./scripts/telemetrybench run --task T --runs 5 --out ~/bench/rba-cal \
+  --version name=off,model=opus,effort=medium,files=T/versions/off
+go run ./scripts/telemetrybench run --task T --runs 5 --out ~/bench/rba-ab \
+  --version name=off,model=opus,effort=medium,files=T/versions/off \
+  --version name=on,model=opus,effort=medium,files=T/versions/on
+go run ./scripts/telemetrybench routes --task T --runs ~/bench/rba-cal/runs.jsonl --runs ~/bench/rba-ab/runs.jsonl --off off --on on
+qrtx telemetry compare --calibration ~/bench/rba-cal/runs.jsonl --runs ~/bench/rba-ab/runs.jsonl --a off --b on
+```
+
+The pilot is read with `routes` and is not counted. The runner stops starting runs at 70% of the five-hour window.
+
+## Outcome rules
+
+As D2 and D3: the verdict is the `compare` output with the store the user settings name, kept as first read; a rerun happens only when decided before the verdict is seen.
+
+## Outcome
+
+Not measured yet.
