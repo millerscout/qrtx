@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -164,8 +165,30 @@ func TestSetManifestIssuesUnparseableResult(t *testing.T) {
 		"bad status": "```change\nname: demo\nstatus: bogus\n```",
 		"no name":    "```change\nstatus: draft\n```",
 	} {
-		if out, err := setManifestIssues(in, []string{"github:1"}); err == nil || out != "" {
+		out, err := setManifestIssues(in, []string{"github:1"})
+		if err == nil || out != "" {
 			t.Errorf("%s: want error and no text, got %q, %v", name, out, err)
+			continue
 		}
+		// The block was already unreadable, so the edit is not what broke it.
+		if !strings.Contains(err.Error(), "does not parse, so nothing was written") {
+			t.Errorf("%s: message blames the edit: %v", name, err)
+		}
+	}
+}
+
+// When the block parsed before the edit, a failure to parse after it is the
+// edit's fault, and the message says so.
+func TestEditParseErrorBlamesTheEditOnlyWhenItBrokeTheBlock(t *testing.T) {
+	cause := errors.New("boom")
+	good := "```change\nname: demo\nstatus: planning\n```"
+	if err := editParseError(good, "issues", cause); !strings.Contains(err.Error(), "the result would not parse") ||
+		!errors.Is(err, cause) {
+		t.Errorf("parseable input: %v", err)
+	}
+	bad := "```change\nname: demo\nstatus: bogus\n```"
+	if err := editParseError(bad, "domain", cause); !strings.Contains(err.Error(), "the change block does not parse") ||
+		!strings.Contains(err.Error(), "domain entry") || !errors.Is(err, cause) {
+		t.Errorf("unparseable input: %v", err)
 	}
 }

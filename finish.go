@@ -26,7 +26,7 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	if w := DomainWarning(repoRoot, slug); w != "" {
-		return fmt.Errorf("change verify: %s", w)
+		return fmt.Errorf("finish-propose: %s", w)
 	}
 	if err := ValidateChangeManifest(repoRoot, slug); err != nil {
 		return fmt.Errorf("change verify: %w", err)
