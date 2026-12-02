@@ -44,7 +44,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 
 1. **Propose** (`/sdd-propose`). The agent writes the user request, acceptance checks, requirements (`Q1 … SHALL …`), scenarios (`S1 (Q1) WHEN … THEN …`), decisions with rejected alternatives, risks, deploy and rollback notes, and tasks that cite the scenarios they cover. `qrtx change review-packet` produces a summary for a second reader, and `finish-propose` refuses an uncovered scenario, an unanswered review hint or a leftover template line.
    If the project has a constitution, the plan also says under `## Constitution` how it meets each rule it touches, and `finish-propose` checks that every line names a real rule.
-2. **Apply** (`/sdd-apply`). The agent implements accepted phases in order and checks off each task when its test passes. `finish-apply` checks scenario coverage, contract drift and the `Validate` commands. With [model routing](#model-routing) on, each phase runs on its tier's model.
+2. **Apply** (`/sdd-apply`). The agent implements accepted phases in order and checks off each task when its test passes. `finish-apply` checks scenario coverage, compares the files git shows as changed with the files the tasks name ([`diff_check`](docs/config.md#diff_check)), checks contract drift and runs the `Validate` commands. With [model routing](#model-routing) on, each phase runs on its tier's model.
 3. **Archive** (`/sdd-archive`). The change moves to `sdd/changes/archive/`, and its requirements and scenarios are appended to the `## Behaviour` section of each touched package's contract. The next proposal for that package sees those promises.
 
 ## Commands

@@ -102,7 +102,7 @@ func proposeDiagnosticReady(text string) error {
 	return fmt.Errorf("diagnostic: failure request has no command result in Observed")
 }
 
-// FinishApply runs verify, scenario coverage, verify-ast when packages are listed, then run-validate.
+// FinishApply runs verify, scenario coverage, the diff check, verify-ast when packages are listed, then run-validate.
 func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 	slug = strings.TrimSpace(slug)
 	if err := CheckDomains(repoRoot); err != nil {
@@ -121,6 +121,13 @@ func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 	}
 	if err := checkScenarioCoverage(repoRoot, slug, string(raw)); err != nil {
 		return fmt.Errorf("scenario coverage: %w", err)
+	}
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return err
+	}
+	if err := checkDiff(repoRoot, slug, cfg, stderr); err != nil {
+		return err
 	}
 	man, err := ParseChangeFile(repoRoot, slug)
 	if err != nil {

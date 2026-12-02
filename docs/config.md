@@ -9,7 +9,20 @@ Optional, at the repository root. Every key is optional.
 | `validate_allow` | list of command prefixes | `change run-validate`, `finish-apply`, `archive --run-validate` | none beyond the built-ins |
 | `quick_check` | shell command | `change archive --quick-check` | unset; the flag fails |
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
+| `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
+
+### `diff_check`
+
+Unstable until v1. `finish-apply` compares the files git shows as changed with the file paths named in the change's tasks (`Tasks` and `phases/*.md`). The changed files are those that differ from the merge-base of `HEAD` and the default branch (`origin/HEAD`, else `main`, else `master`), plus uncommitted and untracked files. It reports a ticked task that names a file the diff leaves alone, and a changed file that no task names. It leaves out `sdd/`, `contract.sdd.md`, `CHANGELOG.md`, `go.sum`, anything under `testdata/`, and a `_test.go` file whose non-test file is named. A `{: nodiff}` line under a task exempts its paths from the first report; a task that names no path is not checked.
+
+| Value | Meaning |
+|---|---|
+| `warn` | Print each finding on stderr and exit as before. The default. |
+| `fail` | Return the findings as an error. |
+| `off` | Do not run the check. |
+
+Outside git, with no default branch, or with no changes against it, `finish-apply` prints one `diff check: skipped (…)` line. An older qrtx ignores the key.
 
 ### `routing`
 

@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -239,5 +240,78 @@ func writeProposeFixture(t *testing.T, root, slug, request, acceptance, tasks st
 	text = strings.Replace(text, "- [ ] V1.2 (optional) golden row in scripts/fixtures/ if behavior is user-visible", "", 1)
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// diffCheckRepo makes the specManifest change a git repository on a feature
+// branch, with its manifest committed on main.
+func diffCheckRepo(t *testing.T) (root, slug string) {
+	t.Helper()
+	root, slug = specManifest(t, goodScenarios, goodDecisions, goodRisks, "- [x] V1.1 `go test ./x` covers S1,S2")
+	writeT(t, root, ".sdd.yaml", "# test\n")
+	gitT(t, root, "init", "-q", "-b", "main")
+	gitT(t, root, "add", ".")
+	gitT(t, root, "commit", "-q", "-m", "base")
+	gitT(t, root, "checkout", "-q", "-b", "feature")
+	return root, slug
+}
+
+func TestFinishApplyDiff(t *testing.T) {
+	// S9: not a git repository, one skip line and no failure.
+	root, slug := specManifest(t, goodScenarios, goodDecisions, goodRisks, "- [x] V1.1 `go test ./x` covers S1,S2")
+	var stderr bytes.Buffer
+	if err := FinishApply(root, slug, io.Discard, &stderr); err != nil || !strings.Contains(stderr.String(), "diff check: skipped (not a git repository)") {
+		t.Fatalf("non-git: err %v stderr %q", err, stderr.String())
+	}
+
+	// S9: nothing changed against the default branch.
+	root, slug = diffCheckRepo(t)
+	stderr.Reset()
+	if err := FinishApply(root, slug, io.Discard, &stderr); err != nil || !strings.Contains(stderr.String(), "diff check: skipped (no changes against main)") {
+		t.Fatalf("clean: err %v stderr %q", err, stderr.String())
+	}
+
+	// S7: warn is the default; both directions print and the exit stays 0.
+	writeT(t, root, "b.go", "package b\n")
+	editManifest(t, root, slug, func(s string) string {
+		return strings.Replace(s, "- [ ] 1.1 Add the list command", "- [x] 1.1 Add the list command in `a.go`", 1)
+	})
+	stderr.Reset()
+	if err := FinishApply(root, slug, io.Discard, &stderr); err != nil {
+		t.Fatalf("warn: %v", err)
+	}
+	for _, want := range []string{"warning: diff check: task 1.1 is ticked and names a.go", "warning: diff check: b.go changed but no task names it"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Fatalf("warn: missing %q in %q", want, stderr.String())
+		}
+	}
+
+	// S7: fail returns the findings as an error.
+	writeT(t, root, ".sdd.yaml", "diff_check: fail\n")
+	err := FinishApply(root, slug, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "diff check:") || !strings.Contains(err.Error(), "b.go changed but no task names it") {
+		t.Fatalf("fail: %v", err)
+	}
+
+	// S7: off runs no diff check at all, and an unknown value is refused.
+	writeT(t, root, ".sdd.yaml", "diff_check: off\n")
+	stderr.Reset()
+	if err := FinishApply(root, slug, io.Discard, &stderr); err != nil || strings.Contains(stderr.String(), "diff check") {
+		t.Fatalf("off: err %v stderr %q", err, stderr.String())
+	}
+	writeT(t, root, ".sdd.yaml", "diff_check: loud\n")
+	if err := FinishApply(root, slug, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "diff_check must be warn, fail or off") {
+		t.Fatalf("bad value: %v", err)
+	}
+
+	// S10: when the diff and the tasks agree, nothing new is printed.
+	writeT(t, root, ".sdd.yaml", "# test\n")
+	editManifest(t, root, slug, func(s string) string {
+		return strings.Replace(s, "in `a.go`", "in `b.go`", 1)
+	})
+	var out bytes.Buffer
+	stderr.Reset()
+	if err := FinishApply(root, slug, &out, &stderr); err != nil || strings.Contains(stderr.String(), "diff check") {
+		t.Fatalf("agree: err %v stderr %q", err, stderr.String())
 	}
 }

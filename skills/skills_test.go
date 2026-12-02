@@ -229,3 +229,25 @@ func skipOnWindows(t testing.TB, feature string) {
 		t.Skipf("windows: needs %s", feature)
 	}
 }
+
+func TestSkillDiffCheck(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{"**Diff check:**", "`diff check:`", "`{: nodiff}`", "`diff_check: warn|fail|off`"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("sdd-apply skill lacks %q", want)
+		}
+	}
+	doc, err := os.ReadFile(filepath.Join("..", "docs", "config.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"| `diff_check` |", "| `warn` |", "| `fail` |", "| `off` |"} {
+		if !strings.Contains(string(doc), want) {
+			t.Fatalf("docs/config.md lacks %q", want)
+		}
+	}
+}
