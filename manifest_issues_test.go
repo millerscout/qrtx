@@ -146,10 +146,26 @@ func TestSetManifestIssuesFormFeed(t *testing.T) {
 	}
 	out, err := setManifestIssues(in, []string{"0"})
 	if err != nil {
+		if out != "" {
+			t.Fatalf("error with text %q", out)
+		}
 		return
 	}
 	m, perr := ParseChangeMarkdown(out, "t")
 	if perr != nil || !slices.Equal(m.Issues, []string{"0"}) {
 		t.Fatalf("unreadable result %q: %v", out, perr)
+	}
+}
+
+// Q4: a manifest that does not parse for another reason (bad status, no name)
+// never comes back from an edit as text.
+func TestSetManifestIssuesUnparseableResult(t *testing.T) {
+	for name, in := range map[string]string{
+		"bad status": "```change\nname: demo\nstatus: bogus\n```",
+		"no name":    "```change\nstatus: draft\n```",
+	} {
+		if out, err := setManifestIssues(in, []string{"github:1"}); err == nil || out != "" {
+			t.Errorf("%s: want error and no text, got %q, %v", name, out, err)
+		}
 	}
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Domains** (change `tracker-domains`): a repository can list its areas in `sdd/domains.yaml` (`id`, `title`, optional `paths` and `match` words). `qrtx domain propose [--write]` suggests them from top-level code directories, package contracts, bracketed title tags and issue labels, with the evidence for each, and writes nothing without `--write`. `propose-context` shows a change's `domain_id` beside the existing `domain` directory line, and a manifest can set `domain:`. `qrtx tracker domain <ref> <id>` makes an issue a subtask of the domain's parent issue, created once. `qrtx domain apply [--yes]` previews, then assigns open issues whose title holds a domain's `match` word or whose label equals it, never moves an issue that already has a parent, stops on a rate limit, and can be rerun. Domain parents are left out of `tracker list` without `--all` and of the propose backlog, and `tracker start` refuses them; a change started from an issue under a domain gets that domain in its manifest. A malformed `sdd/domains.yaml` now fails `change verify`, `finish-apply` and `archive`, naming the line. Without the file and without domain parents nothing changes.
+
 ### Fixed
 
 - **`telemetry stop` could report an error** (change `telemetry-stop-and-fuzz`): the receiver closed its connection while the reply to the shutdown request was still being sent, so `qrtx telemetry stop` could fail with `EOF` although the receiver stopped. The receiver now sends the reply and shuts down gracefully, and `stop` treats a connection that ends after the request as sent and waits for the receiver to go away. Restart a running receiver to get the first half.
