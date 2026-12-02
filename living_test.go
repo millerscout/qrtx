@@ -102,3 +102,52 @@ func TestPromoteBehaviourSkipsLegacyManifest(t *testing.T) {
 		t.Fatalf("written %v err %v", written, err)
 	}
 }
+
+func TestKeepNewestBlocksDropsOldest(t *testing.T) {
+	old := "### 2026-01-01 old-change\n\n- old-change/Q1 old promise " + strings.Repeat("x", 60)
+	mid := "### 2026-02-01 mid-change\n\n- mid-change/Q1 mid promise"
+	newest := "### 2026-03-01 new-change\n\n- new-change/Q1 newest promise"
+	section := "intro text\n\n" + old + "\n" + mid + "\n" + newest
+
+	got := keepNewestBlocks(section, len([]rune(mid+"\n"+newest))+2)
+	if !strings.Contains(got, "new-change") || !strings.Contains(got, "mid-change") {
+		t.Fatalf("newest blocks must survive: %q", got)
+	}
+	if strings.Contains(got, "old-change") {
+		t.Fatalf("oldest block must be dropped: %q", got)
+	}
+	if !strings.HasPrefix(got, "…") {
+		t.Fatalf("a cut must be marked: %q", got)
+	}
+	if keepNewestBlocks(section, 10000) != section {
+		t.Fatal("a section under the cap must be unchanged")
+	}
+	tiny := keepNewestBlocks(section, 20)
+	if len([]rune(tiny)) > 21 || !strings.HasSuffix(tiny, "newest promise") {
+		t.Fatalf("an oversize newest block keeps its tail: %q", tiny)
+	}
+}
+
+func TestProposeBacklogCapsDescriptions(t *testing.T) {
+	root, _ := livingChange(t)
+	tr, err := OpenTracker(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("d", 400)
+	if _, err := tr.CreateIssue(CreateIssueInput{Title: "big", Description: long}); err != nil {
+		t.Fatal(err)
+	}
+	got, warn := proposeBacklog(root)
+	if warn != "" || len(got) != 1 {
+		t.Fatalf("backlog %v warn %q", got, warn)
+	}
+	if n := len([]rune(got[0].Description)); n > maxBacklogDescRunes+1 {
+		t.Fatalf("description not capped: %d runes", n)
+	}
+	// the full text is still in the tracker
+	full, err := tr.GetIssue(got[0].ID)
+	if err != nil || len(full.Description) != 400 {
+		t.Fatalf("tracker lost the full description: %v %d", err, len(full.Description))
+	}
+}

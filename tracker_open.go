@@ -232,6 +232,11 @@ var checkRetryDelay = 10 * time.Second
 
 const maxBacklog = 20
 
+// maxBacklogDescRunes caps each backlog issue's description in propose-context.
+// The backlog is the same for every change and was most of the output; the full
+// text stays one `tracker get` away.
+const maxBacklogDescRunes = 160
+
 // proposeTracker opens the repository's tracker for propose-context, with
 // plugin calls capped at 10s. A repo with no tracker block and no issues file
 // has no tracker and gets no warning.
@@ -271,6 +276,9 @@ func proposeBacklog(repoRoot string) ([]Issue, string) {
 	}
 	if len(list) > maxBacklog {
 		list = list[:maxBacklog]
+	}
+	for i := range list {
+		list[i].Description = truncateRunes(strings.TrimSpace(list[i].Description), maxBacklogDescRunes)
 	}
 	return list, ""
 }

@@ -14,7 +14,7 @@ Optional, at the repository root. Every key is optional.
 
 ### `diff_check`
 
-Unstable until v1. `finish-apply` compares the files git shows as changed with the file paths named in the change's tasks (`Tasks` and `phases/*.md`). The changed files are those that differ from the merge-base of `HEAD` and the default branch (`origin/HEAD`, else `main`, else `master`), plus uncommitted and untracked files. It reports a ticked task that names a file the diff leaves alone, and a changed file that no task names. It leaves out `sdd/`, `contract.sdd.md`, `CHANGELOG.md`, `go.sum`, anything under `testdata/`, and a `_test.go` file whose non-test file is named. A `{: nodiff}` line under a task exempts its paths from the first report; a task that names no path is not checked.
+Unstable until v1. `finish-apply` compares the files git shows as changed with the file paths named in the change's tasks (`Tasks` and `phases/*.md`). The changed files are those that differ from the merge-base of `HEAD` and the default branch (`origin/HEAD`, else `main`, else `master`), plus uncommitted and untracked files. It reports a ticked task that names a file the diff leaves alone, and a changed file that no task names. It leaves out `sdd/`, `contract.sdd.md`, `CHANGELOG.md`, `go.sum`, anything under `testdata/`, and a `_test.go` file whose non-test file is named (those test files are listed in one extra warning, never an error, since tests are where agents over-edit most). A `{: nodiff}` line under a task exempts its paths from the first report; a task that names no path is not checked.
 
 | Value | Meaning |
 |---|---|
@@ -22,7 +22,7 @@ Unstable until v1. `finish-apply` compares the files git shows as changed with t
 | `fail` | Return the findings as an error. |
 | `off` | Do not run the check. |
 
-Outside git, with no default branch, or with no changes against it, `finish-apply` prints one `diff check: skipped (…)` line. An older qrtx ignores the key.
+Outside git, with no default branch, or with no changes against it, `finish-apply` prints one `diff check: skipped (…)` line. In `fail` mode a check that could not run (not git, no default branch, no merge-base, a git error) returns an error instead of passing; only the empty-diff skip still passes. An older qrtx ignores the key.
 
 ### Which `Validate` commands run
 

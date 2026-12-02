@@ -132,7 +132,7 @@ func existingBehaviour(repoRoot string, dirs []string) []ExistingBehaviour {
 		if section == "" {
 			continue
 		}
-		out = append(out, ExistingBehaviour{Package: dir, Text: truncateRunes(section, behaviourMaxRunes)})
+		out = append(out, ExistingBehaviour{Package: dir, Text: keepNewestBlocks(section, behaviourMaxRunes)})
 	}
 	return out
 }
@@ -154,4 +154,37 @@ func sectionAfterHeading(text, heading string) string {
 		return strings.Join(body, "\n")
 	}
 	return ""
+}
+
+// keepNewestBlocks trims a Behaviour section to max runes by dropping the
+// OLDEST archived blocks (`### <date> <slug>`), since archive appends newest
+// last and the newest promises are the ones a new change most needs. A leading
+// ellipsis line marks the cut. If even the newest block exceeds max, its tail
+// is kept.
+func keepNewestBlocks(section string, max int) string {
+	r := []rune(section)
+	if max <= 0 {
+		return ""
+	}
+	if len(r) <= max {
+		return section
+	}
+	parts := strings.Split(section, "\n### ")
+	// parts[0] is any intro text before the first block; blocks are parts[1:].
+	kept := ""
+	for i := len(parts) - 1; i >= 1; i-- {
+		block := "### " + parts[i]
+		cand := block
+		if kept != "" {
+			cand = block + "\n" + kept
+		}
+		if len([]rune(cand)) > max {
+			break
+		}
+		kept = cand
+	}
+	if kept == "" {
+		return "…" + string(r[len(r)-max:])
+	}
+	return "…\n" + kept
 }
