@@ -127,3 +127,27 @@ func TestKeepNewestBlocksDropsOldest(t *testing.T) {
 		t.Fatalf("an oversize newest block keeps its tail: %q", tiny)
 	}
 }
+
+func TestProposeBacklogCapsDescriptions(t *testing.T) {
+	root, _ := livingChange(t)
+	tr, err := OpenTracker(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("d", 400)
+	if _, err := tr.CreateIssue(CreateIssueInput{Title: "big", Description: long}); err != nil {
+		t.Fatal(err)
+	}
+	got, warn := proposeBacklog(root)
+	if warn != "" || len(got) != 1 {
+		t.Fatalf("backlog %v warn %q", got, warn)
+	}
+	if n := len([]rune(got[0].Description)); n > maxBacklogDescRunes+1 {
+		t.Fatalf("description not capped: %d runes", n)
+	}
+	// the full text is still in the tracker
+	full, err := tr.GetIssue(got[0].ID)
+	if err != nil || len(full.Description) != 400 {
+		t.Fatalf("tracker lost the full description: %v %d", err, len(full.Description))
+	}
+}
