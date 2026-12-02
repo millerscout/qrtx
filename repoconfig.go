@@ -36,9 +36,6 @@ type RepoConfig struct {
 	Tracker TrackerConfig `yaml:"tracker"`
 	// Sync tunes session leases and the sync daemon. Unstable until v1.
 	Sync SyncConfig `yaml:"sync"`
-	// Routing is the `routing:` block, left undecoded so that only the route
-	// commands check it. A zero Kind means no block. Unstable until v1.
-	Routing yaml.Node `yaml:"routing"`
 }
 
 // SyncConfig is the `sync:` block of .sdd.yaml; durations as Go strings.
