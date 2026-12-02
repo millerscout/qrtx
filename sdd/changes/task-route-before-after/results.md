@@ -53,4 +53,25 @@ As D2 and D3: the verdict is the `compare` output with the store the user settin
 
 ## Outcome
 
-Not measured yet.
+Run on 2026-12-02 with Claude Code 2.1.332 (checked before each command), smoke first (all four checks it ran passed, subagent included). Every run ended `ok`, passed, and `routes` judged all 15 followed (two attempts each, no retries, no stopped run), so no rerun was made.
+
+Verdict, from `qrtx telemetry compare --a off --b on`: **regression**.
+
+| Group | Version | Runs | Usable | Passed | Median cost (USD) |
+|---|---|---|---|---|---|
+| calibration | off | 5 | 5 | 5/5 | 0.2521 |
+| A | off | 5 | 5 | 5/5 | 0.2341 |
+| B | on | 5 | 5 | 5/5 | 0.3431 |
+
+Noise band 18.0%; change +46.6%; allowed failures 0.
+
+Median cost by model: `off` 0.2341 on opus. `on` 0.2979 on opus plus 0.0465 on sonnet. The opus part of an `on` run alone costs more than a whole `off` run, so the sonnet phases did not offset the main session's extra work.
+
+Utilization readings of the five-hour window: 0.07 to 0.08 over the calibration runs and 0.08 to 0.11 over the alternating runs, shown and never judged.
+
+## Limits
+
+- One small fresh change of two phases on a main session at `opus` with medium effort. A subagent starts without the conversation, so the main session writes a brief for each phase and reads the result back; on a change this small that overhead is most of what is measured.
+- The result says nothing about a long session where a large context is reused across many phases. That comparison is a separate change, `task-route-long-session`.
+- Costs are the stored API-price cost of each session, never a limit; one task, one machine, one Claude Code version.
+- Per D2, `regression` leaves routing off by default and stands.

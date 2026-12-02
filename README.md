@@ -95,7 +95,7 @@ routing:
 
 Skills installed before this version don't route: run `qrtx skills install` again, with `--force` for a copy you edited. If you also have a personal `sdd-apply` skill, it may be used instead of the project's copy: update it too, or phases won't be routed.
 
-Whether this saves anything is unmeasured. A subagent starts without the main conversation, and the main session keeps running on its own model, so it can cost more. It can only save when the main session runs a stronger model than `standard`.
+On one small change of two phases, with the main session on `opus`, turning it on cost 47% more at API prices than leaving it off (median of 5 runs each, all passing; the noise band was 18%). A subagent starts without the main conversation, and the main session keeps running on its own model, so it can cost more; it can only save when the main session runs a stronger model than `standard`, and a long session with many phases was not measured. Leave it off unless you have measured your own work.
 
 ## Backlog and issue trackers
 

@@ -8,6 +8,10 @@
 
 - **Diff check** (change `diff-vs-tasks`): `qrtx change finish-apply` now compares the files git shows as changed with the file paths named in the change's tasks. It warns about a ticked task that names a file the diff leaves alone and about a changed file that no task names (leaving out `sdd/`, `contract.sdd.md`, `CHANGELOG.md`, `go.sum` and `testdata/`). `diff_check: warn|fail|off` in `.sdd.yaml` sets the mode, `warn` by default, and a `{: nodiff}` line exempts one task. Outside git it prints one skip line. See [docs/config.md](docs/config.md#diff_check).
 
+### Changed
+
+- **Model routing measured** (change `task-route-before-after`): on one small two-phase change with the main session on `opus`, routing on cost 47% more than off (5 runs each, all passing). The README says so; routing stays off unless a repository turns it on. A long session was not measured.
+
 ### Fixed
 
 - **`telemetry stop` could report an error** (change `telemetry-stop-and-fuzz`): the receiver closed its connection while the reply to the shutdown request was still being sent, so `qrtx telemetry stop` could fail with `EOF` although the receiver stopped. The receiver now sends the reply and shuts down gracefully, and `stop` treats a connection that ends after the request as sent and waits for the receiver to go away. Restart a running receiver to get the first half.
