@@ -14,6 +14,10 @@
 
 - **Model routing** (change `remove-routing`): `qrtx change route`, `qrtx change route-log`, the `routing:` block of `.sdd.yaml`, tier attributes on roadmap phases, the routing records, and the routing steps of `sdd-apply` are gone. A measurement on one small two-phase change (change `task-route-before-after`) found routing on cost 46.6% more than off at API prices (median 0.3431 against 0.2341 USD, 5 runs each, all passing, noise band 18.0%). A leftover `routing:` block or `tier=` attribute is ignored, and `telemetry disable --purge` still deletes old `routing-*` files. An older installed `sdd-apply` keeps working: its route call gets an unknown-subcommand error, the case it already handles. Run `qrtx skills install --force` to refresh it. See [docs/routing-evidence.md](docs/routing-evidence.md) for why a paper on per-step precision routing is not followed.
 
+### Changed
+
+- **`propose-context` backlog drops bookkeeping fields:** each backlog issue no longer carries `client_ref`, `updated_at`, `sdd` refs, `extra` or `assignee_ids`, which the propose agent does not read and which are the bulk of each entry. All are optional in the issue schema, so the output still validates; `tracker get` shows them. Descriptions are cut at 160 runes. Scripts that read those keys from the propose-context backlog should use `tracker get`.
+
 ### Fixed
 
 - **Archived promises were cut from the wrong end:** when a package's `## Behaviour` passed 4000 runes, `propose-context` kept the oldest archived blocks and dropped the newest. It now drops the oldest and marks the cut with a leading `…`.

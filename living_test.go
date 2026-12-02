@@ -145,6 +145,12 @@ func TestProposeBacklogCapsDescriptions(t *testing.T) {
 	if n := len([]rune(got[0].Description)); n > maxBacklogDescRunes+1 {
 		t.Fatalf("description not capped: %d runes", n)
 	}
+	if got[0].ClientRef != "" || got[0].UpdatedAt != "" || len(got[0].Refs) != 0 || len(got[0].Extra) != 0 {
+		t.Fatalf("bookkeeping fields must be stripped: %+v", got[0])
+	}
+	if got[0].ID == "" || got[0].Title != "big" || got[0].Status.Category == "" {
+		t.Fatalf("id, title and status must survive: %+v", got[0])
+	}
 	// the full text is still in the tracker
 	full, err := tr.GetIssue(got[0].ID)
 	if err != nil || len(full.Description) != 400 {
