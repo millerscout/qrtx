@@ -2,9 +2,10 @@ name: release-tag
 
 # Tags a release when the commit that dated CHANGELOG.md has passed ci. The
 # decision lives in scripts/release-tag.sh (see CONTRIBUTING.md, Releasing).
-# workflow_run runs this file from the default branch and, unless told
-# otherwise, checks out the latest main, so the job checks out the commit ci
-# tested. Run it by hand with a sha to recover a missed release.
+# The job checks out main with its full history and hands the sha to the
+# script, which reads that commit from the history. It must not check out the
+# sha: an older commit has no scripts/release-tag.sh. Run it by hand with a sha
+# to recover a missed release.
 on:
   workflow_run:
     workflows: [ci]
@@ -35,7 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || inputs.sha }}
           fetch-depth: 0
       - name: Tag the release
         env:
