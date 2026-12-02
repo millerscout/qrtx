@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -174,5 +175,31 @@ func TestDiffCompareSuffixPath(t *testing.T) {
 	}
 	if len(got.Unclaimed) != 1 || got.Unclaimed[0] != "data.go" {
 		t.Fatalf("unclaimed: %v", got.Unclaimed)
+	}
+}
+
+func TestDiffCompareRiddenTests(t *testing.T) {
+	claims := []diffClaim{{Task: "1.1", Paths: []string{"a.go"}, Done: true}}
+	got := compareDiff(claims, []string{"a.go", "a_test.go"})
+	if len(got.Unclaimed) != 0 {
+		t.Fatalf("a test riding on a claimed .go is not an error: %v", got.Unclaimed)
+	}
+	if want := []string{"a_test.go"}; !reflect.DeepEqual(got.RiddenTests, want) {
+		t.Fatalf("ridden tests: got %v want %v", got.RiddenTests, want)
+	}
+	if got.count() != 0 {
+		t.Fatalf("ridden tests must not count as findings: %d", got.count())
+	}
+}
+
+func TestCheckDiffFailModeSkipFails(t *testing.T) {
+	root := t.TempDir() // not a git repository
+	var stderr bytes.Buffer
+	err := checkDiff(root, "demo", RepoConfig{DiffCheck: diffCheckFail}, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "could not run") {
+		t.Fatalf("fail mode must error when the check cannot run: %v", err)
+	}
+	if err := checkDiff(root, "demo", RepoConfig{DiffCheck: diffCheckWarn}, &stderr); err != nil {
+		t.Fatalf("warn mode stays silent on a skip: %v", err)
 	}
 }
