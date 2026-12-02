@@ -23,8 +23,9 @@ Written before any run. Numbers are filled in after the measured phase.
 ## Pre-checks (task 3.0)
 
 - Sync claim: checked in a scratch copy without spending usage. `qrtx sync claim` wrote a real claim to the live sync daemon and `--release` removed it. The task prompt now tells runs not to claim, the same for both sides.
-- Hooks: the telemetry export variables and the receiver hook exist only in the user settings, so runs load the user settings. `qrtx sync inbox --hook --brief` printed nothing in a scratch project. The pilot confirms it.
-- Join: the pilot must show `routes` finding records for phase-01 on both sides; otherwise stop.
+- Hooks: the telemetry export variables and the receiver hook exist only in the user settings, so runs load the user settings. `qrtx sync inbox --hook --brief` printed nothing in a scratch project. The pilot confirmed it: no inbox text in either stream.
+- Join: the pilot confirmed it. `routes` found the records of both phases on both sides and judged both runs followed; neither run executed `qrtx sync claim`.
+- Pilot (not counted): both passed; `off` cost 0.2261 USD, `on` 0.3193 USD (0.2536 opus, 0.0657 sonnet), at API prices; utilization 0.06 and 0.07.
 
 ## Commands
 
