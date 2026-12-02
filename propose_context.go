@@ -51,9 +51,11 @@ type KnownFix struct {
 
 // ProposeContextReport is the stable JSON/human preflight payload.
 type ProposeContextReport struct {
-	Slug           string           `json:"slug"`
-	Score          string           `json:"score"`
-	Domain         string           `json:"domain"`
+	Slug   string `json:"slug"`
+	Score  string `json:"score"`
+	Domain string `json:"domain"`
+	// DomainID is the change's domain from sdd/domains.yaml; empty without one.
+	DomainID       string           `json:"domain_id,omitempty"`
 	CodeHits       []CodeHit        `json:"code_hits,omitempty"`
 	Packages       []string         `json:"packages"`
 	Overlaps       []PackageOverlap `json:"overlaps"`
@@ -172,6 +174,13 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 		}
 	}
 	out.Domain = proposeDomain(req, hitPaths, sectionMarkdown(text, "Observed"))
+	domains, hasDomains, err := loadDomainsFile(repoRoot)
+	if err != nil {
+		return out, err
+	}
+	if hasDomains {
+		out.DomainID = changeDomainID(domains, man, text)
+	}
 	dirs := behaviourPackages(repoRoot, out.Packages, text)
 	for _, p := range hitPaths {
 		dirs = append(dirs, behaviourPackages(repoRoot, []string{pathDir(p)}, "")...)
@@ -344,6 +353,9 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 	_, _ = fmt.Fprintf(w, "slug: %s\n", rep.Slug)
 	_, _ = fmt.Fprintf(w, "score: %s\n", rep.Score)
 	_, _ = fmt.Fprintf(w, "domain: %s\n", rep.Domain)
+	if rep.DomainID != "" {
+		_, _ = fmt.Fprintf(w, "domain_id: %s\n", rep.DomainID)
+	}
 	if len(rep.CodeHits) == 0 {
 		_, _ = fmt.Fprintln(w, "code_hits: (none)")
 	} else {
