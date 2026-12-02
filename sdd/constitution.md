@@ -20,3 +20,14 @@ project's plan. The other project picks it up with `go get` after the release.
 
 Exempt: release tags, CHANGELOG entries for a change already archived here, and
 typo-only edits to docs. Say which exemption applies in the commit message.
+
+## Rule 2: archive in the implementing PR
+
+A change is archived on the same branch, and in the same pull request, that
+implements it. After `qrtx change finish-apply` exits 0, run `/sdd-archive <slug>`
+and commit the archive move and the contract `## Behaviour` edits with the code,
+before the PR is opened for review or merged. A PR that merges code while its
+plan still sits active in `sdd/changes/` breaks this rule.
+
+Fallback: a change that already merged unarchived is archived in its own
+follow-up PR, which says so in its title.
