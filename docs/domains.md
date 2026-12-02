@@ -17,7 +17,7 @@ A repeated id, a bad slug or an unknown key fails the commands that read the fil
 ## Commands
 
 - `qrtx domain propose [--write]` prints candidate domains from the top-level code directories, the package contracts, and the bracketed tags (`[Tag]`) and labels of open issues, with the evidence and the number of issues for each. It calls no model. `--write` creates the file when none exists and never overwrites one. Edit the result: merge repeats, rename titles, add `paths` and `match`.
-- `qrtx tracker domain <ref> <id>` makes the issue a subtask of the domain's parent issue, creating that issue once. The parent is found again by role, repository and domain id, so a tracker copy does not make a second one. It refuses an issue that already has a parent and a backend without parent support (`unsupported`, nothing created).
+- `qrtx tracker domain <ref> <id>` makes the issue a subtask of the domain's parent issue, creating that issue once. The parent is found again by role, repository and domain id, so a tracker copy does not make a second one. It does nothing for an issue already under that domain's parent, refuses an issue under any other parent, and refuses a backend without parent support (`unsupported`, nothing created).
 - `qrtx domain apply [--yes]` lists, for each open issue without a parent (and not a domain parent or a phase subtask), the one domain whose `match` words appear in its title or equal one of its labels, ignoring case, and names the issues that match none or several. It writes only with `--yes`, leaves an issue that has a parent alone, reports failures and continues, and is safe to run again.
 
 ## In a change

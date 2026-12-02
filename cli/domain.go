@@ -102,12 +102,12 @@ func runDomainApply(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	done, failed, err := qrtx.ApplyDomainPlan(t, plan)
-	if err != nil {
-		return err
-	}
 	fmt.Fprintf(stdout, "assigned %d issues\n", done)
 	for _, f := range failed {
 		fmt.Fprintf(stderr, "failed: %s\n", f)
+	}
+	if err != nil {
+		return err
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("domain apply: %d issues failed", len(failed))

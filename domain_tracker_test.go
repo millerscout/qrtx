@@ -274,3 +274,147 @@ func TestDomainApplyNeedsDomains(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// domainBackend wraps the tracker's backend to rate limit set_parent writes
+// after limitAfter of them, or to answer listings with nothing and no word on
+// completeness (plain true leaves listComplete out of reach).
+type domainBackend struct {
+	IssueTracker
+	updates, limitAfter int
+	limited             bool
+}
+
+func (b *domainBackend) UpdateIssue(id string, in UpdateIssueInput) (Issue, error) {
+	if in.SetParent != nil && b.limited {
+		if b.updates >= b.limitAfter {
+			return Issue{}, &AdapterError{Code: ErrCodeRateLimited, Message: "slow down", RetryAfter: 1}
+		}
+		b.updates++
+	}
+	return b.IssueTracker.UpdateIssue(id, in)
+}
+
+func (b *domainBackend) listComplete(f IssueFilter) ([]Issue, bool, error) {
+	list, err := b.IssueTracker.ListIssues(f)
+	return list, true, err
+}
+
+// A rate limit stops the pass with a count and a resume hint, not one failure per issue.
+func TestDomainApplyRateLimited(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, DomainsFile, "domains:\n  - id: a\n    title: Area A\n    match: [alpha]\n")
+	tr := openT(t, root)
+	for _, title := range []string{"alpha 1", "alpha 2", "alpha 3", "alpha 4"} {
+		fileIssue(t, root, title, CategoryBacklog)
+	}
+	b := &domainBackend{IssueTracker: tr.IssueTracker, limited: true, limitAfter: 2}
+	tr.IssueTracker = b
+	plan, err := PlanDomainApply(tr)
+	if err != nil || len(plan.Assign) != 4 {
+		t.Fatalf("%+v %v", plan, err)
+	}
+	done, failed, err := ApplyDomainPlan(tr, plan)
+	if err == nil || !strings.Contains(err.Error(), "run again to resume") || !strings.Contains(err.Error(), "after assigning 2 issues") || done != 2 || len(failed) != 0 {
+		t.Fatalf("%d %v %v", done, failed, err)
+	}
+	b.limited = false
+	again, err := PlanDomainApply(tr)
+	if err != nil || len(again.Assign) != 2 {
+		t.Fatalf("resume plan %+v %v", again, err)
+	}
+	if done, failed, err := ApplyDomainPlan(tr, again); err != nil || done != 2 || len(failed) != 0 {
+		t.Fatalf("resume %d %v %v", done, failed, err)
+	}
+	if n := len(domainParents(t, tr)); n != 1 {
+		t.Fatalf("parents %d", n)
+	}
+}
+
+type cutBackend struct{ IssueTracker }
+
+func (cutBackend) ListIssues(IssueFilter) ([]Issue, error) { return nil, nil }
+
+// A listing that does not say it is complete never makes a second parent.
+func TestDomainAssignTruncatedListing(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, DomainsFile, twoDomains)
+	tr := openT(t, root)
+	x, y := fileIssue(t, root, "x", CategoryBacklog), fileIssue(t, root, "y", CategoryBacklog)
+	if _, err := AssignDomain(tr, x.ID, "a"); err != nil {
+		t.Fatal(err)
+	}
+	real := tr.IssueTracker
+	tr.IssueTracker = cutBackend{real}
+	if _, err := AssignDomain(tr, y.ID, "a"); err == nil || !strings.Contains(err.Error(), "complete") {
+		t.Fatalf("want a refusal, got %v", err)
+	}
+	tr.IssueTracker = real
+	if n := len(domainParents(t, tr)); n != 1 {
+		t.Fatalf("parents %d", n)
+	}
+	if got, _ := tr.GetIssue(y.ID); got.Parent != "" {
+		t.Fatalf("y got parent %q", got.Parent)
+	}
+}
+
+// S5: a domain parent whose title holds its own match word is not assigned.
+func TestDomainApplyLeavesDomainParents(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, DomainsFile, "domains:\n  - id: a\n    title: Alpha area\n    match: [alpha]\n")
+	tr := openT(t, root)
+	seed := fileIssue(t, root, "seed alpha", CategoryBacklog)
+	if _, err := AssignDomain(tr, seed.ID, "a"); err != nil {
+		t.Fatal(err)
+	}
+	parent := domainParents(t, tr)[0]
+	if !strings.Contains(strings.ToLower(parent.Title), "alpha") {
+		t.Fatalf("fixture: %q", parent.Title)
+	}
+	plan, err := PlanDomainApply(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range [][]DomainMatch{plan.Assign, plan.Unmatched, plan.Ambiguous} {
+		for _, m := range l {
+			if m.Issue.ID == parent.ID {
+				t.Fatalf("domain parent in the plan: %+v", plan)
+			}
+		}
+	}
+	if _, _, err := ApplyDomainPlan(tr, plan); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := tr.GetIssue(parent.ID); got.Parent != "" {
+		t.Fatalf("domain parent got parent %q", got.Parent)
+	}
+}
+
+// Q6: domain parents at the front of the listing never use up the backlog limit.
+func TestDomainParentsFilteredBeforeLimit(t *testing.T) {
+	var seeded []Issue
+	for i := 0; i < 3; i++ {
+		seeded = append(seeded, Issue{ID: "P" + string(rune('a'+i)), Title: "parent", Status: IssueStatus{Category: CategoryBacklog}, Refs: []SDDRef{{Repo: "r", Role: RoleDomain, Domain: "a"}}})
+	}
+	for i := 0; i < maxBacklog+2; i++ {
+		seeded = append(seeded, Issue{ID: "I" + string(rune('a'+i)), Title: "issue", Status: IssueStatus{Category: CategoryBacklog}})
+	}
+	t.Run("host", func(t *testing.T) {
+		list, err := listWithoutPhases(limitedHost{issues: seeded}, IssueFilter{Limit: 5})
+		if err != nil || len(list) != 5 || list[0].ID != "Ia" {
+			t.Fatalf("%d %+v %v", len(list), list, err)
+		}
+	})
+	t.Run("backlog", func(t *testing.T) {
+		root, dir := fakeRepo(t, "")
+		seedFake(t, dir, seeded...)
+		back, warn := proposeBacklog(root)
+		if warn != "" || len(back) != maxBacklog {
+			t.Fatalf("%d %q", len(back), warn)
+		}
+		for _, is := range back {
+			if is.IsDomain() {
+				t.Fatalf("domain parent in backlog: %+v", is)
+			}
+		}
+	})
+}

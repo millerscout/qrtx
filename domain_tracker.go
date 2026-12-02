@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -72,10 +73,16 @@ func (a *domainAssigner) find(id string) (Issue, bool, error) {
 	var list []Issue
 	var err error
 	complete := true
-	if cl, ok := a.impl.(completeLister); ok {
-		list, complete, err = cl.listComplete(IssueFilter{})
-	} else {
-		list, err = a.impl.ListIssues(IssueFilter{})
+	switch impl := a.impl.(type) {
+	case completeLister:
+		list, complete, err = impl.listComplete(IssueFilter{})
+	case *fileTracker:
+		// It reads the whole file.
+		list, err = impl.ListIssues(IssueFilter{})
+	default:
+		// A host tracker may cut its listing without saying so, and a cut
+		// listing could hide the parent and get a second one created.
+		return Issue{}, false, fmt.Errorf("tracker %s does not say whether its listing is complete; not creating a domain parent that may exist", a.backend)
 	}
 	if err != nil {
 		return Issue{}, false, err
@@ -260,7 +267,9 @@ func PlanDomainApply(t *Tracker) (DomainPlan, error) {
 }
 
 // ApplyDomainPlan assigns every issue of the plan. A failure is reported and
-// the rest go on; running it again assigns what is left. Unstable until v1.
+// the rest go on; running it again assigns what is left. A rate limit stops the
+// pass: it returns how many were assigned and an error saying a re-run resumes,
+// which wraps the adapter error. Unstable until v1.
 func ApplyDomainPlan(t *Tracker, plan DomainPlan) (done int, failed []string, err error) {
 	a, err := newDomainAssigner(t, "")
 	if err != nil {
@@ -269,6 +278,10 @@ func ApplyDomainPlan(t *Tracker, plan DomainPlan) (done int, failed []string, er
 	for _, m := range plan.Assign {
 		ref := t.Ref("", "", m.Issue.ID)
 		res, err := a.assign(ref, m.Domains[0])
+		var ae *AdapterError
+		if errors.As(err, &ae) && ae.Code == ErrCodeRateLimited {
+			return done, failed, fmt.Errorf("rate limited after assigning %d issues (%d failed); run again to resume: %w", done, len(failed), err)
+		}
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", ref, err))
 			continue
