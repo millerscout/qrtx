@@ -25,6 +25,9 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	for _, w := range rep.Warnings {
 		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
+	if w := DomainWarning(repoRoot, slug); w != "" {
+		return fmt.Errorf("change verify: %s", w)
+	}
 	if err := ValidateChangeManifest(repoRoot, slug); err != nil {
 		return fmt.Errorf("change verify: %w", err)
 	}
@@ -102,6 +105,9 @@ func proposeDiagnosticReady(text string) error {
 // FinishApply runs verify, scenario coverage, verify-ast when packages are listed, then run-validate.
 func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 	slug = strings.TrimSpace(slug)
+	if w := DomainWarning(repoRoot, slug); w != "" {
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
 	if err := ValidateChangeManifest(repoRoot, slug); err != nil {
 		return fmt.Errorf("change verify: %w", err)
 	}

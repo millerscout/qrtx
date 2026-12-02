@@ -30,6 +30,8 @@ type ChangeManifest struct {
 	// Issues lists linked tracker issues as <backend>:<id> (or bare ids for
 	// the configured backend). Archive completes them. Unstable until v1.
 	Issues []string `yaml:"issues,omitempty"`
+	// Domain is the id of the sdd/domains.yaml domain the change belongs to.
+	Domain string `yaml:"domain,omitempty"`
 }
 
 // ChangeSummary is one active SDD change for UI/CLI.

@@ -16,7 +16,7 @@ import (
 	"github.com/millerscout/qrtx/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|tracker|init|sync|telemetry [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|init|sync|telemetry [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | route --change <slug> [--json] | route-log --change <slug> [--phase <id>] --attempt <1|2> --result <pass|fail> [--model <name>] [--agent <id>] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
@@ -46,6 +46,7 @@ var subUsage = map[string]string{
 	"change":         changeUsage,
 	"skills":         skillsUsage,
 	"constitution":   constitutionUsage,
+	"domain":         domainUsage,
 	"tracker":        trackerUsage,
 	"init":           initUsage,
 	"sync":           syncUsage,
@@ -98,6 +99,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "constitution" {
 		return runConstitution(args[1:], stdout, stderr)
+	}
+	if args[0] == "domain" {
+		return runDomain(args[1:], stdout, stderr)
 	}
 	if args[0] == "tracker" {
 		return runTracker(args[1:], stdout, stderr)
@@ -270,6 +274,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if err := qrtx.ValidateChangeManifest(root, slug); err != nil {
 			return err
 		}
+		if w := qrtx.DomainWarning(root, strings.TrimSpace(slug)); w != "" {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
 		_, _ = fmt.Fprintf(stdout, "qrtx change verify: OK (%s)\n", strings.TrimSpace(slug))
 		return nil
 	case "score":
@@ -405,6 +412,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			if err := qrtx.RunQuickCheck(root, stdout, stderr); err != nil {
 				return err
 			}
+		}
+		if w := qrtx.DomainWarning(root, strings.TrimSpace(slug)); w != "" {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 		}
 		linked := false
 		if man, err := qrtx.ParseChangeFile(root, strings.TrimSpace(slug)); err == nil {
