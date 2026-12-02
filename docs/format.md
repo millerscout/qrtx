@@ -59,7 +59,7 @@ The words are a short list tried against one repository's archived phases. They 
 
 `qrtx change route-log --change <slug> [--phase <id>] --attempt <1|2> --result <pass|fail> [--model <name>] [--agent <id>]` records one attempt. Pass `--phase` for every entry that has an id, and omit it for a whole-change entry. `--model` is the model qrtx chose; omit it when it chose none. It needs the [`routing` block](config.md#routing). The record goes to the [local telemetry store](telemetry.md#routing-records), never into the repository.
 
-`qrtx change verify` rejects template `(TBD …)` text left in a required section, a scenario with no requirement and a requirement with no scenario. `finish-propose` and `finish-apply` add the coverage and review checks described in the skills.
+`qrtx change verify` rejects template `(TBD …)` text left in a required section, a scenario with no requirement and a requirement with no scenario. `finish-propose` and `finish-apply` add the coverage and review checks described in the skills. `finish-apply` also compares the files git shows as changed with the file paths named in the tasks ([`diff_check`](config.md#diff_check)); a `{: nodiff}` line under a task item exempts its paths from the "ticked but not changed" report.
 
 ## Constitution
 

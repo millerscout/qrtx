@@ -1,0 +1,5 @@
+# Phase diff and claims
+
+- [x] 1.1 Add `diffcheck.go` and `diffcheck_test.go` with `touchedFiles` that returns the files of D1 (merge-base diff, uncommitted, untracked), or a skip reason when git, a default branch or any file is missing; tests first, in a temp repo with a linked worktree, in `TestTouchedFiles`. verify: `go test . -run TestTouchedFiles -v` covers S1,S2,S9
+- [x] 1.2 Add `taskClaims` and `TestTaskClaims` to `diffcheck.go` and `diffcheck_test.go`; it returns each item's paths, ticked state and `nodiff` flag from Tasks and `phases/*.md`, copying the item-boundary rule of `checkedScenarioCitations` (an item is its checkbox line plus blank, indented and `{:` lines) and using the D3 path pattern; the existing function is left as it is. verify: `go test . -run TestTaskClaims -v` covers S3,S8
+- [x] 1.3 Add `compareDiff` and `TestDiffCompare` to `diffcheck.go` and `diffcheck_test.go`, with the D2 matching and the Q4 exclusions, returning the two finding lists. verify: `go test . -run TestDiffCompare -v` covers S4,S5,S6,S8

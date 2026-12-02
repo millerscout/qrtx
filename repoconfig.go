@@ -26,6 +26,9 @@ type RepoConfig struct {
 	Constitution []string `yaml:"constitution"`
 	// QuickCheck is a shell command run by `change archive --quick-check`.
 	QuickCheck string `yaml:"quick_check"`
+	// DiffCheck is what finish-apply does when the git diff and the tasks
+	// disagree: warn (the default), fail or off. Unstable until v1.
+	DiffCheck string `yaml:"diff_check"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
