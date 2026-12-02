@@ -164,10 +164,10 @@ func TestDiffCompare(t *testing.T) {
 func TestDiffCompareSuffixPath(t *testing.T) {
 	claims := []diffClaim{
 		{Task: "1.1", Paths: []string{"measure/results.md"}, Done: true},
-		{Task: "1.2", Paths: []string{"telemetrybench/routes.go"}, Done: true},
+		{Task: "1.2", Paths: []string{"telemetrybench/compare.go"}, Done: true},
 		{Task: "1.3", Paths: []string{"a.go"}, Done: true},
 	}
-	touched := []string{"sdd/changes/x/measure/results.md", "scripts/telemetrybench/routes.go", "data.go"}
+	touched := []string{"sdd/changes/x/measure/results.md", "scripts/telemetrybench/compare.go", "data.go"}
 	got := compareDiff(claims, touched)
 	if want := []claimedFinding{{Task: "1.3", Path: "a.go"}}; !reflect.DeepEqual(got.ClaimedUntouched, want) {
 		t.Fatalf("claimed: got %+v want %+v", got.ClaimedUntouched, want)

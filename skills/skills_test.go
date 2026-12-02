@@ -78,46 +78,30 @@ func TestSkillsHaveFrontmatterAndNoHostNames(t *testing.T) {
 	}
 }
 
-func TestSkillApplyRouting(t *testing.T) {
+// S5: the shipped sdd-apply no longer routes phases to models, and keeps the
+// rules around claims, scenarios and finish-apply.
+func TestSkillApplyHasNoRouting(t *testing.T) {
 	raw, err := Read("sdd-apply")
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	start := strings.Index(text, "**Route each open phase**")
-	end := strings.Index(text, "\n4. ")
-	if start < 0 || end < start {
-		t.Fatal("no routing rules in step 3")
-	}
-	routing := text[start:end]
-	for rule, want := range map[string]string{
-		"reads the route":    "before implementing it, run `qrtx change route --change <slug> --json`",
-		"whole change":       "one entry with an empty `phase`",
-		"route failure":      "**The command fails:** apply as above and record nothing. Tell the user what failed, unless the error only says the subcommand is unknown",
-		"not configured":     "**`configured` is false:** apply as above and record nothing.",
-		"disabled":           "**`enabled` is false:** apply as above, in this session. Record each attempt without `--model`.",
-		"no model choice":    "cannot start a subagent on a chosen model:** apply as above, tell the user the tier was not applied, and record each attempt without `--model`",
-		"delegates":          "start a subagent on the entry's `model` and wait for it",
-		"brief":              "the manifest path, the phase file",
-		"guardrails":         "and the guardrails below",
-		"main agent tests":   "run the phase test yourself, mark the tasks only if it passes",
-		"records":            "`qrtx change route-log --change <slug> --phase <id> --attempt <1|2> --result <pass|fail>`",
-		"phase flag":         "omit `--phase` when it is empty",
-		"retry only applied": "only when a `standard` phase whose tier was applied fails",
-		"retry on strong":    "one more subagent on `models.strong`",
-		"keeps edits":        "Keep the first attempt's edits",
-		"second attempt":     "record it as `--attempt 2`",
-		"stops after second": "If that also fails, or a `strong` phase fails, stop the apply",
-	} {
-		if !strings.Contains(routing, want) {
-			t.Errorf("%s: missing %q", rule, want)
+	for _, gone := range []string{"qrtx change route", "route-log", "models.strong", "subagent", "--model", "routing"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("still mentions %q", gone)
 		}
 	}
-	if m := regexp.MustCompile(`(?i)\b(sonnet|opus|haiku|fable)\b`).FindString(text); m != "" {
-		t.Errorf("names the model %q", m)
-	}
-	if strings.Contains(strings.ToLower(routing), "claude") {
-		t.Error("the routing rules name a host")
+	for rule, want := range map[string]string{
+		"claims":       "qrtx sync claim <slug>/<task id>",
+		"scenarios":    "`finish-apply` fails with `scenarios not covered by a checked task: S…`",
+		"decisions":    "never use an approach the Decision lists as `Rejected:`",
+		"finish apply": "`qrtx change finish-apply --change <slug>`",
+		"phase test":   "Run the test named in the phase, then mark its tasks `- [x]`",
+		"failed phase": "A failed test stays on that phase",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
 	}
 }
 

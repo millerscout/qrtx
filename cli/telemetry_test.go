@@ -181,6 +181,8 @@ func TestTelemetryDisable(t *testing.T) {
 	data := filepath.Join(e.store, "events-2026-11-29.jsonl")
 	write(t, data, "")
 	write(t, filepath.Join(e.store, "mine.txt"), "x")
+	// S4: a routing file written by an earlier version is still purged.
+	write(t, filepath.Join(e.store, "routing-2026-11-29.jsonl"), "{}\n")
 	edited := strings.Replace(readFile(t, e.settings), `"OTEL_LOGS_EXPORTER": "otlp"`, `"OTEL_LOGS_EXPORTER": "none"`, 1)
 	write(t, e.settings, edited)
 	out, _, err := run(t, "telemetry", "disable")

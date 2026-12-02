@@ -19,7 +19,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|init|sync|telemetry [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | route --change <slug> [--json] | route-log --change <slug> [--phase <id>] --attempt <1|2> --result <pass|fail> [--model <name>] [--agent <id>] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n"
 	constitutionUsage = "Usage: %s constitution show [--json] | init [--force]\n"
 	initUsage         = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
@@ -300,10 +300,6 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		out := qrtx.ScoreJSON(sc)
 		enc := json.NewEncoder(stdout)
 		return enc.Encode(out)
-	case "route":
-		return runChangeRoute(root, args[1:], stdout)
-	case "route-log":
-		return runChangeRouteLog(root, args[1:], stdout)
 	case "review-packet":
 		slug := ""
 		asJSON := false

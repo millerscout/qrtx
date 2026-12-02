@@ -35,17 +35,11 @@ Daily files in `$QRTX_TELEMETRY_DIR`, else `qrtx/telemetry` under `$XDG_CONFIG_H
 | `metrics-<date>.jsonl` | Claude Code metric points |
 | `qrtx-<date>.jsonl` | qrtx commands: subcommand, change slug, project name and hash, session id, success, duration, version |
 
+Versions up to 0.10 also wrote `routing-<date>.jsonl` for a model-routing feature that has been removed. Nothing reads or writes those files now, and `telemetry disable --purge` still deletes them.
+
 Only listed attributes are kept (`telemetry/receiver.go`): session id, model, token counts, cost, durations, tool names and similar. Prompts, replies, tool content, log bodies, email address and account ids are dropped, even if you turn on their `OTEL_LOG_*` variables. Tool, skill and agent names can reveal what you work on. Records stay until `disable --purge`.
 
 qrtx records commands run inside a qrtx project, except `telemetry` commands and the sync hooks that run on every prompt.
-
-## Routing records
-
-`qrtx change route-log` appends one line to `routing-<date>.jsonl` in the same directory, readable by the owner only. It works whether or not telemetry is enabled, and creates the directory if needed; it refuses a directory inside the repository.
-
-Each line has `time`, `project`, `project_hash`, `slug`, `phase`, `tier`, `source`, `enabled`, `attempt`, `result`, `model`, `agent` and `session`. `phase` is the phase id that `change route` shows, empty for a whole change; `model`, `agent` and `session` are empty when unknown. `project` matches the project name in `qrtx-<date>.jsonl`.
-
-`telemetry report` and `telemetry status` do not read these files. `telemetry disable --purge` deletes them, also when telemetry was never enabled. Plain `disable` keeps them, and `disable` does not stop `route-log`: remove the `routing` block for that.
 
 ## The report
 
@@ -125,16 +119,6 @@ The run passes when the check exits 0. A file name ending `.in` loses that endin
 `files=<dir>` on a version gives that version its own files while the task, and so the alternation, stays one. The folder is checked when the flag is read: it must exist, be a folder and hold only folders and regular files (a link stops the command before any run starts, and is checked again at each copy). Its files keep their names, dot names included, and replace those of `start/`. It changes nothing else about the version; only `.in` names are not stripped. The runner also drops `QRTX_REPO` from every run, because it would send a run's `qrtx` commands to another repository.
 
 Each line the runner writes may hold `"utilization"`, the five-hour share the run reported; the key is absent when none was reported. It is shown and never judged, because the window counts all of your Claude Code use, and `compare` gives the same verdict with or without it.
-
-`telemetrybench routes` reads finished runs and needs no opt-in; it starts no Claude Code and no receiver and writes no file:
-
-```bash
-go run ./scripts/telemetrybench routes --task <dir> --runs <runs.jsonl> [--runs <runs.jsonl>] --off <name> --on <name>
-```
-
-The task's `start/sdd/changes/` must hold one change; its slug and roadmap phase ids say what to expect. A run's records are found by the project id of `<folder of runs.jsonl>/<run>/work`, so keep the folders where the bench wrote them. For each run it prints whether it ended `ok`, whether it passed, and one of: `followed`, `stopped` (a phase's last attempt failed, so later phases are not expected), `not followed` with the reason, or `not judged` (the run did not end `ok`); then attempts, retries, the utilization it reported, and the cost by model when its stored usage equals its reported tokens, else why not. An `off` run follows its side with one attempt per phase, `enabled` false, no model, no `Agent` call and no stored subagent request. An `on` run follows with, per phase, an attempt on a `sonnet` model, at most a second on `opus` after a `fail`, one `Agent` call per attempt on a matching model in its stream and a stored subagent request on each attempt's model. The command exits non-zero when a run is not followed or its working directory is missing.
-
-What it does not show: records are what the agent reported, so it cannot tell which phase a subagent worked on, only that the counts and models agree; and a cost is the stored cost of the whole session, never a limit.
 
 ### Another harness
 
