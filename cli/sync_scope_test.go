@@ -97,6 +97,18 @@ func TestSyncScopeCwdAcrossWorktrees(t *testing.T) {
 	scopePeer(t, main, "B", "k/2")
 	scopeWant(t, "back in main", scopeKeys(t, "A", main), "claim k/2")
 	scopeWant(t, "moving again", scopeKeys(t, "A", wt))
+
+	// Releases are shown once too, whichever worktree A is in.
+	who := qrtx.ResolveSession(main, "B", "")
+	if err := qrtx.Claim(main, who, "k/1", true, time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	scopeWant(t, "release in the other worktree", scopeKeys(t, "A", wt), "release k/1")
+	if err := qrtx.Claim(main, who, "k/2", true, time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	scopeWant(t, "release back in main", scopeKeys(t, "A", main), "release k/2")
+	scopeWant(t, "after the releases", scopeKeys(t, "A", wt))
 }
 
 // S7: each repository has its own cursor. A first visit gets no history and
