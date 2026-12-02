@@ -15,7 +15,15 @@ import (
 // entry; empty refs remove the entry. Every other line stays as it was. A
 // block it cannot edit that way is an error.
 func setManifestIssues(text string, refs []string) (string, error) {
-	out, err := editManifestIssues(text, refs)
+	entry := ""
+	if len(refs) > 0 {
+		quoted := make([]string, len(refs))
+		for i, r := range refs {
+			quoted[i] = fmt.Sprintf("%q", r)
+		}
+		entry = "issues: [" + strings.Join(quoted, ", ") + "]"
+	}
+	out, err := editManifestKey(text, "issues", entry)
 	if err != nil {
 		return "", err
 	}
@@ -26,7 +34,34 @@ func setManifestIssues(text string, refs []string) (string, error) {
 	return out, nil
 }
 
-func editManifestIssues(text string, refs []string) (string, error) {
+// setManifestDomain sets the domain of the change block like setManifestIssues
+// sets issues: one line, every other line as it was, and an error rather than a
+// manifest ParseChangeMarkdown cannot read. An empty id removes the entry.
+func setManifestDomain(text, id string) (string, error) {
+	entry := ""
+	if id != "" {
+		if !ValidChangeSlug(id) {
+			return "", fmt.Errorf("cannot set domain %q: use lowercase kebab-case", id)
+		}
+		entry = "domain: " + id
+	}
+	out, err := editManifestKey(text, "domain", entry)
+	if err != nil {
+		return "", err
+	}
+	man, perr := ParseChangeMarkdown(out, "change")
+	if perr != nil {
+		return "", fmt.Errorf("cannot edit the domain entry: the result would not parse: %w", perr)
+	}
+	if man.Domain != id {
+		return "", fmt.Errorf("cannot edit the domain entry: the result reads %q, not %q", man.Domain, id)
+	}
+	return out, nil
+}
+
+// editManifestKey replaces the top-level key's entry with the one line entry
+// (empty removes it), or appends the line when the key is absent.
+func editManifestKey(text, name, entry string) (string, error) {
 	start, end, lead, err := fencedBlockBounds(text, "change")
 	if err != nil {
 		return "", err
@@ -46,7 +81,7 @@ func editManifestIssues(text string, refs []string) (string, error) {
 			return "", fmt.Errorf("change block is not a YAML mapping")
 		}
 		if m.Style&yaml.FlowStyle != 0 {
-			return "", fmt.Errorf("change block is a {…} mapping, where issues shares its lines with other keys; write one key per line")
+			return "", fmt.Errorf("change block is a {…} mapping, where %s shares its lines with other keys; write one key per line", name)
 		}
 		entries = m.Content
 		for i := 0; i < len(entries); i += 2 {
@@ -55,25 +90,17 @@ func editManifestIssues(text string, refs []string) (string, error) {
 	}
 	found := -1
 	for i, k := range keys {
-		if k.Kind == yaml.ScalarNode && k.Value == "issues" {
+		if k.Kind == yaml.ScalarNode && k.Value == name {
 			found = i
 			break
 		}
 	}
-	if found < 0 && len(refs) == 0 {
+	if found < 0 && entry == "" {
 		return text, nil
 	}
 	nl := "\n"
 	if strings.Contains(text[start:end], "\r\n") {
 		nl = "\r\n"
-	}
-	entry := ""
-	if len(refs) > 0 {
-		quoted := make([]string, len(refs))
-		for i, r := range refs {
-			quoted[i] = fmt.Sprintf("%q", r)
-		}
-		entry = "issues: [" + strings.Join(quoted, ", ") + "]"
 	}
 	lines := yamlLineStarts(body)
 	// markerAfter is the offset of the first document marker after line n
@@ -114,29 +141,29 @@ func editManifestIssues(text string, refs []string) (string, error) {
 
 	key := keys[found]
 	if key.Line < 1 || key.Line > len(lines) {
-		return "", fmt.Errorf("cannot locate the issues key")
+		return "", fmt.Errorf("cannot locate the %s key", name)
 	}
 	from := lines[key.Line-1]
 	for i, k := range keys {
 		if i != found && k.Line == key.Line {
-			return "", fmt.Errorf("issues shares a line with another key; put it on its own line")
+			return "", fmt.Errorf("%s shares a line with another key; put it on its own line", name)
 		}
 	}
 	// Only indentation may come before the key on its line.
 	indent := leadingRunes(body[from:], key.Column-1)
 	if strings.Trim(indent, " \t") != "" {
-		return "", fmt.Errorf("cannot edit the issues entry: text comes before the key on its line")
+		return "", fmt.Errorf("cannot edit the %s entry: text comes before the key on its line", name)
 	}
 	to := markerAfter(key.Line)
 	if found+1 < len(keys) {
 		next := keys[found+1].Line
 		if next <= key.Line || next > len(lines) {
-			return "", fmt.Errorf("cannot tell where the issues entry ends")
+			return "", fmt.Errorf("cannot tell where the %s entry ends", name)
 		}
 		to = min(to, lines[next-1])
 	}
 	if aliasedOutside(doc.Content[0], 2*found) {
-		return "", fmt.Errorf("another key refers to an anchor inside the issues entry")
+		return "", fmt.Errorf("another key refers to an anchor inside the %s entry", name)
 	}
 	a, b := base+from, base+to
 	repl := ""

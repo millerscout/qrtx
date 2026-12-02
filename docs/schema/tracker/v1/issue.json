@@ -49,6 +49,7 @@
           "change": {"type": "string"},
           "role": {"enum": ["", "deferred", "phase", "domain"]},
           "phase": {"type": "string"},
+          "domain": {"type": "string", "description": "Id of the sdd/domains.yaml domain a role domain issue stands for."},
           "tasks": {"type": "array", "items": {"type": "string"}},
           "scenarios": {"type": "array", "items": {"type": "string"}},
           "branch": {"type": "string"},
