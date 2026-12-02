@@ -88,10 +88,10 @@ Rollback: n/a (no stored data changes; revert the commit).
 
 ## Validate
 
-- [ ] V1.1 `go test ./telemetry/ ./cli/ -run 'TestTelemetry|TestStop' -count=20` covers S1,S2,S3,S4
-- [ ] V1.2 `go test . -run 'TestSetManifestIssues|FuzzSetManifestIssues' -count=1` covers S5,S6
-- [ ] V1.3 `go test -run '^$' -fuzz '^FuzzSetManifestIssues$' -fuzztime 100s .` covers S7
-- [ ] V1.4 `go test ./... -count=1` and `CGO_ENABLED=0 go test ./... -count=1` pass
+- [x] V1.1 `go test ./telemetry/ ./cli/ -run 'TestTelemetry|TestStop' -count=20` covers S1,S2,S3,S4
+- [x] V1.2 `go test . -run 'TestSetManifestIssues|FuzzSetManifestIssues' -count=1` covers S5,S6
+- [x] V1.3 `go test -run '^$' -fuzz '^FuzzSetManifestIssues$' -fuzztime 100s .` covers S7
+- [x] V1.4 `go test ./... -count=1` and `CGO_ENABLED=0 go test ./... -count=1` pass
 
 ## Constitution
 
