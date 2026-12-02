@@ -47,15 +47,18 @@ type IssueStatus struct {
 const (
 	RoleDeferred = "deferred"
 	RolePhase    = "phase"
+	RoleDomain   = "domain"
 )
 
 // SDDRef ties an issue to the repository, project and change that work on it.
 type SDDRef struct {
-	Repo      string   `json:"repo"`
-	Project   string   `json:"project,omitempty"`
-	Change    string   `json:"change,omitempty"`
-	Role      string   `json:"role,omitempty"` // empty, "deferred" (work a change split off), "phase" or "domain"
-	Phase     string   `json:"phase,omitempty"`
+	Repo    string `json:"repo"`
+	Project string `json:"project,omitempty"`
+	Change  string `json:"change,omitempty"`
+	Role    string `json:"role,omitempty"` // empty, "deferred" (work a change split off), "phase" or "domain"
+	Phase   string `json:"phase,omitempty"`
+	// Domain is the id of the sdd/domains.yaml domain a role "domain" issue stands for.
+	Domain    string   `json:"domain,omitempty"`
 	Tasks     []string `json:"tasks,omitempty"`
 	Scenarios []string `json:"scenarios,omitempty"`
 	Branch    string   `json:"branch,omitempty"`
@@ -63,7 +66,7 @@ type SDDRef struct {
 }
 
 func (r SDDRef) sameLink(o SDDRef) bool {
-	return r.Repo == o.Repo && r.Project == o.Project && r.Change == o.Change && r.Role == o.Role
+	return r.Repo == o.Repo && r.Project == o.Project && r.Change == o.Change && r.Role == o.Role && r.Domain == o.Domain
 }
 
 // IssueLink relates two issues of the same backend.
@@ -202,6 +205,16 @@ func CanonicalJSON(raw []byte) ([]byte, error) {
 func (i Issue) IsPhase() bool {
 	for _, r := range i.Refs {
 		if r.Role == RolePhase {
+			return true
+		}
+	}
+	return false
+}
+
+// IsDomain reports whether the issue is the parent issue of a domain.
+func (i Issue) IsDomain() bool {
+	for _, r := range i.Refs {
+		if r.Role == RoleDomain {
 			return true
 		}
 	}

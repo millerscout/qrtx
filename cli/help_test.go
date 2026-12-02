@@ -30,6 +30,7 @@ func TestHelpWritesNothing(t *testing.T) {
 		{"constitution", "--help"}, {"constitution", "init", "--help"},
 		{"tracker", "--help"}, {"tracker", "init", "--help"}, {"tracker", "add", "x", "--help"},
 		{"tracker", "setup", "github", "--help"},
+		{"domain", "--help"}, {"domain", "propose", "-h"},
 		{"sync", "--help"}, {"sync", "begin", "--help"}, {"sync", "serve", "--help"}, {"sync", "-h"},
 		{"telemetry", "--help"}, {"telemetry", "enable", "--help"}, {"telemetry", "serve", "-h"},
 	}

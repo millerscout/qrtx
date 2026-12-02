@@ -459,10 +459,10 @@ func archiveMirrorEntries(repoRoot, slug string) ([]OutboxEntry, error) {
 	return entries, nil
 }
 
-// listWithoutPhases is ListIssues leaving out phase subtasks before f.Limit
-// applies, so they never crowd out other issues.
+// listWithoutPhases is ListIssues leaving out phase subtasks and domain
+// parents before f.Limit applies, so they never crowd out other issues.
 func listWithoutPhases(impl IssueTracker, f IssueFilter) ([]Issue, error) {
-	keep := func(is Issue) bool { return !is.IsPhase() }
+	keep := func(is Issue) bool { return !is.IsPhase() && !is.IsDomain() }
 	switch v := impl.(type) {
 	case *execTracker:
 		list, _, err := v.listKept(f, keep)
@@ -476,7 +476,7 @@ func listWithoutPhases(impl IssueTracker, f IssueFilter) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	list = WithoutPhases(list)
+	list = WithoutDomains(WithoutPhases(list))
 	if limit > 0 && len(list) > limit {
 		list = list[:limit]
 	}
@@ -489,6 +489,18 @@ func WithoutPhases(list []Issue) []Issue {
 	out := []Issue{}
 	for _, is := range list {
 		if !is.IsPhase() {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+// WithoutDomains returns the issues that are not a domain's parent issue.
+// Unstable until v1.
+func WithoutDomains(list []Issue) []Issue {
+	out := []Issue{}
+	for _, is := range list {
+		if !is.IsDomain() {
 			out = append(out, is)
 		}
 	}
