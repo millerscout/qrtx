@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -132,7 +133,7 @@ func existingBehaviour(repoRoot string, dirs []string) []ExistingBehaviour {
 		if section == "" {
 			continue
 		}
-		out = append(out, ExistingBehaviour{Package: dir, Text: keepNewestBlocks(section, behaviourMaxRunes)})
+		out = append(out, ExistingBehaviour{Package: dir, Text: keepNewestBlocks(dropSuperseded(section), behaviourMaxRunes)})
 	}
 	return out
 }
@@ -187,4 +188,69 @@ func keepNewestBlocks(section string, max int) string {
 		return "…" + string(r[len(r)-max:])
 	}
 	return "…\n" + kept
+}
+
+var (
+	behaviourOwnerRE = regexp.MustCompile(`^- ([A-Za-z0-9][A-Za-z0-9_-]*/[SQ]\d+)\b`)
+	modifiesRE       = regexp.MustCompile(`\bMODIFIES ([A-Za-z0-9][A-Za-z0-9_-]*/[SQ]\d+)\b`)
+)
+
+// dropSuperseded hides the promises a later archived promise says it MODIFIES
+// (`S1 (Q1) MODIFIES other-change/S4 WHEN …`), since the older one no longer
+// holds and only costs context. The contract file is untouched, so history
+// stays; the drop happens when propose-context reads the section. A block left
+// with no bullets loses its heading, and a one-line note says how many were
+// hidden. A promise never supersedes itself. Source for keeping a curated
+// memory over an append-only one: Agentic Context Engineering (arXiv 2510.04618).
+func dropSuperseded(section string) string {
+	lines := strings.Split(section, "\n")
+	gone := map[string]bool{}
+	for _, l := range lines {
+		m := behaviourOwnerRE.FindStringSubmatch(strings.TrimSpace(l))
+		if m == nil {
+			continue
+		}
+		for _, t := range modifiesRE.FindAllStringSubmatch(l, -1) {
+			if t[1] != m[1] {
+				gone[t[1]] = true
+			}
+		}
+	}
+	if len(gone) == 0 {
+		return section
+	}
+	hidden := 0
+	var kept []string
+	for _, l := range lines {
+		if m := behaviourOwnerRE.FindStringSubmatch(strings.TrimSpace(l)); m != nil && gone[m[1]] {
+			hidden++
+			continue
+		}
+		kept = append(kept, l)
+	}
+	if hidden == 0 {
+		return section
+	}
+	// Drop headings whose block lost every bullet.
+	var out []string
+	for i, l := range kept {
+		if strings.HasPrefix(strings.TrimSpace(l), "### ") {
+			empty := true
+			for _, n := range kept[i+1:] {
+				t := strings.TrimSpace(n)
+				if strings.HasPrefix(t, "### ") {
+					break
+				}
+				if strings.HasPrefix(t, "- ") {
+					empty = false
+					break
+				}
+			}
+			if empty {
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n")) + fmt.Sprintf("\n\n(%d superseded promise(s) hidden; see contract.sdd.md)", hidden)
 }

@@ -151,3 +151,25 @@ func TestProposeBacklogCapsDescriptions(t *testing.T) {
 		t.Fatalf("tracker lost the full description: %v %d", err, len(full.Description))
 	}
 }
+
+func TestDropSupersededHidesModifiedPromises(t *testing.T) {
+	section := "intro\n\n### 2026-11-01 kaneo\n\n- kaneo/Q1 old SHALL stay\n- kaneo/S4 (Q1) WHEN old THEN old\n- kaneo/S5 (Q1) WHEN kept THEN kept\n\n" +
+		"### 2026-12-01 relations\n\n- relations/S1 (Q1) MODIFIES kaneo/S4 WHEN new THEN new\n- relations/S2 (Q2) MODIFIES relations/S2 WHEN self THEN self\n"
+	got := dropSuperseded(section)
+	if strings.Contains(got, "- kaneo/S4 (Q1) WHEN old") {
+		t.Fatalf("the modified promise must be hidden: %q", got)
+	}
+	for _, want := range []string{"kaneo/Q1", "kaneo/S5", "relations/S1", "relations/S2", "1 superseded promise(s) hidden"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("lost %q: %q", want, got)
+		}
+	}
+	// a block whose bullets are all superseded loses its heading
+	all := "### 2026-11-01 old\n\n- old/S1 WHEN a THEN b\n\n### 2026-12-01 new\n\n- new/S1 MODIFIES old/S1 WHEN a THEN c\n"
+	if got := dropSuperseded(all); strings.Contains(got, "### 2026-11-01 old") || !strings.Contains(got, "new/S1") {
+		t.Fatalf("empty block heading must go: %q", got)
+	}
+	if dropSuperseded("### x\n\n- x/S1 WHEN a THEN b\n") != "### x\n\n- x/S1 WHEN a THEN b\n" {
+		t.Fatal("a section with no MODIFIES must be unchanged")
+	}
+}
