@@ -136,3 +136,20 @@ func TestSetManifestIssuesErrors(t *testing.T) {
 		t.Errorf("shared line: %v", err)
 	}
 }
+
+// S5: the crasher found by fuzzing, a change block that ends in a form feed.
+// The text must not come back as a manifest that cannot be read.
+func TestSetManifestIssuesFormFeed(t *testing.T) {
+	in := "```changename: 0\f\n```"
+	if _, err := ParseChangeMarkdown(in, "t"); err != nil {
+		t.Fatalf("input does not parse: %v", err)
+	}
+	out, err := setManifestIssues(in, []string{"0"})
+	if err != nil {
+		return
+	}
+	m, perr := ParseChangeMarkdown(out, "t")
+	if perr != nil || !slices.Equal(m.Issues, []string{"0"}) {
+		t.Fatalf("unreadable result %q: %v", out, perr)
+	}
+}

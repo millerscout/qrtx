@@ -15,6 +15,20 @@ import (
 // entry; empty refs remove the entry. Every other line stays as it was. A
 // block it cannot edit that way is an error.
 func setManifestIssues(text string, refs []string) (string, error) {
+	out, err := editManifestIssues(text, refs)
+	if err != nil || out == text {
+		return out, err
+	}
+	// Never hand back a manifest qrtx cannot read.
+	if _, perr := ParseChangeMarkdown(out, "change"); perr != nil {
+		if _, ierr := ParseChangeMarkdown(text, "change"); ierr == nil {
+			return "", fmt.Errorf("cannot edit the issues entry: the result would not parse: %w", perr)
+		}
+	}
+	return out, nil
+}
+
+func editManifestIssues(text string, refs []string) (string, error) {
 	start, end, lead, err := fencedBlockBounds(text, "change")
 	if err != nil {
 		return "", err

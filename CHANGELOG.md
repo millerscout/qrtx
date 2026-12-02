@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`telemetry stop` could report an error** (change `telemetry-stop-and-fuzz`): the receiver closed its connection while the reply to the shutdown request was still being sent, so `qrtx telemetry stop` could fail with `EOF` although the receiver stopped. The receiver now sends the reply and shuts down gracefully, and `stop` treats a connection that ends after the request as sent and waits for the receiver to go away. Restart a running receiver to get the first half.
+- **Editing a change's `issues:` could write an unreadable manifest:** a change block whose last line ends in a form feed came back from the edit with a control character in the middle, which `qrtx` then rejected. The edit now refuses a result it cannot read back and leaves the file as it was.
+
 ## v0.10.0 — 2026-12-01
 
 ### Added
