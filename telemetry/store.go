@@ -31,8 +31,8 @@ const (
 	sourceMetrics = "metrics"
 	sourceEvents  = "events"
 	sourceQrtx    = "qrtx"
-	// sourceRouting holds `qrtx change route-log` lines. report and status do
-	// not read it; purge deletes it.
+	// sourceRouting names files an earlier version wrote. Nothing reads or
+	// writes them now; purge still deletes them.
 	sourceRouting = "routing"
 )
 
@@ -167,20 +167,6 @@ func Append(dir, source string, now time.Time, records []Record) error {
 		buf.WriteByte('\n')
 	}
 	return appendDaily(dir, source, now, buf.Bytes())
-}
-
-// AppendRouting adds one JSON line to today's routing file. It creates the
-// store directory, for the owner only, when it is missing: routing records do
-// not depend on telemetry being enabled.
-func AppendRouting(dir string, now time.Time, line any) error {
-	raw, err := json.Marshal(line)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return appendDaily(dir, sourceRouting, now, append(raw, '\n'))
 }
 
 // appendDaily appends data, whole lines, to today's file for source.

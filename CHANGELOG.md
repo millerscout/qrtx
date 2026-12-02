@@ -8,9 +8,9 @@
 
 - **Diff check** (change `diff-vs-tasks`): `qrtx change finish-apply` now compares the files git shows as changed with the file paths named in the change's tasks. It warns about a ticked task that names a file the diff leaves alone and about a changed file that no task names (leaving out `sdd/`, `contract.sdd.md`, `CHANGELOG.md`, `go.sum` and `testdata/`). `diff_check: warn|fail|off` in `.sdd.yaml` sets the mode, `warn` by default, and a `{: nodiff}` line exempts one task. Outside git it prints one skip line. See [docs/config.md](docs/config.md#diff_check).
 
-### Changed
+### Removed
 
-- **Model routing measured** (change `task-route-before-after`): on one small two-phase change with the main session on `opus`, routing on cost 47% more than off (5 runs each, all passing). The README says so; routing stays off unless a repository turns it on. A long session was not measured.
+- **Model routing** (change `remove-routing`): `qrtx change route`, `qrtx change route-log`, the `routing:` block of `.sdd.yaml`, tier attributes on roadmap phases, the routing records, and the routing steps of `sdd-apply` are gone. A measurement on one small two-phase change (change `task-route-before-after`) found routing on cost 46.6% more than off at API prices (median 0.3431 against 0.2341 USD, 5 runs each, all passing, noise band 18.0%). A leftover `routing:` block or `tier=` attribute is ignored, and `telemetry disable --purge` still deletes old `routing-*` files. An older installed `sdd-apply` keeps working: its route call gets an unknown-subcommand error, the case it already handles. Run `qrtx skills install --force` to refresh it. See [docs/routing-evidence.md](docs/routing-evidence.md) for why a paper on per-step precision routing is not followed.
 
 ### Fixed
 

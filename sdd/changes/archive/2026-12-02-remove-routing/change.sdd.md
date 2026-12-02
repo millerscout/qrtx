@@ -1,6 +1,6 @@
 ```change
 name: remove-routing
-status: planning
+status: complete
 packages: []
 ```
 
@@ -106,11 +106,11 @@ Rollback: revert the pull request. Leftover routing records and config blocks we
 
 ## Validate
 
-- [ ] V1.1 `go test ./...` covers S1,S2,S3,S4
-- [ ] V1.2 `go test ./skills/ ./scripts/telemetrybench/` covers S5,S6,S7
-- [ ] V1.3 `go vet ./... && GOOS=windows go vet ./...` covers S2
-- [ ] V1.5 `docs/routing-evidence.md` exists and holds the sources, the reasons and what would change the verdict, covers S9,S10
-- [ ] V1.4 `git grep -n -E 'route-log|routing:|change route' -- . ':!CHANGELOG.md' ':!sdd/changes' ':!*_test.go'` prints nothing that describes a feature, covers S8
+- [x] V1.1 `go test ./...` covers S1,S2,S3,S4
+- [x] V1.2 `go test ./skills/ ./scripts/telemetrybench/` covers S5,S6,S7
+- [x] V1.3 `go vet ./... && GOOS=windows go vet ./...` covers S2
+- [x] V1.5 `docs/routing-evidence.md` exists and holds the sources, the reasons and what would change the verdict, covers S9,S10
+- [x] V1.4 `git grep -n -E 'route-log|routing:|change route' -- . ':!CHANGELOG.md' ':!sdd/changes' ':!*_test.go'` prints nothing that describes a feature, covers S8
 
 ## Constitution
 
