@@ -102,3 +102,28 @@ func TestPromoteBehaviourSkipsLegacyManifest(t *testing.T) {
 		t.Fatalf("written %v err %v", written, err)
 	}
 }
+
+func TestKeepNewestBlocksDropsOldest(t *testing.T) {
+	old := "### 2026-01-01 old-change\n\n- old-change/Q1 old promise " + strings.Repeat("x", 60)
+	mid := "### 2026-02-01 mid-change\n\n- mid-change/Q1 mid promise"
+	newest := "### 2026-03-01 new-change\n\n- new-change/Q1 newest promise"
+	section := "intro text\n\n" + old + "\n" + mid + "\n" + newest
+
+	got := keepNewestBlocks(section, len([]rune(mid+"\n"+newest))+2)
+	if !strings.Contains(got, "new-change") || !strings.Contains(got, "mid-change") {
+		t.Fatalf("newest blocks must survive: %q", got)
+	}
+	if strings.Contains(got, "old-change") {
+		t.Fatalf("oldest block must be dropped: %q", got)
+	}
+	if !strings.HasPrefix(got, "…") {
+		t.Fatalf("a cut must be marked: %q", got)
+	}
+	if keepNewestBlocks(section, 10000) != section {
+		t.Fatal("a section under the cap must be unchanged")
+	}
+	tiny := keepNewestBlocks(section, 20)
+	if len([]rune(tiny)) > 21 || !strings.HasSuffix(tiny, "newest promise") {
+		t.Fatalf("an oversize newest block keeps its tail: %q", tiny)
+	}
+}
