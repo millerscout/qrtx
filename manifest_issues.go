@@ -29,9 +29,18 @@ func setManifestIssues(text string, refs []string) (string, error) {
 	}
 	// Never hand back a manifest qrtx cannot read.
 	if _, perr := ParseChangeMarkdown(out, "change"); perr != nil {
-		return "", fmt.Errorf("cannot edit the issues entry: the result would not parse: %w", perr)
+		return "", editParseError(text, "issues", perr)
 	}
 	return out, nil
+}
+
+// editParseError says why an edited change block does not parse: when the
+// block did not parse before the edit, the edit is not at fault.
+func editParseError(text, entry string, perr error) error {
+	if _, ierr := ParseChangeMarkdown(text, "change"); ierr != nil {
+		return fmt.Errorf("cannot edit the %s entry: the change block does not parse, so nothing was written: %w", entry, perr)
+	}
+	return fmt.Errorf("cannot edit the %s entry: the result would not parse: %w", entry, perr)
 }
 
 // setManifestDomain sets the domain of the change block like setManifestIssues
@@ -51,7 +60,7 @@ func setManifestDomain(text, id string) (string, error) {
 	}
 	man, perr := ParseChangeMarkdown(out, "change")
 	if perr != nil {
-		return "", fmt.Errorf("cannot edit the domain entry: the result would not parse: %w", perr)
+		return "", editParseError(text, "domain", perr)
 	}
 	if man.Domain != id {
 		return "", fmt.Errorf("cannot edit the domain entry: the result reads %q, not %q", man.Domain, id)

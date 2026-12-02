@@ -103,6 +103,9 @@ func TestDomainUnknownID(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ghost") {
 		t.Fatalf("finish-propose: %v", err)
 	}
+	if !strings.HasPrefix(err.Error(), "finish-propose: ") {
+		t.Fatalf("finish-propose error carries another command's label: %v", err)
+	}
 	var stderr bytes.Buffer
 	err = FinishApply(root, "bad", &bytes.Buffer{}, &stderr)
 	if !strings.Contains(stderr.String(), "warning: bad: domain \"ghost\"") {
