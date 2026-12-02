@@ -421,7 +421,7 @@ func printComparison(w io.Writer, c telemetry.Comparison) error {
 // writes nothing.
 var recorded = map[string][]string{
 	"verify-ast": nil, "graph": nil, "sync-from-code": nil, "mutate": nil, "init": nil,
-	"change":       {"new", "list", "status", "verify", "score", "review-packet", "route-log", "lint-active", "propose-context", "finish-propose", "finish-apply", "run-validate", "archive"},
+	"change":       {"new", "list", "status", "verify", "score", "review-packet", "critic-packet", "route-log", "lint-active", "propose-context", "finish-propose", "finish-apply", "run-validate", "archive"},
 	"skills":       {"list", "install"},
 	"constitution": {"show", "init"},
 	"tracker":      {"list", "get", "add", "close", "link", "unlink", "parent", "priority", "start", "from-deferred", "mirror", "outbox", "check", "init", "setup"},

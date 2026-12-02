@@ -56,6 +56,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx change propose-context --change <slug> [--json]` | Overlapping changes, related code, package graph, earlier promises |
 | `qrtx change verify` / `score --change <slug>` | Check the manifest; score how complete the spec is |
 | `qrtx change review-packet --change <slug> [--json]` | Claims, cited code and mechanical hints for a second reader |
+| `qrtx change critic-packet --change <slug> [--json]` | Promised behaviour (Acceptance, Requirements, Scenarios) and the diff, without the author's decisions, assumptions or risks, for an independent critic of the finished change |
 | `qrtx change finish-propose` / `finish-apply --change <slug>` | The gates at the end of propose and apply |
 | `qrtx change run-validate --change <slug>` | Run unchecked `Validate` commands (allowlisted) |
 | `qrtx change archive <slug> [--run-validate] [--quick-check]` | Archive a complete change |
