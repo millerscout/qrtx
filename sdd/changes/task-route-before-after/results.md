@@ -33,16 +33,16 @@ All from a clone of the repository with `QRTX_TELEMETRY_BENCH=1` and `DISABLE_AU
 
 ```
 go run ./scripts/telemetrybench smoke --model haiku
-go run ./scripts/telemetrybench run --task T --runs 1 --out ~/bench/rba-pilot \
+go run ./scripts/telemetrybench run --task T --runs 1 --out <new folder>/pilot \
   --version name=off,model=opus,effort=medium,files=T/versions/off \
   --version name=on,model=opus,effort=medium,files=T/versions/on
-go run ./scripts/telemetrybench run --task T --runs 5 --out ~/bench/rba-cal \
+go run ./scripts/telemetrybench run --task T --runs 5 --out <new folder>/cal \
   --version name=off,model=opus,effort=medium,files=T/versions/off
-go run ./scripts/telemetrybench run --task T --runs 5 --out ~/bench/rba-ab \
+go run ./scripts/telemetrybench run --task T --runs 5 --out <new folder>/ab \
   --version name=off,model=opus,effort=medium,files=T/versions/off \
   --version name=on,model=opus,effort=medium,files=T/versions/on
-go run ./scripts/telemetrybench routes --task T --runs ~/bench/rba-cal/runs.jsonl --runs ~/bench/rba-ab/runs.jsonl --off off --on on
-qrtx telemetry compare --calibration ~/bench/rba-cal/runs.jsonl --runs ~/bench/rba-ab/runs.jsonl --a off --b on
+go run ./scripts/telemetrybench routes --task T --runs <new folder>/cal/runs.jsonl --runs <new folder>/ab/runs.jsonl --off off --on on
+qrtx telemetry compare --calibration <new folder>/cal/runs.jsonl --runs <new folder>/ab/runs.jsonl --a off --b on
 ```
 
 The pilot is read with `routes` and is not counted. The runner stops starting runs at 70% of the five-hour window.
@@ -71,7 +71,7 @@ Utilization readings of the five-hour window: 0.07 to 0.08 over the calibration 
 
 ## Limits
 
-- One small fresh change of two phases on a main session at `opus` with medium effort. A subagent starts without the conversation, so the main session writes a brief for each phase and reads the result back; on a change this small that overhead is most of what is measured.
+- One small fresh change of two phases on a main session at `opus` with medium effort. A subagent starts without the conversation, so the main session writes a brief for each phase and reads the result back; on a change this small that overhead is the likely cause, but the runs show only that the opus share of an `on` run alone cost more than a whole `off` run.
 - The result says nothing about a long session where a large context is reused across many phases. That comparison is a separate change, `task-route-long-session`.
 - Costs are the stored API-price cost of each session, never a limit; one task, one machine, one Claude Code version.
 - Per D2, `regression` leaves routing off by default and stands.

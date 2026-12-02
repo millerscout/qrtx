@@ -116,10 +116,10 @@ Rollback: n/a (nothing is migrated; removing the key, the folder option and the 
 
 ## Validate
 
-- [ ] V1.1 `go test ./scripts/telemetrybench/` covers S1,S2,S3,S5,S6,S7,S8,S9,S10,S11
-- [ ] V1.2 `go test ./telemetry/ ./scripts/telemetrybench/` covers S4
-- [ ] V1.3 `go test ./... && go vet ./... && GOOS=windows go vet ./...` covers S3
-- [ ] V1.4 manual: spends usage, only after the user agrees: `results.md` holds the measured result and `README.md` agrees with it, covers S12
+- [x] V1.1 `go test ./scripts/telemetrybench/` covers S1,S2,S3,S5,S6,S7,S8,S9,S10,S11
+- [x] V1.2 `go test ./telemetry/ ./scripts/telemetrybench/` covers S4
+- [x] V1.3 `go test ./... && go vet ./... && GOOS=windows go vet ./...` covers S3
+- [x] V1.4 manual: spends usage, only after the user agrees: `results.md` holds the measured result and `README.md` agrees with it, covers S12
 
 ## Constitution
 
