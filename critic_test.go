@@ -31,6 +31,9 @@ func TestCriticPacketOmitsAuthorReasoning(t *testing.T) {
 			t.Fatalf("critic packet leaks author reasoning %q\n%s", leak, out)
 		}
 	}
+	if !strings.Contains(out, "do not open anything under `sdd/`") {
+		t.Fatalf("critic must be told to stay out of sdd/\n%s", out)
+	}
 	for _, f := range p.Files {
 		if strings.HasPrefix(f, "sdd/") {
 			t.Fatalf("plan files must not be in the diff: %v", p.Files)
