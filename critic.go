@@ -13,9 +13,18 @@ import (
 // only the promised behaviour (Acceptance, Requirements, Scenarios) and the
 // diff. It leaves out Decisions, Assumptions, Risks, task ticks and the
 // implementer's notes, so the critic cannot be talked into the author's
-// reading. Paper: Rethinking Verification in Agent Harnesses (arXiv
-// 2610.34577), which finds independent critic review the best accuracy-cost
-// trade among the verification designs it compares.
+// reading.
+//
+// Paper: Rethinking Verification in Agent Harnesses (arXiv 2610.34577). What
+// it supports, checked against its text: a separate critic that gets the task
+// and the changes, not the agent's trajectory, as the default context, and
+// that has a shell and RUNS the deliverable instead of only reading the diff.
+// What it does not show: that withholding the author's claims beats giving
+// them (the margin is 1-1.5 points with no variance reported), or anything
+// about gating on diff size. Its critic is a different, cheaper model than the
+// actor; its cost figure (1.13-1.25x on Terminal-Bench, 1.00-1.04x on
+// SWE-bench) includes the critic and the revision and does not transfer to a
+// critic that is as costly as the author.
 
 const (
 	criticDiffBytes     = 60000 // total diff text in a packet
@@ -26,9 +35,12 @@ const (
 type CriticPacket struct {
 	Slug string `json:"slug"`
 	// Spec is the promised behaviour only.
-	Spec  []ReviewClaim `json:"spec"`
-	Files []string      `json:"files"`
-	Diff  string        `json:"diff"`
+	Spec []ReviewClaim `json:"spec"`
+	// Validate holds the commands the plan named to check itself, as a place
+	// for the critic to start. They are not reasoning.
+	Validate []string `json:"validate,omitempty"`
+	Files    []string `json:"files"`
+	Diff     string   `json:"diff"`
 	// Truncated is true when the diff was cut at the size cap.
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -46,6 +58,13 @@ func BuildCriticPacket(repoRoot, slug string) (CriticPacket, error) {
 	for _, c := range reviewClaims(string(raw)) {
 		if criticSections[c.Section] {
 			p.Spec = append(p.Spec, c)
+		}
+	}
+	for _, b := range sectionBullets(sectionMarkdown(string(raw), "Validate")) {
+		b = strings.TrimSpace(b)
+		b = strings.TrimPrefix(strings.TrimPrefix(b, "[x] "), "[ ] ")
+		if b != "" {
+			p.Validate = append(p.Validate, b)
 		}
 	}
 	touched, skip := touchedFiles(repoRoot)
@@ -104,13 +123,20 @@ func FormatCriticPacket(p CriticPacket) string {
 	b.WriteString("# Critic packet: " + p.Slug + "\n\n")
 	b.WriteString("You did not write this change and you have not seen the author's reasoning. Check the diff against the promised behaviour below. ")
 	b.WriteString("Report (1) a promise the diff does not deliver, (2) behaviour the diff adds that no promise calls for, and (3) a promise the diff breaks for a case it does not handle. ")
-	b.WriteString("Read the changed files yourself when the diff is not enough, but do not open anything under `sdd/`: the plan's reasoning is withheld on purpose. A style preference is not a finding.\n\n")
+	b.WriteString("You have a shell in the working tree, and reading the diff is not enough: the decisive gap is usually one the author's own checks did not run. Build or run the real thing and try cases the author may not have, such as the edge each scenario names, an empty or oversized input, and a caller the diff did not touch. ")
+	b.WriteString("Do not edit, create or delete tracked files, do not run git commands that change state, and do not run `qrtx` commands that write (finish-apply, archive, tick tasks, sync claim). Run narrow checks (one package or one test), follow the project's docs for any command with side effects, and do not open anything under `sdd/`: the plan's reasoning is withheld on purpose. A style preference is not a finding.\n\n")
 	b.WriteString("Output one line per finding, then stop:\n")
 	b.WriteString("`- F<n> <spec id or path:line> <the gap> → <fix>`\n")
 	b.WriteString("If there is none, output `- None: <what you checked>`.\n\n")
 	b.WriteString("## Promised behaviour\n\n")
 	for _, c := range p.Spec {
 		b.WriteString("- " + c.ID + " (" + c.Section + ") " + c.Text + "\n")
+	}
+	if len(p.Validate) > 0 {
+		b.WriteString("\n## Checks the plan named (a starting point; the author already ran these)\n\n")
+		for _, v := range p.Validate {
+			b.WriteString("- " + v + "\n")
+		}
 	}
 	b.WriteString("\n## Changed files\n\n")
 	for _, f := range p.Files {

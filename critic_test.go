@@ -13,7 +13,7 @@ func TestCriticPacketOmitsAuthorReasoning(t *testing.T) {
 		"## Scenarios\n\n- S1 (Q1) WHEN a row fills THEN the banner shows\n\n"+
 		"## Decisions\n\n- D1 chose polling because SECRETREASON\n\n"+
 		"## Assumptions\n\n- SECRETASSUMPTION the board is 3x3\n\n"+
-		"## Risks\n\n- SECRETRISK a flaky timer\n\n## Tasks\n\n- [x] 1.1 Edit `b.go`\n")
+		"## Risks\n\n- SECRETRISK a flaky timer\n\n## Tasks\n\n- [x] 1.1 Edit `b.go`\n\n## Validate\n\n- [x] V1.1 `go test ./b -run TestBanner` covers S1\n")
 	writeT(t, root, "b.go", "package b\n\nfunc Banner() {}\n")
 
 	p, err := BuildCriticPacket(root, slug)
@@ -29,6 +29,11 @@ func TestCriticPacketOmitsAuthorReasoning(t *testing.T) {
 	for _, leak := range []string{"SECRETREASON", "SECRETASSUMPTION", "SECRETRISK", "chose polling"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("critic packet leaks author reasoning %q\n%s", leak, out)
+		}
+	}
+	for _, want := range []string{"go test ./b -run TestBanner", "You have a shell", "do not run `qrtx` commands that write"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("critic packet lacks %q\n%s", want, out)
 		}
 	}
 	if !strings.Contains(out, "do not open anything under `sdd/`") {
