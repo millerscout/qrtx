@@ -69,6 +69,17 @@ Median cost by model: `off` 0.2341 on opus. `on` 0.2979 on opus plus 0.0465 on s
 
 Utilization readings of the five-hour window: 0.07 to 0.08 over the calibration runs and 0.08 to 0.11 over the alternating runs, shown and never judged.
 
+## Quality of the work
+
+Checked after the verdict, on the 15 finished work folders, with no new run. The verdict is about cost; this section asks whether `on` made better work.
+
+- Every run passed the hidden check, ticked all its tasks, and was `gofmt` clean and `go vet` clean.
+- Each run wrote different code (no two of the 15 files were identical except one pair of `off` runs), so each side was compared as a group, not by identity.
+- Behaviour beyond the hidden check, probed with 11 extra inputs on each run (decimal, `1=2`, a count too large for an int, trailing space, hex, `==1`, a sum that overflows, a leading plus, `-0`, CRLF lines, whitespace-only lines). Strict rejections (decimal, `1=2`, too large, hex, `==1`) were the same on all 15 runs except one `on` run that accepted a trailing space. The sum overflow was rejected by one `off` run and by none of the `on` runs. The other probes split inside each side.
+- Size and tests: `off` files were 51 to 72 lines (median 54), `on` 54 to 56. One `on` run and none of the `off` runs added tests to the visible test file.
+
+No difference in quality between the sides shows beyond the spread inside `off` itself, and the most careful single run was an `off` run. The probes are objective but few, and no one reviewed readability or design. A small task cannot show a quality gain that appears only on larger work.
+
 ## Limits
 
 - One small fresh change of two phases on a main session at `opus` with medium effort. A subagent starts without the conversation, so the main session writes a brief for each phase and reads the result back; on a change this small that overhead is the likely cause, but the runs show only that the opus share of an `on` run alone cost more than a whole `off` run.
