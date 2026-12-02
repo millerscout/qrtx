@@ -107,7 +107,7 @@ Tasks: `phases/02-edges.md`.
 - [x] V1.1 `go test . ./cli -run Scope -count=20` covers S1,S3,S5,S6,S7,S8,S9
 - [x] V1.2 `go test -tags e2e ./e2e/ -run '^TestScope' -count=20` covers S2,S4
 - [x] V1.3 `go test ./... -count=1`, `go test -race ./...`, `go test -tags e2e ./e2e/ -count=1`, gofmt and vet (incl. `GOOS=windows`) pass
-- [ ] V1.4 manual: two hooked sessions in different worktrees see each other's tick; a session in a second repository sees nothing covers S2,S4
+- [x] V1.4 manual: two hooked sessions in different worktrees see each other's tick; a session in a second repository sees nothing covers S2,S4
 
 ## Constitution
 
