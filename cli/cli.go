@@ -271,6 +271,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if slug == "" {
 			return fmt.Errorf("qrtx change verify: pass --change <slug>")
 		}
+		if err := qrtx.CheckDomains(root); err != nil {
+			return err
+		}
 		if err := qrtx.ValidateChangeManifest(root, slug); err != nil {
 			return err
 		}
@@ -412,6 +415,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			if err := qrtx.RunQuickCheck(root, stdout, stderr); err != nil {
 				return err
 			}
+		}
+		if err := qrtx.CheckDomains(root); err != nil {
+			return err
 		}
 		if w := qrtx.DomainWarning(root, strings.TrimSpace(slug)); w != "" {
 			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)

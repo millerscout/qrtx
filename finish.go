@@ -105,6 +105,9 @@ func proposeDiagnosticReady(text string) error {
 // FinishApply runs verify, scenario coverage, verify-ast when packages are listed, then run-validate.
 func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 	slug = strings.TrimSpace(slug)
+	if err := CheckDomains(repoRoot); err != nil {
+		return err
+	}
 	if w := DomainWarning(repoRoot, slug); w != "" {
 		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}

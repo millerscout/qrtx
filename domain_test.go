@@ -14,10 +14,12 @@ func domainChange(t *testing.T, root, slug, manifestExtra, request string) {
 
 func TestDomainFileErrors(t *testing.T) {
 	cases := map[string]struct{ body, want string }{
-		"repeat": {"domains:\n  - id: a\n    title: A\n  - id: a\n    title: B\n", "sdd/domains.yaml:4"},
-		"slug":   {"domains:\n  - id: Bad_Id\n    title: A\n", "sdd/domains.yaml:2"},
-		"key":    {"domains:\n  - id: a\n    title: A\n    color: red\n", "sdd/domains.yaml:4"},
-		"top":    {"other: 1\n", "sdd/domains.yaml:1"},
+		"repeat":       {"domains:\n  - id: a\n    title: A\n  - id: a\n    title: B\n", "sdd/domains.yaml:4"},
+		"slug":         {"domains:\n  - id: Bad_Id\n    title: A\n", "sdd/domains.yaml:2"},
+		"key":          {"domains:\n  - id: a\n    title: A\n    color: red\n", "sdd/domains.yaml:4"},
+		"top":          {"other: 1\n", "sdd/domains.yaml:1"},
+		"id-not-first": {"domains:\n  - title: A\n    paths: [a]\n    id: Bad_Id\n", "sdd/domains.yaml:4"},
+		"title":        {"domains:\n  - id: a\n    paths: [a]\n    title: \"\"\n", "sdd/domains.yaml:4"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

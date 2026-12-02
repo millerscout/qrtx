@@ -68,3 +68,20 @@ func TestDomainPropose(t *testing.T) {
 		t.Fatal("file overwritten")
 	}
 }
+
+func TestDomainProposeContractEvidence(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "svc/inner/contract.sdd.md", "# contract\n")
+	writeFile(t, root, "top/contract.sdd.md", "# contract\n")
+	cands, _, err := ProposeDomains(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	WriteDomainCandidates(&buf, cands)
+	for _, want := range []string{"svc (0", "contract svc/inner", "top (0", "contract top"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatalf("missing %q in\n%s", want, buf.String())
+		}
+	}
+}

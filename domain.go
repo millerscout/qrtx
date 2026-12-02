@@ -83,12 +83,20 @@ func parseDomains(raw []byte) ([]Domain, error) {
 		if item.Kind != yaml.MappingNode {
 			return nil, domainErr(item.Line, "each domain must be a mapping")
 		}
+		keyLine := map[string]int{}
 		for i := 0; i+1 < len(item.Content); i += 2 {
 			switch k := item.Content[i]; k.Value {
 			case "id", "title", "paths", "match":
+				keyLine[k.Value] = k.Line
 			default:
 				return nil, domainErr(k.Line, "unknown key %q", k.Value)
 			}
+		}
+		at := func(key string) int {
+			if l, ok := keyLine[key]; ok {
+				return l
+			}
+			return item.Line
 		}
 		var d Domain
 		if err := item.Decode(&d); err != nil {
@@ -96,19 +104,19 @@ func parseDomains(raw []byte) ([]Domain, error) {
 		}
 		d.ID = strings.TrimSpace(d.ID)
 		if !ValidChangeSlug(d.ID) {
-			return nil, domainErr(item.Line, "bad domain id %q: use lowercase kebab-case", d.ID)
+			return nil, domainErr(at("id"), "bad domain id %q: use lowercase kebab-case", d.ID)
 		}
 		if first, dup := seen[d.ID]; dup {
-			return nil, domainErr(item.Line, "repeated domain id %q (first at line %d)", d.ID, first)
+			return nil, domainErr(at("id"), "repeated domain id %q (first at line %d)", d.ID, first)
 		}
 		seen[d.ID] = item.Line
 		if strings.TrimSpace(d.Title) == "" {
-			return nil, domainErr(item.Line, "domain %q has no title", d.ID)
+			return nil, domainErr(at("title"), "domain %q has no title", d.ID)
 		}
 		for i, p := range d.Paths {
 			p = strings.Trim(filepath.ToSlash(strings.TrimSpace(p)), "/")
 			if p == "" || p == "." {
-				return nil, domainErr(item.Line, "domain %q has an empty path", d.ID)
+				return nil, domainErr(at("paths"), "domain %q has an empty path", d.ID)
 			}
 			d.Paths[i] = path.Clean(p)
 		}
@@ -154,8 +162,15 @@ func changeDomainID(domains []Domain, man *ChangeManifest, text string) string {
 	return hit
 }
 
+// CheckDomains fails, naming the line, when sdd/domains.yaml exists and is
+// malformed. A project without the file passes.
+func CheckDomains(repoRoot string) error {
+	_, err := LoadDomains(repoRoot)
+	return err
+}
+
 // DomainWarning names a change's domain id when sdd/domains.yaml does not list
-// it. It is empty when the project has no domains file, the change has no
+// it. A malformed file is CheckDomains' business, not a warning. It is empty when the project has no domains file, the change has no
 // domain field, or the id is listed.
 func DomainWarning(repoRoot, slug string) string {
 	man, err := ParseChangeFile(repoRoot, slug)
@@ -167,10 +182,7 @@ func DomainWarning(repoRoot, slug string) string {
 		return ""
 	}
 	domains, present, err := loadDomainsFile(repoRoot)
-	if err != nil {
-		return err.Error()
-	}
-	if !present {
+	if err != nil || !present {
 		return ""
 	}
 	for _, d := range domains {
