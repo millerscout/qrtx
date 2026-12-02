@@ -1,0 +1,62 @@
+name: release-tag
+
+# Tags a release when the commit that dated CHANGELOG.md has passed ci. The
+# decision lives in scripts/release-tag.sh (see CONTRIBUTING.md, Releasing).
+# workflow_run runs this file from the default branch and, unless told
+# otherwise, checks out the latest main, so the job checks out the commit ci
+# tested. Run it by hand with a sha to recover a missed release.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit whose changelog heading decides the version
+        required: true
+
+# The only workflow that may write to the repository.
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-tag
+
+jobs:
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+          fetch-depth: 0
+      - name: Tag the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          out=$(scripts/release-tag.sh --dry-run "$SHA")
+          echo "$out"
+          tag=$(sed -n 's/^tag //p' <<<"$out")
+          if [ -z "$tag" ]; then
+            exit 0
+          fi
+          if [ "$EVENT" = workflow_dispatch ]; then
+            ok=$(gh run list --workflow ci --commit "$SHA" --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+            if [ "$ok" -lt 1 ]; then
+              echo "::error::ci has not succeeded on $SHA; rerun it before tagging $tag"
+              exit 1
+            fi
+          fi
+          scripts/release-tag.sh "$SHA"
+          git push origin "refs/tags/$tag"
