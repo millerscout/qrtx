@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -114,6 +116,11 @@ func start(dir string, port int) (bool, error) {
 	return false, fmt.Errorf("the receiver did not answer on port %d; see %s", port, path)
 }
 
+// droppedAfterSend reports whether err is a connection that ended without a reply.
+func droppedAfterSend(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET)
+}
+
 // Stop asks the receiver to exit. It reports whether one was running.
 func Stop(dir string) (bool, error) {
 	st, err := LoadState(dir)
@@ -126,13 +133,17 @@ func Stop(dir string) (bool, error) {
 	}
 	req.Header.Set(tokenHeader, st.Token)
 	res, err := client.Do(req)
-	if err != nil {
+	switch {
+	case err == nil:
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return false, fmt.Errorf("stop: receiver answered %s", res.Status)
+		}
+	case !droppedAfterSend(err):
 		return false, err
 	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("stop: receiver answered %s", res.Status)
-	}
+	// A dropped connection may mean the receiver is already exiting; only the
+	// probe shows whether it went away.
 	for deadline := time.Now().Add(startWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if probe(dir, st.Port) != Running {
 			return true, nil

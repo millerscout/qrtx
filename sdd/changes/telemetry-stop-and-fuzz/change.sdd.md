@@ -1,6 +1,6 @@
 ```change
 name: telemetry-stop-and-fuzz
-status: planning
+status: complete
 packages: []
 ```
 

@@ -1,0 +1,141 @@
+package telemetry
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// freePort returns a loopback port nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// serveStore enables a store on a free port and runs the receiver on it. The
+// returned channel yields Serve's result once the receiver has exited.
+func serveStore(t *testing.T) (dir string, port int, done chan error) {
+	t.Helper()
+	dir = t.TempDir()
+	port = freePort(t)
+	if err := saveState(dir, State{Port: port, Token: "tok", Installs: map[string]Install{"s": {}}}); err != nil {
+		t.Fatal(err)
+	}
+	done = make(chan error, 1)
+	go func() { done <- Serve(dir) }()
+	for deadline := time.Now().Add(3 * time.Second); probe(dir, port) != Running; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("receiver did not start")
+		}
+	}
+	return dir, port, done
+}
+
+// S1: the reply to an authorized shutdown is delivered before the receiver
+// closes its connection.
+func TestStopRepeated(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		dir, port, done := serveStore(t)
+		stopped, err := Stop(dir)
+		if err != nil || !stopped {
+			t.Fatalf("run %d: stopped %v err %v", i, stopped, err)
+		}
+		if got := probe(dir, port); got != Stopped {
+			t.Fatalf("run %d: receiver %s after stop", i, got)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("run %d: serve: %v", i, err)
+		}
+	}
+}
+
+// fakeReceiver answers /healthz as the store's receiver and hands /shutdown to
+// shutdown. The listener closes with the test.
+func fakeReceiver(t *testing.T, shutdown http.HandlerFunc) (dir string, port int, stop func()) {
+	t.Helper()
+	dir = t.TempDir()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port = l.Addr().(*net.TCPAddr).Port
+	if err := saveState(dir, State{Port: port, Token: "tok", Installs: map[string]Install{"s": {}}}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(health{serviceName, dir})
+	})
+	mux.HandleFunc("POST /shutdown", shutdown)
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(l) }()
+	stop = func() { _ = srv.Close() }
+	t.Cleanup(stop)
+	return dir, port, stop
+}
+
+// S2: a connection that ends without a reply, after the request was sent, is
+// not an error while the receiver goes away.
+func TestStopDroppedReply(t *testing.T) {
+	var stop func()
+	dir, _, stopFn := fakeReceiver(t, func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+		go stop()
+	})
+	stop = stopFn
+	stopped, err := Stop(dir)
+	if err != nil || !stopped {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+}
+
+// S3: a request without the stored token is refused and the receiver stays.
+func TestStopWrongToken(t *testing.T) {
+	dir, port, done := serveStore(t)
+	req, err := http.NewRequest(http.MethodPost, "http://"+address(port)+"/shutdown", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(tokenHeader, "wrong")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if got := probe(dir, port); got != Running {
+		t.Fatalf("receiver %s after a refused request", got)
+	}
+	if stopped, err := Stop(dir); err != nil || !stopped {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+	<-done
+}
+
+// S4: an accepted request that does not stop the receiver is reported.
+func TestStopStillRunning(t *testing.T) {
+	old := startWait
+	startWait = 300 * time.Millisecond
+	t.Cleanup(func() { startWait = old })
+	dir, _, _ := fakeReceiver(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	stopped, err := Stop(dir)
+	if stopped || err == nil || !strings.Contains(err.Error(), "still running") {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+}

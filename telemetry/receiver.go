@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -210,6 +211,10 @@ func Handler(dir string, stop func()) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusOK)
+		// Send the reply before the server closes this connection.
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
 		go stop()
 	})
 	receive := func(source string, parse func([]byte, time.Time) ([]Record, error)) http.HandlerFunc {
@@ -276,6 +281,9 @@ func Handler(dir string, stop func()) http.Handler {
 	})
 }
 
+// shutdownGrace is how long a stop waits for open requests before it closes them.
+var shutdownGrace = time.Second
+
 // Serve runs the receiver on loopback until it is stopped or telemetry is no
 // longer enabled. While not enabled it returns at once and creates nothing.
 func Serve(dir string) error {
@@ -295,7 +303,14 @@ func Serve(dir string) error {
 	}
 	_ = os.Remove(startErrorPath(dir))
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second}
-	srv.Handler = Handler(dir, func() { _ = srv.Close() })
+	srv.Handler = Handler(dir, func() {
+		// Let the reply to the shutdown request finish, then close what is left.
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+		defer cancel()
+		if srv.Shutdown(ctx) != nil {
+			_ = srv.Close()
+		}
+	})
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
