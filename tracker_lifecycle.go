@@ -213,6 +213,9 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	if err != nil {
 		return StartResult{}, err
 	}
+	if is.IsDomain() {
+		return StartResult{}, fmt.Errorf("tracker start: %s is a domain, not work to start; start one of its issues", t.Ref(backend, r.Scope, is.ID))
+	}
 	// Refused before the change or its manifest is written.
 	if err := t.checkHandEdit(); err != nil {
 		return StartResult{}, err
@@ -279,6 +282,17 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	}
 	if text, err = setManifestIssues(text, refs); err != nil {
 		return res, err
+	}
+	if man.Domain == "" {
+		if id, warn := parentDomain(impl, backend, is); id != "" {
+			if edited, err := setManifestDomain(text, id); err != nil {
+				res.Warnings = append(res.Warnings, "domain "+id+" not added to the manifest: "+err.Error())
+			} else {
+				text = edited
+			}
+		} else if warn != "" {
+			res.Warnings = append(res.Warnings, warn)
+		}
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return res, err
@@ -441,4 +455,23 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 		}
 	}
 	return appendOutbox(repoRoot, entries)
+}
+
+// parentDomain returns the domain id of the issue's parent when that parent is
+// a domain's parent issue. A parent that cannot be read gives a warning.
+func parentDomain(impl IssueTracker, backend string, is Issue) (id, warn string) {
+	pid := parentID(is, backend)
+	if pid == "" {
+		return "", ""
+	}
+	par, err := impl.GetIssue(pid)
+	if err != nil {
+		return "", "domain not read from the parent issue: " + err.Error()
+	}
+	for _, r := range par.Refs {
+		if r.Role == RoleDomain && r.Domain != "" {
+			return r.Domain, ""
+		}
+	}
+	return "", ""
 }

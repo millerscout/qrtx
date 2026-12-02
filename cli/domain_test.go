@@ -57,3 +57,48 @@ func TestDomainMalformedFileFailsCommands(t *testing.T) {
 		t.Fatalf("no file must behave as before: %v", err)
 	}
 }
+
+func TestDomainTrackerCommandsAndApply(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	writeFile(t, filepath.Join(root, "sdd", "domains.yaml"), "domains:\n  - id: a\n    title: Area A\n    match: [alpha]\n")
+	one := strings.TrimSpace(strings.TrimPrefix(mustOut(t, "tracker", "add", "[Alpha] one"), "added "))
+	two := strings.TrimSpace(strings.TrimPrefix(mustOut(t, "tracker", "add", "[Alpha] two"), "added "))
+	other := strings.TrimSpace(strings.TrimPrefix(mustOut(t, "tracker", "add", "elsewhere"), "added "))
+
+	out := mustOut(t, "tracker", "domain", one, "a")
+	if !strings.Contains(out, "created") {
+		t.Fatalf("domain: %q", out)
+	}
+	if out := mustOut(t, "tracker", "domain", one, "a"); !strings.Contains(out, "already under") {
+		t.Fatalf("repeat: %q", out)
+	}
+	list := mustOut(t, "tracker", "list")
+	if strings.Contains(list, "Area A") || !strings.Contains(list, "[Alpha] one") {
+		t.Fatalf("list shows the domain parent: %q", list)
+	}
+	if all := mustOut(t, "tracker", "list", "--all"); !strings.Contains(all, "Area A") {
+		t.Fatalf("--all hides the domain parent: %q", all)
+	}
+	parent := getJSON(t, one).Parent
+	if _, _, err := run(t, "tracker", "start", "file:"+parent, "nope"); err == nil || !strings.Contains(err.Error(), "is a domain") {
+		t.Fatalf("start: %v", err)
+	}
+
+	preview := mustOut(t, "domain", "apply")
+	if !strings.Contains(preview, two) || !strings.Contains(preview, "no domain matches (1)") || !strings.Contains(preview, "nothing written") {
+		t.Fatalf("preview: %q", preview)
+	}
+	if getJSON(t, two).Parent != "" {
+		t.Fatal("preview wrote")
+	}
+	if out := mustOut(t, "domain", "apply", "--yes"); !strings.Contains(out, "assigned 1 issues") {
+		t.Fatalf("yes: %q", out)
+	}
+	if getJSON(t, two).Parent != parent || getJSON(t, other).Parent != "" {
+		t.Fatal("assignment wrong")
+	}
+	if out := mustOut(t, "domain", "apply", "--yes"); !strings.Contains(out, "nothing to assign") {
+		t.Fatalf("repeat: %q", out)
+	}
+}

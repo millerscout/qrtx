@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -70,6 +70,10 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		shown := list
 		if !hasFlag(args, "--all") && f.Change == "" {
 			shown = qrtx.WithoutPhases(list)
+		}
+		// Domain parents have no change; only --all lists them.
+		if !hasFlag(args, "--all") {
+			shown = qrtx.WithoutDomains(shown)
 		}
 		if asJSON {
 			return writeJSON(stdout, shown)
@@ -307,6 +311,24 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "%s has no parent\n", t.Ref(r.Backend, r.Scope, is.ID))
 		} else {
 			fmt.Fprintf(stdout, "%s parent %s\n", t.Ref(r.Backend, r.Scope, is.ID), t.Ref(r.Backend, r.Scope, is.Parent))
+		}
+		return nil
+	case "domain":
+		pos := positionals(args[1:])
+		if len(pos) != 2 {
+			return fmt.Errorf("tracker domain: pass <ref> <domain-id>")
+		}
+		res, err := qrtx.AssignDomain(t, pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		switch {
+		case res.Already:
+			fmt.Fprintf(stdout, "%s already under domain %s (%s)\n", res.Ref, pos[1], res.Parent)
+		case res.ParentCreated:
+			fmt.Fprintf(stdout, "%s under domain %s (created %s)\n", res.Ref, pos[1], res.Parent)
+		default:
+			fmt.Fprintf(stdout, "%s under domain %s (%s)\n", res.Ref, pos[1], res.Parent)
 		}
 		return nil
 	case "title":

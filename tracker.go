@@ -68,3 +68,6 @@ var hostTracker IssueTracker
 // SetIssueTracker installs a host tracker that replaces the backend named in
 // .sdd.yaml. Call it once, before serving. Unstable until v1.
 func SetIssueTracker(t IssueTracker) { hostTracker = t }
+
+// RoleDomain is the SDDRef.Role of a domain's parent issue.
+const RoleDomain = tracker.RoleDomain
