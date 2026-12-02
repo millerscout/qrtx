@@ -1,6 +1,6 @@
 ```change
 name: sync-notice-scope
-status: planning
+status: complete
 packages: []
 ```
 
