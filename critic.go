@@ -104,7 +104,7 @@ func FormatCriticPacket(p CriticPacket) string {
 	b.WriteString("# Critic packet: " + p.Slug + "\n\n")
 	b.WriteString("You did not write this change and you have not seen the author's reasoning. Check the diff against the promised behaviour below. ")
 	b.WriteString("Report (1) a promise the diff does not deliver, (2) behaviour the diff adds that no promise calls for, and (3) a promise the diff breaks for a case it does not handle. ")
-	b.WriteString("Read the changed files yourself when the diff is not enough. A style preference is not a finding.\n\n")
+	b.WriteString("Read the changed files yourself when the diff is not enough, but do not open anything under `sdd/`: the plan's reasoning is withheld on purpose. A style preference is not a finding.\n\n")
 	b.WriteString("Output one line per finding, then stop:\n")
 	b.WriteString("`- F<n> <spec id or path:line> <the gap> → <fix>`\n")
 	b.WriteString("If there is none, output `- None: <what you checked>`.\n\n")

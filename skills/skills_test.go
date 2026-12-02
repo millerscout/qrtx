@@ -98,6 +98,7 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 		"finish apply": "`qrtx change finish-apply --change <slug>`",
 		"phase test":   "Run the test named in the phase, then mark its tasks `- [x]`",
 		"failed phase": "A failed test stays on that phase",
+		"critic":       "`qrtx change critic-packet --change <slug>`",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
