@@ -1,6 +1,6 @@
 ```change
 name: tracker-domains
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -94,7 +94,7 @@ Rollback: delete `sdd/domains.yaml`; clear parents with `qrtx tracker parent <re
 
 - [x] V1.1 `go test . ./cli/ -run Domain -count=1`. covers S1,S2,S3,S4,S5,S6,S7
 - [x] V1.2 `go test ./... -count=1`. covers S8
-- [ ] V1.3 manual: on a local Kaneo, apply two domains to a few issues with phase subtasks and check the board reads well. covers S4,S5
+- [x] V1.3 manual: on a local Kaneo, apply two domains to a few issues with phase subtasks and check the board reads well. covers S4,S5
 
 ## Constitution
 
