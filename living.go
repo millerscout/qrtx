@@ -190,6 +190,9 @@ func keepNewestBlocks(section string, max int) string {
 	return "…\n" + kept
 }
 
+// maxHiddenListed caps how many hidden promises the note names.
+const maxHiddenListed = 5
+
 var (
 	behaviourOwnerRE = regexp.MustCompile(`^- ([A-Za-z0-9][A-Za-z0-9_-]*/[SQ]\d+)\b`)
 	modifiesRE       = regexp.MustCompile(`\bMODIFIES ([A-Za-z0-9][A-Za-z0-9_-]*/[SQ]\d+)\b`)
@@ -206,7 +209,7 @@ var (
 // our design, not a result either paper shows.
 func dropSuperseded(section string) string {
 	lines := strings.Split(section, "\n")
-	gone := map[string]bool{}
+	gone := map[string]string{} // hidden promise -> the promise that replaced it
 	for _, l := range lines {
 		m := behaviourOwnerRE.FindStringSubmatch(strings.TrimSpace(l))
 		if m == nil {
@@ -214,23 +217,25 @@ func dropSuperseded(section string) string {
 		}
 		for _, t := range modifiesRE.FindAllStringSubmatch(l, -1) {
 			if t[1] != m[1] {
-				gone[t[1]] = true
+				if _, seen := gone[t[1]]; !seen {
+					gone[t[1]] = m[1]
+				}
 			}
 		}
 	}
 	if len(gone) == 0 {
 		return section
 	}
-	hidden := 0
+	var hidden []string
 	var kept []string
 	for _, l := range lines {
-		if m := behaviourOwnerRE.FindStringSubmatch(strings.TrimSpace(l)); m != nil && gone[m[1]] {
-			hidden++
+		if m := behaviourOwnerRE.FindStringSubmatch(strings.TrimSpace(l)); m != nil && gone[m[1]] != "" {
+			hidden = append(hidden, m[1]+" (replaced by "+gone[m[1]]+")")
 			continue
 		}
 		kept = append(kept, l)
 	}
-	if hidden == 0 {
+	if len(hidden) == 0 {
 		return section
 	}
 	// Drop headings whose block lost every bullet.
@@ -254,5 +259,14 @@ func dropSuperseded(section string) string {
 		}
 		out = append(out, l)
 	}
-	return strings.TrimSpace(strings.Join(out, "\n")) + fmt.Sprintf("\n\n(%d superseded promise(s) hidden; see contract.sdd.md)", hidden)
+	// Name what was hidden so the planner can ask for it; cap the list so a
+	// long history cannot grow the note.
+	sort.Strings(hidden)
+	list := hidden
+	more := ""
+	if len(list) > maxHiddenListed {
+		more = fmt.Sprintf(", and %d more", len(list)-maxHiddenListed)
+		list = list[:maxHiddenListed]
+	}
+	return strings.TrimSpace(strings.Join(out, "\n")) + fmt.Sprintf("\n\n(%d superseded promise(s) hidden: %s%s; see contract.sdd.md)", len(hidden), strings.Join(list, "; "), more)
 }

@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,7 +166,7 @@ func TestDropSupersededHidesModifiedPromises(t *testing.T) {
 	if strings.Contains(got, "- kaneo/S4 (Q1) WHEN old") {
 		t.Fatalf("the modified promise must be hidden: %q", got)
 	}
-	for _, want := range []string{"kaneo/Q1", "kaneo/S5", "relations/S1", "relations/S2", "1 superseded promise(s) hidden"} {
+	for _, want := range []string{"kaneo/Q1", "kaneo/S5", "relations/S1", "relations/S2", "1 superseded promise(s) hidden: kaneo/S4 (replaced by relations/S1)"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("lost %q: %q", want, got)
 		}
@@ -177,5 +178,24 @@ func TestDropSupersededHidesModifiedPromises(t *testing.T) {
 	}
 	if dropSuperseded("### x\n\n- x/S1 WHEN a THEN b\n") != "### x\n\n- x/S1 WHEN a THEN b\n" {
 		t.Fatal("a section with no MODIFIES must be unchanged")
+	}
+}
+
+func TestDropSupersededNoteIsCapped(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("### 2026-11-01 old\n\n")
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&b, "- old/S%d WHEN a THEN b\n", i)
+	}
+	b.WriteString("\n### 2026-12-01 new\n\n")
+	for i := 1; i <= 8; i++ {
+		fmt.Fprintf(&b, "- new/S%d MODIFIES old/S%d WHEN a THEN c\n", i, i)
+	}
+	got := dropSuperseded(b.String())
+	if !strings.Contains(got, "8 superseded promise(s) hidden") || !strings.Contains(got, "and 3 more") {
+		t.Fatalf("note must count all and list five: %q", got)
+	}
+	if strings.Count(got, "replaced by") != maxHiddenListed {
+		t.Fatalf("note must name exactly %d: %q", maxHiddenListed, got)
 	}
 }
