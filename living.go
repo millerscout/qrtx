@@ -200,8 +200,10 @@ var (
 // holds and only costs context. The contract file is untouched, so history
 // stays; the drop happens when propose-context reads the section. A block left
 // with no bullets loses its heading, and a one-line note says how many were
-// hidden. A promise never supersedes itself. Source for keeping a curated
-// memory over an append-only one: Agentic Context Engineering (arXiv 2510.04618).
+// hidden. A promise never supersedes itself. ACE (arXiv 2510.04618) lists
+// pruning outdated entries only as a possible extension, and WikiTrace (arXiv
+// 2611.14320) revises conflicting entries instead of hiding them, so this is
+// our design, not a result either paper shows.
 func dropSuperseded(section string) string {
 	lines := strings.Split(section, "\n")
 	gone := map[string]bool{}

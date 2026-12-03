@@ -178,17 +178,13 @@ func TestDiffCompareSuffixPath(t *testing.T) {
 	}
 }
 
-func TestDiffCompareRiddenTests(t *testing.T) {
+func TestDiffCompareTestRidingOnClaimedFileIsSilent(t *testing.T) {
+	// Agent-written tests are mostly welcome (arXiv 2611.34875), so a test
+	// riding on a claimed .go file is not reported at all.
 	claims := []diffClaim{{Task: "1.1", Paths: []string{"a.go"}, Done: true}}
 	got := compareDiff(claims, []string{"a.go", "a_test.go"})
-	if len(got.Unclaimed) != 0 {
-		t.Fatalf("a test riding on a claimed .go is not an error: %v", got.Unclaimed)
-	}
-	if want := []string{"a_test.go"}; !reflect.DeepEqual(got.RiddenTests, want) {
-		t.Fatalf("ridden tests: got %v want %v", got.RiddenTests, want)
-	}
-	if got.count() != 0 {
-		t.Fatalf("ridden tests must not count as findings: %d", got.count())
+	if got.count() != 0 || len(got.Unclaimed) != 0 {
+		t.Fatalf("a test riding on a claimed .go must not be reported: %+v", got)
 	}
 }
 
