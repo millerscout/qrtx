@@ -4,5 +4,5 @@
 {: id="phase-02-task-1"}
 - [x] 2.2 Add a Releasing section to `CONTRIBUTING.md`: the dating PR, the tag the workflow makes after `ci` succeeds, and the manual run for a missed one. verify: `grep -n -i 'release-tag\|dating' CONTRIBUTING.md`. covers S10
 {: id="phase-02-task-2"}
-- [ ] 2.3 After merge, run the workflow by hand with the v0.10.0 sha and read the log. verify: manual, the run reports that `v0.10.0` exists. covers S9
+- [x] 2.3 After merge, run the workflow by hand with the v0.10.0 sha and read the log. verify: manual, the run reports that `v0.10.0` exists. covers S9
 {: id="phase-02-task-3"}
