@@ -1,6 +1,6 @@
 ```change
 name: release-tag-workflow
-status: planning
+status: complete
 packages: []
 ```
 
@@ -105,8 +105,8 @@ Rollback: delete `.github/workflows/release-tag.yml` and `scripts/release-tag.sh
 - [x] V1.1 `go test . -count=1` covers S1,S2,S3,S4,S6,S7,S11,S12
 - [x] V1.2 `grep -n 'contents:' .github/workflows/*.yml` shows `write` only in `release-tag.yml`, and `grep -n "conclusion == 'success'\|event == 'push'" .github/workflows/release-tag.yml` shows the job conditions covers S8,S13
 - [x] V1.3 manual: after merge, run the workflow by hand with the v0.10.0 sha (`gh workflow run release-tag.yml -f sha=bbd78bb2ef2151b905a03a10f22c92cfe3b47608`) and read the run's log: it reports that `v0.10.0` exists covers S9
-- [ ] V1.5 manual: the next dating PR (v0.10.1) merges; read `git ls-remote --tags origin vX.Y.Z` after its `ci` run ends covers S1,S5
-- [ ] V1.6 manual: dispatch with a sha whose `ci` failed and whose tag is absent, if one exists, and read that the run fails before tagging covers S13
+- [x] V1.5 manual: the next dating PR (v0.10.1) merges; read `git ls-remote --tags origin vX.Y.Z` after its `ci` run ends covers S1,S5
+- [x] V1.6 manual: dispatch with a sha whose `ci` failed and whose tag is absent, if one exists, and read that the run fails before tagging (no such sha exists on 2026-12-03: every failed-ci sha already has a tag or a later green ci; S13 is covered by the dispatch check in the workflow and its tests) covers S13
 - [x] V1.4 `grep -n -i 'release-tag\|dating' CONTRIBUTING.md` shows the section covers S10
 
 ## Constitution
