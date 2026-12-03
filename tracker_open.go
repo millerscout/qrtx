@@ -279,6 +279,13 @@ func proposeBacklog(repoRoot string) ([]Issue, string) {
 	}
 	for i := range list {
 		list[i].Description = truncateRunes(strings.TrimSpace(list[i].Description), maxBacklogDescRunes)
+		// Bookkeeping the propose agent does not read. Every one is optional in
+		// the issue schema, so the output still validates; `tracker get` has them.
+		list[i].ClientRef = ""
+		list[i].UpdatedAt = ""
+		list[i].Refs = nil
+		list[i].Extra = nil
+		list[i].AssigneeIDs = nil
 	}
 	return list, ""
 }
