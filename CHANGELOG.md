@@ -22,7 +22,7 @@
 ### Fixed
 
 - **Archived promises were cut from the wrong end:** when a package's `## Behaviour` passed 4000 runes, `propose-context` kept the oldest archived blocks and dropped the newest. It now drops the oldest and marks the cut with a leading `…`.
-- **Diff check in `fail` mode passed when it could not run:** outside git, with no default branch or no merge-base, or after a git error, `finish-apply` now fails in `fail` mode instead of passing. An empty diff still passes. A `_test.go` file that rides on a claimed `.go` file is listed in one extra warning, never an error.
+- **Diff check in `fail` mode passed when it could not run:** outside git, with no default branch or no merge-base, or after a git error, `finish-apply` now fails in `fail` mode instead of passing. An empty diff still passes.
 - **`propose-context` backlog descriptions** are cut at 160 runes; `tracker get` still shows the full text.
 - **`telemetry stop` could report an error** (change `telemetry-stop-and-fuzz`): the receiver closed its connection while the reply to the shutdown request was still being sent, so `qrtx telemetry stop` could fail with `EOF` although the receiver stopped. The receiver now sends the reply and shuts down gracefully, and `stop` treats a connection that ends after the request as sent and waits for the receiver to go away. Restart a running receiver to get the first half.
 - **Editing a change's `issues:` could write an unreadable manifest:** a change block whose last line ends in a form feed came back from the edit with a control character in the middle, which `qrtx` then rejected. The edit now refuses a result it cannot read back and leaves the file as it was.

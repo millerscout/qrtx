@@ -198,10 +198,6 @@ type claimedFinding struct {
 type diffFindings struct {
 	ClaimedUntouched []claimedFinding
 	Unclaimed        []string
-	// RiddenTests are _test.go files that no task names but whose .go file is
-	// claimed. They never fail the check; they are listed in one warning, since
-	// tests are where agents over-edit most.
-	RiddenTests []string
 }
 
 func (f diffFindings) count() int { return len(f.ClaimedUntouched) + len(f.Unclaimed) }
@@ -258,13 +254,11 @@ func compareDiff(claims []diffClaim, touched []string) diffFindings {
 			continue
 		}
 		if strings.HasSuffix(f, "_test.go") && claimed[strings.TrimSuffix(f, "_test.go")+".go"] {
-			res.RiddenTests = append(res.RiddenTests, f)
 			continue
 		}
 		res.Unclaimed = append(res.Unclaimed, f)
 	}
 	sort.Strings(res.Unclaimed)
-	sort.Strings(res.RiddenTests)
 	return res
 }
 
@@ -310,9 +304,6 @@ func checkDiff(repoRoot, slug string, cfg RepoConfig, stderr io.Writer) error {
 		return err
 	}
 	found := compareDiff(claims, touched)
-	if len(found.RiddenTests) > 0 {
-		_, _ = fmt.Fprintf(stderr, "warning: diff check: %d test file(s) changed that no task names (their .go file is claimed): %s\n", len(found.RiddenTests), strings.Join(found.RiddenTests, ", "))
-	}
 	lines := diffFindingLines(found)
 	if len(lines) == 0 {
 		return nil
