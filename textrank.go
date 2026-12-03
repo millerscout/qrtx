@@ -187,6 +187,18 @@ func rankText(root, request string, limit int) []CodeHit {
 			holders[term]++
 		}
 	}
+	var hits []CodeHit
+	for _, doc := range rankSelect(terms, docs, holders, total, limit) {
+		hits = append(hits, CodeHit{Path: doc.path, Line: doc.line})
+	}
+	return hits
+}
+
+// rankSelect scores docs with BM25 and returns the best limit matches, best
+// first. holders counts the docs holding each request term and total is the
+// summed length of all docs. The stored index calls it with the same inputs
+// rankText builds, so both rank alike.
+func rankSelect(terms []string, docs []rankDoc, holders map[string]int, total, limit int) []rankDoc {
 	if total == 0 {
 		return nil
 	}
@@ -217,12 +229,8 @@ func rankText(root, request string, limit int) []CodeHit {
 		}
 		return matches[i].path < matches[j].path
 	})
-	var hits []CodeHit
-	for _, doc := range matches {
-		if len(hits) == limit {
-			break
-		}
-		hits = append(hits, CodeHit{Path: doc.path, Line: doc.line})
+	if len(matches) > limit {
+		matches = matches[:limit]
 	}
-	return hits
+	return matches
 }
