@@ -413,6 +413,7 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 			_, _ = fmt.Fprintf(w, "  %s\n", line)
 		}
 	}
+	writeBacklog(w, rep.Backlog)
 	writeConstitution(w, rep.Constitution)
 	if len(rep.ExistingBehaviour) > 0 {
 		_, _ = fmt.Fprintln(w, "\nexisting_behaviour:")
@@ -424,6 +425,26 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 		}
 	}
 	return nil
+}
+
+// writeBacklog prints the open issues the JSON report carries as `backlog`,
+// in the same order. An empty backlog prints nothing. The issues are already
+// trimmed by proposeBacklog, so nothing is cut here.
+func writeBacklog(w io.Writer, backlog []Issue) {
+	if len(backlog) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(w, "\nbacklog:")
+	for _, is := range backlog {
+		line := fmt.Sprintf("  %s [%s]", is.ID, is.Status.Category)
+		if is.Priority != nil {
+			line += fmt.Sprintf(" P%d", *is.Priority)
+		}
+		_, _ = fmt.Fprintf(w, "%s %s\n", line, is.Title)
+		if d := strings.TrimSpace(is.Description); d != "" {
+			_, _ = fmt.Fprintf(w, "    %s\n", strings.ReplaceAll(d, "\n", " "))
+		}
+	}
 }
 
 func uniqueSorted(in []string) []string {

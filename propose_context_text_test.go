@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,5 +77,80 @@ func TestGraphHitCountIgnoresTextHits(t *testing.T) {
 		if strings.HasPrefix(call, "ranked") {
 			t.Fatalf("ranked search counted: %q", f.calls)
 		}
+	}
+}
+
+func backlogReport() ProposeContextReport {
+	p1, p3 := 1, 3
+	return ProposeContextReport{
+		Slug: "x",
+		Backlog: []Issue{
+			{ID: "file:a", Title: "First", Status: IssueStatus{Category: CategoryBacklog}, Priority: &p1, Description: "why it matters\nsecond line"},
+			{ID: "file:b", Title: "Second", Status: IssueStatus{Category: CategoryStarted}},
+			{ID: "file:c", Title: "Third", Status: IssueStatus{Category: CategoryUnstarted}, Priority: &p3},
+		},
+	}
+}
+
+// S1, S5: the human report lists the backlog in order, with the description
+// under its issue and no priority marker when there is none.
+func TestProposeContextHumanBacklog(t *testing.T) {
+	var human strings.Builder
+	if err := WriteProposeContextHuman(&human, backlogReport()); err != nil {
+		t.Fatal(err)
+	}
+	want := "\nbacklog:\n" +
+		"  file:a [backlog] P1 First\n" +
+		"    why it matters second line\n" +
+		"  file:b [started] Second\n" +
+		"  file:c [unstarted] P3 Third\n"
+	if !strings.Contains(human.String(), want) {
+		t.Fatalf("human output lacks the backlog section\n%s", human.String())
+	}
+	if strings.Contains(human.String(), "P0") || strings.Contains(human.String(), "[started] P") {
+		t.Fatalf("a missing priority must not print a marker\n%s", human.String())
+	}
+}
+
+// S2, S3: an empty backlog prints no section, and a tracker warning stays in the
+// report (the CLI sends it to stderr), not in the human text.
+func TestProposeContextHumanBacklogEmpty(t *testing.T) {
+	rep := backlogReport()
+	rep.Backlog = nil
+	rep.Warnings = []string{"tracker backlog unavailable: boom"}
+	var human strings.Builder
+	if err := WriteProposeContextHuman(&human, rep); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(human.String(), "backlog:") || strings.Contains(human.String(), "boom") {
+		t.Fatalf("empty backlog must print nothing\n%s", human.String())
+	}
+	if len(rep.Warnings) != 1 {
+		t.Fatalf("warnings changed: %v", rep.Warnings)
+	}
+}
+
+// S4: the JSON report keeps its backlog key, order and fields.
+func TestProposeContextJSONBacklogUnchanged(t *testing.T) {
+	var js strings.Builder
+	if err := WriteProposeContextJSON(&js, backlogReport()); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Backlog []struct {
+			ID          string
+			Title       string
+			Description string
+			Priority    *int
+		}
+	}
+	if err := json.Unmarshal([]byte(js.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Backlog) != 3 || got.Backlog[0].ID != "file:a" || got.Backlog[1].ID != "file:b" || got.Backlog[2].ID != "file:c" {
+		t.Fatalf("json backlog order changed: %+v", got.Backlog)
+	}
+	if got.Backlog[0].Description != "why it matters\nsecond line" || got.Backlog[0].Priority == nil || *got.Backlog[0].Priority != 1 || got.Backlog[1].Priority != nil {
+		t.Fatalf("json backlog fields changed: %+v", got.Backlog)
 	}
 }
