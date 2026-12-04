@@ -1,6 +1,6 @@
 ```change
 name: wiki-llm-enrich
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-tt3wvf"]
 ```
@@ -38,7 +38,7 @@ issues: ["file:sdd-tt3wvf"]
 - S4 (Q3) WHEN a view's spec changes THEN the command is called again for that view only.
 - S5 (Q4) WHEN the command exits non-zero, times out, or prints text that is not the expected JSON THEN `docs gen` exits zero, prints a warning naming the view, and the page keeps its earlier prose.
 - S6 (Q4) WHEN the prose is over the size cap or contains a `<!-- qrtx:` marker THEN it is rejected like S5.
-- S7 (Q5) WHEN the command names an existing package for an unmapped scenario THEN the `bdd-<slug>-prose` chunk lists `S<n>: Suggested component (LLM): <package>` and the generated chunk and the scenario's flow are unchanged.
+- S7 (Q5) WHEN the command names an existing package for an unmapped scenario THEN the `bdd-<slug>-prose` chunk lists `Suggested component (LLM) for S<n>: <package>` and the generated chunk and the scenario's flow are unchanged.
 - S8 (Q5) WHEN the command names a package that does not exist THEN no suggestion is shown and a warning names the scenario.
 - S9 (Q6) WHEN a command is called THEN its stdin holds the view's spec JSON and no file contents, and its argv comes straight from the config with no shell.
 - S11 (Q1) WHEN a command is configured THEN the files under `docs/generated/*.html` are byte-identical to a run without it.
@@ -98,19 +98,19 @@ Rollback: n/a (remove the `docs.llm` block; prose chunks left on pages are ordin
 ## Tasks
 
 ### Phase command runner and cache
-{: id="phase-01" status="review" file="phases/01-runner.md"}
+{: id="phase-01" status="accepted" file="phases/01-runner.md"}
 
 ### Phase prose chunks
-{: id="phase-02" status="review" file="phases/02-prose.md"}
+{: id="phase-02" status="accepted" file="phases/02-prose.md"}
 
 ### Phase component suggestions and docs
-{: id="phase-03" status="review" file="phases/03-suggest.md"}
+{: id="phase-03" status="accepted" file="phases/03-suggest.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test . -run LLM` covers S1,S3,S4,S5,S6,S9,S10,S11
-- [ ] V1.2 `go test . -run LLMProse` covers S2
-- [ ] V1.3 `go test . -run LLMSuggest` covers S7,S8
+- [x] V1.1 `go test . -run LLM` covers S1,S3,S4,S5,S6,S9,S10,S11
+- [x] V1.2 `go test . -run LLMProse` covers S2
+- [x] V1.3 `go test . -run LLMSuggest` covers S7,S8
 
 ## Constitution
 

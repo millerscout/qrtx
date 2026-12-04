@@ -43,6 +43,8 @@ type BDDView struct {
 	Specs []DocSpec
 	// Unmapped counts scenarios whose flow has no package between its ends.
 	Unmapped int
+	// UnmappedScenarios are those scenarios, in file order.
+	UnmappedScenarios []BDDScenario
 }
 
 // ParseScenarios reads `- S<n> (Q<n>) WHEN … THEN …` lines.
@@ -158,6 +160,7 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 		}
 		if len(chain) == 0 {
 			v.Unmapped++
+			v.UnmappedScenarios = append(v.UnmappedScenarios, sc)
 		}
 		sid := strings.ToLower(sc.ID)
 		spec := DocSpec{ID: "bdd_" + docNodeID(slug) + "_" + sid, Title: sc.ID + " (" + sc.Req + ")"}

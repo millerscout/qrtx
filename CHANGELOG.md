@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Optional LLM prose for generated wiki pages** (change `wiki-llm-enrich`): with `docs.llm.command` set in `.sdd.yaml`, `qrtx docs gen` asks that program for prose per generated view and writes it in a separate `<view>-prose` chunk, and the scenario page lists a `Suggested component (LLM)` for scenarios no task maps, only when it names a real package. Replies are cached, a failing command only warns, `docs gen --no-llm` skips it, and the local HTML is unchanged. Off unless configured; see docs/config.md.
+
 ## v0.11.2 — 2026-12-04
 
 ### Fixed

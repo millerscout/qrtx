@@ -11,7 +11,7 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] | features [--change <slug>] [--check] | publish --retry | status\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] | features [--change <slug>] [--check] | publish --retry | status\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
@@ -62,6 +62,7 @@ func runDocsLint(args []string, stdout io.Writer) error {
 func runDocsGen(args []string, stdout io.Writer) error {
 	var slugs []string
 	callgraph := ""
+	var opts []qrtx.DocsOption
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--change":
@@ -76,6 +77,8 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			}
 			i++
 			callgraph = args[i]
+		case "--no-llm":
+			opts = append(opts, qrtx.WithoutLLM())
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
@@ -102,7 +105,7 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	} else if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
 		fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
 	}
-	out, err := qrtx.GenerateDocsCallgraph(root, slugs, callgraph, time.Now(), stdout)
+	out, err := qrtx.GenerateDocsCallgraph(root, slugs, callgraph, time.Now(), stdout, opts...)
 	if err != nil {
 		return err
 	}
@@ -128,6 +131,9 @@ func runDocsGen(args []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "docs: call graph: %s finder\n", out.Arch.Finder)
 	}
 	for _, w := range out.Arch.Warnings {
+		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
+	}
+	for _, w := range out.LLMWarnings {
 		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
 	}
 	if out.ArchErr != nil {

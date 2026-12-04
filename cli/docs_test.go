@@ -459,3 +459,14 @@ func TestDocsPluginDriverCLI(t *testing.T) {
 		t.Errorf("queue: %+v", q)
 	}
 }
+
+func TestDocsGenNoLLMFlag(t *testing.T) {
+	docsFixture(t)
+	var out, errb bytes.Buffer
+	if err := Run([]string{"docs", "gen", "--no-llm"}, &out, &errb); err != nil {
+		t.Fatalf("docs gen --no-llm: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(docsUsage, "--no-llm") {
+		t.Error("usage does not name --no-llm")
+	}
+}

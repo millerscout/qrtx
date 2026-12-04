@@ -94,7 +94,7 @@ func typedCalls(repoRoot, module string, dirs []string) (CallEdges, []string, er
 // type-checked one runs when the automatic run is on and due). A failed
 // type-checked run falls back to the default finder, says why on stdout and
 // counts as a run for the window.
-func GenerateDocsCallgraph(repoRoot string, slugs []string, requested string, now time.Time, stdout io.Writer) (DocsOutput, error) {
+func GenerateDocsCallgraph(repoRoot string, slugs []string, requested string, now time.Time, stdout io.Writer, opts ...DocsOption) (DocsOutput, error) {
 	auto, window, err := CallgraphSettings(repoRoot)
 	if err != nil {
 		return DocsOutput{}, err
@@ -118,7 +118,7 @@ func GenerateDocsCallgraph(repoRoot string, slugs []string, requested string, no
 	default:
 		return DocsOutput{}, fmt.Errorf("docs gen: --callgraph wants types or syntactic, not %q", requested)
 	}
-	out, err := GenerateDocsWith(repoRoot, slugs, finder)
+	out, err := GenerateDocsWith(repoRoot, slugs, finder, opts...)
 	if finder.Name != CallFinderTypes {
 		return out, err
 	}
@@ -127,7 +127,7 @@ func GenerateDocsCallgraph(repoRoot string, slugs []string, requested string, no
 		if rerr := RecordTypesRun(repoRoot, false, now); rerr != nil {
 			fmt.Fprintf(stdout, "docs: warning: could not record the run: %v\n", rerr)
 		}
-		return GenerateDocsWith(repoRoot, slugs, SyntacticFinder)
+		return GenerateDocsWith(repoRoot, slugs, SyntacticFinder, opts...)
 	}
 	if rerr := RecordTypesRun(repoRoot, true, now); rerr != nil {
 		fmt.Fprintf(stdout, "docs: warning: could not record the run: %v\n", rerr)
