@@ -1,6 +1,6 @@
 ```change
 name: constitution-proposals
-status: planning
+status: complete
 packages: []
 ```
 
@@ -23,7 +23,6 @@ Update the qrtx constitution with the insights from the speed investigation, and
 
 - Q1 `sdd/constitution.md` SHALL carry Rule 3, "Validate lines are targeted".
 - Q2 `finish-propose` SHALL warn, without failing, on a Validate line that runs `go test` over `./...` with none of `-run`, `-short` or `-skip`.
-- Q3 `RegressionValidateCommand` SHALL return `go test -short ./...` when no directory is named.
 - Q4 `skills/sdd-apply/SKILL.md` SHALL tell agents to edit with the Edit tool, never to chain an edit with a test run, commit or push, and to run long test runs in the background.
 - Q5 `qrtx constitution propose` SHALL queue a proposed rule with its evidence in the shared state directory, and refuse a proposal with no evidence, a duplicate, a full queue or an unreadable queue file.
 - Q6 `qrtx constitution accept` SHALL write the proposal as the next numbered rule only when given the user's answer, exactly once, and without losing a concurrent accept.
@@ -37,7 +36,6 @@ Update the qrtx constitution with the insights from the speed investigation, and
 - S1 (Q1) WHEN `qrtx constitution show` runs in this repository THEN it lists `Rule 3: Validate lines are targeted` after Rule 2.
 - S2 (Q2) WHEN a plan's Validate line is `` `go test ./... -count=1` `` THEN `finish-propose` prints a `warning:` naming that line to stderr and still exits 0 when the plan is otherwise valid.
 - S3 (Q2) WHEN a Validate line is `` `go test ./... -count=1 -run 'Golden'` ``, `` `go test ./cli/ -count=1` `` or `` `go test -short ./...` `` THEN `finish-propose` prints no such warning.
-- S4 (Q3) MODIFIES band-reads-prose/S5 WHEN `propose-context` runs on `Show Claude and/or Codex users a pass/fail mark.`, or on any request that names no directory (as `TestURLIsNotAPath` in `propose_score_test.go` does), THEN the regression validate command is `go test -short ./...` and everything else that scenario promises still holds.
 - S5 (Q4) WHEN `skills/sdd-apply/SKILL.md` is read THEN it carries the three habits of Q4.
 - S6 (Q5) WHEN a session runs `qrtx constitution propose "Validate lines are targeted" --body "<text>" --evidence "<text>"` in one worktree THEN `qrtx constitution list --pending` in another worktree of the same repository lists it as `P1` with its evidence, and `git status` shows nothing new.
 - S7 (Q5) WHEN `propose` runs with no `--evidence`, or with a title that matches a pending, accepted or rejected proposal or an existing rule THEN it exits non-zero, names the reason and the match, and queues nothing.
@@ -64,7 +62,7 @@ Update the qrtx constitution with the insights from the speed investigation, and
 - D4 A proposal is offered once per hour across all sessions. Rejected: once per session, because every live session would ask the user the same question.
 - D5 The proposal block is its own output of at most three one-line entries, outside the 10-event cap, and it is computed apart from the event read so a failing or busy sync state does not hide it. Rejected: sharing the cap, because a busy inbox would starve proposals.
 - D6 The warning matches `go test` with `./...` and none of `-run`, `-short`, `-skip`. Rejected: flagging every `./...`, because archived plans use `go test ./... -count=1 -run '…'` to run only named tests; rejected: failing `finish-propose`, because a whole-suite line is sometimes right.
-- D7 The regression fallback is `go test -short ./...`, without `-count=1`. Rejected: keeping `go test ./... -count=1`, which defeats the test cache and runs the slowest tests; rejected: a package path, because no directory is known in that case.
+- D7 The `RegressionValidateCommand` fallback is not changed here: the change `regression-validate-targeted`, already in progress on branch `fix/regression-validate-targeted`, makes it `go test . -count=1`. Rejected: also changing it here, because two edits to `propose_failure.go` and its three asserting tests would collide.
 - D8 The limits are constants: five pending, three shown, one hour between offers. Rejected: `.sdd.yaml` settings, because nothing asks for them yet.
 - D9 The Edit-tool, no-chaining and background-run habits live in the skill, and the constitution gets only Rule 3. Rejected: a constitution rule for them, because a plan cannot show compliance with how an agent edits files.
 
@@ -109,21 +107,21 @@ Rollback: revert the commit. The queue file is ignored by older binaries and can
 ## Tasks
 
 ### Phase the targeted-Validate rule and its warning
-{: id="phase-01" status="review" file="phases/01-targeted-validate-rule.md"}
+{: id="phase-01" status="accepted" file="phases/01-targeted-validate-rule.md"}
 
 ### Phase agent habits in the sdd-apply skill
-{: id="phase-02" status="review" file="phases/02-agent-habits-skill.md"}
+{: id="phase-02" status="accepted" file="phases/02-agent-habits-skill.md"}
 
 ### Phase the constitution proposal queue
-{: id="phase-03" status="review" file="phases/03-proposal-queue.md"}
+{: id="phase-03" status="accepted" file="phases/03-proposal-queue.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestWholeSuiteValidateWarning|TestRegressionValidateCommand|TestURLIsNotAPath|TestProseRequestPlan' -count=1` covers S2,S3,S4
-- [ ] V1.2 `go test . -run TestConstitutionQueue -count=1` covers S6,S7,S8,S9,S10,S11,S12,S13,S20,S21
-- [ ] V1.3 `go test ./cli/ -run 'TestConstitutionQueueCLI|TestSyncInboxProposals' -count=1` covers S14,S15,S16,S17,S19
-- [ ] V1.4 `go test ./skills/ -run 'TestSkillApplyAgentHabits|TestSkillApplyProposalProcedure' -count=1` covers S5,S18
-- [ ] V1.5 manual: `qrtx constitution show` in this repository lists Rule 1, Rule 2 and Rule 3 covers S1
+- [x] V1.1 `go test . -run TestWholeSuiteValidateWarning -count=1` covers S2,S3
+- [x] V1.2 `go test . -run TestConstitutionQueue -count=1` covers S6,S7,S8,S9,S10,S11,S12,S13,S20,S21
+- [x] V1.3 `go test ./cli/ -run 'TestConstitutionQueueCLI|TestSyncInboxProposals' -count=1` covers S14,S15,S16,S17,S19
+- [x] V1.4 `go test ./skills/ -run 'TestSkillApplyAgentHabits|TestSkillApplyProposalProcedure' -count=1` covers S5,S18
+- [x] V1.5 manual: `qrtx constitution show` in this repository lists Rule 1, Rule 2 and Rule 3 covers S1
 
 ## Constitution
 
@@ -136,7 +134,7 @@ Rollback: revert the commit. The queue file is ignored by older binaries and can
 - R2 S20,K3 `soft` writes a warning to stderr and `lockWithin` says "sync state is busy", so "prints nothing" was too strong and the queue lock needs its own message → changed S20: nothing on stdout, a stderr warning allowed, and the queue lock reports `constitution queue is busy`.
 - R3 A3,D3 A3 said the user is told in chat, but hook output reaches the session, not the user → changed A3: the agent relays each proposal and asks, as Q9 and S18 say.
 - R4 C1,D2 C1 said the accepted edit travels in an sdd plan, but D2 rejects scaffolding one, so nothing forces it → changed D2 and C1: `accept` prints a reminder when `sdd/changes/` exists, the skill tells the agent to attach the edit to a plan, and enforcement is review; refusing without an active change is rejected because repositories without sdd plans have none.
-- R5 S4,Q3 `propose_score_test.go` also asserts `go test ./... -count=1` for requests with no path → changed S4 to cover any request naming no directory, including `TestURLIsNotAPath`.
+- R5 D7 `propose_score_test.go` also asserts `go test ./... -count=1` for requests with no path, and the fix for that fallback is already in progress as `regression-validate-targeted` → changed D7: this plan leaves `RegressionValidateCommand` and its three asserting tests to that change, and Q3, S4 and task 1.3 are removed.
 - R6 rollback-vs-no-loss RB,Q6 a revert restores tracked files only, and the queue lives in the git common directory outside them → not a conflict because the queue file is untracked and a revert leaves every concurrent write in place.
 - R8 S19 the packet flags that `sync.go:51` tags a `change` field `omitempty`, so a zero value is dropped when that struct is marshalled → not a conflict because S19 compares the text the hook prints with no proposal pending and never marshals a sync event, and this change adds no field to that struct.
 - R7 uncited-writer DP,D1 `cli/setup.go:617` `InstallKeep` writes the `.claude/skills` copies, not the queue or the constitution → not a conflict because the two writers touch different data, and DP already says installed copies update on reinstall.

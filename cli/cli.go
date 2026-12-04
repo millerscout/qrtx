@@ -21,8 +21,12 @@ const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n"
-	constitutionUsage = "Usage: %s constitution show [--json] | init [--force]\n"
-	initUsage         = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
+	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
+		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
+		"       %[1]s constitution list [--pending] [--json]\n" +
+		"       %[1]s constitution accept <id> --answer \"<the user's reply>\"\n" +
+		"       %[1]s constitution reject <id> --why \"<reason>\"\n"
+	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
 		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
@@ -622,6 +626,74 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "wrote %s\n", path)
+		return nil
+	case "propose":
+		pos := positionals(args[1:], "--body", "--evidence")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution propose: pass one quoted rule title")
+		}
+		p, err := qrtx.ProposeRule(root, pos[0], flagValue(args, "--body"), flagValue(args, "--evidence"), time.Now())
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "queued %s: %s\n", p.ID, p.Title)
+		return nil
+	case "list":
+		list, err := qrtx.ListProposals(root, hasFlag(args, "--pending"))
+		if err != nil {
+			return err
+		}
+		if hasFlag(args, "--json") {
+			if list == nil {
+				list = []qrtx.ConstitutionProposal{}
+			}
+			return writeJSON(stdout, list)
+		}
+		if len(list) == 0 {
+			_, _ = fmt.Fprintln(stdout, "no proposals")
+			return nil
+		}
+		for _, p := range list {
+			_, _ = fmt.Fprintf(stdout, "%s [%s] %s\n  evidence: %s\n", p.ID, p.Status, p.Title, p.Evidence)
+			if p.Answer != "" {
+				_, _ = fmt.Fprintf(stdout, "  answer: %s\n", p.Answer)
+			}
+			if p.Why != "" {
+				_, _ = fmt.Fprintf(stdout, "  why: %s\n", p.Why)
+			}
+		}
+		return nil
+	case "accept":
+		pos := positionals(args[1:], "--answer")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution accept: pass one proposal id")
+		}
+		res, err := qrtx.AcceptProposal(root, pos[0], flagValue(args, "--answer"), time.Now())
+		if err != nil {
+			return err
+		}
+		if res.Already {
+			_, _ = fmt.Fprintf(stdout, "%s is already accepted\n", res.ID)
+			return nil
+		}
+		_, _ = fmt.Fprintf(stdout, "%s accepted as Rule %d in %s (not committed)\n", res.ID, res.Rule, res.Path)
+		if st, err := os.Stat(filepath.Join(root, "sdd", "changes")); err == nil && st.IsDir() {
+			_, _ = fmt.Fprintln(stdout, "note: this edit must travel in an sdd plan (Rule 1); attach it to a change.")
+		}
+		return nil
+	case "reject":
+		pos := positionals(args[1:], "--why")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution reject: pass one proposal id")
+		}
+		p, err := qrtx.RejectProposal(root, pos[0], flagValue(args, "--why"), time.Now())
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "%s rejected\n", p.ID)
 		return nil
 	default:
 		usage()

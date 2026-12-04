@@ -23,7 +23,7 @@ The hooks:
 |---|---|---|
 | `SessionStart` | `qrtx sync begin --hook` | Registers the session, and exports `QRTX_SESSION` (through `$CLAUDE_ENV_FILE`) so the agent's own `qrtx` commands use the same session id |
 | `UserPromptSubmit` | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive while you work |
-| `UserPromptSubmit` | `qrtx sync inbox --hook --brief` | Puts what the other sessions did into the prompt's context (10 lines at most; the rest stay unread for the next one) |
+| `UserPromptSubmit` | `qrtx sync inbox --hook --brief` | Puts what the other sessions did into the prompt's context (10 lines at most; the rest stay unread for the next one). It then lists pending constitution proposals (`qrtx constitution propose`), at most three, once an hour, outside that cap |
 | `PostToolUse` (async) | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive during long agent runs, without delaying any tool |
 | `SessionEnd` | `qrtx sync end --hook` | Releases the session's claims at once; lease expiry still covers a crash |
 
@@ -73,6 +73,7 @@ Everything lives in the shared state directory: `<git common dir>/sdd/` (all wor
 | File | Contents |
 |---|---|
 | `state.json` | Sessions, claims, inbox cursors, the remote and watch snapshots |
+| `constitution-proposals.json` | Proposed constitution rules and their decisions (own lock; deleting `state.json` does not touch it) |
 | `events.jsonl` | The event log, trimmed to the newest 5000 events (or 7 days) when the daemon starts |
 | `daemon.json`, `daemon.lock` | The running daemon |
 | `sync.log` | The daemon's log, rotated at 1 MB |

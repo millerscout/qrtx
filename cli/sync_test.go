@@ -223,3 +223,77 @@ func TestSyncStatusOutboxWithoutSync(t *testing.T) {
 		t.Fatalf("status: %q %v", out, err)
 	}
 }
+
+func TestSyncInboxProposals(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), nil, 0o644)
+	t.Setenv(qrtx.EnvRepo, root)
+	cwd, _ := json.Marshal(root)
+	hook := `{"session_id":"B","cwd":` + string(cwd) + `}`
+	withHookStdin(t, hook)
+	if out, _, _ := run(t, "sync", "inbox", "--hook", "--brief"); strings.TrimSpace(out) != "" {
+		t.Fatalf("no proposals should print nothing: %q", out)
+	}
+	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--evidence", "ev one"); err != nil {
+		t.Fatal(err)
+	}
+	withHookStdin(t, hook)
+	if out, _, _ := run(t, "sync", "inbox", "--json", "--session", "B"); strings.Contains(out, "Constitution") {
+		t.Fatalf("--json printed proposals: %q", out)
+	}
+	if out, _, _ := run(t, "sync", "inbox", "--session", "B"); strings.Contains(out, "Constitution") {
+		t.Fatalf("no --hook printed proposals: %q", out)
+	}
+	withHookStdin(t, hook)
+	out, _, _ := run(t, "sync", "inbox", "--hook", "--brief")
+	if !strings.Contains(out, "Constitution proposals waiting:") || !strings.Contains(out, "P1 Alpha rule") {
+		t.Fatalf("offer: %q", out)
+	}
+	withHookStdin(t, hook)
+	if out, _, _ := run(t, "sync", "inbox", "--hook", "--brief"); strings.TrimSpace(out) != "" {
+		t.Fatalf("offered twice within the hour: %q", out)
+	}
+}
+
+func TestSyncInboxProposalsAfterCappedEvents(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), nil, 0o644)
+	t.Setenv(qrtx.EnvRepo, root)
+	run(t, "sync", "heartbeat", "--session", "A")
+	run(t, "sync", "heartbeat", "--session", "B")
+	for i := 0; i < 25; i++ {
+		run(t, "sync", "claim", "task/"+string(rune('a'+i)), "--session", "A")
+	}
+	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--evidence", "ev"); err != nil {
+		t.Fatal(err)
+	}
+	cwd, _ := json.Marshal(root)
+	withHookStdin(t, `{"session_id":"B","cwd":`+string(cwd)+`}`)
+	out, _, err := run(t, "sync", "inbox", "--hook", "--brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 14 || !strings.HasPrefix(lines[11], "…and 15 more") || lines[12] != "Constitution proposals waiting:" || !strings.HasPrefix(lines[13], "- P1 ") {
+		t.Fatalf("order:\n%s", out)
+	}
+}
+
+func TestSyncInboxProposalsOutsideProject(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, qrtx.RepoConfigFile)
+	_ = os.WriteFile(cfg, nil, 0o644)
+	t.Setenv(qrtx.EnvRepo, root)
+	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--evidence", "ev"); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(cfg)
+	cwd, _ := json.Marshal(root)
+	withHookStdin(t, `{"session_id":"B","cwd":`+string(cwd)+`}`)
+	if out, _, _ := run(t, "sync", "inbox", "--hook", "--brief"); strings.TrimSpace(out) != "" {
+		t.Fatalf("printed outside a project: %q", out)
+	}
+	if out, _, _ := run(t, "constitution", "list", "--json"); !strings.Contains(out, `"offered_at": "0001-01-01T00:00:00Z"`) {
+		t.Fatalf("marked offered outside a project: %s", out)
+	}
+}

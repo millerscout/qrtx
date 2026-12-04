@@ -153,3 +153,29 @@ func TestLintActiveChanges(t *testing.T) {
 		t.Fatalf("output=%q", buf.String())
 	}
 }
+
+func TestWholeSuiteValidateWarning(t *testing.T) {
+	md := "# x\n\n## Validate\n\n" +
+		"- [ ] V1.1 `go test ./... -count=1` covers S1\n" +
+		"- [ ] V1.2 `go test -short ./...` covers S1\n" +
+		"- [ ] V1.3 `go test ./... -run TestX -count=1` covers S1\n" +
+		"- [ ] V1.4 `go test ./cli/ -count=1` covers S1\n" +
+		"- [ ] V1.5 `go test ./... -skip TestSlow` covers S1\n" +
+		"- [ ] V1.6 manual: go test ./... by hand\n\n## Next\n"
+	got := wholeSuiteValidateWarnings(md)
+	if len(got) != 1 || !strings.Contains(got[0], "V1.1") {
+		t.Fatalf("want one warning naming V1.1, got %v", got)
+	}
+	chained := "## Validate\n\n" +
+		"- [ ] V1.1 `go test -run TestA ./cli/ && go test ./...`\n" +
+		"- [ ] V1.2 `go test ./... -run 'A|B' -count=1`\n" +
+		"- [ ] V1.3 `go test ./...` manual: none\n" +
+		"- [ ] V1.4 manual: `go test ./...`\n\n## Next\n"
+	got = wholeSuiteValidateWarnings(chained)
+	if len(got) != 2 || !strings.Contains(got[0], "V1.1") || !strings.Contains(got[1], "V1.3") {
+		t.Fatalf("chained and trailing-manual cases: %v", got)
+	}
+	if w := wholeSuiteValidateWarnings("# x\n\n## Validate\n\n- [ ] V1.1 `go test . -run TestA -count=1`\n"); len(w) != 0 {
+		t.Fatalf("targeted line warned: %v", w)
+	}
+}

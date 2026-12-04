@@ -1,3 +1,0 @@
-# Phase agent habits in the sdd-apply skill
-
-- [ ] 2.1 Add to `skills/sdd-apply/SKILL.md`, in the implement step, three short rules: edit files with the Edit tool and not with scripted find-and-replace heredocs; never chain an edit with a test run, `git commit` or `git push` in one command; run a test run longer than about a minute in the background and keep working. Step 4 already carries the targeted Validate-line guidance from PR #90, so leave it. Add `TestSkillApplyAgentHabits` in `skills/skills_test.go` that reads the skill text for the three rules. verify: `go test ./skills/ -run TestSkillApplyAgentHabits -count=1`. covers S5
