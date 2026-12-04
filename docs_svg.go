@@ -92,6 +92,18 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	}
 	fmt.Fprintf(&b, "<svg%s viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, svgW, h, svgW, h, html.EscapeString(flow.Title))
 	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
+	motion := flow.Motion
+	if motion == "" {
+		motion = MotionSequence
+	}
+	// A flow too long for per-step keyframes plays as flowing dashes, whose loop
+	// and file size do not depend on the step count.
+	if motion == MotionSequence && len(flow.Steps) > motionSeqMaxSteps {
+		motion = MotionFlow
+	}
+	if !o.inline {
+		b.WriteString(motionStyle(motion, len(flow.Steps)))
+	}
 	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", svgW, h)
 	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(flow.Title, 70)))
 	// wires first, so boxes cover their ends
@@ -114,11 +126,16 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		ex, ey := x2-dx*t/1000, y2-dy*t/1000
 		cx, cy := (x1+x2)/2-dy/6, (y1+y2)/2+dx/6
 		mx, my := (sx+2*cx+ex)/4, (sy+2*cy+ey)/4
-		cls := "wire"
-		if o.inline {
-			cls = fmt.Sprintf("wire s%d", i+1)
+		cls := fmt.Sprintf("wire s%d", i+1)
+		base := ""
+		if !o.inline {
+			base = " class=\"base\""
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"><path d=\"M%d %dQ%d %d %d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>", cls, sx, sy, cx, cy, ex, ey)
+		fmt.Fprintf(&b, "<g class=\"%s\"><path%s d=\"M%d %dQ%d %d %d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>", cls, base, sx, sy, cx, cy, ex, ey)
+		if !o.inline && motion == MotionSequence {
+			// the travelling glow: a short dash that starts off the path
+			fmt.Fprintf(&b, "<path class=\"glow\" d=\"M%d %dQ%d %d %d %d\" pathLength=\"100\" fill=\"none\" stroke=\"%s\" stroke-width=\"4\" stroke-dasharray=\"10 200\" stroke-dashoffset=\"10\"/>", sx, sy, cx, cy, ex, ey, motionGlow)
+		}
 		fmt.Fprintf(&b, "<circle cx=\"%d\" cy=\"%d\" r=\"11\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%d</text></g>\n", mx, my, mx, my+4, i+1)
 	}
 	for _, n := range spec.Nodes {
@@ -144,10 +161,7 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		if st.Label != "" {
 			line += ": " + st.Label
 		}
-		cls := "cap"
-		if o.inline {
-			cls = fmt.Sprintf("cap s%d", i+1)
-		}
+		cls := fmt.Sprintf("cap s%d", i+1)
 		fmt.Fprintf(&b, "<text class=\"%s\" x=\"20\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"13\">%s</text>\n", cls, svgGridH+svgLineH*(i+1), html.EscapeString(truncRunes(line, svgMaxStp)))
 	}
 	b.WriteString("</svg>\n")

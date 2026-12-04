@@ -77,7 +77,11 @@ func (o *DocsOutput) addView(view, title string, specs []DocSpec) error {
 		body.WriteString(RenderSpecMarkdown(s))
 		for _, f := range s.Flows {
 			asset := "generated/" + s.ID + "__" + f.ID + ".svg"
-			o.Assets[asset] = []byte(RenderFlowSVG(s, f))
+			svgFlow := f
+			if svgFlow.Motion == "" {
+				svgFlow.Motion = viewMotion(view)
+			}
+			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaid(s, f))
 		}
 		body.WriteString("\n")
@@ -183,4 +187,14 @@ func WriteDocsHTML(repoRoot string, out DocsOutput) (int, error) {
 		n++
 	}
 	return n, nil
+}
+
+// viewMotion is the default motion of a view's wiki SVGs: the architecture
+// view, with many arrows and no order that matters, gets flowing dashes; the
+// BDD and workflow views, which tell a story in order, play in sequence.
+func viewMotion(view string) string {
+	if view == "architecture" {
+		return MotionFlow
+	}
+	return MotionSequence
 }

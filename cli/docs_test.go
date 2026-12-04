@@ -334,3 +334,17 @@ func TestDocsFeaturesCLI(t *testing.T) {
 		t.Fatal("unknown flag accepted")
 	}
 }
+
+func TestDocsLintMotion(t *testing.T) {
+	dir := t.TempDir()
+	spec := `{"id":"t","title":"T","nodes":[{"id":"a","label":"A","role":"user"},{"id":"b","label":"B","role":"ext"}],"flows":[{"id":"f","title":"F","motion":"spin","steps":[{"from":"a","to":"b"}]}]}`
+	p := filepath.Join(dir, "spec.json")
+	if err := os.WriteFile(p, []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	err := Run([]string{"docs", "lint", p}, &out, &errb)
+	if err == nil || !strings.Contains(out.String(), `flow "f" has motion "spin"`) {
+		t.Fatalf("lint: %v\n%s", err, out.String())
+	}
+}

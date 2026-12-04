@@ -1,6 +1,6 @@
 ```change
 name: docs-gen-animated
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -44,7 +44,7 @@ Decided with the user: both motion modes exist; the plan picks which one a flow 
 - S4 (Q3) WHEN the SVG is read THEN it has a `prefers-reduced-motion: reduce` rule that sets `animation: none` on every animated element.
 - S5 (Q4) WHEN the SVG is read THEN every node label and step caption is present as text, and neither its CSS nor its `opacity` attributes have `display: none`, `visibility: hidden` or an opacity below 0.35.
 - S6 (Q5) WHEN `docs gen` runs twice with no source change THEN every SVG is byte-identical, and a golden file exists for each mode.
-- S7 (Q6) WHEN a flow has 1 step, 6 steps or 30 steps THEN every `animation-duration` in its CSS is at most 12 seconds and no animation has a delay.
+- S7 (Q6) WHEN a flow has 1, 6, 30, 100, 101 or 2000 steps THEN every `animation-duration` in its CSS is at most 12 seconds and no animation has a delay.
 - S8 (Q7) WHEN the local HTML page is generated THEN its inline SVGs contain no `@keyframes` and the page is byte-identical to a golden taken before this change.
 - S9 (Q1) WHEN `PublishDocs` writes the animated SVGs THEN the wiki accepts every one.
 
@@ -58,7 +58,7 @@ Decided with the user: both motion modes exist; the plan picks which one a flow 
 - D6 The static drawing stays the base, so a viewer with no CSS animation shows the picture as it is today. Rejected: starting from a hidden state, because text would vanish where animation is unsupported.
 - D7 The local HTML page keeps its own tabs and controls. Rejected: reusing the animation there, because the inline SVGs are driven by its script.
 - D8 `renderFlowSVG` emits the animation only when the inline option is off, so the page output is untouched; the page has its own rules for captions and wires that the animation would collide with. Rejected: one renderer path for both, because the page would change.
-- D9 Sequence mode uses percentage keyframes inside one loop with no delays; the step time is the smaller of 1.2 seconds and 10 seconds divided by the step count, plus a 1 second pause, computed in centiseconds. Rejected: a per-step delay, because delay plus duration passes the 12 second bound.
+- D9 Sequence mode uses percentage keyframes inside one loop with no delays; the step time is the smaller of 1.2 seconds and 10 seconds divided by the step count, plus a 1 second pause, computed in centiseconds. A flow of more than 100 steps plays as flowing dashes instead, because a shorter step time cannot keep the loop under 12 seconds and the file grows with every step. Rejected: a per-step delay, because delay plus duration passes the 12 second bound.
 - D10 `DocFlow` gains `Motion string` with the JSON key `motion` and `omitempty`, so existing specs marshal as before, and `LintSpec` reports `flow "<id>" has motion "<value>"; use sequence or flow`. Rejected: validating only at render time, because `docs lint` must name the flow.
 
 ## Risks
@@ -94,17 +94,17 @@ Rollback: n/a (`git revert` restores the static SVG; the wiki assets are regener
 
 ### Phase 1 Animated renderer accepted
 
-- [ ] 1.1 In `docs_spec.go` add the optional `motion` field to `DocFlow` so `ParseSpec` accepts it, and a lint problem for an unknown value; verify: `go test . -run Spec`; covers S3,S10
-- [ ] 1.2 In `docs_svg.go` add the animation style block with keyframes, the glow path, the `sequence` and `flow` modes and the reduced-motion rule, computed with integer arithmetic and left out of the inline variant; the glow path has no marker; verify: `go test . -run Render`; covers S1,S4,S5,S7,S8
-- [ ] 1.3 In `docs_gen.go` set the default mode per view; verify: `go test . -run Docs`; covers S2,S9
-- [ ] 1.4 Update `testdata/docs/flow.svg`, add a golden for the other mode and a golden of the page output taken before the change, and add the cases in `docs_render_test.go` and a `docs lint` case in `cli/docs_test.go`; verify: `go test . -run Render`; covers S1,S4,S5,S6,S7,S8
-- [ ] 1.5 Add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names the two modes and `prefers-reduced-motion`; covers S2
+- [x] 1.1 In `docs_spec.go` add the optional `motion` field to `DocFlow` so `ParseSpec` accepts it, and a lint problem for an unknown value; verify: `go test . -run Spec`; covers S3,S10
+- [x] 1.2 Add `docs_motion.go` with the style generator and in `docs_svg.go` add the animation style block with keyframes, the glow path, the `sequence` and `flow` modes and the reduced-motion rule, computed with integer arithmetic and left out of the inline variant; the glow path has no marker; verify: `go test . -run Render`; covers S1,S4,S5,S7,S8
+- [x] 1.3 In `docs_gen.go` set the default mode per view; verify: `go test . -run Docs`; covers S2,S9
+- [x] 1.4 Update `testdata/docs/flow.svg`, add the golden `testdata/docs/flow-motion.svg` for the other mode and the golden `testdata/docs/page.html` of the page output taken before the change, and add the cases in `docs_render_test.go` and a `docs lint` case in `cli/docs_test.go`; verify: `go test . -run Render`; covers S1,S4,S5,S6,S7,S8
+- [x] 1.5 Add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names the two modes and `prefers-reduced-motion`; covers S2
 
 ## Validate
 
-- [ ] V1.1 `go test . -run Render` covers S1,S4,S5,S6,S7,S8
-- [ ] V1.2 `go test . -run Docs` covers S2,S9
-- [ ] V1.3 `go test . -run Spec` covers S3,S10
+- [x] V1.1 `go test . -run Render` covers S1,S4,S5,S6,S7,S8
+- [x] V1.2 `go test . -run Docs` covers S2,S9
+- [x] V1.3 `go test . -run Spec` covers S3,S10
 
 ## Constitution
 
@@ -121,3 +121,4 @@ Rollback: n/a (`git revert` restores the static SVG; the wiki assets are regener
 - R6 S5,docs_spec.go omitempty → not a conflict because that tag is on `DocStep.Label` and S5 checks SVG text, which always has labels and captions.
 - R7 cli/docs.go the local page count message is unaffected → not a conflict because it counts the local HTML only.
 - R8 C1,C2  → not a conflict because Rules 1 and 2 are the only rules and both are met.
+- R9 Q6,S7,D9 critic: the step time floors at 1 centisecond, so a flow of 1001 or more steps passes 12 seconds → D9 plays a flow of more than 100 steps as flowing dashes and S7 tests 101 and 2000 steps.
