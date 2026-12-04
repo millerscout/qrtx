@@ -388,3 +388,28 @@ func TestDocsLintMotion(t *testing.T) {
 		t.Fatalf("lint: %v\n%s", err, out.String())
 	}
 }
+
+// S10, S11: docs status shows the wiki mode, and docs gen leaves the queue alone in pr mode.
+func TestDocsWikiModeCLI(t *testing.T) {
+	root := docsFixture(t)
+	if out, _ := mustRun(t, "docs", "status"); !strings.Contains(out, "wiki mode: direct") {
+		t.Fatalf("default:\n%s", out)
+	}
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    root: wikiroot\n    mode: pr\n    base: main\n")
+	if out, _ := mustRun(t, "docs", "status"); !strings.Contains(out, "wiki mode: pr") {
+		t.Fatalf("pr:\n%s", out)
+	}
+	if err := qrtx.QueueDocsPublish(root, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := mustRun(t, "docs", "gen")
+	if !strings.Contains(out, "publish queue is left alone") {
+		t.Errorf("gen output:\n%s", out)
+	}
+	if q, _ := qrtx.ListDocsQueue(root); len(q) != 1 {
+		t.Errorf("queue: %+v", q)
+	}
+	if _, err := os.Stat(filepath.Join(root, "wikiroot", "pages", "generated", "workflow.md")); err != nil {
+		t.Errorf("gen did not write the wiki root: %v", err)
+	}
+}

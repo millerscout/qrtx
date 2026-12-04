@@ -1,6 +1,6 @@
 ```change
 name: wiki-pr-drafts
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-n3hhwc"]
 ```
@@ -63,7 +63,7 @@ Answer from the user: the pull request goes to this same repository, with a trac
 - D2 The write goes through a temporary `git worktree` on a new branch cut from the base, with the existing `PublishDocs` writing to an `fs` store rooted in that worktree. Rejected: switching branches in the user's checkout, because it would disturb uncommitted work.
 - D3 The base is `docs.wiki.base` when set, else the branch `origin/HEAD` points at; with neither, publish fails naming `docs.wiki.base`. It does not reuse the `main`/`master` fallback of `defaultBranchRef`, and it runs `git fetch origin <base>` before the cut and the comparison. Rejected: assuming `main`, because a repository may use another name.
 - D4 The pull request is opened with `gh pr create --draft`, and an existing one is found with `gh pr list --head docs/<slug>`. Rejected: calling the GitHub API directly, because `gh` already holds the user's login and qrtx stores no token.
-- D5 A branch is never force-pushed. A branch with an open pull request is checked out from the remote and receives a new commit, and stays on its old base. A branch whose pull request is closed or merged is left alone and the next publish uses `docs/<slug>-<n>` with the next free number. Rejected: recreating the branch each time, because that would discard a reviewer's commits, and deleting old branches, because qrtx does not remove what others may hold.
+- D5 A branch is never force-pushed, and no local branch is created: the worktree is detached and pushed by refspec. A remote branch is adopted only when its open pull request carries the title qrtx gives this slug, or, with no pull request, when its last commit has qrtx's subject for this slug and its diff stays under the wiki root; any other docs/<slug>-<n> is skipped. A branch with an open pull request is checked out from the remote and receives a new commit, and stays on its old base. A branch whose pull request is closed or merged is left alone and the next publish uses `docs/<slug>-<n>` with the next free number. Rejected: recreating the branch each time, because that would discard a reviewer's commits, and deleting old branches, because qrtx does not remove what others may hold.
 - D6 Generation still reads the user's checkout; only the write goes to the worktree. Rejected: generating inside the worktree, because the archived change being documented may exist only on the current branch.
 - D7 The `## Wiki` tick and the queue removal wait for the pull request to exist, or for the check that nothing changed. The tick edits the manifest in the user's checkout, and `WriteDocsHTML` and `RecordDocsState` still write their ignored local output. Rejected: ticking on commit, because a local branch is not a proposal.
 - D8 `docs gen` stays a local write and skips the queue retry in `pr` mode. Rejected: routing `docs gen` through the pull request path, because it runs often, takes no slug of its own to name a branch, and is how a user previews pages before any review.
@@ -103,17 +103,17 @@ New names this plan adds, absent from the repository today: `Mode`, `Base`, `Wik
 
 ### Phase 1 Publish as a draft pull request accepted
 
-- [ ] 1.1 In `docs_config.go` add `Mode` and `Base` to `DocsWikiConfig`, a `WikiMode` helper that returns `direct` or `pr` and errors on any other value naming `docs.wiki.mode`; verify: `go test . -run DocsPR`; covers S4,S8
-- [ ] 1.2 Add `docs_pr.go` with `PublishDocsPR` that checks the root is set, not ignored and inside the repository, resolves the base after `git fetch`, creates the temporary `git worktree`, writes through `PublishDocs` into an `fs` store at the worktree root, picks `docs/<slug>` or the next free `docs/<slug>-<n>`, commits only if something changed, pushes without force, finds or opens the draft pull request with `gh`, and always removes the worktree; verify: `go test . -run DocsPR`; covers S1,S2,S3,S5,S6,S7,S12,S13,S14
-- [ ] 1.3 Make `publishOne` in `docs_queue.go` call `PublishDocsPR` when the mode is `pr`, keep the direct path untouched, and tick `## Wiki` and drop the entry only after the pull request exists or nothing changed; verify: `go test . -run DocsPR`; covers S2,S5,S8,S9
-- [ ] 1.4 Add `docs_pr_test.go` with a temporary git repository, a bare remote and a stub `gh` script on PATH; verify: `go test . -run DocsPR`; covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S12,S13,S14
-- [ ] 1.5 In `cli/docs.go` print `wiki mode:` in `docs status`, skip the queue retry in `runDocsGen` when the mode is `pr`, and add tests in `cli/docs_test.go`; verify: `go test ./cli -run Docs`; covers S10,S11
-- [ ] 1.6 Document `docs.wiki.mode` and `docs.wiki.base` in `docs/config.md` and `docs/wiki-protocol.md`, and add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `docs.wiki.mode`; covers S1
+- [x] 1.1 In `docs_config.go` add `Mode` and `Base` to `DocsWikiConfig`, a `WikiMode` helper that returns `direct` or `pr` and errors on any other value naming `docs.wiki.mode`; verify: `go test . -run DocsPR`; covers S4,S8
+- [x] 1.2 Add `docs_pr.go` with `PublishDocsPR` that checks the root is set, not ignored and inside the repository, resolves the base after `git fetch`, creates the temporary `git worktree`, writes through `PublishDocs` into an `fs` store at the worktree root, picks `docs/<slug>` or the next free `docs/<slug>-<n>`, commits only if something changed, pushes without force, finds or opens the draft pull request with `gh`, and always removes the worktree; verify: `go test . -run DocsPR`; covers S1,S2,S3,S5,S6,S7,S12,S13,S14
+- [x] 1.3 Make `publishOne` in `docs_queue.go` call `PublishDocsPR` when the mode is `pr`, keep the direct path untouched, and tick `## Wiki` and drop the entry only after the pull request exists or nothing changed; verify: `go test . -run DocsPR`; covers S2,S5,S8,S9
+- [x] 1.4 Add `docs_pr_test.go` with a temporary git repository, a bare remote and a stub `gh` script on PATH; verify: `go test . -run DocsPR`; covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S12,S13,S14
+- [x] 1.5 In `cli/docs.go` print `wiki mode:` in `docs status`, skip the queue retry in `runDocsGen` when the mode is `pr`, and add tests in `cli/docs_test.go`; verify: `go test ./cli -run Docs`; covers S10,S11
+- [x] 1.6 Document `docs.wiki.mode` and `docs.wiki.base` in `docs/config.md` and `docs/wiki-protocol.md`, and add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `docs.wiki.mode`; covers S1
 
 ## Validate
 
-- [ ] V1.1 `go test . -run DocsPR` covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S12,S13,S14
-- [ ] V1.2 `go test ./cli -run Docs` covers S10,S11
+- [x] V1.1 `go test . -run DocsPR` covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S12,S13,S14
+- [x] V1.2 `go test ./cli -run Docs` covers S10,S11
 
 ## Constitution
 
@@ -133,3 +133,4 @@ New names this plan adds, absent from the repository today: `Mode`, `Base`, `Wik
 - R8 cli/docs.go:116 the `docs/generated` line → not a conflict because `docs gen` keeps writing it (Q8); the publish case is covered by R2.
 - R9 Q8,S11 `docs gen` retries the queue before generating → not a conflict because D8 and task 1.5 skip the retry in `pr` mode.
 - R10 C2,C3 constitution rules → not a conflict because V1.1 and V1.2 use `-run` filters and the archive step follows task 1.6.
+- R11 D5,S13 the critic found slug-suffix collisions, foreign content on a branch, a stale worktree and a user's own local branch → D5 now names the adoption test, detached worktree and refspec push; tests `TestDocsPRForeignBranches` and `TestDocsPRStaleWorktreeAndLocalBranch` added.

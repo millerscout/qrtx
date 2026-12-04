@@ -93,7 +93,13 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
+	mode, err := qrtx.WikiMode(root)
+	if err != nil {
+		return err
+	}
+	if mode == qrtx.WikiModePR {
+		fmt.Fprintf(stdout, "docs: wiki mode is pr: the publish queue is left alone (run `%s docs publish --retry` to open its pull requests)\n", qrtx.CLIName)
+	} else if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
 		fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
 	}
 	out, err := qrtx.GenerateDocsCallgraph(root, slugs, callgraph, time.Now(), stdout)
@@ -154,6 +160,11 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(stdout, "docs status")
+	if mode, merr := qrtx.WikiMode(root); merr != nil {
+		fmt.Fprintf(stdout, "  wiki mode: %v\n", merr)
+	} else {
+		fmt.Fprintf(stdout, "  wiki mode: %s\n", mode)
+	}
 	st, ok, err := qrtx.LoadDocsState(root)
 	if err != nil {
 		return err

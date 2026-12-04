@@ -12,6 +12,8 @@ docs:
   wiki:
     driver: fs        # fs (default, built in)
     root: docs/wiki   # relative to the repository root
+    mode: direct      # direct (default) or pr: see docs/config.md
+    base: main        # pr mode only; default is the branch origin/HEAD names
 ```
 
 ## Ops

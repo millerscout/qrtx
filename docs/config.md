@@ -13,10 +13,14 @@ Optional, at the repository root. Every key is optional.
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `docs.wiki.driver` | `fs` | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
+| `docs.wiki.mode` | `direct` or `pr` | `docs` commands | `direct` |
+| `docs.wiki.base` | branch name | `pr` mode | the branch `origin/HEAD` names |
 | `docs.callgraph.auto` | `on` or `off` | `docs gen` | `on` |
 | `docs.callgraph.window_days` | positive whole number of days | `docs gen` | `30` |
 
 `docs gen` finds calls between packages by reading source (the `syntactic` finder: package-qualified calls such as `wiki.Open()`, no build needed, calls through methods and interfaces are missed). Once per `docs.callgraph.window_days` it also runs the `type-checked` finder, which sees methods and interfaces but needs a module the go command can load; `docs gen --callgraph types` runs it on request and restarts the window, and `docs.callgraph.auto: off` stops the automatic run. If the type-checked finder fails, `docs gen` uses the syntactic one and says so; the failed run counts toward the window. `docs status` shows the last run and when the next is due.
+
+`docs.wiki.mode: pr` proposes generated pages as a draft pull request instead of writing the wiki root: a publish commits the changed pages and assets on a branch `docs/<slug>` in a temporary git worktree, pushes it without force and runs `gh pr create --draft`. It needs `docs.wiki.root` set to a directory git does not ignore (the default `docs/wiki` is ignored), `gh` logged in, and a remote named `origin`. `docs gen` keeps writing the wiki root in the working tree and does not retry the queue in this mode.
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
 
