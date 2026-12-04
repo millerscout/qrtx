@@ -35,7 +35,8 @@ func RegressionWhy() string {
 	return regressionWhy
 }
 
-// RegressionValidateCommand is go test for the named file's directory, or the whole module.
+// RegressionValidateCommand is go test for the named file's directory, or the root package.
+// It never runs the whole module: finish-apply re-runs it, and CI runs the full suite.
 func RegressionValidateCommand(request, observed string) string {
 	path := FirstRequestPath(request)
 	if path == "" {
@@ -43,12 +44,12 @@ func RegressionValidateCommand(request, observed string) string {
 	}
 	path = strings.TrimPrefix(path, "./")
 	if path == "" {
-		return "go test ./... -count=1"
+		return "go test . -count=1"
 	}
 	dir := filepath.ToSlash(filepath.Dir(path))
 	dir = strings.Trim(dir, "/")
 	if dir == "." || dir == "" {
-		return "go test ./... -count=1"
+		return "go test . -count=1"
 	}
 	return "go test ./" + dir + "/ -count=1"
 }
