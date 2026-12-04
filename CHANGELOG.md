@@ -8,6 +8,10 @@
 - **Wiki contract `wiki@v1`:** pages as text and assets as bytes on the adapter envelope (kind `wiki`), with conditional writes (`conflict` on a stale base version) and a built-in `fs` engine that writes atomically. An SVG with a script, an `on*` attribute, a `foreignObject`, or a link or CSS `url(...)` or `@import` to another file is refused, naming the construct. `qrtx-wiki-http` serves the contract over HTTP and sends assets with `Content-Security-Policy: sandbox`. Generated text goes between `<!-- qrtx:begin <id> -->` and `<!-- qrtx:end <id> -->` markers; text outside them is never changed, and a page with an unmatched marker is refused whole. See `docs/wiki-protocol.md`.
 - **Publish at archive (opt-in):** with a `docs.wiki` block in `.sdd.yaml`, `change archive` queues the change's docs after the move, sends them, and ticks a `## Wiki` task if the manifest has one. A wiki failure never fails the archive; `qrtx docs publish --retry` sends what is queued.
 
+### Fixed
+
+- **Stored code index log growth** (change `stored-index-wal-bound`): `.qrtx/index.db-wal` grew by about 0.9 MB on every refresh under file churn (37.8 MB after 40 runs on a 1.5 MB database) and was never reclaimed. A refresh that leaves the log above 1 MiB now truncates it, waiting at most 200 ms for readers and ignoring a busy result, and the connection sets `journal_size_limit` of 4 MiB. The schema is unchanged.
+
 ## v0.10.1 — 2026-12-03
 
 ### Added

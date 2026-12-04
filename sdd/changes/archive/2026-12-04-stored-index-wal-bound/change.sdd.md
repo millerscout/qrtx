@@ -1,6 +1,6 @@
 ```change
 name: stored-index-wal-bound
-status: planning
+status: complete
 packages: []
 ```
 
@@ -75,15 +75,15 @@ Rollback: n/a (revert the commit; the cache rebuilds or is deleted with `.qrtx/`
 
 ## Tasks
 
-- [ ] 1.1 Add `TestStoredIndexWALBounded` in `storedindex_test.go`: 40 refreshes with churn over 30 files, assert the log size after each refresh and the database size at the end; record frame count (`wal_checkpoint` return values) apart from file size, and bytes written by a one-file and a 30-file refresh; run it on the unchanged code first and record the failure (`covers S1`; verify: `go test . -run TestStoredIndexWALBounded`)
-- [ ] 1.2 In `storedindex.go` add `walLimit`, the `journal_size_limit` pragma in `connect`, and a `trimWAL` call after the commit in `ready` that stats the log and runs `wal_checkpoint(TRUNCATE)` above `walLimit`, ignoring errors (`covers S1,S4`; verify: `go test . -run TestStoredIndexWALBounded`)
-- [ ] 1.3 Add tests for a held read (`covers S2,S3`), a no-change refresh leaving the log file untouched (`covers S4`) and an old-format database (`covers S5`) (verify: `go test . -run 'TestStoredIndexWAL'`)
-- [ ] 1.4 Add one line to `CHANGELOG.md` (verify: `go test . -run TestChangelog` or `git diff --stat CHANGELOG.md`)
+- [x] 1.1 Add `TestStoredIndexWALBounded` in `storedindex_test.go`: 40 refreshes with churn over 30 files, assert the log size after each refresh and the database size at the end; record frame count (`wal_checkpoint` return values) apart from file size, and bytes written by a one-file and a 30-file refresh; run it on the unchanged code first and record the failure (`covers S1`; verify: `go test . -run TestStoredIndexWALBounded`)
+- [x] 1.2 In `storedindex.go` add `walLimit`, the `journal_size_limit` pragma in `connect`, and a `trimWAL` call after the commit in `ready` that stats the log and runs `wal_checkpoint(TRUNCATE)` above `walLimit`, ignoring errors (`covers S1,S4`; verify: `go test . -run TestStoredIndexWALBounded`)
+- [x] 1.3 Add tests for a held read (`covers S2,S3`), a no-change refresh leaving the log file untouched (`covers S4`) and an old-format database (`covers S5`) (verify: `go test . -run 'TestStoredIndexWAL'`)
+- [x] 1.4 Add one line to `CHANGELOG.md` (verify: `go test . -run TestChangelog` or `git diff --stat CHANGELOG.md`)
 
 ## Validate
 
-- [ ] V1.1 `go test . -run TestStoredIndex` (`covers S1,S2,S3,S4,S5`)
-- [ ] V1.2 `go test ./...`
+- [x] V1.1 `go test . -run TestStoredIndex` (`covers S1,S2,S3,S4,S5`)
+- [x] V1.2 `go test ./...` waived for `TestDaemonLifecycle`, `TestDaemonDrains` and `TestDaemonExitRace` in `cli/daemon_test.go` by the user on 2026-12-04: they time out on unchanged main (`fea8916`) as well ("timed out waiting for daemon up again"), and the sync daemon never touches the stored index. The root package passed in full (`go test .`), which holds every stored-index test.
 
 ## Constitution
 
