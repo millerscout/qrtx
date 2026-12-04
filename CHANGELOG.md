@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.4 — 2026-12-04
+
 ### Added
 
 - **Hand-written diagrams** (change `docs-gen-hand-specs`): `qrtx docs gen` renders every `sdd/changes/<slug>/diagrams/*.json` to wiki SVGs, a draw.io file, a `spec-<slug>` wiki page and a local page, with limits of 48 nodes and 16 flows and a grid that grows by rows. A node can name a `group`, drawn in its own colour with a legend. Local pages can be panned and zoomed, and `--animate-local` animates their arrows. See `docs/diagrams.md`.
