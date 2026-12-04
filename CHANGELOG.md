@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.1 — 2026-12-04
+
 ### Added
 
 - **Wiki pull requests** (change `wiki-pr-drafts`): with `docs.wiki.mode: pr` and a `docs.wiki.root` that git does not ignore, publishing a change (at archive or with `docs publish --retry`) commits the changed pages and assets on a branch `docs/<slug>` in a temporary git worktree, pushes it without force and opens a draft pull request with `gh`, against `docs.wiki.base` or the branch `origin/HEAD` names. Your checkout, index and current branch are untouched. Nothing changed against the base means no branch and no pull request; a failed push or a missing `gh` leaves the publish queued; publishing the same slug again adds a commit to its open pull request, and a closed or merged one gets a fresh `docs/<slug>-<n>` branch. `docs gen` still writes the wiki root locally and, in `pr` mode, does not retry the queue. `docs status` shows `wiki mode:`. Default is `direct`, unchanged.
