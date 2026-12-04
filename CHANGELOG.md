@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.0 — 2026-12-04
+
 ### Added
 
 - **Call-based architecture flows** (change `docs-gen-callgraph`): a flow of the architecture view now follows the calls between packages, each step labelled with the function called (`calls Run`), and falls back to the import chain when a flow has no call. By default `docs gen` reads source only (the `syntactic` finder: package-qualified calls, no build needed, misses calls through methods and interfaces; a file with a syntax error is skipped with a warning). About once a month, or with `docs gen --callgraph types`, it runs the `type-checked` finder instead, which sees methods and interfaces and needs a module the go command can load; if that fails, `docs gen` falls back to the default finder and says why, and the failed run counts toward the window. The page names the finder and carries no date; `docs status` shows the last type-checked run and when the next is due. `.sdd.yaml` gains `docs.callgraph.auto` (`on` or `off`) and `docs.callgraph.window_days` (default 30). Adds the `golang.org/x/tools` module, used only by the type-checked finder.
