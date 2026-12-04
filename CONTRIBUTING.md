@@ -31,9 +31,11 @@ Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 
 ## Releasing
 
-A release is one pull request. Open a dating PR that changes `## Unreleased` in `CHANGELOG.md` to `## vX.Y.Z — YYYY-MM-DD` (the version above the latest tag) and merge it. When `ci` succeeds on the merge commit, the `release-tag` workflow pushes the annotated tag `vX.Y.Z` on it; `go install …@vX.Y.Z` then installs it. Nothing else tags: an ordinary merge, a red `ci` run, or a repeat run makes no tag, and a malformed or non-increasing heading fails the workflow run.
+A merge releases itself. Add a bullet under `## Unreleased` in `CHANGELOG.md` in your pull request. When `ci` succeeds on the merge commit and main has not moved, the `release-tag` workflow runs `scripts/release-cut.sh`: it dates the section as the next patch version, puts a fresh `## Unreleased` above it, commits `Release vX.Y.Z` to main and pushes that commit and the annotated tag `vX.Y.Z` together, so a failed push leaves neither. `go install …@vX.Y.Z` then installs it. A merge with no bullet under Unreleased, a red `ci`, or a repeat run releases nothing, and a manual `workflow_dispatch` never cuts.
 
-If `ci` was red on the dating commit, rerun it there and the workflow tags it, or run `release-tag` by hand with the dating commit's sha (`gh workflow run release-tag.yml -f sha=<sha>`) once `ci` is green on it. A fix commit alone tags nothing. The decision is in `scripts/release-tag.sh`, which `go test . -run ReleaseTag` exercises.
+For a minor or major version, open a dating PR that changes `## Unreleased` to `## vX.Y.Z — YYYY-MM-DD` (above the latest tag) and add a fresh `## Unreleased` above it; the cut skips when that heading is missing. When `ci` succeeds on its merge commit, `scripts/release-tag.sh` tags it. A malformed or non-increasing heading fails the workflow run.
+
+If a cut fails (the push was rejected, or `ci` was red) the next `ci` success on main cuts it. If main has already moved on, date the changelog by hand as above, or run `release-tag` with the dating commit's sha (`gh workflow run release-tag.yml -f sha=<sha>`) once `ci` is green on it. The decisions are in `scripts/release-cut.sh` and `scripts/release-tag.sh`, which `go test . -run 'ReleaseCut|ReleaseTag'` exercises. The workflow pushes to main, so main must stay unprotected or allow it.
 
 ## License
 
