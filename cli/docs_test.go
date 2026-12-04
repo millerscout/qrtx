@@ -36,6 +36,49 @@ func TestDocsLintCLI(t *testing.T) {
 	}
 }
 
+func TestDocsLintCLIHandSpec(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sdd", "changes", "x", "diagrams")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var nodes, steps []string
+	for i := 0; i < 20; i++ {
+		nodes = append(nodes, `{"id":"n`+string(rune('a'+i))+`","label":"N","role":"compute","group":"svc"}`)
+		if i > 0 {
+			steps = append(steps, `{"from":"n`+string(rune('a'+i-1))+`","to":"n`+string(rune('a'+i))+`"}`)
+		}
+	}
+	spec := `{"id":"big","title":"B","nodes":[` + strings.Join(nodes, ",") + `],"flows":[{"id":"f","title":"F","steps":[` + strings.Join(steps, ",") + `]}]}`
+	run := func(path string) (string, error) {
+		var out, errb bytes.Buffer
+		err := Run([]string{"docs", "lint", path}, &out, &errb)
+		return out.String(), err
+	}
+	inDiagrams := filepath.Join(dir, "big.json")
+	if err := os.WriteFile(inDiagrams, []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(inDiagrams); err != nil || !strings.Contains(out, "OK (20 nodes") {
+		t.Fatalf("20 nodes in a diagrams folder: %q %v", out, err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "big.json")
+	if err := os.WriteFile(elsewhere, []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(elsewhere); err == nil || !strings.Contains(out, "the limit is 12") {
+		t.Fatalf("20 nodes outside a diagrams folder must keep the limit of 12: %q %v", out, err)
+	}
+	bad := strings.Replace(spec, `"to":"nc"`, `"to":"zzz"`, 1)
+	badPath := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(badPath, []byte(bad), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(badPath)
+	if err == nil || !strings.Contains(out, badPath+`: flow "f" step 2`) {
+		t.Fatalf("error must name the file, flow and step: %q %v", out, err)
+	}
+}
+
 func docsFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

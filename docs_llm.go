@@ -74,7 +74,11 @@ func LLMSettings(repoRoot string) (command []string, timeout time.Duration, err 
 // DocsOption tunes one generation.
 type DocsOption func(*docsOpts)
 
-type docsOpts struct{ noLLM bool }
+type docsOpts struct{ noLLM, animateLocal bool }
+
+// WithAnimateLocal makes the local HTML pages animate their flow arrows. It is
+// off by default: a local page stays still unless this is asked for.
+func WithAnimateLocal() DocsOption { return func(o *docsOpts) { o.animateLocal = true } }
 
 // WithoutLLM skips the LLM command for this generation.
 func WithoutLLM() DocsOption { return func(o *docsOpts) { o.noLLM = true } }

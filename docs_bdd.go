@@ -197,20 +197,9 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 // every phases/*.md in file order, or the manifest when the change has none.
 // It finds the change under sdd/changes or, once archived, under archive.
 func readChangeText(repoRoot, slug string) (manifest, tasks string, err error) {
-	dir := changeDir(repoRoot, slug)
-	if _, serr := os.Stat(dir); serr != nil {
-		all, _ := filepath.Glob(filepath.Join(changesRoot(repoRoot), archiveDirName, "*-"+slug))
-		var matches []string
-		for _, m := range all {
-			if archivedNameRE.MatchString(filepath.Base(m)) && archivedNameRE.ReplaceAllString(filepath.Base(m), "") == slug {
-				matches = append(matches, m)
-			}
-		}
-		if len(matches) == 0 {
-			return "", "", os.ErrNotExist
-		}
-		sort.Strings(matches)
-		dir = matches[len(matches)-1]
+	dir, err := findChangeDir(repoRoot, slug)
+	if err != nil {
+		return "", "", err
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "change.sdd.md"))
 	if err != nil {

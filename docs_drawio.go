@@ -45,11 +45,13 @@ func drawioPage(b *strings.Builder, spec DocSpec, flow DocFlow) {
 	for i, n := range spec.Nodes {
 		pos[n.ID] = nodeSlot(i)
 	}
+	grid := gridHeight(len(spec.Nodes))
+	pageH := grid + legendHeight(spec)
 	fmt.Fprintf(b, "<diagram id=\"%s\" name=\"%s\">\n", drawioText(spec.ID+"__"+flow.ID), drawioText(flow.Title))
-	fmt.Fprintf(b, "<mxGraphModel dx=\"%d\" dy=\"%d\" grid=\"0\" tooltips=\"1\" connect=\"1\" arrows=\"1\" page=\"1\" pageScale=\"1\" pageWidth=\"%d\" pageHeight=\"%d\" background=\"#0f172a\" math=\"0\" shadow=\"0\">\n", svgW, svgGridH, svgW, svgGridH)
+	fmt.Fprintf(b, "<mxGraphModel dx=\"%d\" dy=\"%d\" grid=\"0\" tooltips=\"1\" connect=\"1\" arrows=\"1\" page=\"1\" pageScale=\"1\" pageWidth=\"%d\" pageHeight=\"%d\" background=\"#0f172a\" math=\"0\" shadow=\"0\">\n", svgW, pageH, svgW, pageH)
 	b.WriteString("<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n")
 	for _, n := range spec.Nodes {
-		style := fmt.Sprintf("rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=%s;strokeWidth=2;fontColor=#f1f5f9;fontSize=15", roleColour[n.Role])
+		style := fmt.Sprintf("rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=%s;strokeWidth=2;fontColor=#f1f5f9;fontSize=15", nodeColour(spec, n))
 		if !on[n.ID] {
 			style += ";opacity=35;textOpacity=35"
 		}
@@ -60,6 +62,12 @@ func drawioPage(b *strings.Builder, spec DocSpec, flow DocFlow) {
 		p := pos[n.ID]
 		fmt.Fprintf(b, "<object id=\"n_%s\" label=\"%s\"%s><mxCell style=\"%s\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" as=\"geometry\"/></mxCell></object>\n",
 			n.ID, drawioText(n.Label), tip, style, p.x, p.y, svgBoxW, svgBoxH)
+	}
+	for i, g := range specGroups(spec) {
+		x := 20 + (i%svgLegendCols)*240
+		y := grid + 4 + (i/svgLegendCols)*svgLegendRowH
+		fmt.Fprintf(b, "<mxCell id=\"g%d\" value=\"%s\" style=\"rounded=1;fillColor=#1e293b;strokeColor=%s;strokeWidth=3;fontColor=#e2e8f0;fontSize=13;align=left;spacingLeft=24;verticalAlign=middle\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"%d\" y=\"%d\" width=\"220\" height=\"20\" as=\"geometry\"/></mxCell>\n",
+			i+1, drawioText(g), groupColour(spec, g), x, y)
 	}
 	for i, st := range flow.Steps {
 		label := fmt.Sprintf("%d", i+1)
