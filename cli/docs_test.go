@@ -106,10 +106,14 @@ func TestDocsGenCLI(t *testing.T) {
 	if svgs == 0 {
 		t.Error("no svg in the wiki")
 	}
-	// a second run writes nothing
+	// the first run was the automatic type-checked one, so the second names another
+	// finder and rewrites that one page; after it a run writes nothing
+	if out, err = gen(); err != nil || !strings.Contains(out, "syntactic finder") {
+		t.Fatalf("second run: %v\n%s", err, out)
+	}
 	out, err = gen()
 	if err != nil || !strings.Contains(out, "0 page(s) and 0 asset(s) written") || !strings.Contains(out, "0 html page(s) written") {
-		t.Fatalf("second run: %v\n%s", err, out)
+		t.Fatalf("third run: %v\n%s", err, out)
 	}
 }
 
@@ -332,6 +336,42 @@ func TestDocsFeaturesCLI(t *testing.T) {
 	}
 	if _, err := run("features", "--bogus"); err == nil {
 		t.Fatal("unknown flag accepted")
+	}
+}
+
+func TestDocsCallgraphStatusCLI(t *testing.T) {
+	root := docsFixture(t)
+	run := func(args ...string) string {
+		var out, errb bytes.Buffer
+		if err := Run(append([]string{"docs"}, args...), &out, &errb); err != nil {
+			t.Fatalf("docs %v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	if got := run("gen", "--callgraph", "syntactic"); !strings.Contains(got, "syntactic finder") {
+		t.Fatalf("gen output: %s", got)
+	}
+	got := run("status")
+	if !strings.Contains(got, "type-checked finder never ran") || !strings.Contains(got, "due now") {
+		t.Fatalf("status before a type-checked run:\n%s", got)
+	}
+	if testing.Short() {
+		return
+	}
+	if got := run("gen", "--callgraph", "types"); !strings.Contains(got, "type-checked finder") {
+		t.Fatalf("gen types output: %s", got)
+	}
+	got = run("status")
+	if !strings.Contains(got, "type-checked finder last ran") || !strings.Contains(got, "(ok)") || !strings.Contains(got, "next type-checked run: due 20") {
+		t.Fatalf("status after a type-checked run:\n%s", got)
+	}
+	os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte("docs:\n  callgraph:\n    auto: \"off\"\n"), 0o644)
+	if got := run("status"); !strings.Contains(got, "automatic type-checked run is off") {
+		t.Fatalf("status with auto off:\n%s", got)
+	}
+	var out, errb bytes.Buffer
+	if err := Run([]string{"docs", "gen", "--callgraph", "nope"}, &out, &errb); err == nil {
+		t.Fatal("bad --callgraph value accepted")
 	}
 }
 

@@ -246,3 +246,39 @@ func TestSkillProposeReadsComponents(t *testing.T) {
 		t.Error("sdd-propose does not tell the planner to read components")
 	}
 }
+
+func TestSkillApplyAgentHabits(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"edit tool":  "Edit files with the Edit tool, not with scripted find-and-replace heredocs",
+		"no chain":   "Never chain an edit with a test run, `git commit` or `git push` in one command",
+		"background": "Run a test run longer than about a minute in the background",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
+	}
+}
+
+func TestSkillApplyProposalProcedure(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"`Constitution proposals waiting:`",
+		"one accept, reject or edit question per proposal",
+		"--answer \"<the user's reply>\"",
+		"Never answer for the user",
+		"qrtx constitution propose",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("skill lacks %q", want)
+		}
+	}
+}

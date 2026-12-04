@@ -66,6 +66,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx sync-from-code [--package <dir>] [--drifted-only]` | Rewrite contract exports from the code |
 | `qrtx skills list` / `install [--dir <dir>] [--force]` | Install the bundled agent skills |
 | `qrtx constitution show [--json]` / `init [--force]` | List the project's rules; write a starter `sdd/constitution.md` |
+| `qrtx constitution propose "<title>" --evidence "<text>"` / `list [--pending] [--json]` / `accept <id> --answer "<reply>"` / `reject <id> --why "<reason>"` | Queue a proposed rule (kept in `constitution-proposals.json` in the shared state directory); only an accept with the user's answer writes it as the next rule |
 | `qrtx init [--tracker <backend> …]` | Set up a repository or folder: skills, constitution, merge driver, tracker |
 | `qrtx tracker setup github\|jira [flags]` | Configure a tracker and bind its credentials |
 | `qrtx tracker add` / `list` / `get` / `close` | The project backlog: `sdd/issues.jsonl` by default, or any tracker plugin. `add --priority N` sets a priority; `list` orders by it and marks blocked issues |

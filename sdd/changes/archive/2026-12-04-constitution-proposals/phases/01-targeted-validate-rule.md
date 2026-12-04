@@ -1,0 +1,4 @@
+# Phase the targeted-Validate rule and its warning
+
+- [x] 1.1 Add `## Rule 3: Validate lines are targeted` to `sdd/constitution.md`: a change's Validate lines name a targeted test (a `-run` filter or one package), because `finish-apply` re-runs every Validate line; the full suite is left to CI and the nightly job. verify: `qrtx constitution show` lists three rules. covers S1
+- [x] 1.2 Add a `wholeSuiteValidateWarnings` function in `manifest_quality.go` that returns one message per Validate line running `go test` over `./...` with none of `-run`, `-short`, `-skip`, and print each as `warning: ...` from `FinishPropose` in `finish.go` after `change verify: OK`; Add `TestWholeSuiteValidateWarning` to `manifest_quality_test.go` first. verify: `go test . -run TestWholeSuiteValidateWarning -count=1`. covers S2,S3

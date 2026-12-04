@@ -65,7 +65,7 @@ func TestProseRequestPlan(t *testing.T) {
 	if len(queries) != 0 {
 		t.Errorf("looked up %q", queries)
 	}
-	if got := RegressionValidateCommand(req, ""); got != "go test ./... -count=1" {
+	if got := RegressionValidateCommand(req, ""); got != "go test . -count=1" {
 		t.Errorf("command=%q", got)
 	}
 	root := t.TempDir()

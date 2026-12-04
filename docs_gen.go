@@ -35,8 +35,13 @@ type DocsOutput struct {
 // GenerateDocs builds the architecture view, the workflow view and a BDD view
 // for each slug. A spec that fails lint is an error and nothing is returned.
 func GenerateDocs(repoRoot string, slugs []string) (DocsOutput, error) {
+	return GenerateDocsWith(repoRoot, slugs, SyntacticFinder)
+}
+
+// GenerateDocsWith is GenerateDocs with the given call finder.
+func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder) (DocsOutput, error) {
 	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}}
-	arch, aerr := BuildArchView(repoRoot)
+	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
 	}
@@ -45,6 +50,7 @@ func GenerateDocs(repoRoot string, slugs []string) (DocsOutput, error) {
 		if err := out.addView("architecture", "Architecture", arch.Specs); err != nil {
 			return DocsOutput{}, err
 		}
+		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
 	}
 	if err := out.addView("workflow", "Change workflow", []DocSpec{WorkflowSpec()}); err != nil {
 		return DocsOutput{}, err

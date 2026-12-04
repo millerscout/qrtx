@@ -17,11 +17,14 @@ func TestRegressionValidateCommand(t *testing.T) {
 		t.Fatalf("manual command %q", named)
 	}
 	plain := RegressionValidateCommand("the search drops results", "")
-	if plain != "go test ./... -count=1" {
+	if plain != "go test . -count=1" {
 		t.Fatalf("plain %q", plain)
 	}
 	if strings.Contains(plain, "manual: confirm") {
 		t.Fatalf("manual command %q", plain)
+	}
+	if root := RegressionValidateCommand("the search drops results in roadmap.go", ""); root != "go test . -count=1" {
+		t.Fatalf("root %q", root)
 	}
 	fromObserved := RegressionValidateCommand("the search drops results", "- internal/ide/sdd_tool.go prints the line")
 	if fromObserved != "go test ./internal/ide/ -count=1" {

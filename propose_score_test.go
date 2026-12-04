@@ -368,7 +368,7 @@ func TestURLIsNotAPath(t *testing.T) {
 		if got := proposeDomain(req, nil, ""); got != "(none)" {
 			t.Errorf("%q domain=%q", req, got)
 		}
-		if got := RegressionValidateCommand(req, ""); got != "go test ./... -count=1" {
+		if got := RegressionValidateCommand(req, ""); got != "go test . -count=1" {
 			t.Errorf("%q command=%q", req, got)
 		}
 		if got := queryTokens(req); len(got) != 0 {
@@ -408,7 +408,7 @@ func TestURLIsNotAPath(t *testing.T) {
 	if got := proposeDomain("Related queries return nothing", hits, observed); got != "internal/codegraph" {
 		t.Errorf("observed URL domain=%q", got)
 	}
-	if got := RegressionValidateCommand("the search fails", observed); got != "go test ./... -count=1" {
+	if got := RegressionValidateCommand("the search fails", observed); got != "go test . -count=1" {
 		t.Errorf("observed URL command=%q", got)
 	}
 }

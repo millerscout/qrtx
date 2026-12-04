@@ -37,7 +37,7 @@ type RepoConfig struct {
 	// Sync tunes session leases and the sync daemon. Unstable until v1.
 	Sync SyncConfig `yaml:"sync"`
 	// Docs configures `qrtx docs`: where generated pages and diagrams are
-	// published. Unstable until v1.
+	// published, and how the architecture view finds calls. Unstable until v1.
 	Docs DocsConfig `yaml:"docs"`
 }
 

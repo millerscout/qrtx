@@ -46,6 +46,8 @@ Roadmap phases carry an attribute line that apply reads:
 
 A constitution is the project's standing rules: what every change must respect, however small. It is one or more Markdown files: `sdd/constitution.md` by default, or the files listed under `constitution:` in `.sdd.yaml`. `qrtx constitution init` writes a starter file.
 
+New rules arrive through a queue: `qrtx constitution propose "<title>" --evidence "<text>" [--body "<text>"]` adds a proposal (evidence is required; five may be pending), `list [--pending] [--json]` shows them, `reject <id> --why "<reason>"` turns one down for good, and `accept <id> --answer "<the user's reply>"` appends `## Rule <n>: <title>` to the first constitution file without committing it. The queue is `constitution-proposals.json` in the shared state directory, so it is not in git. The sync hook tells the session about pending proposals, at most three, once an hour.
+
 Each rule is a heading. In each file, qrtx takes whichever of `##` and `###` appears more often (ties go to `##`), ignoring headings inside code fences. So both of these layouts work. One heading per rule:
 
 ```markdown
