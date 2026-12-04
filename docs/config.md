@@ -11,8 +11,10 @@ Optional, at the repository root. Every key is optional.
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
-| `docs.wiki.driver` | `fs` | `docs` commands | `fs` |
+| `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
+| `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |
+| `docs.wiki.timeout` | seconds per plugin op | non-`fs` drivers | `30` |
 | `docs.wiki.mode` | `direct` or `pr` | `docs` commands | `direct` |
 | `docs.wiki.base` | branch name | `pr` mode | the branch `origin/HEAD` names |
 | `docs.callgraph.auto` | `on` or `off` | `docs gen` | `on` |

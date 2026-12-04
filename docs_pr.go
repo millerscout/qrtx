@@ -29,6 +29,9 @@ func WikiMode(repoRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := checkWikiModeDriver(cfg.Docs.Wiki); err != nil {
+		return "", err
+	}
 	switch m := strings.TrimSpace(cfg.Docs.Wiki.Mode); m {
 	case "", WikiModeDirect:
 		return WikiModeDirect, nil
@@ -172,6 +175,9 @@ func PublishDocsPR(repoRoot, slug string, out DocsOutput, w io.Writer) (PRResult
 	var res PRResult
 	cfg, err := LoadRepoConfig(repoRoot)
 	if err != nil {
+		return res, err
+	}
+	if err := checkWikiModeDriver(cfg.Docs.Wiki); err != nil {
 		return res, err
 	}
 	root := strings.TrimSpace(cfg.Docs.Wiki.Root)
