@@ -103,3 +103,165 @@ func TestRenderHTML(t *testing.T) {
 		t.Error("title not escaped")
 	}
 }
+
+// The local page is not animated: its inline SVGs must stay as they were
+// before docs-gen-animated, byte for byte.
+func TestHTMLPageUnchangedByAnimation(t *testing.T) {
+	s := renderSpec()
+	page := RenderHTML("Page", []DocSpec{s})
+	if strings.Contains(page, "@keyframes") || strings.Contains(page, "prefers-reduced-motion") {
+		t.Error("the local page's inline svgs carry the animation")
+	}
+	golden(t, "page.html", page)
+}
+
+var (
+	opacityAttrRE = regexp.MustCompile(`opacity="([0-9.]+)"`)
+	opacityCSSRE  = regexp.MustCompile(`opacity:\s*([0-9.]+)`)
+	durationRE    = regexp.MustCompile(`animation:\w+ (\d+)\.(\d\d)s `)
+)
+
+func motionSpec(n int) (DocSpec, DocFlow) {
+	s := DocSpec{ID: "m", Title: "M"}
+	f := DocFlow{ID: "f", Title: "F"}
+	for i := 0; i <= n; i++ {
+		s.Nodes = append(s.Nodes, DocNode{ID: "n" + string(rune('a'+i%12)) + string(rune('a'+i/12)), Label: "N", Role: "compute"})
+	}
+	for i := 0; i < n; i++ {
+		f.Steps = append(f.Steps, DocStep{From: s.Nodes[i].ID, To: s.Nodes[i+1].ID, Label: "go"})
+	}
+	s.Flows = []DocFlow{f}
+	return s, f
+}
+
+func TestMotionBothModes(t *testing.T) {
+	s := renderSpec()
+	seq := RenderFlowSVG(s, s.Flows[0])
+	fl := s.Flows[0]
+	fl.Motion = MotionFlow
+	flow := RenderFlowSVG(s, fl)
+	golden(t, "flow-motion.svg", flow)
+	for name, svg := range map[string]string{"sequence": seq, "flow": flow} {
+		if err := wiki.CheckSVG([]byte(svg)); err != nil {
+			t.Errorf("%s: own svg rejected: %v", name, err)
+		}
+		if !strings.Contains(svg, "<style>") || !strings.Contains(svg, "@keyframes") {
+			t.Errorf("%s: no style with keyframes", name)
+		}
+		for _, bad := range []string{"<animate", "<set", "<script", "display:none", "visibility:hidden", "display: none", "visibility: hidden"} {
+			if strings.Contains(svg, bad) {
+				t.Errorf("%s: contains %q", name, bad)
+			}
+		}
+		// reduced motion turns every animated class off
+		if !strings.Contains(svg, "@media (prefers-reduced-motion: reduce){.base,.glow,.cap{animation:none!important}}") {
+			t.Errorf("%s: no reduced-motion rule", name)
+		}
+		// nothing is dimmed below 0.35, in attributes or in CSS
+		for _, re := range []*regexp.Regexp{opacityAttrRE, opacityCSSRE} {
+			for _, m := range re.FindAllStringSubmatch(svg, -1) {
+				if m[1] < "0.35" && m[1] != "1" {
+					t.Errorf("%s: opacity %s below 0.35", name, m[1])
+				}
+			}
+		}
+		// the captions stay text in the file
+		if !strings.Contains(svg, "class=\"cap s1\"") {
+			t.Errorf("%s: caption lost", name)
+		}
+	}
+	if !strings.Contains(seq, `class="glow"`) || strings.Contains(flow, `class="glow"`) {
+		t.Error("the glow path belongs to the sequence mode only")
+	}
+	if strings.Contains(seq[strings.Index(seq, `class="glow"`):strings.Index(seq, `class="glow"`)+300], "marker-end") {
+		t.Error("the glow path copies the arrowhead")
+	}
+	if !strings.Contains(flow, "@keyframes dash") || strings.Contains(seq, "@keyframes dash") {
+		t.Error("modes mixed up")
+	}
+}
+
+func TestMotionBounded(t *testing.T) {
+	for _, n := range []int{1, 6, 30, 100, 101, 2000} {
+		s, f := motionSpec(n)
+		svg := RenderFlowSVG(s, f)
+		ms := durationRE.FindAllStringSubmatch(svg, -1)
+		if len(ms) == 0 {
+			t.Fatalf("n=%d: no durations found", n)
+		}
+		for _, m := range ms {
+			secs := 0
+			for _, c := range m[1] {
+				secs = secs*10 + int(c-'0')
+			}
+			if secs > 12 || (secs == 12 && m[2] != "00") {
+				t.Errorf("n=%d: duration %s.%ss is over 12 s", n, m[1], m[2])
+			}
+		}
+		if strings.Contains(svg, "animation-delay") {
+			t.Errorf("n=%d: an animation has a delay", n)
+		}
+	}
+}
+
+func TestMotionDefaultsByView(t *testing.T) {
+	root := smallFixture(t)
+	out, err := GenerateDocs(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arch, wf int
+	for p, b := range out.Assets {
+		svg := string(b)
+		switch {
+		case strings.HasPrefix(p, "generated/arch"):
+			arch++
+			if !strings.Contains(svg, "@keyframes dash") {
+				t.Errorf("%s: architecture should use flowing dashes", p)
+			}
+		case strings.HasPrefix(p, "generated/workflow"):
+			wf++
+			if !strings.Contains(svg, "@keyframes b1") {
+				t.Errorf("%s: workflow should play in sequence", p)
+			}
+		}
+		if err := wiki.CheckSVG(b); err != nil {
+			t.Errorf("%s: wiki would refuse it: %v", p, err)
+		}
+	}
+	if arch == 0 || wf == 0 {
+		t.Fatalf("assets: arch=%d workflow=%d", arch, wf)
+	}
+	again, _ := GenerateDocs(root, nil)
+	for p, b := range out.Assets {
+		if string(again.Assets[p]) != string(b) {
+			t.Errorf("%s differs between runs", p)
+		}
+	}
+}
+
+func TestMotionOverrideAndLint(t *testing.T) {
+	s := renderSpec()
+	s.Flows[0].Motion = "flow"
+	if p := LintSpec(s); len(p) != 0 {
+		t.Fatalf("flow motion rejected: %v", p)
+	}
+	raw, err := MarshalSpec(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseSpec(raw); err != nil {
+		t.Fatalf("parser rejects motion: %v", err)
+	}
+	s.Flows[0].Motion = "spin"
+	p := LintSpec(s)
+	if len(p) != 1 || !strings.Contains(p[0], `flow "`+s.Flows[0].ID+`" has motion "spin"`) {
+		t.Fatalf("lint = %v", p)
+	}
+	// existing specs marshal without the field
+	s.Flows[0].Motion = ""
+	raw, _ = MarshalSpec(s)
+	if strings.Contains(string(raw), "motion") {
+		t.Error("an empty motion is written")
+	}
+}

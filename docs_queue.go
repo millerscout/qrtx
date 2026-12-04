@@ -143,17 +143,38 @@ func RetryDocsQueue(repoRoot string, w io.Writer) (RetryResult, error) {
 }
 
 func publishOne(repoRoot, slug string, w io.Writer, res *RetryResult) (tickPending bool, err error) {
-	store, _, err := OpenDocsWiki(repoRoot)
+	mode, err := WikiMode(repoRoot)
 	if err != nil {
 		return false, err
 	}
-	out, err := GenerateDocs(repoRoot, []string{slug})
-	if err != nil {
-		return false, err
-	}
-	rep, err := PublishDocs(store, out)
-	if err != nil {
-		return false, err
+	var out DocsOutput
+	var rep PublishReport
+	if mode == WikiModePR {
+		if out, err = GenerateDocs(repoRoot, []string{slug}); err != nil {
+			return false, err
+		}
+		pr, err := PublishDocsPR(repoRoot, slug, out, w)
+		if err != nil {
+			return false, err
+		}
+		switch {
+		case pr.UpToDate:
+			fmt.Fprintf(w, "docs: %s: the wiki is up to date, no pull request needed\n", slug)
+		default:
+			fmt.Fprintf(w, "docs: %s: draft pull request %s (branch %s)\n", slug, pr.URL, pr.Branch)
+		}
+		rep = PublishReport{Pages: pr.Pages, Assets: pr.Assets}
+	} else {
+		store, _, err := OpenDocsWiki(repoRoot)
+		if err != nil {
+			return false, err
+		}
+		if out, err = GenerateDocs(repoRoot, []string{slug}); err != nil {
+			return false, err
+		}
+		if rep, err = PublishDocs(store, out); err != nil {
+			return false, err
+		}
 	}
 	if _, err := WriteDocsHTML(repoRoot, out); err != nil {
 		return false, err

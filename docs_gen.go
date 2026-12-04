@@ -35,8 +35,13 @@ type DocsOutput struct {
 // GenerateDocs builds the architecture view, the workflow view and a BDD view
 // for each slug. A spec that fails lint is an error and nothing is returned.
 func GenerateDocs(repoRoot string, slugs []string) (DocsOutput, error) {
+	return GenerateDocsWith(repoRoot, slugs, SyntacticFinder)
+}
+
+// GenerateDocsWith is GenerateDocs with the given call finder.
+func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder) (DocsOutput, error) {
 	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}}
-	arch, aerr := BuildArchView(repoRoot)
+	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
 	}
@@ -45,6 +50,7 @@ func GenerateDocs(repoRoot string, slugs []string) (DocsOutput, error) {
 		if err := out.addView("architecture", "Architecture", arch.Specs); err != nil {
 			return DocsOutput{}, err
 		}
+		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
 	}
 	if err := out.addView("workflow", "Change workflow", []DocSpec{WorkflowSpec()}); err != nil {
 		return DocsOutput{}, err
@@ -77,7 +83,11 @@ func (o *DocsOutput) addView(view, title string, specs []DocSpec) error {
 		body.WriteString(RenderSpecMarkdown(s))
 		for _, f := range s.Flows {
 			asset := "generated/" + s.ID + "__" + f.ID + ".svg"
-			o.Assets[asset] = []byte(RenderFlowSVG(s, f))
+			svgFlow := f
+			if svgFlow.Motion == "" {
+				svgFlow.Motion = viewMotion(view)
+			}
+			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaid(s, f))
 		}
 		body.WriteString("\n")
@@ -183,4 +193,14 @@ func WriteDocsHTML(repoRoot string, out DocsOutput) (int, error) {
 		n++
 	}
 	return n, nil
+}
+
+// viewMotion is the default motion of a view's wiki SVGs: the architecture
+// view, with many arrows and no order that matters, gets flowing dashes; the
+// BDD and workflow views, which tell a story in order, play in sequence.
+func viewMotion(view string) string {
+	if view == "architecture" {
+		return MotionFlow
+	}
+	return MotionSequence
 }

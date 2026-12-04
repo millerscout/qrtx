@@ -74,6 +74,9 @@ func TestTrackerKaneoLifecycle(t *testing.T) {
 // Switching a Planka repo to Kaneo copies every issue in one run, waiting out
 // Kaneo's rate limit, and old refs resolve to the new tasks.
 func TestTrackerKaneoMigrateFromPlanka(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	noTerminal(t)
 	pluginPath(t, "qrtx-tracker-planka", "qrtx-tracker-kaneo")
 	pk := plankafake.New("pk")

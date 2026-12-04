@@ -3,10 +3,11 @@
 #
 #   scripts/release-tag.sh [--dry-run] <sha>
 #
-# Run it in a clone that has the full history and the tags. It reads the top
-# "## " heading of CHANGELOG.md at <sha> and, in this order:
+# Run it in a clone that has the full history and the tags. It reads the first
+# "## " heading of CHANGELOG.md at <sha> that is not "## Unreleased" and, in
+# this order:
 #   - skips (exit 0, "skip: ...") when the tag for that version exists, when
-#     the heading is "## Unreleased" or not a version, or when <sha> is not the
+#     there is no such heading or it is not a version, or when <sha> is not the
 #     oldest first-parent commit that gained the heading;
 #   - fails, naming the heading, when it is not "## vX.Y.Z — YYYY-MM-DD" or its
 #     version is not above the highest vX.Y.Z tag;
@@ -22,11 +23,13 @@ fi
 sha=${1:?usage: release-tag.sh [--dry-run] <sha>}
 sha=$(git rev-parse --verify "$sha^{commit}")
 
-heading=$(git show "$sha:CHANGELOG.md" | grep -m1 '^## ' || true)
+# The heading that decides the version is the first "## " line that is not
+# "## Unreleased", so a fresh Unreleased section may sit above a dated one.
+heading=$(git show "$sha:CHANGELOG.md" | grep '^## ' | grep -v -m1 '^## Unreleased[[:space:]]*$' || true)
 heading=${heading%$'\r'}
 
-if [ "$heading" = "## Unreleased" ]; then
-  echo "skip: the changelog top is Unreleased"
+if [ -z "$heading" ]; then
+  echo "skip: the changelog has no version heading (only Unreleased, if anything)"
   exit 0
 fi
 case "$heading" in

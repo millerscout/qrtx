@@ -106,10 +106,14 @@ func TestDocsGenCLI(t *testing.T) {
 	if svgs == 0 {
 		t.Error("no svg in the wiki")
 	}
-	// a second run writes nothing
+	// the first run was the automatic type-checked one, so the second names another
+	// finder and rewrites that one page; after it a run writes nothing
+	if out, err = gen(); err != nil || !strings.Contains(out, "syntactic finder") {
+		t.Fatalf("second run: %v\n%s", err, out)
+	}
 	out, err = gen()
 	if err != nil || !strings.Contains(out, "0 page(s) and 0 asset(s) written") || !strings.Contains(out, "0 html page(s) written") {
-		t.Fatalf("second run: %v\n%s", err, out)
+		t.Fatalf("third run: %v\n%s", err, out)
 	}
 }
 
@@ -292,5 +296,166 @@ func TestDocsStatus(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestDocsFeaturesCLI(t *testing.T) {
+	root := docsFixture(t)
+	dir := filepath.Join(root, "sdd", "changes", "demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "```change\nname: demo\n```\n\n## Scenarios\n\n- S1 (Q1) WHEN it runs THEN it passes\n\n## Tasks\n"
+	if err := os.WriteFile(filepath.Join(dir, "change.sdd.md"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		var out, errb bytes.Buffer
+		err := Run(append([]string{"docs"}, args...), &out, &errb)
+		return out.String(), err
+	}
+	// docs gen never writes features/
+	if out, err := run("gen", "--change", "demo"); err != nil {
+		t.Fatalf("gen: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "features")); !os.IsNotExist(err) {
+		t.Fatal("docs gen created features/")
+	}
+	// --check before the export fails and writes nothing
+	if _, err := run("features", "--check"); err == nil {
+		t.Fatal("--check passed with no file")
+	}
+	if _, err := os.Stat(filepath.Join(root, "features")); !os.IsNotExist(err) {
+		t.Fatal("--check wrote features/")
+	}
+	if out, err := run("features"); err != nil || !strings.Contains(out, "written") {
+		t.Fatalf("features: %v %s", err, out)
+	}
+	if _, err := run("features", "--check"); err != nil {
+		t.Fatalf("--check after export: %v", err)
+	}
+	if _, err := run("features", "--bogus"); err == nil {
+		t.Fatal("unknown flag accepted")
+	}
+}
+
+func TestDocsCallgraphStatusCLI(t *testing.T) {
+	root := docsFixture(t)
+	run := func(args ...string) string {
+		var out, errb bytes.Buffer
+		if err := Run(append([]string{"docs"}, args...), &out, &errb); err != nil {
+			t.Fatalf("docs %v: %v\n%s", args, err, out.String())
+		}
+		return out.String()
+	}
+	if got := run("gen", "--callgraph", "syntactic"); !strings.Contains(got, "syntactic finder") {
+		t.Fatalf("gen output: %s", got)
+	}
+	got := run("status")
+	if !strings.Contains(got, "type-checked finder never ran") || !strings.Contains(got, "due now") {
+		t.Fatalf("status before a type-checked run:\n%s", got)
+	}
+	if testing.Short() {
+		return
+	}
+	if got := run("gen", "--callgraph", "types"); !strings.Contains(got, "type-checked finder") {
+		t.Fatalf("gen types output: %s", got)
+	}
+	got = run("status")
+	if !strings.Contains(got, "type-checked finder last ran") || !strings.Contains(got, "(ok)") || !strings.Contains(got, "next type-checked run: due 20") {
+		t.Fatalf("status after a type-checked run:\n%s", got)
+	}
+	os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte("docs:\n  callgraph:\n    auto: \"off\"\n"), 0o644)
+	if got := run("status"); !strings.Contains(got, "automatic type-checked run is off") {
+		t.Fatalf("status with auto off:\n%s", got)
+	}
+	var out, errb bytes.Buffer
+	if err := Run([]string{"docs", "gen", "--callgraph", "nope"}, &out, &errb); err == nil {
+		t.Fatal("bad --callgraph value accepted")
+	}
+}
+
+func TestDocsLintMotion(t *testing.T) {
+	dir := t.TempDir()
+	spec := `{"id":"t","title":"T","nodes":[{"id":"a","label":"A","role":"user"},{"id":"b","label":"B","role":"ext"}],"flows":[{"id":"f","title":"F","motion":"spin","steps":[{"from":"a","to":"b"}]}]}`
+	p := filepath.Join(dir, "spec.json")
+	if err := os.WriteFile(p, []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	err := Run([]string{"docs", "lint", p}, &out, &errb)
+	if err == nil || !strings.Contains(out.String(), `flow "f" has motion "spin"`) {
+		t.Fatalf("lint: %v\n%s", err, out.String())
+	}
+}
+
+// S10, S11: docs status shows the wiki mode, and docs gen leaves the queue alone in pr mode.
+func TestDocsWikiModeCLI(t *testing.T) {
+	root := docsFixture(t)
+	if out, _ := mustRun(t, "docs", "status"); !strings.Contains(out, "wiki mode: direct") {
+		t.Fatalf("default:\n%s", out)
+	}
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    root: wikiroot\n    mode: pr\n    base: main\n")
+	if out, _ := mustRun(t, "docs", "status"); !strings.Contains(out, "wiki mode: pr") {
+		t.Fatalf("pr:\n%s", out)
+	}
+	if err := qrtx.QueueDocsPublish(root, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := mustRun(t, "docs", "gen")
+	if !strings.Contains(out, "publish queue is left alone") {
+		t.Errorf("gen output:\n%s", out)
+	}
+	if q, _ := qrtx.ListDocsQueue(root); len(q) != 1 {
+		t.Errorf("queue: %+v", q)
+	}
+	if _, err := os.Stat(filepath.Join(root, "wikiroot", "pages", "generated", "workflow.md")); err != nil {
+		t.Errorf("gen did not write the wiki root: %v", err)
+	}
+}
+
+// S10, S11: a plugin driver shows its location in docs status, a missing plugin
+// does not abort the status, and pr mode refuses a plugin driver.
+func TestDocsPluginDriverCLI(t *testing.T) {
+	root := docsFixture(t)
+	bin := t.TempDir()
+	writeFile(t, filepath.Join(bin, "qrtx-wiki-memfake"), "#!/bin/sh\ncat >/dev/null\necho '{\"result\":[{\"path\":\"generated/x.md\",\"version\":\"v9\"}]}'\n")
+	if err := os.Chmod(filepath.Join(bin, "qrtx-wiki-memfake"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: memfake\n    config:\n      bucket: b1\n      prefix: w/\n")
+	out, _ := mustRun(t, "docs", "status")
+	if !strings.Contains(out, "wiki memfake://b1/w/: 1 generated page(s)") || !strings.Contains(out, "generated/x.md  version v9") {
+		t.Fatalf("status:\n%s", out)
+	}
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: nosuchplugin\n")
+	out, _ = mustRun(t, "docs", "status")
+	if !strings.Contains(out, "wiki: unavailable") || !strings.Contains(out, "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-nosuchplugin@latest") || !strings.Contains(out, "queued publishes: none") {
+		t.Fatalf("missing plugin:\n%s", out)
+	}
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: nosuchplugin\n")
+	_, _, err := run(t, "docs", "gen")
+	if err == nil || !strings.Contains(err.Error(), "qrtx-wiki-nosuchplugin") || strings.Contains(err.Error(), "fix the markers") {
+		t.Fatalf("docs gen with a missing plugin: %v", err)
+	}
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: memfake\n    mode: pr\n")
+	_, _, err = run(t, "docs", "gen")
+	if err == nil || !strings.Contains(err.Error(), "docs.wiki.mode") || !strings.Contains(err.Error(), "docs.wiki.driver") {
+		t.Fatalf("docs gen in pr mode with a plugin: %v", err)
+	}
+	if err := qrtx.QueueDocsPublish(root, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = run(t, "docs", "publish", "--retry")
+	if err == nil {
+		t.Error("publish --retry went ahead in pr mode with a plugin driver")
+	}
+	if q, _ := qrtx.ListDocsQueue(root); len(q) != 1 {
+		t.Errorf("queue: %+v", q)
 	}
 }

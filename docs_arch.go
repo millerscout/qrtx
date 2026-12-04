@@ -12,16 +12,19 @@ import (
 
 // The architecture view: one node per Go package, linked to its
 // contract.sdd.md when it has one, and one flow per entry point that follows
-// the first unvisited in-repo import, in sorted order, until none is left. A
-// flow is an import chain: it shows structure, not runtime calls.
+// the first unvisited package it calls, in sorted order, until none is left; a
+// flow with no call falls back to the first unvisited import.
 
 // ErrNoComponents is returned when the repository has no Go package.
 var ErrNoComponents = errors.New("no Go packages found: the architecture view has no components")
 
 // GoPackage is one directory of Go code.
 type GoPackage struct {
-	Dir         string   // repository-relative, "." for the root
-	Imports     []string // in-repo package dirs imported, sorted
+	Dir     string   // repository-relative, "." for the root
+	Imports []string // in-repo package dirs imported, sorted
+	// Calls maps a called in-repo package dir to the first function called
+	// there, as the call finder saw it.
+	Calls       map[string]string
 	HasContract bool
 }
 
@@ -32,6 +35,10 @@ type ArchView struct {
 	WithContract int
 	// DroppedFlows counts import chains left out of a diagram by the 6-flow limit.
 	DroppedFlows int
+	// Finder names the call finder that produced the flows; Warnings are what
+	// it skipped.
+	Finder   string
+	Warnings []string
 }
 
 var nonIDRE = regexp.MustCompile(`[^a-z0-9]+`)
@@ -52,6 +59,13 @@ func docNodeID(dir string) string {
 // non-test .go file, except dot directories, vendor, node_modules and
 // testdata. Imports are resolved by module prefix, with no contract needed.
 func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
+	pkgs, _, err := scanGoPackages(repoRoot, SyntacticFinder)
+	return pkgs, err
+}
+
+// scanGoPackages is ScanGoPackages with a call finder; it also returns the
+// finder's warnings.
+func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, error) {
 	module := goModulePath(repoRoot)
 	dirs := map[string]bool{}
 	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
@@ -72,7 +86,7 @@ func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []GoPackage
 	for dir := range dirs {
@@ -83,7 +97,7 @@ func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
 		p := &out[i]
 		imps, err := goImportsInPackage(filepath.Join(repoRoot, filepath.FromSlash(p.Dir)))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		seen := map[string]bool{}
 		for _, imp := range imps {
@@ -105,7 +119,18 @@ func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
 			p.HasContract = true
 		}
 	}
-	return out, nil
+	var dirList []string
+	for _, p := range out {
+		dirList = append(dirList, p.Dir)
+	}
+	edges, warns, err := finder.Find(repoRoot, module, dirList)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range out {
+		out[i].Calls = edges[out[i].Dir]
+	}
+	return out, warns, nil
 }
 
 func archRole(dir string) string {
@@ -126,25 +151,32 @@ func archRole(dir string) string {
 // packages split by top-level directory, then by the next one, until each
 // diagram fits; a group that cannot be split further is cut into slices.
 func BuildArchView(repoRoot string) (ArchView, error) {
-	pkgs, err := ScanGoPackages(repoRoot)
+	return BuildArchViewWith(repoRoot, SyntacticFinder)
+}
+
+// BuildArchViewWith builds the architecture diagrams with the given call finder.
+func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
+	pkgs, warns, err := scanGoPackages(repoRoot, finder)
 	if err != nil {
 		return ArchView{}, err
 	}
-	return archViewOf(pkgs)
+	v, err := archViewOf(pkgs, finder.Name)
+	v.Warnings = warns
+	return v, err
 }
 
-func archViewOf(pkgs []GoPackage) (ArchView, error) {
+func archViewOf(pkgs []GoPackage, finder string) (ArchView, error) {
 	if len(pkgs) == 0 {
 		return ArchView{}, ErrNoComponents
 	}
-	v := ArchView{Packages: len(pkgs)}
+	v := ArchView{Packages: len(pkgs), Finder: finder}
 	for _, p := range pkgs {
 		if p.HasContract {
 			v.WithContract++
 		}
 	}
 	for _, g := range splitArch(pkgs, "arch", 0) {
-		spec, dropped := archSpec(g.id, g.title, g.pkgs)
+		spec, dropped := archSpec(g.id, g.title, g.pkgs, finder)
 		v.Specs = append(v.Specs, spec)
 		v.DroppedFlows += dropped
 	}
@@ -228,7 +260,7 @@ func splitArch(pkgs []GoPackage, id string, depth int) []archGroup {
 }
 
 // archSpec makes one diagram of pkgs and the flows over it.
-func archSpec(id, title string, pkgs []GoPackage) (DocSpec, int) {
+func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) {
 	spec := DocSpec{ID: id, Title: title}
 	in := map[string]GoPackage{}
 	inbound := map[string]bool{}
@@ -273,7 +305,11 @@ func archSpec(id, title string, pkgs []GoPackage) (DocSpec, int) {
 	sort.Strings(entries)
 	dropped := 0
 	for _, e := range entries {
-		chain := importChain(e, in)
+		chain, title, label := callChain(e, in), "Calls from "+e+" ("+finder+")", ""
+		calls := len(chain) >= 2
+		if !calls {
+			chain, title, label = importChain(e, in), "Imports from "+e, "imports"
+		}
 		if len(chain) < 2 {
 			continue
 		}
@@ -281,9 +317,13 @@ func archSpec(id, title string, pkgs []GoPackage) (DocSpec, int) {
 			dropped++
 			continue
 		}
-		f := DocFlow{ID: docNodeID(e), Title: "Imports from " + e}
+		f := DocFlow{ID: docNodeID(e), Title: title}
 		for i := 1; i < len(chain); i++ {
-			f.Steps = append(f.Steps, DocStep{From: docNodeID(chain[i-1]), To: docNodeID(chain[i]), Label: "imports"})
+			l := label
+			if calls {
+				l = "calls " + in[chain[i-1]].Calls[chain[i]]
+			}
+			f.Steps = append(f.Steps, DocStep{From: docNodeID(chain[i-1]), To: docNodeID(chain[i]), Label: l})
 		}
 		spec.Flows = append(spec.Flows, f)
 	}

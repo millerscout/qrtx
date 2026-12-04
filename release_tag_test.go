@@ -165,3 +165,60 @@ func TestReleaseTagMergeCommit(t *testing.T) {
 		t.Fatalf("tag on %s, want the merge %s", got, merge)
 	}
 }
+
+// commitBody commits a whole changelog and returns the commit.
+func (r *relRepo) commitBody(body string) string {
+	r.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.dir, "CHANGELOG.md"), []byte(body), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	r.git("add", "CHANGELOG.md")
+	r.git("commit", "-q", "-m", "changelog")
+	return r.git("rev-parse", "HEAD")
+}
+
+const relOld = "## v0.9.0 — 2026-11-01\n\n- old\n"
+
+// A dated heading beneath a fresh Unreleased is tagged once, on its commit.
+func TestReleaseTagUnderUnreleased(t *testing.T) {
+	r := relRepoWithRelease(t)
+	sha := r.commitBody("# Changelog\n\n## Unreleased\n\n## v0.10.0 — 2026-12-01\n\n- new\n\n" + relOld)
+	if out, err := r.release(sha); err != nil || !strings.Contains(out, "tag v0.10.0") || !strings.Contains(r.tags(), "v0.10.0") {
+		t.Fatalf("%v\n%s\ntags %q", err, out, r.tags())
+	}
+	// S2: a later bullet under Unreleased does not tag again.
+	later := r.commitBody("# Changelog\n\n## Unreleased\n\n- more\n\n## v0.10.0 — 2026-12-01\n\n- new\n\n" + relOld)
+	if out, err := r.release(later); err != nil || !strings.Contains(out, "skip") {
+		t.Fatalf("later: %v\n%s", err, out)
+	}
+}
+
+// S3, S4: Unreleased over tagged headings, or alone, makes no tag.
+func TestReleaseTagUnreleasedOnlyOrOverTagged(t *testing.T) {
+	r := relRepoWithRelease(t)
+	over := r.commitBody("# Changelog\n\n## Unreleased\n\n- x\n\n" + relOld)
+	alone := r.commitBody("# Changelog\n\n## Unreleased\n\n- x\n")
+	for _, sha := range []string{over, alone} {
+		if out, err := r.release(sha); err != nil || !strings.Contains(out, "skip") || r.tags() != "v0.9.0" {
+			t.Fatalf("%v\n%s\ntags %q", err, out, r.tags())
+		}
+	}
+}
+
+// S5: a malformed heading beneath Unreleased fails the introducing commit.
+func TestReleaseTagBadHeadingUnderUnreleased(t *testing.T) {
+	r := relRepoWithRelease(t)
+	sha := r.commitBody("# Changelog\n\n## Unreleased\n\n## v0.10 — 2026-12-02\n\n- x\n\n" + relOld)
+	if out, err := r.release(sha); err == nil || !strings.Contains(out, "## v0.10 — 2026-12-02") || r.tags() != "v0.9.0" {
+		t.Fatalf("err %v\n%s\ntags %q", err, out, r.tags())
+	}
+}
+
+// S7: trailing spaces after Unreleased do not hide the dated heading.
+func TestReleaseTagUnreleasedTrailingSpace(t *testing.T) {
+	r := relRepoWithRelease(t)
+	sha := r.commitBody("# Changelog\n\n## Unreleased  \n\n## v0.10.0 — 2026-12-01\n\n- new\n\n" + relOld)
+	if out, err := r.release(sha); err != nil || !strings.Contains(out, "tag v0.10.0") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

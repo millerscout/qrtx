@@ -1,29 +1,32 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/millerscout/qrtx"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] | publish --retry | status\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] | features [--change <slug>] [--check] | publish --retry | status\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
 func runDocs(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, docsUsage, qrtx.CLIName)
-		return fmt.Errorf("docs: want lint, gen, publish or status")
+		return fmt.Errorf("docs: want lint, gen, features, publish or status")
 	}
 	switch args[0] {
 	case "lint":
 		return runDocsLint(args[1:], stdout)
 	case "gen":
 		return runDocsGen(args[1:], stdout)
+	case "features":
+		return runDocsFeatures(args[1:], stdout)
 	case "publish":
 		return runDocsPublish(args[1:], stdout)
 	case "status":
@@ -58,6 +61,7 @@ func runDocsLint(args []string, stdout io.Writer) error {
 
 func runDocsGen(args []string, stdout io.Writer) error {
 	var slugs []string
+	callgraph := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--change":
@@ -66,6 +70,12 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			}
 			i++
 			slugs = append(slugs, args[i])
+		case "--callgraph":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs gen: --callgraph needs types or syntactic")
+			}
+			i++
+			callgraph = args[i]
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
@@ -83,15 +93,25 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
+	mode, err := qrtx.WikiMode(root)
+	if err != nil {
+		return err
+	}
+	if mode == qrtx.WikiModePR {
+		fmt.Fprintf(stdout, "docs: wiki mode is pr: the publish queue is left alone (run `%s docs publish --retry` to open its pull requests)\n", qrtx.CLIName)
+	} else if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
 		fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
 	}
-	out, err := qrtx.GenerateDocs(root, slugs)
+	out, err := qrtx.GenerateDocsCallgraph(root, slugs, callgraph, time.Now(), stdout)
 	if err != nil {
 		return err
 	}
 	rep, err := qrtx.PublishDocs(store, out)
 	if err != nil {
+		var ae *qrtx.AdapterError
+		if errors.As(err, &ae) {
+			return fmt.Errorf("docs gen: %w", err)
+		}
 		return fmt.Errorf("docs gen: %w (nothing in the wiki was changed by the page that failed; fix the markers and run it again)", err)
 	}
 	html, err := qrtx.WriteDocsHTML(root, out)
@@ -101,9 +121,15 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if err := qrtx.RecordDocsState(root, out); err != nil {
 		fmt.Fprintf(stdout, "docs: warning: could not record docs state: %v\n", err)
 	}
-	rel, _ := filepath.Rel(root, wikiRoot)
-	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", filepath.ToSlash(rel), rep.Pages, rep.Assets, rep.Unchanged)
+	rel := qrtx.WikiLabel(root, wikiRoot)
+	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", rel, rep.Pages, rep.Assets, rep.Unchanged)
 	fmt.Fprintf(stdout, "docs/generated: %d html page(s) written (local only, not published)\n", html)
+	if out.Arch.Finder != "" {
+		fmt.Fprintf(stdout, "docs: call graph: %s finder\n", out.Arch.Finder)
+	}
+	for _, w := range out.Arch.Warnings {
+		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
+	}
 	if out.ArchErr != nil {
 		return fmt.Errorf("docs gen: architecture view: %w", out.ArchErr)
 	}
@@ -138,6 +164,11 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(stdout, "docs status")
+	if mode, merr := qrtx.WikiMode(root); merr != nil {
+		fmt.Fprintf(stdout, "  wiki mode: %v\n", merr)
+	} else {
+		fmt.Fprintf(stdout, "  wiki mode: %s\n", mode)
+	}
 	st, ok, err := qrtx.LoadDocsState(root)
 	if err != nil {
 		return err
@@ -151,19 +182,20 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		if st.DroppedFlows > 0 {
 			fmt.Fprintf(stdout, "  architecture flows left out by the %d-flow limit: %d\n", qrtx.MaxSpecFlows, st.DroppedFlows)
 		}
+		printCallgraphStatus(root, st, stdout)
 	}
 	store, wikiRoot, err := qrtx.OpenDocsWiki(root)
 	if err != nil {
 		fmt.Fprintf(stdout, "  wiki: unavailable: %v\n", err)
 	} else {
-		rel, _ := filepath.Rel(root, wikiRoot)
-		pages, err := store.ListPages("generated/")
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "  wiki %s: %d generated page(s)\n", filepath.ToSlash(rel), len(pages))
-		for _, p := range pages {
-			fmt.Fprintf(stdout, "    %s  version %s\n", p.Path, p.Version)
+		rel := qrtx.WikiLabel(root, wikiRoot)
+		if pages, err := store.ListPages("generated/"); err != nil {
+			fmt.Fprintf(stdout, "  wiki: unavailable: %v\n", err)
+		} else {
+			fmt.Fprintf(stdout, "  wiki %s: %d generated page(s)\n", rel, len(pages))
+			for _, p := range pages {
+				fmt.Fprintf(stdout, "    %s  version %s\n", p.Path, p.Version)
+			}
 		}
 	}
 	q, err := qrtx.ListDocsQueue(root)
@@ -213,5 +245,64 @@ func publishDocsAfterArchive(root, slug string, stdout, stderr io.Writer) {
 	}
 	if res.Remaining > 0 {
 		fmt.Fprintf(stderr, "warning: docs: %d publish(es) stay queued; run `%s docs publish --retry` later\n", res.Remaining, qrtx.CLIName)
+	}
+}
+
+// runDocsFeatures exports the scenarios of the named changes (every active
+// change when none is named) to features/<slug>.feature.
+func runDocsFeatures(args []string, stdout io.Writer) error {
+	var slugs []string
+	check := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--change":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs features: --change needs a slug")
+			}
+			i++
+			slugs = append(slugs, args[i])
+		case "--check":
+			check = true
+		default:
+			return fmt.Errorf("docs features: unknown argument %q", args[i])
+		}
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	if len(slugs) == 0 {
+		if slugs, err = qrtx.ListChanges(root); err != nil {
+			return err
+		}
+	}
+	return qrtx.WriteFeatures(root, slugs, check, stdout)
+}
+
+// printCallgraphStatus prints the type-checked call finder's last run and when
+// the automatic run is next due.
+func printCallgraphStatus(root string, st qrtx.DocsState, stdout io.Writer) {
+	auto, window, err := qrtx.CallgraphSettings(root)
+	if err != nil {
+		fmt.Fprintf(stdout, "  call graph: %v\n", err)
+		return
+	}
+	if st.CallgraphTypesAt == "" {
+		fmt.Fprintln(stdout, "  call graph: type-checked finder never ran")
+	} else {
+		fmt.Fprintf(stdout, "  call graph: type-checked finder last ran %s (%s)\n", st.CallgraphTypesAt, st.CallgraphTypesResult)
+	}
+	if !auto {
+		fmt.Fprintln(stdout, "  call graph: automatic type-checked run is off (docs.callgraph.auto)")
+		return
+	}
+	due, next := qrtx.TypesDue(st, window, time.Now())
+	switch {
+	case next.IsZero():
+		fmt.Fprintln(stdout, "  call graph: next type-checked run: due now")
+	case due:
+		fmt.Fprintf(stdout, "  call graph: next type-checked run: due now (was due %s)\n", next.UTC().Format(time.RFC3339))
+	default:
+		fmt.Fprintf(stdout, "  call graph: next type-checked run: due %s\n", next.UTC().Format(time.RFC3339))
 	}
 }

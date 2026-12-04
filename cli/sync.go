@@ -147,8 +147,12 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 			limit = 10
 		}
 		evs, more, err := qrtx.InboxLimit(root, who, now, wait, limit)
+		offer := hasFlag(args, "--hook") && !hasFlag(args, "--json")
 		if err != nil {
 			if hasFlag(args, "--hook") {
+				if offer {
+					qrtx.OfferProposals(root, now, stdout)
+				}
 				return soft(err)
 			}
 			return err
@@ -167,6 +171,9 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		if more > 0 {
 			fmt.Fprintf(stdout, "…and %d more (%s sync inbox)\n", more, qrtx.CLIName)
+		}
+		if offer {
+			qrtx.OfferProposals(root, now, stdout)
 		}
 		return nil
 	case "watch":
