@@ -1,6 +1,6 @@
 ```change
 name: docs-gen-callgraph
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-4vpozo"]
 ```
@@ -102,22 +102,22 @@ Rollback: n/a (`git revert` removes the finders; the extra field in the docs sta
 
 ### Phase 1 Default finder and the mode switch accepted
 
-- [ ] 1.1 Add `docs_callgraph.go` with the default finder: parse each package's non-test files with `go/parser`, map import names to package directories, and return for each package the packages it calls with the first function name; verify: `go test . -run Callgraph`; covers S1,S2,S3,S4,S10,S12
-- [ ] 1.2 In `docs_arch.go` build flows from those calls, with the import chain as the fallback, and name the finder on the page; verify: `go test . -run Callgraph`; covers S1,S2,S8,S10
-- [ ] 1.3 Update `testdata/docs/arch-small.md` and add the test cases in a new test file for the finder; verify: `go test . -run Callgraph`; covers S1,S2,S3,S4,S10,S12
+- [x] 1.1 Add `docs_callgraph.go` with the default finder: parse each package's non-test files with `go/parser`, map import names to package directories, and return for each package the packages it calls with the first function name; verify: `go test . -run Callgraph`; covers S1,S2,S3,S4,S10,S12
+- [x] 1.2 In `docs_arch.go` build flows from those calls, with the import chain as the fallback, and name the finder on the page; verify: `go test . -run Callgraph`; covers S1,S2,S8,S10
+- [x] 1.3 Refresh `testdata/docs/arch-small.md` for the finder line and add the test cases in a new test file for the finder; verify: `go test . -run Callgraph`; covers S1,S2,S3,S4,S10,S12
 
 ### Phase 2 Type-checked finder and the monthly run accepted
 
-- [ ] 2.1 Add `docs_callgraph_types.go` with the type-checked finder through `golang.org/x/tools/go/packages` and add the module to `go.mod`; verify: `go test . -run Callgraph`; covers S5,S6,S7
-- [ ] 2.2 In `docs_state.go` record the last type-checked run and its result, and add the due check; verify: `go test . -run Callgraph`; covers S5,S6,S7,S9
-- [ ] 2.3 Add the config in `repoconfig.go` and `docs_config.go`, the `--callgraph` flag and the status lines in `cli/docs.go`, the usage text, and the rows in `docs/config.md`; verify: `go test ./cli -run Docs`; covers S6,S9,S11,S13
-- [ ] 2.4 Add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `--callgraph types` and the 30-day window; covers S5
+- [x] 2.1 Add `docs_callgraph_types.go` with the type-checked finder through `golang.org/x/tools/go/packages` and add the module to `go.mod`; verify: `go test . -run Callgraph`; covers S5,S6,S7
+- [x] 2.2 In `docs_state.go` record the last type-checked run and its result, and add the due check, and let `docs_gen.go` take the finder; verify: `go test . -run Callgraph`; covers S5,S6,S7,S9
+- [x] 2.3 Add the config in `repoconfig.go` and `docs_config.go`, the `--callgraph` flag and the status lines in `cli/docs.go`, the usage text, and the rows in `docs/config.md`; verify: `go test ./cli -run Docs`; covers S6,S9,S11,S13
+- [x] 2.4 Add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `--callgraph types` and the 30-day window; covers S5
 
 ## Validate
 
-- [ ] V1.1 `go test . -run Callgraph` covers S1,S2,S3,S4,S8,S10,S12
-- [ ] V1.2 `go test . -run Callgraph` covers S5,S6,S7
-- [ ] V1.3 `go test ./cli -run Docs` covers S6,S9,S11,S13
+- [x] V1.1 `go test . -run Callgraph` covers S1,S2,S3,S4,S8,S10,S12
+- [x] V1.2 `go test . -run Callgraph` covers S5,S6,S7
+- [x] V1.3 `go test ./cli -run Docs` covers S6,S9,S11,S13
 
 ## Constitution
 
