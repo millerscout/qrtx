@@ -588,3 +588,164 @@ func TestStoredIndexMalformedIsRebuilt(t *testing.T) {
 		t.Fatalf("damage should be rebuilt, not fall back: %q", warn.String())
 	}
 }
+
+// walSize is the size of the write-ahead log next to the index, 0 when absent.
+func walSize(t *testing.T, root string) int64 {
+	t.Helper()
+	fi, err := os.Stat(filepath.Join(root, ".qrtx", "index.db-wal"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0
+		}
+		t.Fatal(err)
+	}
+	return fi.Size()
+}
+
+// churnTree rewrites n files with content that differs on every round.
+func churnTree(t *testing.T, root string, n, round int) {
+	t.Helper()
+	files := map[string]string{}
+	for i := 0; i < n; i++ {
+		var b strings.Builder
+		fmt.Fprintf(&b, "package churn\n\nfunc Fn%d_%d() {}\n", i, round)
+		for w := 0; w < 250; w++ {
+			fmt.Fprintf(&b, "// word%d_%d_%d token%d\n", i, round, w, w%37)
+		}
+		files[fmt.Sprintf("churn/f%02d.go", i)] = b.String()
+	}
+	writeIdxTree(t, root, files)
+}
+
+// S1: the log stays bounded and the database stops growing under churn.
+func TestStoredIndexWALBounded(t *testing.T) {
+	root := t.TempDir()
+	churnTree(t, root, 30, 0)
+	ix := newTestIndex(root)
+	ix.Symbols("", "Fn0_0", 3) // builds the database
+	initial := walSize(t, root)
+	bound := walLimit + initial // one full-tree refresh is the most a refresh writes here
+	var peak, dbAt10, dbAt40 int64
+	for round := 1; round <= 40; round++ {
+		churnTree(t, root, 30, round)
+		ix.Symbols("", fmt.Sprintf("Fn0_%d", round), 3)
+		w := walSize(t, root)
+		if w > peak {
+			peak = w
+		}
+		if w > bound {
+			t.Fatalf("round %d: wal %d bytes exceeds bound %d (initial build %d)", round, w, bound, initial)
+		}
+		fi, err := os.Stat(filepath.Join(root, ".qrtx", "index.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch round {
+		case 10:
+			dbAt10 = fi.Size()
+		case 40:
+			dbAt40 = fi.Size()
+		}
+	}
+	t.Logf("initial wal %d, peak wal %d, bound %d, db at 10 %d, db at 40 %d", initial, peak, bound, dbAt10, dbAt40)
+	if dbAt40 > dbAt10 {
+		t.Fatalf("database grew from %d to %d between rounds 10 and 40", dbAt10, dbAt40)
+	}
+}
+
+// S2, S3, S4: a held read blocks the checkpoint without failing the refresh; a
+// refresh that writes nothing leaves the log alone; the next write truncates it.
+func TestStoredIndexWALHeldRead(t *testing.T) {
+	root := t.TempDir()
+	churnTree(t, root, 30, 0)
+	var warn bytes.Buffer
+	ix := NewIndex(root, &warn)
+	ix.refreshEvery = 0
+	ix.Symbols("", "Fn0_0", 3)
+
+	reader, err := sql.Open("sqlite", filepath.Join(root, ".qrtx", "index.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	conn, err := reader.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(t.Context(), `BEGIN`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM files`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+
+	for round := 1; round <= 4; round++ {
+		churnTree(t, root, 30, round)
+		got := ix.Symbols("", fmt.Sprintf("Fn0_%d", round), 3)
+		if len(got) != 1 {
+			t.Fatalf("round %d: hits %+v", round, got)
+		}
+	}
+	if warn.Len() != 0 {
+		t.Fatalf("held read produced a warning: %q", warn.String())
+	}
+	held := walSize(t, root)
+	if held <= walLimit {
+		t.Fatalf("expected the log above %d while a read is held, got %d", walLimit, held)
+	}
+
+	if _, err := conn.ExecContext(t.Context(), `COMMIT`); err != nil {
+		t.Fatal(err)
+	}
+	ix.Symbols("", "Fn0_4", 3) // nothing changed: no checkpoint
+	if after := walSize(t, root); after != held {
+		t.Fatalf("a refresh that wrote nothing changed the log: %d -> %d", held, after)
+	}
+	churnTree(t, root, 30, 5)
+	ix.Symbols("", "Fn0_5", 3)
+	if after := walSize(t, root); after > walLimit {
+		t.Fatalf("next write left the log at %d, above %d", after, walLimit)
+	}
+	if warn.Len() != 0 {
+		t.Fatalf("warning: %q", warn.String())
+	}
+}
+
+// S5: an index written before this change opens without a rebuild.
+func TestStoredIndexWALKeepsExistingDatabase(t *testing.T) {
+	root := t.TempDir()
+	writeIdxTree(t, root, parityTree())
+	first := newTestIndex(root)
+	first.Symbols("", "Board", 3)
+	if _, err := first.db.Exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('marker', 'kept')`); err != nil {
+		t.Fatal(err)
+	}
+	var files int
+	if err := first.db.QueryRow(`SELECT count(*) FROM files`).Scan(&files); err != nil {
+		t.Fatal(err)
+	}
+	first.db.Close()
+
+	var warn bytes.Buffer
+	second := NewIndex(root, &warn)
+	second.refreshEvery = 0
+	if got := second.Symbols("", "Board", 3); len(got) == 0 {
+		t.Fatal("no hits from the existing database")
+	}
+	var marker string
+	if err := second.db.QueryRow(`SELECT value FROM meta WHERE key='marker'`).Scan(&marker); err != nil || marker != "kept" {
+		t.Fatalf("database was rebuilt: marker %q, err %v", marker, err)
+	}
+	var after, version int
+	if err := second.db.QueryRow(`SELECT count(*) FROM files`).Scan(&after); err != nil || after != files {
+		t.Fatalf("files %d -> %d, err %v", files, after, err)
+	}
+	if err := second.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != storedSchemaVersion {
+		t.Fatalf("user_version %d, err %v", version, err)
+	}
+	if warn.Len() != 0 {
+		t.Fatalf("warning: %q", warn.String())
+	}
+}

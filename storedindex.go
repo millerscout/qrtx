@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -366,6 +367,7 @@ func (ix *StoredIndex) connect() (*sql.DB, error) {
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", ix.busyMS))
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
+	q.Add("_pragma", fmt.Sprintf("journal_size_limit(%d)", journalSizeLimit))
 	q.Add("_txlock", "immediate")
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("sqlite", u.String())
@@ -665,7 +667,40 @@ func (ix *StoredIndex) refresh() error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	ix.trimWAL(db)
+	return nil
+}
+
+// walLimit is the log size above which a refresh truncates the log. It is also
+// the bound the log keeps, plus one refresh's own writes, when no other process
+// holds a read. journalSizeLimit is the backstop SQLite applies on a reset.
+const (
+	walLimit         int64 = 1 << 20
+	journalSizeLimit int64 = 4 << 20
+	checkpointWaitMS       = 200
+)
+
+// trimWAL truncates the write-ahead log when it is above walLimit. It is best
+// effort: a held read in another process makes the checkpoint report busy, and
+// the next refresh that writes tries again. It runs under ix.mu, so the wait for
+// readers is short and the configured timeout is restored afterwards.
+func (ix *StoredIndex) trimWAL(db *sql.DB) {
+	fi, err := os.Stat(ix.file() + "-wal")
+	if err != nil || fi.Size() <= walLimit {
+		return
+	}
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_, _ = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout(%d)", checkpointWaitMS))
+	_, _ = conn.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	_, _ = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout(%d)", ix.busyMS))
 }
 
 func hasRanked(rows map[string]storedRow) bool {
