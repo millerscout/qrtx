@@ -124,6 +124,9 @@ func fastSync(t *testing.T, root, lease string, extra string) {
 }
 
 func TestDaemonLifecycle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	root := t.TempDir()
 	fastSync(t, root, "2s", "")
 	stopDaemonCleanup(t, root)
@@ -329,6 +332,9 @@ func TestDaemonAutostart(t *testing.T) {
 }
 
 func TestDaemonExitRace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	root := t.TempDir()
 	fastSync(t, root, "300ms", "")
 	stopDaemonCleanup(t, root)

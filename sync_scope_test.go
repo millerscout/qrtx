@@ -189,6 +189,9 @@ func TestScopeSharedNotices(t *testing.T) {
 // S3: a session in another repository gets none of them, however close the
 // two repositories are.
 func TestScopeUnrelatedRepos(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	for _, kind := range []string{"second repository", "separate clone", "nested repository"} {
 		t.Run(kind, func(t *testing.T) {
 			root, fake := fakeRepo(t, scopeConfig)

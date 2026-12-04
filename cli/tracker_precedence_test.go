@@ -171,6 +171,9 @@ esac
 // S3, S4, S5: start refuses a blocked issue, --force overrides, closing the
 // blocker lifts it.
 func TestTrackerStartBlocked(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	root := t.TempDir()
 	t.Setenv(qrtx.EnvRepo, root)
 	a := addIssue(t, "Rename")
