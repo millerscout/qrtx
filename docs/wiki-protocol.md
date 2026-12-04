@@ -50,7 +50,7 @@ docs:
 
 - **Paths** are relative, slash separated, with no `.` or `..` segment; each segment starts with a letter or digit.
 - **Versions** change whenever the content does. A write with `base_version` `""` creates the file and fails with `conflict` when it exists; any other value must equal the current version, or the write fails with `conflict` and the message names the current version.
-- **Media type** of an asset comes from its extension (`.svg` is `image/svg+xml`). A `media_type` that disagrees is `invalid`.
+- **Media type** of an asset comes from its extension (`.svg` is `image/svg+xml`, `.drawio` is `application/vnd.jgraph.mxfile`). A `media_type` that disagrees is `invalid`.
 - **Errors** use the tracker codes (`not_found`, `invalid`, `unavailable`, …) plus `conflict`.
 
 ## SVG

@@ -92,3 +92,5 @@ flowchart LR
   sync -->|2 keeps the lease, reports progress| plan
   plan -->|3 mirrors status| tracker
 ```
+
+[Edit in draw.io](assets/generated/workflow.drawio)

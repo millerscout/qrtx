@@ -45,3 +45,15 @@ func TestWikiSVG(t *testing.T) {
 		t.Error("non-svg root accepted")
 	}
 }
+
+func TestMediaTypeForDrawio(t *testing.T) {
+	if got := MediaTypeFor("generated/a.drawio"); got != "application/vnd.jgraph.mxfile" {
+		t.Errorf("drawio: %q", got)
+	}
+	if got := MediaTypeFor("generated/a.svg"); got != "image/svg+xml" {
+		t.Errorf("svg: %q", got)
+	}
+	if got := MediaTypeFor("a.unknown"); got != "application/octet-stream" {
+		t.Errorf("unknown: %q", got)
+	}
+}
