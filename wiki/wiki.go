@@ -106,6 +106,8 @@ func MediaTypeFor(p string) string {
 		return "text/markdown; charset=utf-8"
 	case ".mmd":
 		return "text/plain; charset=utf-8"
+	case ".drawio":
+		return "application/vnd.jgraph.mxfile"
 	}
 	return "application/octet-stream"
 }

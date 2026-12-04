@@ -27,3 +27,5 @@ flowchart LR
   svc -->|2 imports| store
   store -->|3 imports| util
 ```
+
+[Edit in draw.io](assets/generated/arch.drawio)

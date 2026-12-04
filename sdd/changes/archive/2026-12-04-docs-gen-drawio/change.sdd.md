@@ -1,6 +1,6 @@
 ```change
 name: docs-gen-drawio
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-ss5xvs"]
 ```
@@ -92,18 +92,18 @@ New names this plan adds, absent from the repository today: `RenderDrawio`, `doc
 
 ### Phase 1 Draw.io export accepted
 
-- [ ] 1.1 Add `docs_drawio.go` with `RenderDrawio(spec DocSpec) string`: an `mxfile` with a `diagram` page per flow, each an uncompressed `mxGraphModel` with a cell per node at its `nodeSlot` (role colour stroke, off-flow nodes faded, source in `tooltip`) and a numbered edge per step, every text XML-escaped; verify: `go test . -run Drawio`; covers S1,S2,S4,S5,S7
-- [ ] 1.2 In `wiki/wiki.go` map `.drawio` to `application/vnd.jgraph.mxfile` in `MediaTypeFor`, and test a `.drawio` `PutAsset` through `wiki/fs` and `wiki/objstore`; verify: `go test ./wiki/... -run Media`; covers S6
-- [ ] 1.3 In `docs_gen.go` `addView`, add the asset `generated/<spec id>.drawio` for each spec with flows and a link line to it in the page body (not in `RenderSpecMarkdown`), and update the comment on `Assets`; verify: `go test . -run Drawio`; covers S3,S6,S7,S8
-- [ ] 1.3a Refresh the goldens `testdata/docs/arch-small.md` and `testdata/docs/workflow.md` and make `TestDocsGen` and `TestDocsPublish` pass with the added asset and link; verify: `go test . -run DocsGen`; covers S3,S8
-- [ ] 1.4 Add `testdata/docs/flow.drawio` as a golden file and the tests in `docs_drawio_test.go`, including the XML parse, escape, determinism and no-link checks; verify: `go test . -run Drawio`; covers S1,S2,S3,S4,S5,S7,S8
-- [ ] 1.5 Add a `.drawio` line to `docs/wiki-protocol.md` and the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `.drawio`; covers S6
+- [x] 1.1 Add `docs_drawio.go` with `RenderDrawio(spec DocSpec) string`: an `mxfile` with a `diagram` page per flow, each an uncompressed `mxGraphModel` with a cell per node at its `nodeSlot` (role colour stroke, off-flow nodes faded, source in `tooltip`) and a numbered edge per step, every text XML-escaped; verify: `go test . -run Drawio`; covers S1,S2,S4,S5,S7
+- [x] 1.2 In `wiki/wiki.go` map `.drawio` to `application/vnd.jgraph.mxfile` in `MediaTypeFor`, and test a `.drawio` `PutAsset` through `wiki/fs` and `wiki/objstore`; verify: `go test ./wiki/... -run Media`; covers S6
+- [x] 1.3 In `docs_gen.go` `addView`, add the asset `generated/<spec id>.drawio` for each spec with flows and a link line to it in the page body (not in `RenderSpecMarkdown`), and update the comment on `Assets`; verify: `go test . -run Drawio`; covers S3,S6,S7,S8
+- [x] 1.3a Refresh the goldens `testdata/docs/arch-small.md` and `testdata/docs/workflow.md` and make `TestDocsGen` and `TestDocsPublish` pass with the added asset and link; verify: `go test . -run DocsGen`; covers S3,S8
+- [x] 1.4 Add `testdata/docs/flow.drawio` as a golden file and the tests in `docs_drawio_test.go`, including the XML parse, escape, determinism and no-link checks; verify: `go test . -run Drawio`; covers S1,S2,S3,S4,S5,S7,S8
+- [x] 1.5 Add a `.drawio` line to `docs/wiki-protocol.md` and the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `.drawio`; covers S6
 
 ## Validate
 
-- [ ] V1.1 `go test . -run Drawio` covers S1,S2,S3,S4,S5,S6,S7,S8
-- [ ] V1.2 `go test ./wiki/... -run Media` covers S6
-- [ ] V1.3 `go test . -run DocsGen` covers S3,S8
+- [x] V1.1 `go test . -run Drawio` covers S1,S2,S3,S4,S5,S6,S7,S8
+- [x] V1.2 `go test ./wiki/... -run Media` covers S6
+- [x] V1.3 `go test . -run DocsGen` covers S3,S8
 
 ## Constitution
 
@@ -127,3 +127,4 @@ New names this plan adds, absent from the repository today: `RenderDrawio`, `doc
 - R12 D6,K2 D6 said six files per spec → D6 says one; K2 covers the first publish in pr mode.
 - R13 the `Assets` comment says SVGs → task 1.3 updates it.
 - R14 C1,C2,C3 and the media-type document → not a conflict because `docs/wiki-protocol.md` is the only document listing media types and task 1.5 updates it.
+- R15 Q3,S4 the critic found control characters and invalid UTF-8 in a label made the file unparseable, and a tab or carriage return not surviving a conforming parser → `drawioText` drops what XML 1.0 forbids and writes tab, newline and carriage return as character references; `TestDrawioControlCharacters` added.

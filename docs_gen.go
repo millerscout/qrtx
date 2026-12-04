@@ -18,7 +18,8 @@ type DocsOutput struct {
 	// Pages maps a wiki page path to the body of its generated chunk. The chunk
 	// id is the page's base name without ".md".
 	Pages map[string]string
-	// Assets maps a wiki asset path to an SVG.
+	// Assets maps a wiki asset path to its bytes: an SVG per flow and a
+	// draw.io file per spec.
 	Assets map[string][]byte
 	// HTML maps a file name under docs/generated to a self-contained page. It
 	// stays local and is never published to the wiki.
@@ -89,6 +90,11 @@ func (o *DocsOutput) addView(view, title string, specs []DocSpec) error {
 			}
 			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaid(s, f))
+		}
+		if len(s.Flows) > 0 {
+			asset := "generated/" + s.ID + ".drawio"
+			o.Assets[asset] = []byte(RenderDrawio(s))
+			fmt.Fprintf(&body, "\n[Edit in draw.io](assets/%s)\n", asset)
 		}
 		body.WriteString("\n")
 	}
