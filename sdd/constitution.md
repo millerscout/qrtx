@@ -38,3 +38,11 @@ A change's Validate lines name a targeted test: a `-run` filter or one package.
 `qrtx change finish-apply` re-runs every Validate line, so a line that runs
 `go test ./...` re-runs the whole suite on every apply. The full suite is left
 to CI and the nightly job.
+
+## Rule 4: Agents edit with the Edit tool and never chain an edit with a test, commit or push
+
+An agent edits files with the Edit tool, not scripted find-and-replace heredocs, and never chains an edit with a test run, git commit or git push in one command. A chained command hides which step was slow and where it failed.
+
+## Rule 5: Long test runs go in the background
+
+A test run longer than about a minute runs in the background while the agent keeps working, and the agent reads the result when it finishes.
