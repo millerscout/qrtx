@@ -1,6 +1,6 @@
 ```change
 name: plugin-download
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-3f5ltd"]
 ```
@@ -113,28 +113,28 @@ New names this plan adds, absent from the repository today: `plugin_install.go`,
 
 ### Phase 1 Install, list, update accepted
 
-- [ ] 1.1 Add `plugin_install.go` with `PluginCatalog`, `PluginInstallDir`, `IsReleaseVersion`, the `plugins.json` read and write guarded by `plugins.lock` (30 second wait, stale after a minute), and `InstallPlugin(name, version string, w io.Writer)` that builds in a staging directory inside the plugin directory with the child environment and 15 minute limit of Q1, requires one new binary, reads its version with `debug/buildinfo`, moves it into place, records it (pinned when a version was given), warns about a copy next to qrtx or on `PATH`, refuses a build that is not a release without a version, and clears stale staging directories and locks; verify: `go test . -run PluginInstall`; covers S1,S2,S5,S8,S12,S13
-- [ ] 1.2 In `plugin_install.go` add `ListPlugins` returning a `PluginInfo` per catalog plugin (installed or not, recorded version, path, pinned, outdated, found on `PATH`) and `UpdatePlugins(name string, w io.Writer)` that reinstalls only outdated unpinned installed plugins at qrtx's version; verify: `go test . -run PluginInstall`; covers S6,S7,S8,S12
-- [ ] 1.3 In `tracker_exec.go` make `pluginPath` search `PluginInstallDir()` after `pluginDirs()` and before `PATH` and call `installHint`, defined there for first-party and other names; in `plugin_path_test.go` and the `TestMain` of the `qrtx` and `cli` packages (add one where missing) set `QRTX_PLUGIN_DIR` to a temporary directory, and add the `SetPluginDirs` case; verify: `go test . -run PluginPath`; covers S3,S4
-- [ ] 1.4 In `docs_wiki_exec.go` replace the appended `go install` line with `installHint` and update `docs_wiki_exec_test.go` and `cli/docs_test.go`; verify: `go test . -run WikiExec`; covers S4
-- [ ] 1.5 In `cli/setup.go` print `installHint` instead of the `go install` line and update `cli/setup_test.go` and `cli/setup_switch_test.go`; verify: `go test ./cli -run Setup`; covers S4
-- [ ] 1.6 Add `cli/plugin.go` with `runPluginCmd` (`install`, `list`, `update`, `--version`, `--quiet`, `--json` for list), register `plugin` in `subUsage`, `dispatch` and `topUsage` in `cli/cli.go`, and test it in `cli/plugin_test.go` with a stub `go` that writes `.exe` on Windows; verify: `go test ./cli -run Plugin`; covers S1,S2,S5,S6,S7,S8,S12
+- [x] 1.1 Add `plugin_install.go` with `PluginCatalog`, `PluginInstallDir`, `IsReleaseVersion`, the `plugins.json` read and write guarded by `plugins.lock` (30 second wait, stale after a minute), and `InstallPlugin(name, version string, w io.Writer)` that builds in a staging directory inside the plugin directory with the child environment and 15 minute limit of Q1, requires one new binary, reads its version with `debug/buildinfo`, moves it into place, records it (pinned when a version was given), warns about a copy next to qrtx or on `PATH`, refuses a build that is not a release without a version, and clears stale staging directories and locks; verify: `go test . -run PluginInstall`; covers S1,S2,S5,S8,S12,S13
+- [x] 1.2 In `plugin_install.go` add `ListPlugins` returning a `PluginInfo` per catalog plugin (installed or not, recorded version, path, pinned, outdated, found on `PATH`) and `UpdatePlugins(name string, w io.Writer)` that reinstalls only outdated unpinned installed plugins at qrtx's version; verify: `go test . -run PluginInstall`; covers S6,S7,S8,S12
+- [x] 1.3 In `tracker_exec.go` make `pluginPath` search `PluginInstallDir()` after `pluginDirs()` and before `PATH` and call `installHint`, defined there for first-party and other names; in `plugin_path_test.go` and the `TestMain` of the `qrtx` and `cli` packages (add one where missing) set `QRTX_PLUGIN_DIR` to a temporary directory, and add the `SetPluginDirs` case; verify: `go test . -run PluginPath`; covers S3,S4
+- [x] 1.4 In `docs_wiki_exec.go` replace the appended `go install` line with `installHint` and update `docs_wiki_exec_test.go` and `cli/docs_test.go`; verify: `go test . -run WikiExec`; covers S4
+- [x] 1.5 In `cli/setup.go` print `installHint` instead of the `go install` line and update `cli/setup_test.go` and `cli/setup_switch_test.go`; verify: `go test ./cli -run Setup`; covers S4
+- [x] 1.6 Add `cli/plugin.go` with `runPluginCmd` (`install`, `list`, `update`, `--version`, `--quiet`, `--json` for list), register `plugin` in `subUsage`, `dispatch` and `topUsage` in `cli/cli.go`, and test it in `cli/plugin_test.go` with a stub `go` that writes `.exe` on Windows; verify: `go test ./cli -run Plugin`; covers S1,S2,S5,S6,S7,S8,S12
 
 ### Phase 2 Auto-update accepted
 
-- [ ] 2.1 In `plugin_install.go` add `AutoUpdatePlugins` that applies Q5: the notice when the flag is off, otherwise the 24-hour throttle in `auto-state.json` and `update.lock` (owner pid and time, stale after 30 minutes) deciding whether to call the spawn function, recording the attempt time; and add `plugin auto on|off|status` in `cli/plugin.go`; verify: `go test . -run PluginAuto`; covers S9,S10,S11,S12,S13
-- [ ] 2.2 Add `spawn_unix.go` and `spawn_windows.go` in `cli` (build-tagged) that start `qrtx plugin update --quiet` detached with output to `update.log` and `QRTX_PLUGIN_CHILD=1`, and call it from `cmd/qrtx/main.go` before the command, skipping the commands and the child of Q5 and ignoring every error; verify: `go test ./cli -run PluginAuto`; covers S9,S10,S11
-- [ ] 2.3 Add `docs/plugins.md` describing install, list, update, auto-update, pins and the plugin directory, point `docs/providers.md`, `docs/wiki-protocol.md` and `README.md` at it, and add the Unreleased entry to `CHANGELOG.md`; verify: `go test ./cli -run Help`; covers S1
+- [x] 2.1 In `plugin_install.go` add `AutoUpdatePlugins` that applies Q5: the notice when the flag is off, otherwise the 24-hour throttle in `auto-state.json` and `update.lock` (owner pid and time, stale after 30 minutes) deciding whether to call the spawn function, recording the attempt time; and add `plugin auto on|off|status` in `cli/plugin.go`; verify: `go test . -run PluginAuto`; covers S9,S10,S11,S12,S13
+- [x] 2.2 Add `spawn_unix.go` and `spawn_windows.go` in `cli` (build-tagged) that start `qrtx plugin update --quiet` detached with output to `update.log` and `QRTX_PLUGIN_CHILD=1`, and call it from `cmd/qrtx/main.go` before the command, skipping the commands and the child of Q5 and ignoring every error; verify: `go test ./cli -run PluginAuto`; covers S9,S10,S11
+- [x] 2.3 Add `docs/plugins.md` describing install, list, update, auto-update, pins and the plugin directory, point `docs/providers.md`, `docs/wiki-protocol.md` and `README.md` at it, and add the Unreleased entry to `CHANGELOG.md`; verify: `go test ./cli -run Help`; covers S1
 
 ## Validate
 
-- [ ] V1.1 `go test . -run PluginInstall` covers S1,S2,S5,S6,S7,S8,S12,S13
-- [ ] V1.2 `go test . -run PluginPath` covers S3,S4
-- [ ] V1.3 `go test . -run PluginAuto` covers S9,S10,S11,S12,S13
-- [ ] V1.4 `go test ./cli -run Plugin` covers S1,S2,S5,S6,S7,S8,S9,S10,S11,S12
-- [ ] V1.5 `go test ./cli -run Setup` covers S4
-- [ ] V1.6 `go test . -run WikiExec` covers S4
-- [ ] V1.7 `go test ./cli -run Help` covers S1
+- [x] V1.1 `go test . -run PluginInstall` covers S1,S2,S5,S6,S7,S8,S12,S13
+- [x] V1.2 `go test . -run PluginPath` covers S3,S4
+- [x] V1.3 `go test . -run PluginAuto` covers S9,S10,S11,S12,S13
+- [x] V1.4 `go test ./cli -run Plugin` covers S1,S2,S5,S6,S7,S8,S9,S10,S11,S12
+- [x] V1.5 `go test ./cli -run Setup` covers S4
+- [x] V1.6 `go test . -run WikiExec` covers S4
+- [x] V1.7 `go test ./cli -run Help` covers S1
 
 ## Constitution
 

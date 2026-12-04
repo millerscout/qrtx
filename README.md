@@ -68,6 +68,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx constitution show [--json]` / `init [--force]` | List the project's rules; write a starter `sdd/constitution.md` |
 | `qrtx constitution propose "<title>" --evidence "<text>"` / `list [--pending] [--json]` / `accept <id> --answer "<reply>"` / `reject <id> --why "<reason>"` | Queue a proposed rule (kept in `constitution-proposals.json` in the shared state directory); only an accept with the user's answer writes it as the next rule |
 | `qrtx init [--tracker <backend> …]` | Set up a repository or folder: skills, constitution, merge driver, tracker |
+| `qrtx plugin install <name>` / `list` / `update` / `auto on\|off` | Install the first-party tracker and wiki plugins with `go install` at this qrtx's version, list them, refresh outdated ones; see [docs/plugins.md](docs/plugins.md) |
 | `qrtx tracker setup github\|jira [flags]` | Configure a tracker and bind its credentials |
 | `qrtx tracker add` / `list` / `get` / `close` | The project backlog: `sdd/issues.jsonl` by default, or any tracker plugin. `add --priority N` sets a priority; `list` orders by it and marks blocked issues |
 | `qrtx tracker link <a> blocks\|relates\|duplicates <b>` / `unlink` / `priority <ref> <0-4>` | Record the order between issues and their priority, on any backend |

@@ -96,11 +96,19 @@ func pluginPath(name string) (string, error) {
 		}
 		searched = append(searched, dir)
 	}
+	// Plugins `qrtx plugin install` put in the plugin directory come after the
+	// directories a host chose and before PATH.
+	if dir := PluginInstallDir(); dir != "" {
+		if path, err := exec.LookPath(filepath.Join(dir, file)); err == nil {
+			return path, nil
+		}
+		searched = append(searched, dir)
+	}
 	if path, err := exec.LookPath(name); err == nil {
 		return path, nil
 	}
 	searched = append(searched, "PATH")
-	return "", &AdapterError{Code: ErrCodeUnavailable, Message: name + " not found in " + strings.Join(searched, ", ")}
+	return "", &AdapterError{Code: ErrCodeUnavailable, Message: name + " not found in " + strings.Join(searched, ", ") + "; install it with: " + installHint(name)}
 }
 
 // FindPlugin returns the path of the plugin that serves a tracker backend.

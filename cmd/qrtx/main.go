@@ -14,6 +14,7 @@ func main() {
 	if root, err := qrtx.RepoRoot(); err == nil {
 		qrtx.SetCodeIndex(qrtx.NewIndex(root, os.Stderr))
 	}
+	cli.MaintainPlugins(os.Args[1:], os.Stderr)
 	if err := cli.Run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "qrtx: %v\n", err)
 		os.Exit(1)

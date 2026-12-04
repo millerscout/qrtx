@@ -24,6 +24,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv(telemetry.EnvDir, filepath.Join(dir, "store"))
+	// No test sees plugins the developer installed with `qrtx plugin install`.
+	os.Setenv("QRTX_PLUGIN_DIR", filepath.Join(dir, "plugins"))
 	telemetry.ServeCommand = func() (string, []string, error) { return "", nil, errors.New("no receiver in this test") }
 	code := m.Run()
 	_ = os.RemoveAll(dir)

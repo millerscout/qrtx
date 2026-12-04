@@ -119,7 +119,7 @@ func TestWikiExecMissingPlugin(t *testing.T) {
 	var ae *AdapterError
 	if !errors.As(err, &ae) || ae.Code != ErrCodeUnavailable ||
 		!strings.Contains(ae.Message, "qrtx-wiki-s3 not found in") ||
-		!strings.Contains(ae.Message, "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-s3@latest") {
+		!strings.Contains(ae.Message, "qrtx plugin install wiki-s3") || strings.Contains(ae.Message, "go install") {
 		t.Fatalf("%v", err)
 	}
 	archiveDemo(t, root)

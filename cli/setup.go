@@ -454,10 +454,9 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 	}
 	steps = append(steps, bindSteps...)
 
-	bin := "qrtx-tracker-" + p.backend
 	if p.backend != "file" {
 		if _, err := qrtx.FindPlugin(p.backend); err != nil {
-			steps = append(steps, step{"skipped", "check: " + err.Error() + "; install it with: go install github.com/millerscout/qrtx/cmd/" + bin + "@latest"})
+			steps = append(steps, step{"skipped", "check: " + err.Error()})
 			printSteps(stdout, steps)
 			return steps, nil
 		}

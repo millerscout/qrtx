@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Plugin install** (change `plugin-download`): `qrtx plugin install <name>` builds a first-party tracker or wiki plugin with `go install` at the running qrtx's version and puts it in a plugin directory that the lookup searches after the executable's directories and before `PATH`; `plugin list` shows each plugin's version and marks outdated ones, `plugin update` refreshes them, and `plugin auto on` (off by default) refreshes installed plugins in the background at most once a day. Nothing is fetched otherwise: a missing plugin prints `qrtx plugin install <name>`. See [docs/plugins.md](docs/plugins.md).
+
 ## v0.11.2 — 2026-12-04
 
 ### Fixed

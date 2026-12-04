@@ -215,7 +215,7 @@ func TestTrackerSetupMissingPlugin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "go install github.com/millerscout/qrtx/cmd/qrtx-tracker-jira@latest") {
+	if !strings.Contains(out, "qrtx plugin install tracker-jira") {
 		t.Fatalf("no install line:\n%s", out)
 	}
 }
