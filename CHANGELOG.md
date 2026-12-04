@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.2 — 2026-12-04
+
 ### Fixed
 
 - **release-tag reads past Unreleased** (change `release-tag-version-heading`): `scripts/release-tag.sh` now takes the first `## ` heading that is not `## Unreleased`, so a dating PR that keeps a fresh `## Unreleased` above `## vX.Y.Z — date` is tagged. It was skipped before, which is why v0.11.0 needed a hand-pushed tag.
