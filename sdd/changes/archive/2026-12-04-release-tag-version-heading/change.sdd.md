@@ -1,6 +1,6 @@
 ```change
 name: release-tag-version-heading
-status: planning
+status: complete
 packages: []
 ```
 
@@ -69,11 +69,11 @@ Rollback: n/a (revert the pull request; tags already pushed stay).
 ## Tasks
 
 ### Phase heading choice
-{: id="phase-01" status="review" file="phases/01-heading.md"}
+{: id="phase-01" status="accepted" file="phases/01-heading.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test . -run ReleaseTag` covers S1,S2,S3,S4,S5,S6,S7
+- [x] V1.1 `go test . -run ReleaseTag` covers S1,S2,S3,S4,S5,S6,S7
 
 ## Constitution
 
