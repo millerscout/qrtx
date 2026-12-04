@@ -11,6 +11,15 @@ go test ./...
 CGO_ENABLED=0 go test ./...   # the pure-Go build must pass too
 ```
 
+### Local test loop
+
+The full `go test ./...` takes minutes uncached, and CI and the nightly job run it on every push, so locally:
+
+- While working on one change, run only what it touches: `go test ./cli/ -run TestName`.
+- Before committing, run `go test -short ./...`. It skips the slowest tests (daemon, tracker migration, telemetrybench), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
+- Leave the complete `go test ./...` to CI. Never add `-short` to a workflow.
+- A change's Validate lines are re-run by `finish-apply`, so make them targeted `-run` commands, not `go test ./...`.
+
 Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 
 ## Guidelines

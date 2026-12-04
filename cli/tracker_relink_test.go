@@ -34,6 +34,9 @@ func kaneoRepo(t *testing.T, timeout int) *kaneofake.Server {
 }
 
 func TestTrackerRelink(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	fake := kaneoRepo(t, 5)
 	// 77 links held in qrtx fields: 76 that can move and one whose reverse
 	// already exists. One owner is closed.

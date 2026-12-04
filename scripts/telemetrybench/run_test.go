@@ -85,6 +85,9 @@ func (e env) run(ctx context.Context, t *testing.T, args ...string) (string, []t
 // S15: alternating runs, one full line each, judged by the hidden test; the
 // result is accepted by compare.
 func TestRunAlternates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	e := taskEnv(t)
 	bin := t.TempDir()
 	extra := filepath.Join(t.TempDir(), "b.json")
@@ -368,6 +371,9 @@ func TestRunFilesRefused(t *testing.T) {
 // has no key, and compare gives the same verdict for runs with and without it.
 // (The runner starts no second run after one that reported none.)
 func TestRunUtilization(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	e := taskEnv(t)
 	ctx := context.Background()
 	_, with, err := e.run(ctx, t, "--version", "name=a", "--version", "name=b")

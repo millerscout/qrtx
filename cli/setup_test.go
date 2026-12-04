@@ -322,6 +322,9 @@ func TestInit(t *testing.T) {
 }
 
 func TestProviderBinaries(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	bin := qrtxBinary(t)
 	pluginPath(t, "qrtx-tracker-github", "qrtx-tracker-jira", "qrtx-tracker-planka", "qrtx-tracker-kaneo")
 	gh := ghfake.New("o/r")

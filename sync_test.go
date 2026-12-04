@@ -219,6 +219,9 @@ func TestSyncClaim(t *testing.T) {
 }
 
 func TestSyncInbox(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs in CI and nightly")
+	}
 	root := t.TempDir()
 	now := time.Now()
 	_, _ = Heartbeat(root, who("A"), now, false)
