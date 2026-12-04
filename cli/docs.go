@@ -1,10 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -108,6 +108,10 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	}
 	rep, err := qrtx.PublishDocs(store, out)
 	if err != nil {
+		var ae *qrtx.AdapterError
+		if errors.As(err, &ae) {
+			return fmt.Errorf("docs gen: %w", err)
+		}
 		return fmt.Errorf("docs gen: %w (nothing in the wiki was changed by the page that failed; fix the markers and run it again)", err)
 	}
 	html, err := qrtx.WriteDocsHTML(root, out)
@@ -117,8 +121,8 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if err := qrtx.RecordDocsState(root, out); err != nil {
 		fmt.Fprintf(stdout, "docs: warning: could not record docs state: %v\n", err)
 	}
-	rel, _ := filepath.Rel(root, wikiRoot)
-	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", filepath.ToSlash(rel), rep.Pages, rep.Assets, rep.Unchanged)
+	rel := qrtx.WikiLabel(root, wikiRoot)
+	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", rel, rep.Pages, rep.Assets, rep.Unchanged)
 	fmt.Fprintf(stdout, "docs/generated: %d html page(s) written (local only, not published)\n", html)
 	if out.Arch.Finder != "" {
 		fmt.Fprintf(stdout, "docs: call graph: %s finder\n", out.Arch.Finder)
@@ -184,14 +188,14 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 	if err != nil {
 		fmt.Fprintf(stdout, "  wiki: unavailable: %v\n", err)
 	} else {
-		rel, _ := filepath.Rel(root, wikiRoot)
-		pages, err := store.ListPages("generated/")
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "  wiki %s: %d generated page(s)\n", filepath.ToSlash(rel), len(pages))
-		for _, p := range pages {
-			fmt.Fprintf(stdout, "    %s  version %s\n", p.Path, p.Version)
+		rel := qrtx.WikiLabel(root, wikiRoot)
+		if pages, err := store.ListPages("generated/"); err != nil {
+			fmt.Fprintf(stdout, "  wiki: unavailable: %v\n", err)
+		} else {
+			fmt.Fprintf(stdout, "  wiki %s: %d generated page(s)\n", rel, len(pages))
+			for _, p := range pages {
+				fmt.Fprintf(stdout, "    %s  version %s\n", p.Path, p.Version)
+			}
 		}
 	}
 	q, err := qrtx.ListDocsQueue(root)

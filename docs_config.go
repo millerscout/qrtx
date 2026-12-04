@@ -59,7 +59,8 @@ func CallgraphSettings(repoRoot string) (auto bool, window time.Duration, err er
 
 // DocsWikiConfig selects the wiki engine `qrtx docs` publishes to.
 type DocsWikiConfig struct {
-	// Driver is "fs" (the default, the built-in engine).
+	// Driver is "fs" (the default, the built-in engine) or <name> for the
+	// plugin qrtx-wiki-<name>.
 	Driver string `yaml:"driver"`
 	// Root is the wiki directory, relative to the repository root. Default docs/wiki.
 	Root string `yaml:"root"`
@@ -69,22 +70,58 @@ type DocsWikiConfig struct {
 	// Base is the branch a pull request is cut from and opened against; empty
 	// means the branch origin/HEAD points at.
 	Base string `yaml:"base"`
+	// Config is passed verbatim to the plugin of a driver other than fs, as
+	// its config block. Never put secrets here.
+	Config map[string]any `yaml:"config"`
+	// Timeout is the per-op plugin timeout in seconds (default 30).
+	Timeout int `yaml:"timeout"`
 }
 
 // DefaultWikiRoot is the wiki directory when docs.wiki.root is unset.
 const DefaultWikiRoot = "docs/wiki"
 
-// OpenDocsWiki opens the wiki that .sdd.yaml names (the built-in fs engine by default).
+// checkWikiModeDriver refuses docs.wiki.mode pr with a driver other than fs:
+// a pull request needs files in git.
+func checkWikiModeDriver(w DocsWikiConfig) error {
+	d := strings.TrimSpace(w.Driver)
+	if strings.TrimSpace(w.Mode) == WikiModePR && d != "" && d != "fs" {
+		return fmt.Errorf("%s: docs.wiki.mode %s works only with docs.wiki.driver fs, not %q", RepoConfigFile, WikiModePR, d)
+	}
+	return nil
+}
+
+// WikiLabel is how a command names the wiki: a repository-relative path for the
+// fs engine, the plugin's location (such as s3://bucket/prefix) otherwise.
+func WikiLabel(repoRoot, location string) string {
+	if filepath.IsAbs(location) {
+		if rel, err := filepath.Rel(repoRoot, location); err == nil {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return location
+}
+
+// OpenDocsWiki opens the wiki that .sdd.yaml names: the built-in fs engine by
+// default, or the plugin qrtx-wiki-<driver>. The second result is the fs root
+// (absolute), or a location label for a plugin.
 func OpenDocsWiki(repoRoot string) (wiki.Store, string, error) {
 	cfg, err := LoadRepoConfig(repoRoot)
 	if err != nil {
 		return nil, "", err
 	}
 	w := cfg.Docs.Wiki
-	switch strings.TrimSpace(w.Driver) {
-	case "", "fs":
-	default:
-		return nil, "", fmt.Errorf("%s: docs.wiki.driver %q is not supported (use fs)", RepoConfigFile, w.Driver)
+	if err := checkWikiModeDriver(w); err != nil {
+		return nil, "", err
+	}
+	if d := strings.TrimSpace(w.Driver); d != "" && d != "fs" {
+		if w.Timeout < 0 || w.Timeout > 3600 {
+			return nil, "", fmt.Errorf("%s: docs.wiki.timeout %d must be between 0 (the default, 30) and 3600 seconds", RepoConfigFile, w.Timeout)
+		}
+		s, err := newExecWiki(d, w.Config, time.Duration(w.Timeout)*time.Second)
+		if err != nil {
+			return nil, "", err
+		}
+		return s, pluginLocation(d, w.Config), nil
 	}
 	root := strings.TrimSpace(w.Root)
 	if root == "" {
@@ -99,6 +136,20 @@ func OpenDocsWiki(repoRoot string) (wiki.Store, string, error) {
 		return nil, "", err
 	}
 	return s, abs, nil
+}
+
+// pluginLocation names where a plugin driver keeps the wiki, from its
+// non-secret config: <driver>://<bucket>/<prefix>.
+func pluginLocation(driver string, config map[string]any) string {
+	bucket, _ := config["bucket"].(string)
+	prefix, _ := config["prefix"].(string)
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+	if bucket == "" {
+		return driver + " plugin"
+	}
+	return driver + "://" + bucket + "/" + prefix
 }
 
 // DocsEnabled reports whether the repository opted in to docs publishing: its

@@ -129,28 +129,42 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
-	var argRaw json.RawMessage
-	if args != nil {
-		if argRaw, err = json.Marshal(args); err != nil {
-			return nil, e.fail(op, err)
-		}
-	}
-	req, err := json.Marshal(AdapterRequest{Protocol: AdapterProtocol, Kind: "tracker", Op: op, Config: e.config, Args: argRaw})
+	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr)
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
+	return raw, nil
+}
+
+// runPlugin runs the plugin at path once for op: it writes one request of the
+// given envelope kind to stdin, reads one response and returns its result. A
+// failure is an *AdapterError (a missing code becomes unavailable), never
+// wrapped; deadlineEnv names the variable that carries the plugin's deadline.
+func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer) (json.RawMessage, error) {
+	var argRaw json.RawMessage
+	if args != nil {
+		b, err := json.Marshal(args)
+		if err != nil {
+			return nil, err
+		}
+		argRaw = b
+	}
+	req, err := json.Marshal(AdapterRequest{Protocol: AdapterProtocol, Kind: kind, Op: op, Config: config, Args: argRaw})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, op)
 	cmd.Stdin = bytes.NewReader(req)
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	cmd.Stderr = e.stderr
-	cmd.Env = append(os.Environ(), "QRTX_TRACKER_DEADLINE="+time.Now().Add(pluginDeadline(e.timeout)).UTC().Format(time.RFC3339Nano))
+	cmd.Stderr = stderr
+	cmd.Env = append(os.Environ(), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
-		return nil, e.fail(op, &AdapterError{Code: ErrCodeUnavailable, Message: fmt.Sprintf("timed out after %s", e.timeout)})
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: fmt.Sprintf("timed out after %s", timeout)}
 	}
 	var resp AdapterResponse
 	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &resp); err != nil {
@@ -161,19 +175,19 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		if runErr != nil {
 			msg += " (" + runErr.Error() + ")"
 		}
-		return nil, e.fail(op, &AdapterError{Code: ErrCodeUnavailable, Message: msg})
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: msg}
 	}
 	if resp.Error != nil {
 		if resp.Error.Code == "" {
 			resp.Error.Code = ErrCodeUnavailable
 		}
-		return nil, e.fail(op, resp.Error)
+		return nil, resp.Error
 	}
 	if runErr != nil {
-		return nil, e.fail(op, &AdapterError{Code: ErrCodeUnavailable, Message: runErr.Error()})
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: runErr.Error()}
 	}
 	if resp.Result == nil {
-		return nil, e.fail(op, &AdapterError{Code: ErrCodeUnavailable, Message: "response has neither result nor error"})
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: "response has neither result nor error"}
 	}
 	return resp.Result, nil
 }
