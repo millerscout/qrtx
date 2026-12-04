@@ -212,6 +212,9 @@ func TestMotionDefaultsByView(t *testing.T) {
 	}
 	var arch, wf int
 	for p, b := range out.Assets {
+		if !strings.HasSuffix(p, ".svg") {
+			continue // the draw.io files are not SVG
+		}
 		svg := string(b)
 		switch {
 		case strings.HasPrefix(p, "generated/arch"):
