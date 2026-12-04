@@ -6,11 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/millerscout/qrtx"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] | features [--change <slug>] [--check] | publish --retry | status\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] | features [--change <slug>] [--check] | publish --retry | status\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
@@ -60,6 +61,7 @@ func runDocsLint(args []string, stdout io.Writer) error {
 
 func runDocsGen(args []string, stdout io.Writer) error {
 	var slugs []string
+	callgraph := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--change":
@@ -68,6 +70,12 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			}
 			i++
 			slugs = append(slugs, args[i])
+		case "--callgraph":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs gen: --callgraph needs types or syntactic")
+			}
+			i++
+			callgraph = args[i]
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
@@ -88,7 +96,7 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
 		fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
 	}
-	out, err := qrtx.GenerateDocs(root, slugs)
+	out, err := qrtx.GenerateDocsCallgraph(root, slugs, callgraph, time.Now(), stdout)
 	if err != nil {
 		return err
 	}
@@ -106,6 +114,12 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	rel, _ := filepath.Rel(root, wikiRoot)
 	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", filepath.ToSlash(rel), rep.Pages, rep.Assets, rep.Unchanged)
 	fmt.Fprintf(stdout, "docs/generated: %d html page(s) written (local only, not published)\n", html)
+	if out.Arch.Finder != "" {
+		fmt.Fprintf(stdout, "docs: call graph: %s finder\n", out.Arch.Finder)
+	}
+	for _, w := range out.Arch.Warnings {
+		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
+	}
 	if out.ArchErr != nil {
 		return fmt.Errorf("docs gen: architecture view: %w", out.ArchErr)
 	}
@@ -153,6 +167,7 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		if st.DroppedFlows > 0 {
 			fmt.Fprintf(stdout, "  architecture flows left out by the %d-flow limit: %d\n", qrtx.MaxSpecFlows, st.DroppedFlows)
 		}
+		printCallgraphStatus(root, st, stdout)
 	}
 	store, wikiRoot, err := qrtx.OpenDocsWiki(root)
 	if err != nil {
@@ -247,4 +262,32 @@ func runDocsFeatures(args []string, stdout io.Writer) error {
 		}
 	}
 	return qrtx.WriteFeatures(root, slugs, check, stdout)
+}
+
+// printCallgraphStatus prints the type-checked call finder's last run and when
+// the automatic run is next due.
+func printCallgraphStatus(root string, st qrtx.DocsState, stdout io.Writer) {
+	auto, window, err := qrtx.CallgraphSettings(root)
+	if err != nil {
+		fmt.Fprintf(stdout, "  call graph: %v\n", err)
+		return
+	}
+	if st.CallgraphTypesAt == "" {
+		fmt.Fprintln(stdout, "  call graph: type-checked finder never ran")
+	} else {
+		fmt.Fprintf(stdout, "  call graph: type-checked finder last ran %s (%s)\n", st.CallgraphTypesAt, st.CallgraphTypesResult)
+	}
+	if !auto {
+		fmt.Fprintln(stdout, "  call graph: automatic type-checked run is off (docs.callgraph.auto)")
+		return
+	}
+	due, next := qrtx.TypesDue(st, window, time.Now())
+	switch {
+	case next.IsZero():
+		fmt.Fprintln(stdout, "  call graph: next type-checked run: due now")
+	case due:
+		fmt.Fprintf(stdout, "  call graph: next type-checked run: due now (was due %s)\n", next.UTC().Format(time.RFC3339))
+	default:
+		fmt.Fprintf(stdout, "  call graph: next type-checked run: due %s\n", next.UTC().Format(time.RFC3339))
+	}
 }

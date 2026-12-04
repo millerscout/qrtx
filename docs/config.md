@@ -13,6 +13,10 @@ Optional, at the repository root. Every key is optional.
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `docs.wiki.driver` | `fs` | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
+| `docs.callgraph.auto` | `on` or `off` | `docs gen` | `on` |
+| `docs.callgraph.window_days` | positive whole number of days | `docs gen` | `30` |
+
+`docs gen` finds calls between packages by reading source (the `syntactic` finder: package-qualified calls such as `wiki.Open()`, no build needed, calls through methods and interfaces are missed). Once per `docs.callgraph.window_days` it also runs the `type-checked` finder, which sees methods and interfaces but needs a module the go command can load; `docs gen --callgraph types` runs it on request and restarts the window, and `docs.callgraph.auto: off` stops the automatic run. If the type-checked finder fails, `docs gen` uses the syntactic one and says so; the failed run counts toward the window. `docs status` shows the last run and when the next is due.
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
 

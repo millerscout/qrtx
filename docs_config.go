@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/millerscout/qrtx/wiki"
 	wikifs "github.com/millerscout/qrtx/wiki/fs"
@@ -12,6 +13,48 @@ import (
 // DocsConfig is the `docs:` block of .sdd.yaml.
 type DocsConfig struct {
 	Wiki DocsWikiConfig `yaml:"wiki"`
+	// Callgraph tunes the call finder used for architecture flows.
+	Callgraph DocsCallgraphConfig `yaml:"callgraph"`
+}
+
+// DocsCallgraphConfig is the `docs.callgraph:` block of .sdd.yaml.
+type DocsCallgraphConfig struct {
+	// Auto is "on" (the default) or "off": whether `docs gen` runs the
+	// type-checked finder by itself when it is due.
+	Auto string `yaml:"auto"`
+	// WindowDays is a positive integer, default 30: how long a type-checked run
+	// holds before the next automatic one. Decoded loosely so a bad value can
+	// name its key.
+	WindowDays any `yaml:"window_days"`
+}
+
+// DefaultCallgraphWindowDays is docs.callgraph.window_days when it is unset.
+const DefaultCallgraphWindowDays = 30
+
+// CallgraphSettings reads docs.callgraph from .sdd.yaml. An invalid value is an
+// error naming its key.
+func CallgraphSettings(repoRoot string) (auto bool, window time.Duration, err error) {
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return false, 0, err
+	}
+	c := cfg.Docs.Callgraph
+	switch strings.TrimSpace(c.Auto) {
+	case "", "on":
+		auto = true
+	case "off":
+	default:
+		return false, 0, fmt.Errorf("%s: docs.callgraph.auto %q must be on or off", RepoConfigFile, c.Auto)
+	}
+	days := DefaultCallgraphWindowDays
+	if c.WindowDays != nil {
+		n, ok := c.WindowDays.(int)
+		if !ok || n < 1 {
+			return false, 0, fmt.Errorf("%s: docs.callgraph.window_days %v must be a positive whole number of days", RepoConfigFile, c.WindowDays)
+		}
+		days = n
+	}
+	return auto, time.Duration(days) * 24 * time.Hour, nil
 }
 
 // DocsWikiConfig selects the wiki engine `qrtx docs` publishes to.
