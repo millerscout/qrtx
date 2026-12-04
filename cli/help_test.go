@@ -33,6 +33,7 @@ func TestHelpWritesNothing(t *testing.T) {
 		{"domain", "--help"}, {"domain", "propose", "-h"},
 		{"sync", "--help"}, {"sync", "begin", "--help"}, {"sync", "serve", "--help"}, {"sync", "-h"},
 		{"telemetry", "--help"}, {"telemetry", "enable", "--help"}, {"telemetry", "serve", "-h"},
+		{"plugin", "--help"}, {"plugin", "install", "-h"},
 	}
 	for _, args := range cases {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

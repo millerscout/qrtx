@@ -105,9 +105,10 @@ Issue refs in plans must name their backend (`github:15`, not `15`): `qrtx chang
 
 qrtx looks for `qrtx-tracker-<name>` (`.exe` on Windows):
 1. in the directory of the running `qrtx`, as started and then with symlinks resolved;
-2. on `PATH`.
+2. in the plugin directory that `qrtx plugin install` fills (see [docs/plugins.md](plugins.md));
+3. on `PATH`.
 
-So a plugin installed next to `qrtx` (`go install` puts both in the same directory) is found even when `PATH` lacks that directory, as in a sync daemon started from a desktop app. When the plugin is missing, the error names every place searched.
+So a plugin installed next to `qrtx` (`go install` puts both in the same directory) is found even when `PATH` lacks that directory, as in a sync daemon started from a desktop app. When the plugin is missing, the error names every place searched and the command that installs it: `qrtx plugin install <name>` for a first-party plugin.
 
 qrtx does not change `PATH` for the plugin. Programs the plugin itself runs, such as `gh` in a `token_command`, must still be on the `PATH` of the process that starts qrtx, or be written as full paths.
 

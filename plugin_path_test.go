@@ -67,6 +67,44 @@ func TestPluginPath(t *testing.T) {
 	}
 }
 
+func TestPluginPathInstallDir(t *testing.T) {
+	const name = "qrtx-wiki-s3"
+	host, installed, onPath := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("PATH", onPath)
+	t.Setenv("QRTX_PLUGIN_DIR", installed)
+	stubPluginDirs(t, host)
+
+	// A miss for a first-party plugin names the install command and names the
+	// plugin directory among the places searched.
+	_, err := pluginPath(name)
+	if adapterCode(err) != ErrCodeUnavailable || !strings.Contains(err.Error(), "qrtx plugin install wiki-s3") || !strings.Contains(err.Error(), installed) {
+		t.Fatalf("miss: %v", err)
+	}
+	// A third-party plugin keeps the go install line.
+	if _, err := pluginPath("qrtx-wiki-fakeplug"); err == nil || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-fakeplug@latest") {
+		t.Fatalf("third-party miss: %v", err)
+	}
+
+	// The plugin directory comes after the host's directories and before PATH.
+	writeExecutable(t, onPath, name)
+	want := writeExecutable(t, installed, name)
+	if got, err := pluginPath(name); err != nil || got != want {
+		t.Fatalf("installed dir before PATH: %q, %v", got, err)
+	}
+	// A host that replaced pluginDirs with directories lacking the plugin still
+	// finds the installed one.
+	SetPluginDirs(func() []string { return []string{t.TempDir()} })
+	if got, err := pluginPath(name); err != nil || got != want {
+		t.Fatalf("after SetPluginDirs: %q, %v", got, err)
+	}
+	// A copy in a host directory wins over the installed one.
+	next := writeExecutable(t, host, name)
+	SetPluginDirs(func() []string { return []string{host} })
+	if got, err := pluginPath(name); err != nil || got != next {
+		t.Fatalf("host dir first: %q, %v", got, err)
+	}
+}
+
 func TestPluginPathDefaultDirs(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

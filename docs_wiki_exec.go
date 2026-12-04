@@ -2,7 +2,6 @@ package qrtx
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -46,10 +45,6 @@ func (e *execWiki) call(op string, args, out any) error {
 	bin := "qrtx-wiki-" + e.driver
 	path, err := pluginPath(bin)
 	if err != nil {
-		var ae *AdapterError
-		if errors.As(err, &ae) {
-			return &AdapterError{Code: ae.Code, Message: ae.Message + "; install it with: go install github.com/millerscout/qrtx/cmd/" + bin + "@latest"}
-		}
 		return err
 	}
 	raw, err := runPlugin(path, wiki.Kind, "QRTX_WIKI_DEADLINE", op, e.config, args, e.timeout, os.Stderr)

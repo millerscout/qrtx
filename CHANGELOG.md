@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Plugin install** (change `plugin-download`): `qrtx plugin install <name>` builds a first-party tracker or wiki plugin with `go install` at the running qrtx's version and puts it in a plugin directory that the lookup searches after the executable's directories and before `PATH`; `plugin list` shows each plugin's version and marks outdated ones, `plugin update` refreshes them, and `plugin auto on` (off by default) refreshes installed plugins in the background at most once a day. Nothing is fetched otherwise: a missing plugin prints `qrtx plugin install <name>`. See [docs/plugins.md](docs/plugins.md).
 - **Optional LLM prose for generated wiki pages** (change `wiki-llm-enrich`): with `docs.llm.command` set in `.sdd.yaml`, `qrtx docs gen` asks that program for prose per generated view and writes it in a separate `<view>-prose` chunk, and the scenario page lists a `Suggested component (LLM)` for scenarios no task maps, only when it names a real package. Replies are cached, a failing command only warns, `docs gen --no-llm` skips it, and the local HTML is unchanged. Off unless configured; see docs/config.md.
 
 ## v0.11.2 — 2026-12-04
