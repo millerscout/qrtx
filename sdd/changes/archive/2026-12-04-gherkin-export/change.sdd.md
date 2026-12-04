@@ -1,6 +1,6 @@
 ```change
 name: gherkin-export
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-y5okt7"]
 ```
@@ -92,16 +92,16 @@ Rollback: n/a (`git revert` removes the command and the generated files; no data
 
 ### Phase 1 Export features accepted
 
-- [ ] 1.0 In `docs_bdd.go` make the archive lookup in `readChangeText` match only a directory named `<date>-<slug>` exactly, and add a helper returning the scenario lines `scenarioRE` rejects; verify: `go test . -run Feature`; covers S5,S9
-- [ ] 1.1 Add `docs_features.go` with a feature builder (reads the change through `readChangeText`, emits the marker line, `Feature:`, and a Scenario per `ParseScenarios` result tagged `@S<n>` plus one `@Q<n>` for each requirement it names, and lists unparsed scenario lines) and a writer (marker check, unchanged detection, `--check` mode); verify: `go test . -run Feature`; covers S1,S2,S3,S4,S5,S8
-- [ ] 1.2 Add golden file `testdata/docs/features/sample.feature` and the tests in `docs_features_test.go`; verify: `go test . -run Feature`; covers S1,S2,S3,S4,S5,S8
-- [ ] 1.3 Add the `features` subcommand and `--check` to `cli/docs.go`, and a test in `cli/docs_test.go` that `docs gen` leaves `features/` alone; verify: `go test ./cli -run Docs`; covers S6,S7,S10
-- [ ] 1.4 Add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `qrtx docs features` and `--check`; covers S1
+- [x] 1.0 In `docs_bdd.go` make the archive lookup in `readChangeText` match only a directory named `<date>-<slug>` exactly, and add a helper returning the scenario lines `scenarioRE` rejects; verify: `go test . -run Feature`; covers S5,S9
+- [x] 1.1 Add `docs_features.go` with a feature builder (reads the change through `readChangeText`, emits the marker line, `Feature:`, and a Scenario per `ParseScenarios` result tagged `@S<n>` plus one `@Q<n>` for each requirement it names, and lists unparsed scenario lines) and a writer (marker check, unchanged detection, `--check` mode); verify: `go test . -run Feature`; covers S1,S2,S3,S4,S5,S8
+- [x] 1.2 Add golden file `testdata/docs/features/sample.feature` and the tests in `docs_features_test.go`; verify: `go test . -run Feature`; covers S1,S2,S3,S4,S5,S8
+- [x] 1.3 Add the `features` subcommand and `--check` to `cli/docs.go`, and a test in `cli/docs_test.go` that `docs gen` leaves `features/` alone; verify: `go test ./cli -run Docs`; covers S6,S7,S10
+- [x] 1.4 Add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `qrtx docs features` and `--check`; covers S1
 
 ## Validate
 
-- [ ] V1.1 `go test . -run Feature` covers S1,S2,S3,S4,S5,S8,S9
-- [ ] V1.2 `go test ./cli -run Docs` covers S6,S7,S10
+- [x] V1.1 `go test . -run Feature` covers S1,S2,S3,S4,S5,S8,S9
+- [x] V1.2 `go test ./cli -run Docs` covers S6,S7,S10
 
 ## Constitution
 

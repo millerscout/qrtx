@@ -22,6 +22,8 @@ var (
 	ticksRE    = regexp.MustCompile("`([^`]+)`")
 	pathTokRE  = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 	taskLineRE = regexp.MustCompile(`^\s*- \[[ xX]\] `)
+	// archivedNameRE is the date prefix of an archived change directory.
+	archivedNameRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-`)
 )
 
 // BDDScenario is one scenario read from a change.
@@ -194,7 +196,13 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 func readChangeText(repoRoot, slug string) (manifest, tasks string, err error) {
 	dir := changeDir(repoRoot, slug)
 	if _, serr := os.Stat(dir); serr != nil {
-		matches, _ := filepath.Glob(filepath.Join(changesRoot(repoRoot), archiveDirName, "*-"+slug))
+		all, _ := filepath.Glob(filepath.Join(changesRoot(repoRoot), archiveDirName, "*-"+slug))
+		var matches []string
+		for _, m := range all {
+			if archivedNameRE.MatchString(filepath.Base(m)) && archivedNameRE.ReplaceAllString(filepath.Base(m), "") == slug {
+				matches = append(matches, m)
+			}
+		}
 		if len(matches) == 0 {
 			return "", "", os.ErrNotExist
 		}
@@ -220,3 +228,21 @@ func readChangeText(repoRoot, slug string) (manifest, tasks string, err error) {
 	}
 	return manifest, tasks, nil
 }
+
+// UnparsedScenarioLines returns the scenario lines of md that ParseScenarios
+// does not read: a line that starts "- S<n>" but does not match scenarioRE,
+// such as a MODIFIES line.
+func UnparsedScenarioLines(md string) []string {
+	var out []string
+	for _, line := range strings.Split(sectionMarkdown(md, "Scenarios"), "\n") {
+		t := strings.TrimSpace(line)
+		if unparsedStartRE.MatchString(t) && !scenarioRE.MatchString(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// unparsedStartRE finds a list item that looks like a scenario: it starts with an
+// id in any case or style, or it holds a WHEN clause.
+var unparsedStartRE = regexp.MustCompile(`(?i)^[-*]\s+(?:[*_]*s\d+\b|.*\bWHEN\b)`)

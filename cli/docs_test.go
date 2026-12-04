@@ -294,3 +294,43 @@ func TestDocsStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestDocsFeaturesCLI(t *testing.T) {
+	root := docsFixture(t)
+	dir := filepath.Join(root, "sdd", "changes", "demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "```change\nname: demo\n```\n\n## Scenarios\n\n- S1 (Q1) WHEN it runs THEN it passes\n\n## Tasks\n"
+	if err := os.WriteFile(filepath.Join(dir, "change.sdd.md"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		var out, errb bytes.Buffer
+		err := Run(append([]string{"docs"}, args...), &out, &errb)
+		return out.String(), err
+	}
+	// docs gen never writes features/
+	if out, err := run("gen", "--change", "demo"); err != nil {
+		t.Fatalf("gen: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "features")); !os.IsNotExist(err) {
+		t.Fatal("docs gen created features/")
+	}
+	// --check before the export fails and writes nothing
+	if _, err := run("features", "--check"); err == nil {
+		t.Fatal("--check passed with no file")
+	}
+	if _, err := os.Stat(filepath.Join(root, "features")); !os.IsNotExist(err) {
+		t.Fatal("--check wrote features/")
+	}
+	if out, err := run("features"); err != nil || !strings.Contains(out, "written") {
+		t.Fatalf("features: %v %s", err, out)
+	}
+	if _, err := run("features", "--check"); err != nil {
+		t.Fatalf("--check after export: %v", err)
+	}
+	if _, err := run("features", "--bogus"); err == nil {
+		t.Fatal("unknown flag accepted")
+	}
+}
