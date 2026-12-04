@@ -60,3 +60,18 @@ jobs:
           fi
           scripts/release-tag.sh "$SHA"
           git push origin "refs/tags/$tag"
+      - name: Cut a release from Unreleased
+        if: github.event_name == 'workflow_run'
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          out=$(scripts/release-cut.sh --dry-run "$SHA")
+          echo "$out"
+          tag=$(sed -n 's/^cut //p' <<<"$out")
+          if [ -z "$tag" ]; then
+            exit 0
+          fi
+          scripts/release-cut.sh "$SHA"
+          git push --atomic origin HEAD:main "refs/tags/$tag"
