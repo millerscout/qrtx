@@ -10,20 +10,22 @@ import (
 	"github.com/millerscout/qrtx"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] | publish --retry | status\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] | features [--change <slug>] [--check] | publish --retry | status\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
 func runDocs(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, docsUsage, qrtx.CLIName)
-		return fmt.Errorf("docs: want lint, gen, publish or status")
+		return fmt.Errorf("docs: want lint, gen, features, publish or status")
 	}
 	switch args[0] {
 	case "lint":
 		return runDocsLint(args[1:], stdout)
 	case "gen":
 		return runDocsGen(args[1:], stdout)
+	case "features":
+		return runDocsFeatures(args[1:], stdout)
 	case "publish":
 		return runDocsPublish(args[1:], stdout)
 	case "status":
@@ -214,4 +216,35 @@ func publishDocsAfterArchive(root, slug string, stdout, stderr io.Writer) {
 	if res.Remaining > 0 {
 		fmt.Fprintf(stderr, "warning: docs: %d publish(es) stay queued; run `%s docs publish --retry` later\n", res.Remaining, qrtx.CLIName)
 	}
+}
+
+// runDocsFeatures exports the scenarios of the named changes (every active
+// change when none is named) to features/<slug>.feature.
+func runDocsFeatures(args []string, stdout io.Writer) error {
+	var slugs []string
+	check := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--change":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs features: --change needs a slug")
+			}
+			i++
+			slugs = append(slugs, args[i])
+		case "--check":
+			check = true
+		default:
+			return fmt.Errorf("docs features: unknown argument %q", args[i])
+		}
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	if len(slugs) == 0 {
+		if slugs, err = qrtx.ListChanges(root); err != nil {
+			return err
+		}
+	}
+	return qrtx.WriteFeatures(root, slugs, check, stdout)
 }
