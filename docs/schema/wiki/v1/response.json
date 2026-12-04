@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/millerscout/qrtx/docs/schema/wiki/v1/response.json",
+  "title": "qrtx wiki response (stdout)",
+  "type": "object",
+  "oneOf": [
+    {"required": ["result"], "properties": {"result": {"$ref": "#/$defs/result"}}},
+    {"required": ["error"], "properties": {"error": {"$ref": "#/$defs/error"}}}
+  ],
+  "$defs": {
+    "page": {
+      "type": "object",
+      "required": ["path", "body", "version"],
+      "properties": {"path": {"type": "string"}, "body": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "asset": {
+      "type": "object",
+      "required": ["path", "media_type", "data", "version"],
+      "properties": {"path": {"type": "string"}, "media_type": {"type": "string"}, "data": {"type": "string", "contentEncoding": "base64"}, "version": {"type": "string"}}
+    },
+    "info": {
+      "type": "object",
+      "required": ["path", "version"],
+      "properties": {"path": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "result": {
+      "oneOf": [
+        {"$ref": "#/$defs/page"},
+        {"$ref": "#/$defs/asset"},
+        {"type": "array", "items": {"$ref": "#/$defs/info"}}
+      ]
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {"enum": ["not_found", "unsupported", "auth", "invalid", "rate_limited", "unavailable", "conflict"]},
+        "message": {"type": "string"},
+        "retry_after": {"type": "integer"}
+      }
+    }
+  }
+}

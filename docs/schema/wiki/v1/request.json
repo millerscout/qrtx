@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/millerscout/qrtx/docs/schema/wiki/v1/request.json",
+  "title": "qrtx wiki request (stdin or POST /rpc)",
+  "type": "object",
+  "required": ["protocol", "kind", "op"],
+  "properties": {
+    "protocol": {"const": "sdd.adapter/v1"},
+    "kind": {"const": "wiki"},
+    "op": {"enum": ["get_page", "put_page", "list_pages", "put_asset", "get_asset", "list_assets"]},
+    "config": {"type": "object", "description": "docs.wiki.config, verbatim. Never secrets."},
+    "args": {
+      "type": "object",
+      "description": "get_page: {path}; put_page: {path, body, base_version}; list_pages and list_assets: {prefix?}; put_asset: {path, media_type?, data (base64), base_version}; get_asset: {path}. base_version \"\" creates the file and fails with conflict when it exists."
+    }
+  }
+}

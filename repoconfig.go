@@ -36,6 +36,9 @@ type RepoConfig struct {
 	Tracker TrackerConfig `yaml:"tracker"`
 	// Sync tunes session leases and the sync daemon. Unstable until v1.
 	Sync SyncConfig `yaml:"sync"`
+	// Docs configures `qrtx docs`: where generated pages and diagrams are
+	// published. Unstable until v1.
+	Docs DocsConfig `yaml:"docs"`
 }
 
 // SyncConfig is the `sync:` block of .sdd.yaml; durations as Go strings.

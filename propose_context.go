@@ -60,8 +60,11 @@ type ProposeContextReport struct {
 	Packages       []string         `json:"packages"`
 	Overlaps       []PackageOverlap `json:"overlaps"`
 	GraphNeighbors []GraphNeighbor  `json:"graph_neighbors"`
-	Issues         *IssuesSummary   `json:"issues,omitempty"`
-	KnownFixes     []KnownFix       `json:"known_fixes,omitempty"`
+	// Components are the touched Go packages with their callers, callees and a
+	// diagram. It has its own line budget and leaves graph_neighbors alone.
+	Components []Component    `json:"components,omitempty"`
+	Issues     *IssuesSummary `json:"issues,omitempty"`
+	KnownFixes []KnownFix     `json:"known_fixes,omitempty"`
 	// Backlog is up to 20 open issues from the repository's tracker.
 	Backlog  []Issue  `json:"backlog,omitempty"`
 	Warnings []string `json:"warnings"`
@@ -151,6 +154,11 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 		}
 	}
 	out.GraphNeighbors = graphNeighbors(g, out.Packages, maxGraphNeighborLines)
+	if comps, cerr := componentsFor(repoRoot, slug, out.Packages); cerr != nil {
+		out.Warnings = append(out.Warnings, "components: "+cerr.Error())
+	} else {
+		out.Components = comps
+	}
 
 	if sum := issuesSummary(project); sum != nil {
 		out.Issues = sum
@@ -388,6 +396,21 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 			_, _ = fmt.Fprintf(w, "  %s -> %s\n", e.From, e.To)
 		}
 	}
+	if len(rep.Components) > 0 {
+		_, _ = fmt.Fprintln(w, "\ncomponents:")
+		for _, c := range rep.Components {
+			_, _ = fmt.Fprintf(w, "  %s\n", c.Package)
+			_, _ = fmt.Fprintf(w, "    callers: %s\n", joinOrNone(c.Callers))
+			_, _ = fmt.Fprintf(w, "    callees: %s\n", joinOrNone(c.Callees))
+			if c.Truncated {
+				_, _ = fmt.Fprintln(w, "    (more neighbours cut at the line limit)")
+			}
+			_, _ = fmt.Fprintln(w, "    diagram:")
+			for _, line := range strings.Split(strings.TrimRight(c.Diagram, "\n"), "\n") {
+				_, _ = fmt.Fprintf(w, "      %s\n", line)
+			}
+		}
+	}
 	_, _ = fmt.Fprintln(w, "\nissues:")
 	if rep.Issues == nil {
 		_, _ = fmt.Fprintln(w, "  (unavailable or none)")
@@ -474,4 +497,11 @@ func WriteProposeContextJSON(w io.Writer, rep ProposeContextReport) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(rep)
+}
+
+func joinOrNone(l []string) string {
+	if len(l) == 0 {
+		return "(none)"
+	}
+	return strings.Join(l, ", ")
 }

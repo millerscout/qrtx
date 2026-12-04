@@ -11,6 +11,10 @@ Optional, at the repository root. Every key is optional.
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
+| `docs.wiki.driver` | `fs` | `docs` commands | `fs` |
+| `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
+
+A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
 
 ### `diff_check`
 

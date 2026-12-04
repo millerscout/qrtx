@@ -1,0 +1,296 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/millerscout/qrtx"
+)
+
+func TestDocsLintCLI(t *testing.T) {
+	dir := t.TempDir()
+	good := `{"id":"t","title":"T","nodes":[{"id":"a","label":"A","role":"user"},{"id":"b","label":"B","role":"ext"}],"flows":[{"id":"f","title":"F","steps":[{"from":"a","to":"b"}]}]}`
+	bad := strings.Replace(good, `"to":"b"`, `"to":"zzz"`, 1)
+	run := func(spec string) (string, error) {
+		p := filepath.Join(dir, "spec.json")
+		if err := os.WriteFile(p, []byte(spec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		err := Run([]string{"docs", "lint", p}, &out, &errb)
+		return out.String(), err
+	}
+	if out, err := run(good); err != nil || !strings.Contains(out, "OK") {
+		t.Fatalf("good spec: %q %v", out, err)
+	}
+	out, err := run(bad)
+	if err == nil || !strings.Contains(out, `flow "f" step 1`) {
+		t.Fatalf("bad spec: %q %v", out, err)
+	}
+	var o, e bytes.Buffer
+	if err := Run([]string{"docs", "--help"}, &o, &e); err != nil || !strings.Contains(o.String(), "docs lint") {
+		t.Fatalf("help: %q %v", o.String(), err)
+	}
+}
+
+func docsFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":              "module example.com/m\n\ngo 1.22\n",
+		"cmd/app/main.go":     "package main\nimport _ \"example.com/m/svc\"\n",
+		"svc/svc.go":          "package svc\n",
+		"svc/contract.sdd.md": "# svc\n",
+	}
+	for p, src := range files {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("QRTX_REPO", root)
+	return root
+}
+
+func TestDocsGenCLI(t *testing.T) {
+	root := docsFixture(t)
+	gen := func() (string, error) {
+		var out, errb bytes.Buffer
+		err := Run([]string{"docs", "gen"}, &out, &errb)
+		return out.String(), err
+	}
+	// hand-written text around the chunk
+	pageDir := filepath.Join(root, "docs", "wiki", "pages", "generated")
+	if err := os.MkdirAll(pageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(pageDir, "architecture.md")
+	hand := "# Notes\n\nmine above\n\n<!-- qrtx:begin architecture -->\nstale\n<!-- qrtx:end architecture -->\n\nmine below\n"
+	if err := os.WriteFile(page, []byte(hand), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := gen()
+	if err != nil {
+		t.Fatalf("gen: %v\n%s", err, out)
+	}
+	got, _ := os.ReadFile(page)
+	if !strings.HasPrefix(string(got), "# Notes\n\nmine above\n\n") || !strings.HasSuffix(string(got), "\n\nmine below\n") || strings.Contains(string(got), "stale") {
+		t.Fatalf("page after gen:\n%s", got)
+	}
+	// the interactive html is local, and the wiki holds svg but no html
+	if _, err := os.Stat(filepath.Join(root, "docs", "generated", "architecture.html")); err != nil {
+		t.Fatalf("local html missing: %v", err)
+	}
+	var wikiFiles []string
+	filepath.Walk(filepath.Join(root, "docs", "wiki"), func(p string, i os.FileInfo, _ error) error {
+		if !i.IsDir() {
+			wikiFiles = append(wikiFiles, p)
+		}
+		return nil
+	})
+	svgs := 0
+	for _, f := range wikiFiles {
+		if strings.HasSuffix(f, ".html") {
+			t.Errorf("html in the wiki: %s", f)
+		}
+		if strings.HasSuffix(f, ".svg") {
+			svgs++
+		}
+	}
+	if svgs == 0 {
+		t.Error("no svg in the wiki")
+	}
+	// a second run writes nothing
+	out, err = gen()
+	if err != nil || !strings.Contains(out, "0 page(s) and 0 asset(s) written") || !strings.Contains(out, "0 html page(s) written") {
+		t.Fatalf("second run: %v\n%s", err, out)
+	}
+}
+
+func TestDocsGenCLINoPackages(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("QRTX_REPO", root)
+	var out, errb bytes.Buffer
+	err := Run([]string{"docs", "gen"}, &out, &errb)
+	if err == nil || !strings.Contains(err.Error(), "no components") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(root, "docs", "wiki", "pages", "generated", "workflow.md")); serr != nil {
+		t.Errorf("workflow page not written: %v", serr)
+	}
+	if _, serr := os.Stat(filepath.Join(root, "docs", "wiki", "pages", "generated", "architecture.md")); serr == nil {
+		t.Error("empty architecture page written")
+	}
+}
+
+const docsWikiYAML = "docs:\n  wiki:\n    driver: fs\n    root: wikiroot\n"
+
+func docsArchiveRepo(t *testing.T, withWikiTask bool) (root, dir string) {
+	t.Helper()
+	root = t.TempDir()
+	t.Setenv("QRTX_REPO", root)
+	dir = mirrorPlanFile(t, root, "demo")
+	if withWikiTask {
+		editFile(t, filepath.Join(dir, "change.sdd.md"), "## Non-goals", "## Wiki\n\n- [ ] publish the generated docs\n\n## Non-goals")
+	}
+	finishMirrorPlan(t, dir)
+	return root, dir
+}
+
+func archivedManifest(t *testing.T, root string) string {
+	t.Helper()
+	m, _ := filepath.Glob(filepath.Join(root, "sdd", "changes", "archive", "*-demo", "change.sdd.md"))
+	if len(m) != 1 {
+		t.Fatalf("archived manifest not found: %v", m)
+	}
+	raw, _ := os.ReadFile(m[0])
+	return string(raw)
+}
+
+// S19: no ## Wiki section, and a wiki that works.
+func TestArchivePublishNoWikiTask(t *testing.T) {
+	root, _ := docsArchiveRepo(t, false)
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), docsWikiYAML)
+	out, errOut := mustRun(t, "change", "archive", "demo")
+	if !strings.Contains(out, "published demo") || !strings.Contains(out, "no ## Wiki task to tick") {
+		t.Fatalf("out=%q err=%q", out, errOut)
+	}
+	if strings.Contains(archivedManifest(t, root), "## Wiki") {
+		t.Error("a ## Wiki section was added")
+	}
+	if _, err := os.Stat(filepath.Join(root, "wikiroot", "pages", "generated", "workflow.md")); err != nil {
+		t.Errorf("workflow page not published: %v", err)
+	}
+}
+
+// Without a docs block the archive does not touch the wiki.
+func TestArchivePublishOptIn(t *testing.T) {
+	root, _ := docsArchiveRepo(t, false)
+	mustRun(t, "change", "archive", "demo")
+	for _, p := range []string{"docs", "wikiroot", ".sdd"} {
+		if _, err := os.Stat(filepath.Join(root, p)); err == nil {
+			t.Errorf("%s exists although the project has no docs block", p)
+		}
+	}
+}
+
+// S11, S12: an unreachable wiki queues the publish; --retry sends it once and ticks.
+func TestArchivePublishRetry(t *testing.T) {
+	root, _ := docsArchiveRepo(t, true)
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    root: blocked/wiki\n")
+	writeFile(t, filepath.Join(root, "blocked"), "a file where the wiki directory should go")
+	_, errOut := mustRun(t, "change", "archive", "demo")
+	if !strings.Contains(errOut, "docs publish --retry") {
+		t.Fatalf("no retry hint: %q", errOut)
+	}
+	if m := archivedManifest(t, root); !strings.Contains(m, "- [ ] publish the generated docs") {
+		t.Fatal("## Wiki must stay unticked while the wiki is unreachable")
+	}
+	q, err := qrtx.ListDocsQueue(root)
+	if err != nil || len(q) != 1 || q[0].Slug != "demo" {
+		t.Fatalf("queue: %+v %v", q, err)
+	}
+	if out, _ := mustRun(t, "docs", "status"); !strings.Contains(out, "queued publishes: 1") {
+		t.Fatalf("status: %s", out)
+	}
+	// the wiki comes back
+	if err := os.Remove(filepath.Join(root, "blocked")); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := mustRun(t, "docs", "publish", "--retry")
+	if !strings.Contains(out, "1 publish(es) sent, 0 still queued, 0 ## Wiki tick(s) pending") {
+		t.Fatalf("retry: %s", out)
+	}
+	if m := archivedManifest(t, root); !strings.Contains(m, "- [x] publish the generated docs") {
+		t.Errorf("## Wiki not ticked:\n%s", m)
+	}
+	page := filepath.Join(root, "blocked", "wiki", "pages", "generated", "workflow.md")
+	first, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+	// a second retry changes nothing
+	out, _ = mustRun(t, "docs", "publish", "--retry")
+	again, _ := os.ReadFile(page)
+	if !strings.Contains(out, "0 publish(es) sent") || string(first) != string(again) {
+		t.Fatalf("second retry: %s", out)
+	}
+	if q, _ := qrtx.ListDocsQueue(root); len(q) != 0 {
+		t.Errorf("queue not empty: %+v", q)
+	}
+}
+
+// S20: a publish that cannot even be queued does not stop the archive.
+func TestArchivePublishQueueUnwritable(t *testing.T) {
+	root, _ := docsArchiveRepo(t, false)
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), docsWikiYAML)
+	writeFile(t, filepath.Join(root, ".sdd"), "a file where the state directory should go")
+	_, errOut, err := run(t, "change", "archive", "demo")
+	if err != nil {
+		t.Fatalf("archive failed: %v", err)
+	}
+	if !strings.Contains(errOut, "could not queue") {
+		t.Fatalf("no warning: %q", errOut)
+	}
+	archivedManifest(t, root)
+}
+
+// S22: the ## Wiki box cannot be written: a warning, exit 0, the publish is done,
+// the tick is recorded as pending and a later retry writes it.
+func TestArchivePublishTickWarning(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	root, _ := docsArchiveRepo(t, true)
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    root: blocked/wiki\n")
+	writeFile(t, filepath.Join(root, "blocked"), "x")
+	mustRun(t, "change", "archive", "demo")
+	os.Remove(filepath.Join(root, "blocked"))
+	m, _ := filepath.Glob(filepath.Join(root, "sdd", "changes", "archive", "*-demo"))
+	if err := os.Chmod(m[0], 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(m[0], 0o755) })
+	out, _ := mustRun(t, "docs", "publish", "--retry")
+	if !strings.Contains(out, "could not tick ## Wiki") || !strings.Contains(out, "1 publish(es) sent, 0 still queued, 1 ## Wiki tick(s) pending") {
+		t.Fatalf("out: %s", out)
+	}
+	if st, _ := mustRun(t, "docs", "status"); !strings.Contains(st, "queued publishes: none") || !strings.Contains(st, "## Wiki ticks pending: 1") {
+		t.Errorf("status: %s", st)
+	}
+	// the directory is writable again: the next retry ticks and clears the entry
+	if err := os.Chmod(m[0], 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = mustRun(t, "docs", "publish", "--retry")
+	if !strings.Contains(out, "ticked ## Wiki") || !strings.Contains(out, "0 ## Wiki tick(s) pending") {
+		t.Fatalf("second retry: %s", out)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(m[0], "change.sdd.md")); !strings.Contains(string(raw), "- [x] publish the generated docs") {
+		t.Error("box not ticked after the retry")
+	}
+	if st, _ := mustRun(t, "docs", "status"); strings.Contains(st, "ticks pending") {
+		t.Errorf("status still shows a pending tick: %s", st)
+	}
+}
+
+// S13: status lists generation time, page versions, queue, coverage.
+func TestDocsStatus(t *testing.T) {
+	docsFixture(t)
+	if out, _ := mustRun(t, "docs", "status"); !strings.Contains(out, "never") {
+		t.Fatalf("before gen: %s", out)
+	}
+	mustRun(t, "docs", "gen")
+	out, _ := mustRun(t, "docs", "status")
+	for _, want := range []string{"last generated: 20", "Go packages with a contract: 1 of 2", "scenarios with no mapped component: 0 of 0", "generated/architecture.md  version ", "generated/workflow.md  version ", "queued publishes: none"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status lacks %q:\n%s", want, out)
+		}
+	}
+}

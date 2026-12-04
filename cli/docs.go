@@ -1,0 +1,217 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/millerscout/qrtx"
+)
+
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] | publish --retry | status\n" +
+	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
+	"  flow and step; it exits 1 when there is one.\n"
+
+func runDocs(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprintf(stderr, docsUsage, qrtx.CLIName)
+		return fmt.Errorf("docs: want lint, gen, publish or status")
+	}
+	switch args[0] {
+	case "lint":
+		return runDocsLint(args[1:], stdout)
+	case "gen":
+		return runDocsGen(args[1:], stdout)
+	case "publish":
+		return runDocsPublish(args[1:], stdout)
+	case "status":
+		return runDocsStatus(args[1:], stdout)
+	}
+	fmt.Fprintf(stderr, docsUsage, qrtx.CLIName)
+	return fmt.Errorf("docs: unknown subcommand %q", args[0])
+}
+
+func runDocsLint(args []string, stdout io.Writer) error {
+	if len(args) != 1 {
+		return fmt.Errorf("docs lint: want one spec file")
+	}
+	raw, err := os.ReadFile(args[0])
+	if err != nil {
+		return err
+	}
+	spec, err := qrtx.ParseSpec(raw)
+	if err != nil {
+		return err
+	}
+	problems := qrtx.LintSpec(spec)
+	if len(problems) == 0 {
+		fmt.Fprintf(stdout, "spec %s: OK (%d nodes, %d flows)\n", spec.ID, len(spec.Nodes), len(spec.Flows))
+		return nil
+	}
+	for _, p := range problems {
+		fmt.Fprintf(stdout, "lint: %s\n", p)
+	}
+	return fmt.Errorf("docs lint: %d problem(s): %s", len(problems), strings.SplitN(problems[0], "\n", 2)[0])
+}
+
+func runDocsGen(args []string, stdout io.Writer) error {
+	var slugs []string
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--change":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs gen: --change needs a slug")
+			}
+			i++
+			slugs = append(slugs, args[i])
+		default:
+			return fmt.Errorf("docs gen: unknown argument %q", args[i])
+		}
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	if len(slugs) == 0 {
+		if slugs, err = qrtx.ListChanges(root); err != nil {
+			return err
+		}
+	}
+	store, wikiRoot, err := qrtx.OpenDocsWiki(root)
+	if err != nil {
+		return err
+	}
+	if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
+		fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
+	}
+	out, err := qrtx.GenerateDocs(root, slugs)
+	if err != nil {
+		return err
+	}
+	rep, err := qrtx.PublishDocs(store, out)
+	if err != nil {
+		return fmt.Errorf("docs gen: %w (nothing in the wiki was changed by the page that failed; fix the markers and run it again)", err)
+	}
+	html, err := qrtx.WriteDocsHTML(root, out)
+	if err != nil {
+		return err
+	}
+	if err := qrtx.RecordDocsState(root, out); err != nil {
+		fmt.Fprintf(stdout, "docs: warning: could not record docs state: %v\n", err)
+	}
+	rel, _ := filepath.Rel(root, wikiRoot)
+	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", filepath.ToSlash(rel), rep.Pages, rep.Assets, rep.Unchanged)
+	fmt.Fprintf(stdout, "docs/generated: %d html page(s) written (local only, not published)\n", html)
+	if out.ArchErr != nil {
+		return fmt.Errorf("docs gen: architecture view: %w", out.ArchErr)
+	}
+	return nil
+}
+
+func runDocsPublish(args []string, stdout io.Writer) error {
+	if len(args) != 1 || args[0] != "--retry" {
+		return fmt.Errorf("docs publish: want --retry")
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	res, err := qrtx.RetryDocsQueue(root, stdout)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "docs: %d publish(es) sent, %d still queued, %d ## Wiki tick(s) pending\n", res.Sent, res.Remaining, res.TickPending)
+	if res.Remaining > 0 {
+		return fmt.Errorf("docs publish: %d publish(es) still queued", res.Remaining)
+	}
+	return nil
+}
+
+func runDocsStatus(args []string, stdout io.Writer) error {
+	if len(args) != 0 {
+		return fmt.Errorf("docs status: takes no arguments")
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "docs status")
+	st, ok, err := qrtx.LoadDocsState(root)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		fmt.Fprintln(stdout, "  last generated: never (run `qrtx docs gen`)")
+	} else {
+		fmt.Fprintf(stdout, "  last generated: %s\n", st.LastGenerated)
+		fmt.Fprintf(stdout, "  Go packages with a contract: %d of %d\n", st.WithContract, st.Packages)
+		fmt.Fprintf(stdout, "  scenarios with no mapped component: %d of %d\n", st.Unmapped, st.Scenarios)
+		if st.DroppedFlows > 0 {
+			fmt.Fprintf(stdout, "  architecture flows left out by the %d-flow limit: %d\n", qrtx.MaxSpecFlows, st.DroppedFlows)
+		}
+	}
+	store, wikiRoot, err := qrtx.OpenDocsWiki(root)
+	if err != nil {
+		fmt.Fprintf(stdout, "  wiki: unavailable: %v\n", err)
+	} else {
+		rel, _ := filepath.Rel(root, wikiRoot)
+		pages, err := store.ListPages("generated/")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "  wiki %s: %d generated page(s)\n", filepath.ToSlash(rel), len(pages))
+		for _, p := range pages {
+			fmt.Fprintf(stdout, "    %s  version %s\n", p.Path, p.Version)
+		}
+	}
+	q, err := qrtx.ListDocsQueue(root)
+	if err != nil {
+		return err
+	}
+	var unsent, ticks []qrtx.DocsQueueEntry
+	for _, e := range q {
+		if e.TickPending {
+			ticks = append(ticks, e)
+		} else {
+			unsent = append(unsent, e)
+		}
+	}
+	if len(unsent) == 0 {
+		fmt.Fprintln(stdout, "  queued publishes: none")
+	} else {
+		fmt.Fprintf(stdout, "  queued publishes: %d (run `%s docs publish --retry`)\n", len(unsent), qrtx.CLIName)
+		for _, e := range unsent {
+			fmt.Fprintf(stdout, "    %s  queued %s\n", e.Slug, e.Queued)
+		}
+	}
+	if len(ticks) > 0 {
+		fmt.Fprintf(stdout, "  ## Wiki ticks pending: %d (published, but the box could not be written; run `%s docs publish --retry`)\n", len(ticks), qrtx.CLIName)
+		for _, e := range ticks {
+			fmt.Fprintf(stdout, "    %s\n", e.Slug)
+		}
+	}
+	return nil
+}
+
+// publishDocsAfterArchive queues the docs publish of an archived change and
+// tries it once, when the repository has a docs.wiki block in .sdd.yaml. It never fails the archive: any problem is printed with the
+// command that sends it later.
+func publishDocsAfterArchive(root, slug string, stdout, stderr io.Writer) {
+	if !qrtx.DocsEnabled(root) {
+		return
+	}
+	if err := qrtx.QueueDocsPublish(root, slug); err != nil {
+		fmt.Fprintf(stderr, "warning: docs: could not queue the publish of %s: %v; run `%s docs gen` later\n", slug, err, qrtx.CLIName)
+		return
+	}
+	res, err := qrtx.RetryDocsQueue(root, stdout)
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: docs: %v; run `%s docs publish --retry` later\n", err, qrtx.CLIName)
+		return
+	}
+	if res.Remaining > 0 {
+		fmt.Fprintf(stderr, "warning: docs: %d publish(es) stay queued; run `%s docs publish --retry` later\n", res.Remaining, qrtx.CLIName)
+	}
+}
