@@ -1,6 +1,6 @@
 ```change
 name: wiki-object-store
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-2gsnkz"]
 ```
@@ -109,33 +109,33 @@ New names this plan adds, absent from the repository today: `execWiki`, `runPlug
 
 ### Phase 1 Plugin client and shared store accepted
 
-- [ ] 1.0 In `tracker_exec.go` split `runPlugin` out of `execTracker.run` (D9) and keep every tracker test passing; verify: `go test . -run Plugin`; covers S12
-- [ ] 1.1 Add `docs_wiki_exec.go` with `execWiki`, a `wiki.Store` that calls `runPlugin` for `qrtx-wiki-<driver>` once per op with kind `wiki`, the config block and a timeout, returns the plugin's `*AdapterError` itself, and appends the `go install` line to a missing-plugin error; verify: `go test . -run WikiExec`; covers S1,S2,S3
-- [ ] 1.2 In `docs_config.go` add `Config map[string]any` and `Timeout` to `DocsWikiConfig`, make `OpenDocsWiki` return an `execWiki` and a location label for any driver other than `fs`, add `checkWikiModeDriver` and call it from `OpenDocsWiki`, `WikiMode` and `PublishDocsPR`, and update `TestDocsConfig`; verify: `go test . -run DocsConfig`; covers S3,S10,S12
-- [ ] 1.3 Add package `wiki/objstore` with `Bucket` and a `Store` that applies the path, media-type and SVG rules, the key layout, paged listing and the version rules over any `Bucket`; verify: `go test ./wiki/objstore`; covers S4,S5,S6,S7,S9
-- [ ] 1.4 Add an in-memory `Bucket` and a conformance suite in `wiki/objstore` that every adapter test also runs; verify: `go test ./wiki/objstore`; covers S4,S5,S6,S7
-- [ ] 1.5 In `cli/docs.go` print the location label in `docs status` and `docs gen`, print `wiki: unavailable` when `ListPages` fails instead of returning, and add tests for a stub plugin and for `mode: pr` with a non-`fs` driver; verify: `go test ./cli -run Docs`; covers S10,S11
+- [x] 1.0 In `tracker_exec.go` split `runPlugin` out of `execTracker.run` (D9) and keep every tracker test passing; verify: `go test . -run Plugin`; covers S12
+- [x] 1.1 Add `docs_wiki_exec.go` with `execWiki`, a `wiki.Store` that calls `runPlugin` for `qrtx-wiki-<driver>` once per op with kind `wiki`, the config block and a timeout, returns the plugin's `*AdapterError` itself, and appends the `go install` line to a missing-plugin error; verify: `go test . -run WikiExec`; covers S1,S2,S3
+- [x] 1.2 In `docs_config.go` add `Config map[string]any` and `Timeout` to `DocsWikiConfig`, make `OpenDocsWiki` return an `execWiki` and a location label for any driver other than `fs`, add `checkWikiModeDriver` and call it from `OpenDocsWiki`, `WikiMode` and `PublishDocsPR`, and update `TestDocsConfig` Files: `docs_pr.go`, `go.mod`. verify: `go test . -run DocsConfig`; covers S3,S10,S12
+- [x] 1.3 Add package `wiki/objstore` with `Bucket` and a `Store` that applies the path, media-type and SVG rules, the key layout, paged listing and the version rules over any `Bucket` Files: `wiki/objstore/objstore.go`, `wiki/objstore/mem.go`. verify: `go test ./wiki/objstore`; covers S4,S5,S6,S7,S9
+- [x] 1.4 Add an in-memory `Bucket` and a conformance suite in `wiki/objstore` that every adapter test also runs Files: `wiki/objstore/objstoretest/conformance.go`, `wiki/objstore/objstore_test.go`. verify: `go test ./wiki/objstore`; covers S4,S5,S6,S7
+- [x] 1.5 In `cli/docs.go` print the location label in `docs status` and `docs gen`, print `wiki: unavailable` when `ListPages` fails instead of returning, and add tests for a stub plugin and for `mode: pr` with a non-`fs` driver; verify: `go test ./cli -run Docs`; covers S10,S11
 
 ### Phase 2 S3 plugin accepted
 
-- [ ] 2.1 Add `cmd/qrtx-wiki-s3` with a `Bucket` over the AWS SDK v2 (single `PutObject`, `If-None-Match: *` on create, `If-Match` on update, paged `ListObjectsV2`), a handler that validates config and delegates to `kit.WikiHandler`, and the error mapping of Q7, served by `kit.Main`; verify: `go test ./cmd/qrtx-wiki-s3`; covers S4,S5,S7,S8,S9
-- [ ] 2.2 Add an `httptest` fake S3 and run the conformance suite against it; verify: `go test ./cmd/qrtx-wiki-s3`; covers S4,S5,S7,S9
+- [x] 2.1 Add `cmd/qrtx-wiki-s3` with a `Bucket` over the AWS SDK v2 (single `PutObject`, `If-None-Match: *` on create, `If-Match` on update, paged `ListObjectsV2`), a handler that validates config and delegates to `kit.WikiHandler`, and the error mapping of Q7, served by `kit.Main` Files: `cmd/qrtx-wiki-s3/main.go`. verify: `go test ./cmd/qrtx-wiki-s3`; covers S4,S5,S7,S8,S9
+- [x] 2.2 Add an `httptest` fake S3 and run the conformance suite against it Files: `cmd/qrtx-wiki-s3/main_test.go`. verify: `go test ./cmd/qrtx-wiki-s3`; covers S4,S5,S7,S9
 
 ### Phase 3 GCS plugin accepted
 
-- [ ] 3.1 Add `cmd/qrtx-wiki-gcs` with a `Bucket` over `cloud.google.com/go/storage` (`DoesNotExist` and `GenerationMatch` conditions, paged listing), config validation and error mapping; verify: `go test ./cmd/qrtx-wiki-gcs`; covers S4,S5,S7,S8,S9
-- [ ] 3.2 Add an `httptest` fake of the GCS JSON API and run the conformance suite against it; verify: `go test ./cmd/qrtx-wiki-gcs`; covers S4,S5,S7,S9
-- [ ] 3.3 Document the drivers in `docs/config.md` and `docs/wiki-protocol.md` (config keys, credentials, install line, stores known to honour conditional writes) and add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `qrtx-wiki-s3` and `qrtx-wiki-gcs`; covers S3
+- [x] 3.1 Add `cmd/qrtx-wiki-gcs` with a `Bucket` over `cloud.google.com/go/storage` (`DoesNotExist` and `GenerationMatch` conditions, paged listing), config validation and error mapping Files: `cmd/qrtx-wiki-gcs/main.go`. verify: `go test ./cmd/qrtx-wiki-gcs`; covers S4,S5,S7,S8,S9
+- [x] 3.2 Add an `httptest` fake of the GCS JSON API and run the conformance suite against it Files: `cmd/qrtx-wiki-gcs/main_test.go`. verify: `go test ./cmd/qrtx-wiki-gcs`; covers S4,S5,S7,S9
+- [x] 3.3 Document the drivers in `docs/config.md` and `docs/wiki-protocol.md` (config keys, credentials, install line, stores known to honour conditional writes) and add the Unreleased entry to `CHANGELOG.md`; verify: manual: the entry names `qrtx-wiki-s3` and `qrtx-wiki-gcs`; covers S3
 
 ## Validate
 
-- [ ] V1.1 `go test . -run WikiExec` covers S1,S2,S3
-- [ ] V1.6 `go test . -run Plugin` covers S12
-- [ ] V1.7 `go test . -run DocsConfig` covers S10,S12
-- [ ] V1.2 `go test ./wiki/objstore` covers S4,S5,S6,S7,S9
-- [ ] V1.3 `go test ./cmd/qrtx-wiki-s3` covers S4,S5,S7,S8,S9
-- [ ] V1.4 `go test ./cmd/qrtx-wiki-gcs` covers S4,S5,S7,S8,S9
-- [ ] V1.5 `go test ./cli -run Docs` covers S10,S11
+- [x] V1.1 `go test . -run WikiExec` covers S1,S2,S3
+- [x] V1.6 `go test . -run Plugin` covers S12
+- [x] V1.7 `go test . -run DocsConfig` covers S10,S12
+- [x] V1.2 `go test ./wiki/objstore` covers S4,S5,S6,S7,S9
+- [x] V1.3 `go test ./cmd/qrtx-wiki-s3` covers S4,S5,S7,S8,S9
+- [x] V1.4 `go test ./cmd/qrtx-wiki-gcs` covers S4,S5,S7,S8,S9
+- [x] V1.5 `go test ./cli -run Docs` covers S10,S11
 
 ## Constitution
 
@@ -159,3 +159,4 @@ New names this plan adds, absent from the repository today: `execWiki`, `runPlug
 - R12 K2,D1 process starts per publish → the risk now states one read and one write per item, a 30 second default and `docs.wiki.timeout`; I accept it as the tracker plugins do.
 - R13 C1,C2,C3 → not a conflict because each names a check the plan meets.
 - R14 DP `docs.wiki.config` is a new field → task 1.2 adds `Config map[string]any` with the client; older qrtx ignores an unknown key.
+- R15 Q3,Q7,Q9 the critic found a mistyped bucket reported as a stale-version conflict, a prefix without a trailing slash naming a different wiki, a checksum warning on every S3 op, a negative or huge timeout accepted, and a markers hint on a plugin failure → plugins map a missing bucket to `unavailable` and treat a missing object as a conflict only on update, the prefix always ends in a slash, S3 response checksum validation is off, `docs.wiki.timeout` is bounded to 0 to 3600, and the markers hint is dropped for adapter errors; tests added.

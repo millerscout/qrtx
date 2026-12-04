@@ -10,11 +10,32 @@ The protocol is **unstable until qrtx v1**.
 # .sdd.yaml
 docs:
   wiki:
-    driver: fs        # fs (default, built in)
+    driver: fs        # fs (default, built in), or a plugin: s3, gcs
     root: docs/wiki   # relative to the repository root
     mode: direct      # direct (default) or pr: see docs/config.md
     base: main        # pr mode only; default is the branch origin/HEAD names
 ```
+
+## Object-store plugins
+
+`driver: s3` and `driver: gcs` run `qrtx-wiki-s3` and `qrtx-wiki-gcs`, one process per op, found next to `qrtx` and then on PATH. Install one with `go install github.com/millerscout/qrtx/cmd/qrtx-wiki-s3@latest` (or `qrtx-wiki-gcs`). Any other name `x` runs `qrtx-wiki-x`, so a third party can serve the contract. Settings go under `docs.wiki.config` (never a secret) and `docs.wiki.timeout`.
+
+```yaml
+docs:
+  wiki:
+    driver: s3
+    config:
+      bucket: my-wiki       # required
+      prefix: qrtx/         # optional key prefix; objects are <prefix>pages/<path> and <prefix>assets/<path>
+      region: eu-west-1     # s3 only; else the AWS config chain
+      endpoint: http://localhost:9000   # s3: an S3-compatible store; gcs: a storage emulator
+      path_style: true      # s3 only
+```
+
+- **Credentials** come from the SDK's default chain: the AWS shared config, environment and roles for S3; application default credentials for GCS. An unknown config key, such as `secret`, is refused by name.
+- **Versions** are the store's own: the S3 ETag (assets are one `PutObject`, never multipart) and the GCS generation. A create sends `If-None-Match: *` (S3) or `DoesNotExist` (GCS), an update `If-Match` or `GenerationMatch`, so the store refuses a stale write: `conflict`, with the current version read after the failure.
+- **Stores** must honour S3 conditional writes: AWS S3 and MinIO do; check an S3-compatible store before relying on it.
+- `docs.wiki.mode: pr` needs `driver: fs`.
 
 ## Ops
 

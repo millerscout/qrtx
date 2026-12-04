@@ -413,3 +413,49 @@ func TestDocsWikiModeCLI(t *testing.T) {
 		t.Errorf("gen did not write the wiki root: %v", err)
 	}
 }
+
+// S10, S11: a plugin driver shows its location in docs status, a missing plugin
+// does not abort the status, and pr mode refuses a plugin driver.
+func TestDocsPluginDriverCLI(t *testing.T) {
+	root := docsFixture(t)
+	bin := t.TempDir()
+	writeFile(t, filepath.Join(bin, "qrtx-wiki-memfake"), "#!/bin/sh\ncat >/dev/null\necho '{\"result\":[{\"path\":\"generated/x.md\",\"version\":\"v9\"}]}'\n")
+	if err := os.Chmod(filepath.Join(bin, "qrtx-wiki-memfake"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: memfake\n    config:\n      bucket: b1\n      prefix: w/\n")
+	out, _ := mustRun(t, "docs", "status")
+	if !strings.Contains(out, "wiki memfake://b1/w/: 1 generated page(s)") || !strings.Contains(out, "generated/x.md  version v9") {
+		t.Fatalf("status:\n%s", out)
+	}
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: nosuchplugin\n")
+	out, _ = mustRun(t, "docs", "status")
+	if !strings.Contains(out, "wiki: unavailable") || !strings.Contains(out, "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-nosuchplugin@latest") || !strings.Contains(out, "queued publishes: none") {
+		t.Fatalf("missing plugin:\n%s", out)
+	}
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: nosuchplugin\n")
+	_, _, err := run(t, "docs", "gen")
+	if err == nil || !strings.Contains(err.Error(), "qrtx-wiki-nosuchplugin") || strings.Contains(err.Error(), "fix the markers") {
+		t.Fatalf("docs gen with a missing plugin: %v", err)
+	}
+
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: memfake\n    mode: pr\n")
+	_, _, err = run(t, "docs", "gen")
+	if err == nil || !strings.Contains(err.Error(), "docs.wiki.mode") || !strings.Contains(err.Error(), "docs.wiki.driver") {
+		t.Fatalf("docs gen in pr mode with a plugin: %v", err)
+	}
+	if err := qrtx.QueueDocsPublish(root, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = run(t, "docs", "publish", "--retry")
+	if err == nil {
+		t.Error("publish --retry went ahead in pr mode with a plugin driver")
+	}
+	if q, _ := qrtx.ListDocsQueue(root); len(q) != 1 {
+		t.Errorf("queue: %+v", q)
+	}
+}
