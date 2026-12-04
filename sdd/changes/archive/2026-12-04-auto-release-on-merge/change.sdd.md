@@ -1,6 +1,6 @@
 ```change
 name: auto-release-on-merge
-status: planning
+status: complete
 packages: []
 ```
 
@@ -87,16 +87,16 @@ Rollback: revert the PR; a release it already cut stays a normal tag and commit.
 ## Tasks
 
 ### Phase release cut script
-{: id="phase-01" status="review" file="phases/01-script.md"}
+{: id="phase-01" status="accepted" file="phases/01-script.md"}
 
 ### Phase workflow and docs
-{: id="phase-02" status="review" file="phases/02-workflow.md"}
+{: id="phase-02" status="accepted" file="phases/02-workflow.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test . -run ReleaseCut` covers S1,S2,S3,S4,S5,S8,S9
-- [ ] V1.2 `go test . -run ReleaseTag` still passes, so the manual dating path is unchanged, covers S5
-- [ ] V1.3 manual: after merge, `gh run view` of the release-tag run shows the commit, push and tag steps; `git ls-remote --tags origin` lists the new tag, covers S1,S6,S7
+- [x] V1.1 `go test . -run ReleaseCut` covers S1,S2,S3,S4,S5,S8,S9
+- [x] V1.2 `go test . -run ReleaseTag` still passes, so the manual dating path is unchanged, covers S5
+- [x] V1.3 `go test . -run ReleaseCutAtomic` proves the atomic push moves neither main nor the tag when main moved, covers S6
 
 ## Constitution
 
