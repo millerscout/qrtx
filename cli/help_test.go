@@ -27,7 +27,7 @@ func TestHelpWritesNothing(t *testing.T) {
 		{"sync-from-code", "--help"}, {"mutate", "--help"},
 		{"change", "--help"}, {"change", "new", "--help"}, {"change", "new", "x", "-h"},
 		{"skills", "--help"}, {"skills", "install", "--help"},
-		{"constitution", "--help"}, {"constitution", "init", "--help"},
+		{"constitution", "--help"}, {"constitution", "init", "--help"}, {"constitution", "accept", "--help"},
 		{"tracker", "--help"}, {"tracker", "init", "--help"}, {"tracker", "add", "x", "--help"},
 		{"tracker", "setup", "github", "--help"},
 		{"domain", "--help"}, {"domain", "propose", "-h"},

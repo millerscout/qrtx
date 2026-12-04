@@ -32,6 +32,11 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("change verify: %w", err)
 	}
 	_, _ = fmt.Fprintf(stdout, "qrtx change verify: OK (%s)\n", slug)
+	if rawPlan, rerr := os.ReadFile(changeFilePath(repoRoot, slug)); rerr == nil {
+		for _, w := range wholeSuiteValidateWarnings(string(rawPlan)) {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+	}
 	if err := proposePhasesReady(repoRoot, slug, len(rep.Overlaps) > 0); err != nil {
 		return err
 	}

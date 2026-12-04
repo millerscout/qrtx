@@ -31,3 +31,10 @@ plan still sits active in `sdd/changes/` breaks this rule.
 
 Fallback: a change that already merged unarchived is archived in its own
 follow-up PR, which says so in its title.
+
+## Rule 3: Validate lines are targeted
+
+A change's Validate lines name a targeted test: a `-run` filter or one package.
+`qrtx change finish-apply` re-runs every Validate line, so a line that runs
+`go test ./...` re-runs the whole suite on every apply. The full suite is left
+to CI and the nightly job.

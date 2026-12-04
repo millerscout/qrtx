@@ -283,3 +283,42 @@ func LintActiveChanges(repoRoot string, w io.Writer) error {
 	}
 	return tw.Flush()
 }
+
+var (
+	goTestBacktickRE     = regexp.MustCompile("`([^`]+)`")
+	shellQuotedRE        = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	shellSeparatorRE     = regexp.MustCompile(`&&|\|\||;|\|`)
+	targetedGoTestFlagRE = regexp.MustCompile(`(^|\s)-(run|short|skip)(\s|=|$)`)
+)
+
+// wholeSuiteValidateWarnings returns one message per Validate line that runs
+// `go test` over ./... with none of -run, -short or -skip in the same command.
+// finish-apply re-runs every Validate line, so such a line reruns the whole
+// suite. A line whose label is `manual:` is never run and is skipped.
+func wholeSuiteValidateWarnings(md string) []string {
+	var out []string
+	for _, box := range parseValidateCheckboxes(md) {
+		fields := strings.Fields(box.text)
+		if len(fields) == 0 {
+			continue
+		}
+		rest := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(box.text, fields[0])))
+		if strings.HasPrefix(rest, "manual:") {
+			continue
+		}
+		for _, m := range goTestBacktickRE.FindAllStringSubmatch(box.text, -1) {
+			cmd := shellQuotedRE.ReplaceAllStringFunc(m[1], func(s string) string { return strings.Repeat("x", len(s)) })
+			warned := false
+			for _, seg := range shellSeparatorRE.Split(cmd, -1) {
+				if strings.Contains(seg, "go test") && strings.Contains(seg, "./...") && !targetedGoTestFlagRE.MatchString(seg) {
+					warned = true
+				}
+			}
+			if warned {
+				out = append(out, fmt.Sprintf("%s runs the whole suite (go test ./...) and finish-apply re-runs it; use -run, -short or one package", fields[0]))
+				break
+			}
+		}
+	}
+	return out
+}

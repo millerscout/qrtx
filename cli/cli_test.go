@@ -188,3 +188,36 @@ func TestChangeScoreKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestConstitutionQueueCLI(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	if _, _, err := run(t, "constitution", "init"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--body", "do alpha"); err == nil {
+		t.Fatal("propose without evidence should fail")
+	}
+	if out, _, err := run(t, "constitution", "propose", "Alpha rule", "--body", "do alpha", "--evidence", "measured twice"); err != nil || !strings.Contains(out, "P1") {
+		t.Fatalf("propose: %q %v", out, err)
+	}
+	if out, _, err := run(t, "constitution", "list", "--pending"); err != nil || !strings.Contains(out, "measured twice") {
+		t.Fatalf("list: %q %v", out, err)
+	}
+	if _, _, err := run(t, "constitution", "accept", "P1"); err == nil {
+		t.Fatal("accept without --answer should fail")
+	}
+	out, _, err := run(t, "constitution", "accept", "P1", "--answer", "yes")
+	if err != nil || !strings.Contains(out, "Rule 4") {
+		t.Fatalf("accept: %q %v", out, err)
+	}
+	if _, _, err := run(t, "constitution", "propose", "Beta", "--evidence", "e"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "constitution", "reject", "P2"); err == nil {
+		t.Fatal("reject without --why should fail")
+	}
+	if out, _, err := run(t, "constitution", "reject", "P2", "--why", "too narrow"); err != nil || !strings.Contains(out, "rejected") {
+		t.Fatalf("reject: %q %v", out, err)
+	}
+}
