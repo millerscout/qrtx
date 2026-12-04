@@ -1,6 +1,6 @@
 ```change
 name: tracker-assignee
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -95,6 +95,7 @@ Rollback: remove `identity.yaml`, or downgrade; assignments already written stay
 - Kaneo's own API description (`GET /api/openapi` on the local instance, read on 2026-12-01 with no credentials): `GET /api/user/me` returns the current user's `id`, `name` and `email`; a task has `userId` ("the assignee, if any"); `PUT /api/task/assignee/{id}` with `{"userId": <id>|null}` assigns or clears and returns the task. `kTask` in `providers/kaneo/model.go` does not decode `userId`.
 - GitHub's `POST`/`PATCH` of `assignees` and Jira's `PUT /issue/{id}/assignee` take a login and an account id; Planka's card memberships are added and removed through its card endpoints. These are from the vendors' public API descriptions, not checked in this repository (Risks).
 - Apply (2026-12-01): Kaneo's task detail also carries `assigneeId` and `assigneeName` (same OpenAPI description), so the plugin needs no member listing. The Planka card-membership routes, and Jira's assignee endpoint, were written from their API descriptions and the plugins' fakes; no live Planka or Jira was reached, and the live Kaneo board was not written to.
+- Live Kaneo check (2026-12-03, task 3.3, read-only, local board at `localhost:5173`, qrtx 0.10.2): `qrtx tracker check --backend kaneo` exits 0 with `capabilities` and `list_issues` (5 issues) passing; no write operation ran. `qrtx tracker list --all --json` returned 184 issues and none carried an `assignee` or `assignee_ids`, so every task on the board is unassigned and no assigned task was read against a live board. `GET /api/user/me` and a member listing were not called (the plugin needs no member listing, see the Apply note above).
 - `propose-context` for this slug shows no overlapping change. `tracker-domains` (planned) adds a `role: domain` ref and makes `tracker start` refuse a domain parent; both touch `StartFromIssueWith`, so whichever lands second rebases.
 
 ## Assumptions
@@ -135,7 +136,7 @@ Rollback: remove `identity.yaml`, or downgrade; assignments already written stay
 - [x] V1.1 `go test . ./tracker/ ./cli/ -run Assignee -count=1`. covers S1,S2,S3,S4,S5,S6,S7,S8,S10,S12
 - [x] V1.2 `go test ./providers/... -count=1`, including `kittest` conformance with writes. covers S9
 - [x] V1.3 `go test ./... -count=1` with no identity configured. covers S11
-- [ ] V1.4 manual: on the local Kaneo board, only after the user confirms the write, start a throwaway issue with a configured identity, check the assignee on the board, then `unassign` it. covers S3,S4,S7
+- [x] V1.4 waived by the user on 2026-12-03, not run: the manual write to the local Kaneo board (start a throwaway issue, check its assignee, `unassign`). S3, S4 and S7 stay covered by V1.1's fake-backed tests; the live assignee write is therefore unchecked (see the Live Kaneo check in Observed).
 
 ## Constitution
 
