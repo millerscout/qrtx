@@ -15,6 +15,8 @@ type DocsConfig struct {
 	Wiki DocsWikiConfig `yaml:"wiki"`
 	// Callgraph tunes the call finder used for architecture flows.
 	Callgraph DocsCallgraphConfig `yaml:"callgraph"`
+	// LLM names an optional command that adds prose to generated pages.
+	LLM DocsLLMConfig `yaml:"llm"`
 }
 
 // DocsCallgraphConfig is the `docs.callgraph:` block of .sdd.yaml.

@@ -31,6 +31,12 @@ type DocsOutput struct {
 	Unmapped int
 	// Scenarios counts all scenarios drawn.
 	Scenarios int
+	// Prose maps a page path to the body of its "<id>-prose" chunk, made by the
+	// optional LLM command. A page with no entry keeps the chunk it has. It is
+	// wiki-only: the local HTML never carries it.
+	Prose map[string]string
+	// LLMWarnings say what the LLM command could not do.
+	LLMWarnings []string
 }
 
 // GenerateDocs builds the architecture view, the workflow view and a BDD view
@@ -40,8 +46,13 @@ func GenerateDocs(repoRoot string, slugs []string) (DocsOutput, error) {
 }
 
 // GenerateDocsWith is GenerateDocs with the given call finder.
-func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder) (DocsOutput, error) {
-	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}}
+func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts ...DocsOption) (DocsOutput, error) {
+	var o docsOpts
+	for _, f := range opts {
+		f(&o)
+	}
+	var views []llmView
+	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}}
 	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
@@ -52,10 +63,12 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder) (DocsO
 			return DocsOutput{}, err
 		}
 		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
+		views = append(views, llmView{page: "generated/architecture.md", name: "architecture", specs: arch.Specs})
 	}
 	if err := out.addView("workflow", "Change workflow", []DocSpec{WorkflowSpec()}); err != nil {
 		return DocsOutput{}, err
 	}
+	views = append(views, llmView{page: "generated/workflow.md", name: "workflow", specs: []DocSpec{WorkflowSpec()}})
 	sorted := append([]string(nil), slugs...)
 	sort.Strings(sorted)
 	for _, slug := range sorted {
@@ -69,6 +82,12 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder) (DocsO
 		out.Unmapped += v.Unmapped
 		out.Scenarios += len(v.Specs)
 		if err := out.addView("bdd-"+slug, "Scenarios of "+slug, v.Specs); err != nil {
+			return DocsOutput{}, err
+		}
+		views = append(views, llmView{page: "generated/bdd-" + slug + ".md", name: "bdd-" + slug, specs: v.Specs, unmapped: v.UnmappedScenarios})
+	}
+	if !o.noLLM {
+		if err := enrichLLM(repoRoot, &out, views); err != nil {
 			return DocsOutput{}, err
 		}
 	}
@@ -133,6 +152,11 @@ func PublishDocs(s wiki.Store, out DocsOutput) (PublishReport, error) {
 		}
 		id := strings.TrimSuffix(filepath.Base(p), ".md")
 		next, err := ReplaceChunk(cur, id, out.Pages[p])
+		if err == nil {
+			if prose, ok := out.Prose[p]; ok {
+				next, err = ReplaceChunk(next, id+"-prose", prose)
+			}
+		}
 		if err != nil {
 			return rep, fmt.Errorf("page %s: %w", p, err)
 		}
