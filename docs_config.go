@@ -63,6 +63,12 @@ type DocsWikiConfig struct {
 	Driver string `yaml:"driver"`
 	// Root is the wiki directory, relative to the repository root. Default docs/wiki.
 	Root string `yaml:"root"`
+	// Mode is "direct" (the default: write the wiki root) or "pr" (propose the
+	// pages as a draft pull request).
+	Mode string `yaml:"mode"`
+	// Base is the branch a pull request is cut from and opened against; empty
+	// means the branch origin/HEAD points at.
+	Base string `yaml:"base"`
 }
 
 // DefaultWikiRoot is the wiki directory when docs.wiki.root is unset.
