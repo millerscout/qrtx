@@ -59,7 +59,7 @@ func truncLeft(s string, n int) string {
 
 type slot struct{ x, y int }
 
-func nodeSlot(i int) slot { return slot{svgCols[i%4], svgRows[(i/4)%3]} }
+func nodeSlot(i int) slot { return slot{svgCols[i%4], rowY(i / 4)} }
 
 func iabs(v int) int {
 	if v < 0 {
@@ -84,7 +84,9 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	for _, st := range flow.Steps {
 		on[st.From], on[st.To] = true, true
 	}
-	h := svgGridH + svgLineH*len(flow.Steps) + 16
+	grid := gridHeight(len(spec.Nodes))
+	legend := legendHeight(spec)
+	h := grid + legend + svgLineH*len(flow.Steps) + 16
 	var b strings.Builder
 	ns := ` xmlns="http://www.w3.org/2000/svg"`
 	if o.inline {
@@ -140,7 +142,7 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	}
 	for _, n := range spec.Nodes {
 		p := pos[n.ID]
-		col := roleColour[n.Role]
+		col := nodeColour(spec, n)
 		op := "1"
 		if !on[n.ID] {
 			op = "0.35"
@@ -156,13 +158,14 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		}
 		b.WriteString("</g>\n")
 	}
+	b.WriteString(legendSVG(spec, grid))
 	for i, st := range flow.Steps {
 		line := fmt.Sprintf("%d. %s → %s", i+1, node[st.From].Label, node[st.To].Label)
 		if st.Label != "" {
 			line += ": " + st.Label
 		}
 		cls := fmt.Sprintf("cap s%d", i+1)
-		fmt.Fprintf(&b, "<text class=\"%s\" x=\"20\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"13\">%s</text>\n", cls, svgGridH+svgLineH*(i+1), html.EscapeString(truncRunes(line, svgMaxStp)))
+		fmt.Fprintf(&b, "<text class=\"%s\" x=\"20\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"13\">%s</text>\n", cls, grid+legend+svgLineH*(i+1), html.EscapeString(truncRunes(line, svgMaxStp)))
 	}
 	b.WriteString("</svg>\n")
 	return b.String()

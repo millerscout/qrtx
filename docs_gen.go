@@ -37,6 +37,9 @@ type DocsOutput struct {
 	Prose map[string]string
 	// LLMWarnings say what the LLM command could not do.
 	LLMWarnings []string
+
+	// animateLocal is set by WithAnimateLocal: the local pages animate their arrows.
+	animateLocal bool
 }
 
 // GenerateDocs builds the architecture view, the workflow view and a BDD view
@@ -52,7 +55,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		f(&o)
 	}
 	var views []llmView
-	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}}
+	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal}
 	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
@@ -86,6 +89,23 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		}
 		views = append(views, llmView{page: "generated/bdd-" + slug + ".md", name: "bdd-" + slug, specs: v.Specs, unmapped: v.UnmappedScenarios})
 	}
+	for _, slug := range sorted {
+		hand, err := LoadHandSpecs(repoRoot, slug)
+		if err != nil {
+			return DocsOutput{}, fmt.Errorf("hand-written specs of %s: %w", slug, err)
+		}
+		if len(hand) == 0 {
+			continue
+		}
+		specs := make([]DocSpec, len(hand))
+		for i, h := range hand {
+			specs[i] = h.Spec
+		}
+		lim := viewLimits{prefix: slug + "__", nodes: MaxHandSpecNodes, flows: MaxHandSpecFlows}
+		if err := out.addViewWith("spec-"+slug, "Diagrams of "+slug, specs, lim); err != nil {
+			return DocsOutput{}, err
+		}
+	}
 	if !o.noLLM {
 		if err := enrichLLM(repoRoot, &out, views); err != nil {
 			return DocsOutput{}, err
@@ -95,14 +115,26 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 }
 
 func (o *DocsOutput) addView(view, title string, specs []DocSpec) error {
+	return o.addViewWith(view, title, specs, viewLimits{prefix: "", nodes: MaxSpecNodes, flows: MaxSpecFlows})
+}
+
+// viewLimits says how a view names its assets and which limits its specs obey.
+type viewLimits struct {
+	// prefix starts every asset name after "generated/": a hand-written view
+	// uses "<slug>__" so two changes with the same spec id never collide.
+	prefix       string
+	nodes, flows int
+}
+
+func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLimits) error {
 	var body strings.Builder
 	for _, s := range specs {
-		if p := LintSpec(s); len(p) != 0 {
+		if p := LintSpecLimits(s, lim.nodes, lim.flows); len(p) != 0 {
 			return fmt.Errorf("spec %s: %s", s.ID, strings.Join(p, "; "))
 		}
 		body.WriteString(RenderSpecMarkdown(s))
 		for _, f := range s.Flows {
-			asset := "generated/" + s.ID + "__" + f.ID + ".svg"
+			asset := "generated/" + lim.prefix + s.ID + "__" + f.ID + ".svg"
 			svgFlow := f
 			if svgFlow.Motion == "" {
 				svgFlow.Motion = viewMotion(view)
@@ -111,14 +143,14 @@ func (o *DocsOutput) addView(view, title string, specs []DocSpec) error {
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaid(s, f))
 		}
 		if len(s.Flows) > 0 {
-			asset := "generated/" + s.ID + ".drawio"
+			asset := "generated/" + lim.prefix + s.ID + ".drawio"
 			o.Assets[asset] = []byte(RenderDrawio(s))
 			fmt.Fprintf(&body, "\n[Edit in draw.io](assets/%s)\n", asset)
 		}
 		body.WriteString("\n")
 	}
 	o.Pages["generated/"+view+".md"] = strings.TrimRight(body.String(), "\n") + "\n"
-	o.HTML[view+".html"] = RenderHTML(title, specs)
+	o.HTML[view+".html"] = RenderHTMLWith(title, specs, o.animateLocal)
 	return nil
 }
 

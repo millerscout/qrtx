@@ -18,6 +18,15 @@ const (
 	MaxSpecFlows = 6
 )
 
+// Limits of a hand-written spec (sdd/changes/<slug>/diagrams/*.json). The grid
+// grows by rows, so these are larger than the generated views' limits.
+const (
+	MaxHandSpecNodes = 48
+	MaxHandSpecFlows = 16
+	// MaxSpecGroups is the number of node groups, one palette colour each.
+	MaxSpecGroups = 12
+)
+
 // Node roles; each has one fixed colour in the renderers.
 var specRoles = map[string]bool{
 	"user": true, "orch": true, "compute": true, "embed": true,
@@ -31,6 +40,9 @@ type DocNode struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Role  string `json:"role"`
+	// Group names the domain or service the node belongs to. Each group is
+	// drawn in its own colour and listed in the legend. Empty means no group.
+	Group string `json:"group,omitempty"`
 	// Source is a repository-relative path or "path:line"; never absolute.
 	Source string `json:"source,omitempty"`
 }
@@ -93,19 +105,36 @@ func ParseSpec(raw []byte) (DocSpec, error) {
 // LintSpec returns every problem of a spec, each naming its flow and step.
 // An empty result means the spec can be rendered.
 func LintSpec(s DocSpec) []string {
+	return LintSpecLimits(s, MaxSpecNodes, MaxSpecFlows)
+}
+
+// LintSpecLimits is LintSpec with the given node and flow limits, which a
+// hand-written spec raises.
+func LintSpecLimits(s DocSpec, maxNodes, maxFlows int) []string {
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
 	if len(s.Nodes) == 0 {
 		add("spec has no nodes")
 	}
-	if len(s.Nodes) > MaxSpecNodes {
-		add("spec has %d nodes; the limit is %d", len(s.Nodes), MaxSpecNodes)
+	if len(s.Nodes) > maxNodes {
+		add("spec has %d nodes; the limit is %d", len(s.Nodes), maxNodes)
 	}
-	if len(s.Flows) > MaxSpecFlows {
-		add("spec has %d flows; the limit is %d", len(s.Flows), MaxSpecFlows)
+	if len(s.Flows) > maxFlows {
+		add("spec has %d flows; the limit is %d", len(s.Flows), maxFlows)
 	}
+	groups := map[string]bool{}
 	nodes := map[string]bool{}
 	for _, n := range s.Nodes {
+		if n.Group != "" {
+			if !specIDRE.MatchString(n.Group) {
+				add("node %q has group %q; a group must be snake_case", n.ID, n.Group)
+			} else if !groups[n.Group] {
+				groups[n.Group] = true
+				if len(groups) == MaxSpecGroups+1 {
+					add("node %q starts group %d; the limit is %d groups", n.ID, len(groups), MaxSpecGroups)
+				}
+			}
+		}
 		switch {
 		case !specIDRE.MatchString(n.ID):
 			add("node id %q must be snake_case", n.ID)

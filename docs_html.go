@@ -29,7 +29,12 @@ button.on{border-color:var(--acc);color:var(--acc)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 20px 10px}
 .view{margin:0 20px 20px;display:none}.view.show{display:block}
 .stage{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
-.stage svg{max-width:100%%;height:auto;border:1px solid var(--line);border-radius:8px}
+.vp{position:relative;overflow:hidden;flex:2;min-width:320px;height:560px;border:1px solid var(--line);border-radius:8px;cursor:grab;touch-action:none;user-select:none}
+.vp.drag{cursor:grabbing}
+.pz{position:absolute;left:0;top:0;transform-origin:0 0}
+.pz svg{display:block;max-width:none}
+.zoom{position:absolute;right:8px;top:8px;display:flex;gap:4px;z-index:1}
+.zoom button{padding:2px 8px}
 .panel{min-width:240px;flex:1;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
 .ctl{display:flex;gap:8px;margin-bottom:10px}
 svg .cap{display:none}
@@ -46,7 +51,21 @@ const htmlTail = `<script>
 var st={};
 function show(id){document.querySelectorAll('.view').forEach(function(v){v.classList.toggle('show',v.id===id)});
 document.querySelectorAll('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.view===id)});
-if(!(id in st))st[id]=0;paint(id)}
+if(!(id in st))st[id]=0;paint(id);var vp=document.getElementById(id).querySelector('.vp');if(vp&&!vp._z)fit(vp)}
+function zs(vp){return vp._z||(vp._z={k:1,x:0,y:0})}
+function put(vp){var z=zs(vp);vp.querySelector('.pz').style.transform='translate('+z.x+'px,'+z.y+'px) scale('+z.k+')'}
+function fit(vp){var s=vp.querySelector('svg'),w=+s.getAttribute('width'),h=+s.getAttribute('height'),z=zs(vp),k=Math.min(vp.clientWidth/w,vp.clientHeight/h);
+z.k=k;z.x=(vp.clientWidth-w*k)/2;z.y=(vp.clientHeight-h*k)/2;put(vp)}
+function zoomAt(vp,f,cx,cy){var z=zs(vp),k=Math.max(.1,Math.min(8,z.k*f)),r=k/z.k;z.x=cx-(cx-z.x)*r;z.y=cy-(cy-z.y)*r;z.k=k;put(vp)}
+function mid(vp){return[vp.clientWidth/2,vp.clientHeight/2]}
+document.querySelectorAll('.vp').forEach(function(vp){var drag=null;
+vp.addEventListener('pointerdown',function(e){if(e.button!==0||e.target.closest('.zoom'))return;
+var z=zs(vp);drag={x:e.clientX,y:e.clientY,ox:z.x,oy:z.y};vp.setPointerCapture(e.pointerId);vp.classList.add('drag')});
+vp.addEventListener('pointermove',function(e){if(!drag)return;var z=zs(vp);z.x=drag.ox+e.clientX-drag.x;z.y=drag.oy+e.clientY-drag.y;put(vp)});
+function end(){drag=null;vp.classList.remove('drag')}
+vp.addEventListener('pointerup',end);vp.addEventListener('pointercancel',end);
+vp.addEventListener('wheel',function(e){e.preventDefault();var b=vp.getBoundingClientRect();zoomAt(vp,Math.exp(-e.deltaY*.0015),e.clientX-b.left,e.clientY-b.top)},{passive:false});
+vp.addEventListener('dblclick',function(e){if(!e.target.closest('.zoom'))fit(vp)})});
 function paint(id){var v=document.getElementById(id),n=+v.dataset.steps,k=st[id];
 v.querySelectorAll('.wire').forEach(function(w){var s=+w.getAttribute('class').match(/s(\d+)/)[1];w.classList.toggle('cur',s===k);w.classList.toggle('done',k>0&&s<k)});
 v.querySelectorAll('.node').forEach(function(nd){nd.classList.remove('hot')});
@@ -58,6 +77,12 @@ if(t.classList.contains('tab'))show(t.dataset.view);
 var v=t.closest&&t.closest('.view');
 if(t.classList.contains('next')&&v){st[v.id]=Math.min(+v.dataset.steps,st[v.id]+1);paint(v.id)}
 if(t.classList.contains('prev')&&v){st[v.id]=Math.max(0,st[v.id]-1);paint(v.id)}
+var zp=t.closest&&t.closest('.zoom');
+if(zp){var vp=zp.parentNode,c=mid(vp);
+if(t.classList.contains('zin'))zoomAt(vp,1.25,c[0],c[1]);
+if(t.classList.contains('zout'))zoomAt(vp,.8,c[0],c[1]);
+if(t.classList.contains('zfit'))fit(vp);
+if(t.classList.contains('z100')){var z=zs(vp);zoomAt(vp,1/z.k,c[0],c[1])}}
 if(t.id==='theme')document.documentElement.classList.toggle('light')});
 var first=document.querySelector('.view');if(first)show(first.id)})();
 </script>
@@ -65,11 +90,29 @@ var first=document.querySelector('.view');if(first)show(first.id)})();
 </html>
 `
 
+// htmlMotion animates the arrows of the inline diagrams as running dashes. It is
+// written only for --animate-local, and only plays when the reader has not asked
+// for reduced motion.
+const htmlMotion = `@media (prefers-reduced-motion: no-preference){
+svg .wire path.base,svg .wire>path:first-of-type{stroke-dasharray:8 8;animation:qdash 1.2s linear infinite}
+@keyframes qdash{to{stroke-dashoffset:-16}}}
+`
+
 // RenderHTML renders specs into one interactive page titled title.
 func RenderHTML(title string, specs []DocSpec) string {
+	return RenderHTMLWith(title, specs, false)
+}
+
+// RenderHTMLWith is RenderHTML; animate adds the running-dash motion to the
+// arrows of the inline diagrams.
+func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 	var b strings.Builder
 	t := html.EscapeString(title)
-	fmt.Fprintf(&b, htmlHead, t, t)
+	head := htmlHead
+	if animate {
+		head = strings.Replace(head, "</style>", htmlMotion+"</style>", 1)
+	}
+	fmt.Fprintf(&b, head, t, t)
 	for _, s := range specs {
 		fmt.Fprintf(&b, "<h2>%s</h2>\n<div class=\"tabs\">", html.EscapeString(s.Title))
 		for _, f := range s.Flows {
@@ -82,7 +125,9 @@ func RenderHTML(title string, specs []DocSpec) string {
 				label[n.ID] = n.Label
 			}
 			fmt.Fprintf(&b, "<section class=\"view\" id=\"v-%s-%s\" data-steps=\"%d\"><div class=\"stage\">\n", s.ID, f.ID, len(f.Steps))
+			b.WriteString("<div class=\"vp\"><div class=\"zoom\"><button type=\"button\" class=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" class=\"zout\" aria-label=\"Zoom out\">−</button><button type=\"button\" class=\"zfit\">Fit</button><button type=\"button\" class=\"z100\">100%</button></div><div class=\"pz\">")
 			b.WriteString(renderFlowSVG(s, f, svgOpts{inline: true}))
+			b.WriteString("</div></div>")
 			b.WriteString("<div class=\"panel\"><div class=\"ctl\"><button type=\"button\" class=\"prev\">Previous</button><button type=\"button\" class=\"next\">Next</button><span class=\"pos\"></span></div><p class=\"say\"></p><ol class=\"steps\">")
 			for _, st := range f.Steps {
 				line := label[st.From] + " → " + label[st.To]

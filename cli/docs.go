@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/millerscout/qrtx"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] | features [--change <slug>] [--check] | publish --retry | status\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] | features [--change <slug>] [--check] | publish --retry | status\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
@@ -48,7 +49,15 @@ func runDocsLint(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// a file in a change's diagrams folder is hand-written: it gets the larger
+	// limits, and every error names the file
 	problems := qrtx.LintSpec(spec)
+	if abs, aerr := filepath.Abs(args[0]); aerr == nil && qrtx.IsHandSpecPath(abs) {
+		problems = qrtx.LintSpecLimits(spec, qrtx.MaxHandSpecNodes, qrtx.MaxHandSpecFlows)
+	}
+	for i, p := range problems {
+		problems[i] = args[0] + ": " + p
+	}
 	if len(problems) == 0 {
 		fmt.Fprintf(stdout, "spec %s: OK (%d nodes, %d flows)\n", spec.ID, len(spec.Nodes), len(spec.Flows))
 		return nil
@@ -79,6 +88,8 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			callgraph = args[i]
 		case "--no-llm":
 			opts = append(opts, qrtx.WithoutLLM())
+		case "--animate-local":
+			opts = append(opts, qrtx.WithAnimateLocal())
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
