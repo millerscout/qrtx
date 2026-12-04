@@ -16,7 +16,7 @@ import (
 	"github.com/millerscout/qrtx/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|init|sync|telemetry [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|init|sync|telemetry [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
@@ -51,6 +51,7 @@ var subUsage = map[string]string{
 	"init":           initUsage,
 	"sync":           syncUsage,
 	"telemetry":      telemetryUsage,
+	"docs":           docsUsage,
 }
 
 // helpRequested reports whether args hold -h or --help before a bare "--".
@@ -105,6 +106,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "tracker" {
 		return runTracker(args[1:], stdout, stderr)
+	}
+	if args[0] == "docs" {
+		return runDocs(args[1:], stdout, stderr)
 	}
 	if args[0] == "init" {
 		return runInit(args[1:], stdout, stderr)
@@ -450,6 +454,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "archived sdd/changes/%s\n", strings.TrimSpace(slug))
+		publishDocsAfterArchive(root, strings.TrimSpace(slug), stdout, stderr)
 		if linked {
 			t, err := qrtx.OpenTracker(root)
 			if err != nil {

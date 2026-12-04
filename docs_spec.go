@@ -1,0 +1,145 @@
+package qrtx
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+)
+
+// A diagram spec is nodes plus linear flows. Each flow is an ordered chain of
+// steps between nodes, so a reader steps through what happens. One spec model
+// serves the architecture, workflow and BDD views. Unstable until v1.
+
+// Limits of one diagram.
+const (
+	MaxSpecNodes = 12
+	MaxSpecFlows = 6
+)
+
+// Node roles; each has one fixed colour in the renderers.
+var specRoles = map[string]bool{
+	"user": true, "orch": true, "compute": true, "embed": true,
+	"vector": true, "seed": true, "ext": true,
+}
+
+var specIDRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// DocNode is one box of a diagram.
+type DocNode struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Role  string `json:"role"`
+	// Source is a repository-relative path or "path:line"; never absolute.
+	Source string `json:"source,omitempty"`
+}
+
+// DocStep is one move of a flow, from a node to a node.
+type DocStep struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Label string `json:"label,omitempty"`
+}
+
+// DocFlow is a linear sequence of steps: each step starts where the last ended.
+type DocFlow struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Steps []DocStep `json:"steps"`
+}
+
+// DocSpec is one diagram: its nodes and the flows that run over them.
+type DocSpec struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Nodes []DocNode `json:"nodes"`
+	Flows []DocFlow `json:"flows"`
+}
+
+// MarshalSpec is the stable JSON form of a spec.
+func MarshalSpec(s DocSpec) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(s); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// ParseSpec reads a spec from JSON.
+func ParseSpec(raw []byte) (DocSpec, error) {
+	var s DocSpec
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
+		return DocSpec{}, fmt.Errorf("spec: %w", err)
+	}
+	return s, nil
+}
+
+// LintSpec returns every problem of a spec, each naming its flow and step.
+// An empty result means the spec can be rendered.
+func LintSpec(s DocSpec) []string {
+	var out []string
+	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
+	if len(s.Nodes) == 0 {
+		add("spec has no nodes")
+	}
+	if len(s.Nodes) > MaxSpecNodes {
+		add("spec has %d nodes; the limit is %d", len(s.Nodes), MaxSpecNodes)
+	}
+	if len(s.Flows) > MaxSpecFlows {
+		add("spec has %d flows; the limit is %d", len(s.Flows), MaxSpecFlows)
+	}
+	nodes := map[string]bool{}
+	for _, n := range s.Nodes {
+		switch {
+		case !specIDRE.MatchString(n.ID):
+			add("node id %q must be snake_case", n.ID)
+		case nodes[n.ID]:
+			add("duplicate node id %q", n.ID)
+		}
+		nodes[n.ID] = true
+		if !specRoles[n.Role] {
+			add("node %q has role %q; use one of %s", n.ID, n.Role, roleList())
+		}
+	}
+	flows := map[string]bool{}
+	for _, f := range s.Flows {
+		if !specIDRE.MatchString(f.ID) {
+			add("flow id %q must be snake_case", f.ID)
+		} else if flows[f.ID] {
+			add("duplicate flow id %q", f.ID)
+		}
+		flows[f.ID] = true
+		if len(f.Steps) == 0 {
+			add("flow %q has no steps", f.ID)
+		}
+		prev := ""
+		for i, st := range f.Steps {
+			n := i + 1
+			for _, ref := range []string{st.From, st.To} {
+				if !nodes[ref] {
+					add("flow %q step %d names node %q, which does not exist", f.ID, n, ref)
+				}
+			}
+			if i > 0 && st.From != prev {
+				add("flow %q step %d starts at %q but step %d ended at %q: flows are linear, so split a branch into two flows", f.ID, n, st.From, n-1, prev)
+			}
+			prev = st.To
+		}
+	}
+	return out
+}
+
+func roleList() string {
+	var r []string
+	for k := range specRoles {
+		r = append(r, k)
+	}
+	sort.Strings(r)
+	return fmt.Sprint(r)
+}

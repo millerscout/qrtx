@@ -1,0 +1,313 @@
+package qrtx
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// The architecture view: one node per Go package, linked to its
+// contract.sdd.md when it has one, and one flow per entry point that follows
+// the first unvisited in-repo import, in sorted order, until none is left. A
+// flow is an import chain: it shows structure, not runtime calls.
+
+// ErrNoComponents is returned when the repository has no Go package.
+var ErrNoComponents = errors.New("no Go packages found: the architecture view has no components")
+
+// GoPackage is one directory of Go code.
+type GoPackage struct {
+	Dir         string   // repository-relative, "." for the root
+	Imports     []string // in-repo package dirs imported, sorted
+	HasContract bool
+}
+
+// ArchView is the architecture diagrams of a repository.
+type ArchView struct {
+	Specs        []DocSpec
+	Packages     int
+	WithContract int
+	// DroppedFlows counts import chains left out of a diagram by the 6-flow limit.
+	DroppedFlows int
+}
+
+var nonIDRE = regexp.MustCompile(`[^a-z0-9]+`)
+
+// docNodeID makes a snake_case node id from a package directory.
+func docNodeID(dir string) string {
+	if dir == "." {
+		return "root"
+	}
+	id := strings.Trim(nonIDRE.ReplaceAllString(strings.ToLower(dir), "_"), "_")
+	if id == "" || id[0] < 'a' || id[0] > 'z' {
+		id = "p_" + id
+	}
+	return id
+}
+
+// ScanGoPackages lists the Go packages under repoRoot: every directory with a
+// non-test .go file, except dot directories, vendor, node_modules and
+// testdata. Imports are resolved by module prefix, with no contract needed.
+func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
+	module := goModulePath(repoRoot)
+	dirs := map[string]bool{}
+	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			n := d.Name()
+			if path != repoRoot && (strings.HasPrefix(n, ".") || n == "vendor" || n == "node_modules" || n == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".go") && !strings.HasSuffix(d.Name(), "_test.go") {
+			rel, _ := filepath.Rel(repoRoot, filepath.Dir(path))
+			dirs[filepath.ToSlash(rel)] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []GoPackage
+	for dir := range dirs {
+		out = append(out, GoPackage{Dir: dir})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
+	for i := range out {
+		p := &out[i]
+		imps, err := goImportsInPackage(filepath.Join(repoRoot, filepath.FromSlash(p.Dir)))
+		if err != nil {
+			return nil, err
+		}
+		seen := map[string]bool{}
+		for _, imp := range imps {
+			target := ""
+			switch {
+			case module == "":
+			case imp == module:
+				target = "."
+			case strings.HasPrefix(imp, module+"/"):
+				target = strings.TrimPrefix(imp, module+"/")
+			}
+			if target != "" && target != p.Dir && dirs[target] && !seen[target] {
+				seen[target] = true
+				p.Imports = append(p.Imports, target)
+			}
+		}
+		sort.Strings(p.Imports)
+		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(p.Dir), contractFileName)); err == nil {
+			p.HasContract = true
+		}
+	}
+	return out, nil
+}
+
+func archRole(dir string) string {
+	switch {
+	case strings.HasPrefix(dir, "cmd/"):
+		return "user"
+	case strings.HasPrefix(dir, "providers/"):
+		return "ext"
+	case strings.HasPrefix(dir, "wiki"):
+		return "vector"
+	case dir == ".":
+		return "orch"
+	}
+	return "compute"
+}
+
+// BuildArchView builds the architecture diagrams. More than MaxSpecNodes
+// packages split by top-level directory, then by the next one, until each
+// diagram fits; a group that cannot be split further is cut into slices.
+func BuildArchView(repoRoot string) (ArchView, error) {
+	pkgs, err := ScanGoPackages(repoRoot)
+	if err != nil {
+		return ArchView{}, err
+	}
+	return archViewOf(pkgs)
+}
+
+func archViewOf(pkgs []GoPackage) (ArchView, error) {
+	if len(pkgs) == 0 {
+		return ArchView{}, ErrNoComponents
+	}
+	v := ArchView{Packages: len(pkgs)}
+	for _, p := range pkgs {
+		if p.HasContract {
+			v.WithContract++
+		}
+	}
+	for _, g := range splitArch(pkgs, "arch", 0) {
+		spec, dropped := archSpec(g.id, g.title, g.pkgs)
+		v.Specs = append(v.Specs, spec)
+		v.DroppedFlows += dropped
+	}
+	return v, nil
+}
+
+type archGroup struct {
+	id, title string
+	pkgs      []GoPackage
+}
+
+func splitArch(pkgs []GoPackage, id string, depth int) []archGroup {
+	if len(pkgs) <= MaxSpecNodes {
+		title := "Architecture"
+		if id != "arch" {
+			title = "Architecture: " + strings.TrimPrefix(id, "arch_")
+		}
+		return []archGroup{{id: id, title: title, pkgs: pkgs}}
+	}
+	keyOf := func(dir string) string {
+		parts := strings.Split(dir, "/")
+		if dir == "." {
+			return "root"
+		}
+		if depth < len(parts)-1 {
+			return strings.Join(parts[:depth+1], "/")
+		}
+		return dir
+	}
+	groups := map[string][]GoPackage{}
+	var keys []string
+	for _, p := range pkgs {
+		k := keyOf(p.Dir)
+		if _, ok := groups[k]; !ok {
+			keys = append(keys, k)
+		}
+		groups[k] = append(groups[k], p)
+	}
+	sort.Strings(keys)
+	if len(keys) == 1 {
+		// cannot split by directory: cut into slices of MaxSpecNodes
+		var out []archGroup
+		for i := 0; i*MaxSpecNodes < len(pkgs); i++ {
+			lo, hi := i*MaxSpecNodes, min((i+1)*MaxSpecNodes, len(pkgs))
+			out = append(out, archGroup{id: id + "_part" + string(rune('1'+i)), title: "Architecture: " + strings.TrimPrefix(id, "arch_") + " part " + string(rune('1'+i)), pkgs: pkgs[lo:hi]})
+		}
+		return out
+	}
+	// Pack whole top-level groups, in sorted order, into diagrams of at most
+	// MaxSpecNodes; a group that is too big alone is split further.
+	var out []archGroup
+	var bucket []GoPackage
+	var names []string
+	flush := func() {
+		if len(bucket) == 0 {
+			return
+		}
+		bid := "arch_" + docNodeID(names[0])
+		title := "Architecture: " + strings.Join(names, ", ")
+		if len(names) > 3 {
+			title = "Architecture: " + strings.Join(names[:3], ", ") + " and " + fmt.Sprint(len(names)-3) + " more"
+		}
+		out = append(out, archGroup{id: bid, title: title, pkgs: bucket})
+		bucket, names = nil, nil
+	}
+	for _, k := range keys {
+		g := groups[k]
+		if len(g) > MaxSpecNodes {
+			flush()
+			out = append(out, splitArch(g, "arch_"+docNodeID(k), depth+1)...)
+			continue
+		}
+		if len(bucket)+len(g) > MaxSpecNodes {
+			flush()
+		}
+		bucket = append(bucket, g...)
+		names = append(names, k)
+	}
+	flush()
+	return out
+}
+
+// archSpec makes one diagram of pkgs and the flows over it.
+func archSpec(id, title string, pkgs []GoPackage) (DocSpec, int) {
+	spec := DocSpec{ID: id, Title: title}
+	in := map[string]GoPackage{}
+	inbound := map[string]bool{}
+	for _, p := range pkgs {
+		in[p.Dir] = p
+	}
+	for _, p := range pkgs {
+		for _, t := range p.Imports {
+			if _, ok := in[t]; ok {
+				inbound[t] = true
+			}
+		}
+		src := p.Dir
+		if p.HasContract {
+			src = p.Dir + "/" + contractFileName
+			if p.Dir == "." {
+				src = contractFileName
+			}
+		}
+		label := p.Dir
+		if p.Dir == "." {
+			label = "(root)"
+		}
+		spec.Nodes = append(spec.Nodes, DocNode{ID: docNodeID(p.Dir), Label: label, Role: archRole(p.Dir), Source: src})
+	}
+	var entries []string
+	for _, p := range pkgs {
+		if strings.HasPrefix(p.Dir, "cmd/") {
+			entries = append(entries, p.Dir)
+		}
+	}
+	if len(entries) == 0 {
+		for _, p := range pkgs {
+			if !inbound[p.Dir] {
+				entries = append(entries, p.Dir)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		entries = []string{pkgs[0].Dir}
+	}
+	sort.Strings(entries)
+	dropped := 0
+	for _, e := range entries {
+		chain := importChain(e, in)
+		if len(chain) < 2 {
+			continue
+		}
+		if len(spec.Flows) >= MaxSpecFlows {
+			dropped++
+			continue
+		}
+		f := DocFlow{ID: docNodeID(e), Title: "Imports from " + e}
+		for i := 1; i < len(chain); i++ {
+			f.Steps = append(f.Steps, DocStep{From: docNodeID(chain[i-1]), To: docNodeID(chain[i]), Label: "imports"})
+		}
+		spec.Flows = append(spec.Flows, f)
+	}
+	return spec, dropped
+}
+
+// importChain starts at dir and follows the first unvisited in-diagram import
+// in sorted order until none is left.
+func importChain(dir string, in map[string]GoPackage) []string {
+	chain := []string{dir}
+	seen := map[string]bool{dir: true}
+	for cur := dir; ; {
+		next := ""
+		for _, t := range in[cur].Imports {
+			if _, ok := in[t]; ok && !seen[t] {
+				next = t
+				break
+			}
+		}
+		if next == "" {
+			return chain
+		}
+		seen[next] = true
+		chain = append(chain, next)
+		cur = next
+	}
+}

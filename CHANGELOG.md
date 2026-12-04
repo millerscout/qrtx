@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Auto-generated docs** (change `docs-gen-wiki-adapter`): `qrtx docs gen` writes an architecture view (one node per Go package, a flow per entry point that follows its imports), a workflow view (propose, apply, archive, sync) and, for each change, a BDD view (one flow per scenario: its WHEN, the Go packages of the files the covering tasks name, its THEN). Each view is a diagram spec of nodes and linear flows, rendered as a static SVG per flow, Mermaid and Markdown for the wiki, and one self-contained interactive HTML page under `docs/generated/` that makes no network request and is not published. The output is byte-identical between runs. `qrtx docs lint <spec.json>` checks a spec; `qrtx docs status` shows what was generated, the published page versions, queued publishes, coverage and scenarios with no mapped component. `propose-context` gains a `components` section: the Go packages a change touches, their callers and callees, and a Mermaid diagram.
+- **Wiki contract `wiki@v1`:** pages as text and assets as bytes on the adapter envelope (kind `wiki`), with conditional writes (`conflict` on a stale base version) and a built-in `fs` engine that writes atomically. An SVG with a script, an `on*` attribute, a `foreignObject`, or a link or CSS `url(...)` or `@import` to another file is refused, naming the construct. `qrtx-wiki-http` serves the contract over HTTP and sends assets with `Content-Security-Policy: sandbox`. Generated text goes between `<!-- qrtx:begin <id> -->` and `<!-- qrtx:end <id> -->` markers; text outside them is never changed, and a page with an unmatched marker is refused whole. See `docs/wiki-protocol.md`.
+- **Publish at archive (opt-in):** with a `docs.wiki` block in `.sdd.yaml`, `change archive` queues the change's docs after the move, sends them, and ticks a `## Wiki` task if the manifest has one. A wiki failure never fails the archive; `qrtx docs publish --retry` sends what is queued.
+
 ## v0.10.1 — 2026-12-03
 
 ### Added

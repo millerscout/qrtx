@@ -236,3 +236,13 @@ func TestSkillDiffCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillProposeReadsComponents(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("sdd-propose", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "Read `components`") {
+		t.Error("sdd-propose does not tell the planner to read components")
+	}
+}
