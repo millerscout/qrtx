@@ -42,11 +42,21 @@ type DocStep struct {
 	Label string `json:"label,omitempty"`
 }
 
+// The motion modes of a flow's wiki SVG.
+const (
+	MotionSequence = "sequence"
+	MotionFlow     = "flow"
+)
+
 // DocFlow is a linear sequence of steps: each step starts where the last ended.
 type DocFlow struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
 	Steps []DocStep `json:"steps"`
+	// Motion is how the wiki SVG of the flow moves: "sequence" (each step lights up
+	// in turn) or "flow" (dashes run along every arrow). Empty means the view's
+	// default.
+	Motion string `json:"motion,omitempty"`
 }
 
 // DocSpec is one diagram: its nodes and the flows that run over them.
@@ -117,6 +127,9 @@ func LintSpec(s DocSpec) []string {
 		flows[f.ID] = true
 		if len(f.Steps) == 0 {
 			add("flow %q has no steps", f.ID)
+		}
+		if f.Motion != "" && f.Motion != MotionSequence && f.Motion != MotionFlow {
+			add("flow %q has motion %q; use sequence or flow", f.ID, f.Motion)
 		}
 		prev := ""
 		for i, st := range f.Steps {
