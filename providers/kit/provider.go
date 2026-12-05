@@ -64,7 +64,24 @@ func TrackerHandler(p Provider) Handler {
 		}
 		switch op {
 		case tracker.OpCapabilities:
-			return p.Capabilities()
+			caps, err := p.Capabilities()
+			if err != nil {
+				return nil, err
+			}
+			// Declare what core needs before it resolves a credential: the
+			// host and scope the credential is bound to, and how this plugin
+			// can authenticate (the kit sends an API key, and a gateway
+			// identity in Proxy-Authorization).
+			if caps.Host == "" {
+				caps.Host = cur.host
+			}
+			if caps.CredScope == "" {
+				caps.CredScope = cur.scope
+			}
+			if len(caps.AuthSchemes) == 0 {
+				caps.AuthSchemes = []string{"api_key", "gateway"}
+			}
+			return caps, nil
 		case tracker.OpListIssues:
 			issues, cursor, err := p.ListIssuesPage(a.Filter)
 			if err != nil {

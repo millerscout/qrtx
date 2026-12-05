@@ -73,9 +73,18 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	default:
 		return nil, &tracker.AdapterError{Code: tracker.ErrCodeInvalid, Message: fmt.Sprintf("API URL %s must use https", base)}
 	}
-	creds, err := Credentials(u.Host, scope)
-	if err != nil {
-		return nil, err
+	cur.host, cur.scope = strings.ToLower(u.Host), scope
+	var creds Creds
+	switch {
+	case cur.deferCreds:
+		// capabilities makes no request, so it must not need a credential.
+	case cur.credential != nil && cur.credential.Token != "":
+		creds.Token = cur.credential.Token
+	default:
+		var err error
+		if creds, err = Credentials(u.Host, scope); err != nil {
+			return nil, err
+		}
 	}
 	c := &Client{Base: u, Headers: http.Header{}, creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
