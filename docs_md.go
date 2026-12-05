@@ -8,6 +8,12 @@ import (
 // RenderSpecMarkdown describes a spec in text: a node table, then each flow as
 // a numbered list. It carries no time, commit id or absolute path.
 func RenderSpecMarkdown(spec DocSpec) string {
+	switch spec.Kind {
+	case KindSequence:
+		return renderSequenceMarkdown(spec)
+	case KindUseCase:
+		return renderUseCaseMarkdown(spec)
+	}
 	label := map[string]string{}
 	for _, n := range spec.Nodes {
 		label[n.ID] = n.Label

@@ -133,6 +133,18 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 			return fmt.Errorf("spec %s: %s", s.ID, strings.Join(p, "; "))
 		}
 		body.WriteString(RenderSpecMarkdown(s))
+		switch KindOf(s) {
+		case KindSequence:
+			asset := "generated/" + lim.prefix + s.ID + ".svg"
+			o.Assets[asset] = []byte(RenderSequenceSVG(s))
+			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset, RenderSequenceMermaid(s))
+			continue
+		case KindUseCase:
+			asset := "generated/" + lim.prefix + s.ID + ".svg"
+			o.Assets[asset] = []byte(RenderUseCaseSVG(s))
+			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
+			continue
+		}
 		for _, f := range s.Flows {
 			asset := "generated/" + lim.prefix + s.ID + "__" + f.ID + ".svg"
 			svgFlow := f

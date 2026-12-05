@@ -98,6 +98,42 @@ svg .wire path.base,svg .wire>path:first-of-type{stroke-dasharray:8 8;animation:
 @keyframes qdash{to{stroke-dashoffset:-16}}}
 `
 
+// htmlViewport wraps an inline svg in the pan and zoom viewport.
+const htmlViewportOpen = "<div class=\"vp\"><div class=\"zoom\"><button type=\"button\" class=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" class=\"zout\" aria-label=\"Zoom out\">−</button><button type=\"button\" class=\"zfit\">Fit</button><button type=\"button\" class=\"z100\">100%</button></div><div class=\"pz\">"
+
+// writeKindView writes the single view of a sequence or use case spec. A
+// sequence steps through its messages with Next and Previous; a use case has no
+// steps, so its panel is hidden. The page script is the one the flow views use.
+func writeKindView(b *strings.Builder, s DocSpec) {
+	id := "v-" + s.ID + "-d"
+	steps := 0
+	if KindOf(s) == KindSequence {
+		steps = len(s.Messages)
+	}
+	fmt.Fprintf(b, "<h2>%s</h2>\n<div class=\"tabs\"><button type=\"button\" class=\"tab\" data-view=\"%s\">Diagram</button></div>\n", html.EscapeString(s.Title), id)
+	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"><div class=\"stage\">\n", id, steps)
+	b.WriteString(htmlViewportOpen)
+	if KindOf(s) == KindSequence {
+		b.WriteString(renderSequenceSVG(s, svgOpts{inline: true}))
+	} else {
+		b.WriteString(renderUseCaseSVG(s, svgOpts{inline: true}))
+	}
+	b.WriteString("</div></div>")
+	if steps == 0 {
+		b.WriteString("<div class=\"panel\" hidden><p class=\"say\"></p><span class=\"pos\"></span></div></div></section>\n")
+		return
+	}
+	b.WriteString("<div class=\"panel\"><div class=\"ctl\"><button type=\"button\" class=\"prev\">Previous</button><button type=\"button\" class=\"next\">Next</button><span class=\"pos\"></span></div><p class=\"say\"></p><ol class=\"steps\">")
+	for _, m := range s.Messages {
+		line := participantLabel(s, m.From) + " → " + participantLabel(s, m.To)
+		if m.Label != "" {
+			line += ": " + m.Label
+		}
+		fmt.Fprintf(b, "<li data-nodes=\"%s %s\">%s</li>", m.From, m.To, html.EscapeString(line))
+	}
+	b.WriteString("</ol></div></div></section>\n")
+}
+
 // RenderHTML renders specs into one interactive page titled title.
 func RenderHTML(title string, specs []DocSpec) string {
 	return RenderHTMLWith(title, specs, false)
@@ -114,6 +150,10 @@ func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 	}
 	fmt.Fprintf(&b, head, t, t)
 	for _, s := range specs {
+		if k := KindOf(s); k == KindSequence || k == KindUseCase {
+			writeKindView(&b, s)
+			continue
+		}
 		fmt.Fprintf(&b, "<h2>%s</h2>\n<div class=\"tabs\">", html.EscapeString(s.Title))
 		for _, f := range s.Flows {
 			fmt.Fprintf(&b, "<button type=\"button\" class=\"tab\" data-view=\"v-%s-%s\">%s</button>", s.ID, f.ID, html.EscapeString(f.Title))
