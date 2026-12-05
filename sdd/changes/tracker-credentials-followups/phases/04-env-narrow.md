@@ -4,7 +4,7 @@
 {: id="phase-04-task-1"}
 - [x] 4.2 In `tracker_exec.go` give `pluginEnviron` a `narrow` flag that `run` sets for the `capabilities` operation (so a host-less plugin's other operations keep today's environment), and add the one retry in `Capabilities`, before `oidcHint`, with the full environment on an `auth` error when a `token_command` binding exists; update the other `runPlugin`/`pluginEnviron` callers (`docs_wiki_exec.go`, `tracker_pluginenv_test.go`). verify: `go test . -run TestCapsNarrowEnv` also covers the dump with no `FOO_SECRET`, the retry for a fake plugin that fails `capabilities` with `auth` until it sees `FOO_SECRET`, and no retry for another error or with no `token_command` binding. covers S10,S11,S12
 {: id="phase-04-task-2"}
-- [ ] 4.3 Keep the host rules for operations: a `token_command` host gets the full environment, a `token_env` host does not. verify: `go test . -run TestPluginEnvTokenCommand` (new, in `tracker_pluginenv_test.go`) covers both. covers S13
+- [x] 4.3 Keep the host rules for operations: a `token_command` host gets the full environment, a `token_env` host does not. verify: `go test . -run TestPluginEnvTokenCommand` (`TestPluginEnvTokenCommandOps`, new, in `tracker_pluginenv_test.go`) covers both. covers S13
 {: id="phase-04-task-3"}
 
 - [ ] 4.4 In `docs/providers.md` and `docs/tracker-protocol.md` describe the expiry check, token reuse, stderr scrubbing with its 1 MiB line limit, and the narrowed `capabilities` call with its retry. verify: `go test . -run TestDocsCredentialFollowups` (new, in `tracker_docs_test.go`) asserts the new phrases in both files. covers S14
