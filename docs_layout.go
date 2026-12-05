@@ -46,11 +46,23 @@ func gridHeight(n int) int {
 func specGroups(s DocSpec) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, n := range s.Nodes {
-		if n.Group != "" && !seen[n.Group] {
-			seen[n.Group] = true
-			out = append(out, n.Group)
+	note := func(g string) {
+		if g != "" && !seen[g] {
+			seen[g] = true
+			out = append(out, g)
 		}
+	}
+	for _, n := range s.Nodes {
+		note(n.Group)
+	}
+	for _, p := range s.Participants {
+		note(p.Group)
+	}
+	for _, a := range s.Actors {
+		note(a.Group)
+	}
+	for _, u := range s.UseCases {
+		note(u.Group)
 	}
 	return out
 }

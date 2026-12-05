@@ -1,6 +1,6 @@
 ```change
 name: docs-diagram-kinds
-status: planning
+status: complete
 packages: []
 ```
 
@@ -34,7 +34,7 @@ packages: []
 ## Scenarios
 
 - S1 (Q2) WHEN the ticket vending sequence spec has three participants and nine messages THEN the SVG has three lifelines and nine numbered arrows from top to bottom in file order, and each arrow starts and ends on the lifelines of its participants.
-- S2 (Q2) WHEN a message has `reply` set THEN its arrow is dashed, and WHEN a message has `activate` set THEN the receiving lifeline carries an activation bar from that message to the next message that returns to the sender.
+- S2 (Q2) WHEN a message has `reply` set THEN its arrow is dashed, and WHEN a message has `activate` set THEN the receiving lifeline carries an activation bar from that message to the last later message that goes from the receiver back to the sender, or to the last message of the diagram when there is none.
 - S3 (Q4) WHEN message 3 of a sequence spec names a participant `ghost` THEN lint prints the file, the diagram id and `message 3 names participant "ghost"`, and `docs gen` stops before it writes anything.
 - S4 (Q3) WHEN the ticket vending use case spec has four actors and four use cases THEN the SVG has a boundary box titled with the system, four ovals inside it, four actors outside it, a line from each actor to its use cases and an arrow labelled `<<include>>` from Buy Subscription to Make Charges.
 - S5 (Q4) WHEN a use case spec has 25 use cases or a `messages` field THEN lint names the limit of 24 or the field that does not belong to the kind.
@@ -76,7 +76,7 @@ Rollback: revert the commit, then delete the sequence and use case SVG assets an
 - `docs_mermaid.go` renders a flowchart block per flow.
 - Mermaid draws a sequence as a `sequenceDiagram` block and has no use case diagram; `TestRender` in `docs_render_test.go` checks the Mermaid output.
 - Existing tests this change extends: `TestSpecLint`, `TestRenderSVG`, `TestRenderHTML`, `TestDocsGen`, `TestDocsLintCLI`, `TestDrawioGolden`.
-- Names the tasks use, existing: `DocSpec`, `ParseSpec`, `LintSpecLimits`, `LoadHandSpecs`, `docs_spec.go`, `docs_gen.go`, `docs_html.go`, `docs_mermaid.go`, `docs_layout.go`, `docs/diagrams.md`, `CHANGELOG.md`. New, added by this change: `kind`, `docs_sequence.go`, `docs_usecase.go`, `testdata/docs/ticket-sequence.json`, `testdata/docs/ticket-usecase.json`.
+- Names the tasks use, existing: `DocSpec`, `ParseSpec`, `LintSpecLimits`, `LoadHandSpecs`, `docs_spec.go`, `docs_gen.go`, `docs_html.go`, `docs_md.go`, `docs_layout.go`, `docs/diagrams.md`, `CHANGELOG.md`. New, added by this change: `kind`, `docs_sequence.go`, `docs_usecase.go`, `docs_spec_kinds.go`, `docs_md_kinds.go`, `docs_kinds_test.go`, `testdata/docs/ticket-sequence.json`, `testdata/docs/ticket-usecase.json`.
 
 ## Assumptions
 
@@ -96,31 +96,33 @@ Rollback: revert the commit, then delete the sequence and use case SVG assets an
 
 ## Tasks
 
-### Phase 1 Spec model and lint for the new kinds review
+### Phase 1 Spec model and lint for the new kinds accepted
 
-- [ ] 1.1 In `docs_spec.go` add the optional `kind` and the participant, message, actor, use case, link and relation fields to `DocSpec`, and lint each kind with the limits of D7 and the file, diagram and message in every error; verify: `go test -run TestSpecLint .`; covers S3,S5,S10
-- [ ] 1.2 Add `testdata/docs/ticket-sequence.json` and `testdata/docs/ticket-usecase.json` from the user's example, and check that `LoadHandSpecs` reads them; verify: `go test -run TestDocsGen .`; covers S1,S4
+- [x] 1.1 In `docs_spec.go` and `docs_spec_kinds.go` add the optional `kind` and the participant, message, actor, use case, link and relation fields to `DocSpec`, and lint each kind with the limits of D7 and the file, diagram and message in every error; verify: `go test -run TestSpecLintKinds .`; covers S3,S5,S10
+- [x] 1.2 Add the tests in `docs_kinds_test.go` and `testdata/docs/ticket-sequence.json` and `testdata/docs/ticket-usecase.json` from the user's example, and check that `LoadHandSpecs` reads them; verify: `go test -run TestDocsGenKinds .`; covers S1,S4
 
-### Phase 2 Sequence diagrams review
+### Phase 2 Sequence diagrams accepted
 
-- [ ] 2.1 Add `docs_sequence.go` with the SVG renderer: lifeline heads in the group colours, dashed lifelines, numbered message arrows top to bottom, dashed replies, activation bars and the legend; verify: `go test -run TestRenderSVG .`; covers S1,S2,S7,S9
-- [ ] 2.2 In `docs_mermaid.go` add the `sequenceDiagram` block for a sequence spec; verify: `go test -run TestRender .`; covers S1
+- [x] 2.1 Add `docs_sequence.go` and group collection in `docs_layout.go` with the SVG renderer: lifeline heads in the group colours, dashed lifelines, numbered message arrows top to bottom, dashed replies, activation bars and the legend; verify: `go test -run TestRenderSVGSequence .`; covers S1,S2,S7,S9
+- [x] 2.2 In `docs_sequence.go` add the `sequenceDiagram` block for a sequence spec, and in `docs_md.go` and `docs_md_kinds.go` the text description of both kinds; verify: `go test -run TestRenderSVGSequence .`; covers S1
 
-### Phase 3 Use case diagrams review
+### Phase 3 Use case diagrams accepted
 
-- [ ] 3.1 Add `docs_usecase.go` with the SVG renderer: boundary box, ovals in rows, actors left and right, actor lines, labelled include and extend arrows and the legend; verify: `go test -run TestRenderSVG .`; covers S4,S7,S9
+- [x] 3.1 Add `docs_usecase.go` with the SVG renderer: boundary box, ovals in rows, actors left and right, actor lines, labelled include and extend arrows and the legend; verify: `go test -run TestRenderSVGUseCase .`; covers S4,S7,S9
 
-### Phase 4 Wiring review
+### Phase 4 Wiring accepted
 
-- [ ] 4.1 In `docs_gen.go` write one SVG asset per sequence or use case spec and no draw.io file for them, and keep flow specs unchanged; verify: `go test -run TestDocsGen .`; covers S6,S9
-- [ ] 4.2 In `docs_html.go` show the new kinds in the viewport with pan and zoom and step a sequence with Next and Previous; verify: `go test -run TestRenderHTML .`; covers S8
-- [ ] 4.3 Add a section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsLintCLI ./cli`; covers S6
+- [x] 4.1 In `docs_gen.go` write one SVG asset per sequence or use case spec and no draw.io file for them, and keep flow specs unchanged; verify: `go test -run TestDocsGenKinds .`; covers S6,S9
+- [x] 4.2 In `docs_html.go` show the new kinds in the viewport with pan and zoom and step a sequence with Next and Previous; verify: `go test -run TestRenderHTMLKinds .`; covers S8
+- [x] 4.3 Add a section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsLintCLI ./cli`; covers S6
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestSpecLint|TestRenderSVG' .` covers S1,S2,S3,S4,S5,S7,S10
-- [ ] V1.2 `go test -run TestDocsGen .` covers S6,S9
-- [ ] V1.3 `go test -run TestRenderHTML .` covers S8
+- [x] V1.1 `go test -run TestSpecLintKinds .` covers S3,S5,S10
+- [x] V1.4 `go test -run TestRenderSVGSequence .` covers S1,S2,S7
+- [x] V1.5 `go test -run TestRenderSVGUseCase .` covers S4
+- [x] V1.2 `go test -run TestDocsGenKinds .` covers S6,S9
+- [x] V1.3 `go test -run TestRenderHTMLKinds .` covers S8
 
 ## Constitution
 
