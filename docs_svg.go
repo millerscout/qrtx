@@ -7,8 +7,10 @@ import (
 )
 
 // The SVG renderer draws one flow of a spec on a fixed grid: four columns and
-// three rows (the skill-style 2/26/52/78% and 8/38/70% positions), a node in
-// each slot by its order in the spec. It uses integer arithmetic only, so the
+// three rows (the skill-style 2/26/52/78% and 8/38/70% positions), with more
+// rows after the third for a larger spec. The nodes a flow uses fill the first
+// slots in step order, every second row right to left, and the other nodes
+// follow in spec order (see flowOrder). It uses integer arithmetic only, so the
 // same spec gives the same bytes on every machine, and it never emits script,
 // an event handler, a foreignObject or a link to another file.
 
@@ -68,6 +70,67 @@ func iabs(v int) int {
 	return v
 }
 
+const (
+	svgBadgeR   = 11
+	svgBadgePad = 4
+)
+
+// badgeSteps are the sixteenths of the curve a badge may take, nearest the
+// middle first.
+var badgeSteps = [...]int{8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13}
+
+// badgePoint returns where the step badge of the quadratic curve S-C-E goes:
+// the first point of badgeSteps clear of every box and of the badges already
+// placed, or the middle of the curve when none is. It uses integer arithmetic
+// only, so the result is the same on every machine.
+func badgePoint(sx, sy, cx, cy, ex, ey int, boxes []slot, placed [][2]int) (int, int) {
+	r := svgBadgeR + svgBadgePad
+	mid := func(k int) (int, int) {
+		a, b, c := (16-k)*(16-k), 2*k*(16-k), k*k
+		return (a*sx + b*cx + c*ex) / 256, (a*sy + b*cy + c*ey) / 256
+	}
+	// Two passes: clear of boxes and badges, then, for a wire between boxes
+	// too close to hold it (or one repeated step on the same curve), clear of
+	// the badges only, so badges never stack.
+	for pass := 0; pass < 2; pass++ {
+		for _, k := range badgeSteps {
+			x, y := mid(k)
+			clear := true
+			for _, p := range boxes {
+				if pass == 0 && x > p.x-r && x < p.x+svgBoxW+r && y > p.y-r && y < p.y+svgBoxH+r {
+					clear = false
+					break
+				}
+			}
+			for _, q := range placed {
+				if clear && iabs(x-q[0]) < 2*r && iabs(y-q[1]) < 2*r {
+					clear = false
+				}
+			}
+			if clear {
+				return x, y
+			}
+		}
+	}
+	// A curve too short for two badges (a step repeated between close boxes):
+	// hang the badge below the middle of the curve, clear of the others.
+	mx, my := mid(8)
+	for n := 0; n <= len(placed); n++ {
+		y := my + 2*r*n
+		clear := true
+		for _, q := range placed {
+			if iabs(mx-q[0]) < 2*r && iabs(y-q[1]) < 2*r {
+				clear = false
+				break
+			}
+		}
+		if clear {
+			return mx, y
+		}
+	}
+	return mx, my
+}
+
 // RenderFlowSVG draws flow of spec. The spec must pass LintSpec.
 func RenderFlowSVG(spec DocSpec, flow DocFlow) string {
 	return renderFlowSVG(spec, flow, svgOpts{})
@@ -76,9 +139,11 @@ func RenderFlowSVG(spec DocSpec, flow DocFlow) string {
 func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	pos := map[string]slot{}
 	node := map[string]DocNode{}
-	for i, n := range spec.Nodes {
-		pos[n.ID] = nodeSlot(i)
+	for _, n := range spec.Nodes {
 		node[n.ID] = n
+	}
+	for k, id := range flowOrder(spec, flow) {
+		pos[id] = flowSlot(k)
 	}
 	on := map[string]bool{}
 	for _, st := range flow.Steps {
@@ -108,6 +173,11 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	}
 	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", svgW, h)
 	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(flow.Title, 70)))
+	boxes := make([]slot, 0, len(spec.Nodes))
+	for _, n := range spec.Nodes {
+		boxes = append(boxes, pos[n.ID])
+	}
+	var badges [][2]int
 	// wires first, so boxes cover their ends
 	for i, st := range flow.Steps {
 		a, c := pos[st.From], pos[st.To]
@@ -127,7 +197,8 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		sx, sy := x1+dx*t/1000, y1+dy*t/1000
 		ex, ey := x2-dx*t/1000, y2-dy*t/1000
 		cx, cy := (x1+x2)/2-dy/6, (y1+y2)/2+dx/6
-		mx, my := (sx+2*cx+ex)/4, (sy+2*cy+ey)/4
+		mx, my := badgePoint(sx, sy, cx, cy, ex, ey, boxes, badges)
+		badges = append(badges, [2]int{mx, my})
 		cls := fmt.Sprintf("wire s%d", i+1)
 		base := ""
 		if !o.inline {
@@ -138,7 +209,7 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 			// the travelling glow: a short dash that starts off the path
 			fmt.Fprintf(&b, "<path class=\"glow\" d=\"M%d %dQ%d %d %d %d\" pathLength=\"100\" fill=\"none\" stroke=\"%s\" stroke-width=\"4\" stroke-dasharray=\"10 200\" stroke-dashoffset=\"10\"/>", sx, sy, cx, cy, ex, ey, motionGlow)
 		}
-		fmt.Fprintf(&b, "<circle cx=\"%d\" cy=\"%d\" r=\"11\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%d</text></g>\n", mx, my, mx, my+4, i+1)
+		fmt.Fprintf(&b, "<circle cx=\"%d\" cy=\"%d\" r=\"%d\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%d</text></g>\n", mx, my, svgBadgeR, mx, my+4, i+1)
 	}
 	for _, n := range spec.Nodes {
 		p := pos[n.ID]

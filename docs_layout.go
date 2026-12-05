@@ -42,6 +42,45 @@ func gridHeight(n int) int {
 	return rowY(rows-1) + svgBoxH + (svgGridH - svgRows[len(svgRows)-1] - svgBoxH)
 }
 
+// flowOrder lists the node ids of spec in the order their slots are filled for
+// flow: the nodes the flow uses first, in order of first appearance in its
+// steps, then the others in spec order. A flow that uses at most four nodes,
+// in spec order from the first node, therefore keeps the slots nodeSlot gives;
+// past the first row flowSlot runs every second row right to left.
+func flowOrder(spec DocSpec, flow DocFlow) []string {
+	have := make(map[string]bool, len(spec.Nodes))
+	for _, n := range spec.Nodes {
+		have[n.ID] = true
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(spec.Nodes))
+	use := func(id string) {
+		if have[id] && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, st := range flow.Steps {
+		use(st.From)
+		use(st.To)
+	}
+	for _, n := range spec.Nodes {
+		use(n.ID)
+	}
+	return out
+}
+
+// flowSlot is the slot of the k-th node in flowOrder: the grid of nodeSlot,
+// with every second row filled right to left, so that a step that wraps to the
+// next row stays under the box it came from.
+func flowSlot(k int) slot {
+	r, c := k/4, k%4
+	if r%2 == 1 {
+		c = 3 - c
+	}
+	return slot{svgCols[c], rowY(r)}
+}
+
 // specGroups lists the groups of a spec in order of first appearance.
 func specGroups(s DocSpec) []string {
 	var out []string

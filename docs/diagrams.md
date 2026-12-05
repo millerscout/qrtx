@@ -23,7 +23,10 @@ folder).
   a draw.io file `generated/<slug>__<spec id>.drawio`, the page chunk `generated/spec-<slug>.md` and
   the local page `docs/generated/spec-<slug>.html`.
 - A hand-written spec may have 48 nodes and 16 flows. The generated views keep 12 and 6.
-  Nodes sit on a grid of four columns whose rows grow with the node count.
+  Nodes sit on a grid of four columns whose rows grow with the node count. Each flow is laid out
+  by its own steps: the nodes it uses come first in step order (every second row runs right to
+  left, so a step that wraps stays under the box it came from), and the other nodes follow dimmed.
+  Step badges sit on their wire, clear of every box and of each other.
 - A node may name a `group` (snake_case, at most 12 per spec): a domain or a service. Each group
   is drawn in its own colour and listed in a legend under the grid, in the SVG, the draw.io file
   and the local page.
