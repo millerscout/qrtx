@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx"
-	kaneofake "github.com/millerscout/qrtx/providers/kaneo/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	kaneofake "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 const mirrorPhase2 = "\n### Phase second\n{: id=\"phase-02\" status=\"accepted\" file=\"phases/02-second.md\"}\n"

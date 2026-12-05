@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // Kind is the envelope kind a wiki plugin serves.

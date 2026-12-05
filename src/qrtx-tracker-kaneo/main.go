@@ -4,8 +4,8 @@
 package main
 
 import (
-	"github.com/millerscout/qrtx/providers/kaneo"
-	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider"
 )
 
 func main() { kit.Main(kit.Tracker(&kaneo.Provider{})) }

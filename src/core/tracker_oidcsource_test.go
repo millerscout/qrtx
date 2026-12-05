@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 func sourceBinding(source, aud string) kit.OIDCBinding {

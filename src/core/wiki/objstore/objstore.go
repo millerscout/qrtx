@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 // ErrNotFound is what a Bucket returns for a missing object.

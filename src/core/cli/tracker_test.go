@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 var (
@@ -38,7 +38,7 @@ func buildBin(t *testing.T, name string) string {
 	if runtime.GOOS == "windows" {
 		p += ".exe" // Windows runs only files with an executable extension
 	}
-	if out, err := exec.Command("go", "build", "-o", p, "../cmd/"+name).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", p, "github.com/millerscout/qrtx/src/"+name).CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", name, err, out)
 	}
 	built[name] = p

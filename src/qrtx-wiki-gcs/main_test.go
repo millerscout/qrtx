@@ -15,9 +15,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/millerscout/qrtx/tracker"
-	"github.com/millerscout/qrtx/wiki/objstore"
-	"github.com/millerscout/qrtx/wiki/objstore/objstoretest"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore/objstoretest"
 )
 
 type fakeObj struct {

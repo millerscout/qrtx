@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"

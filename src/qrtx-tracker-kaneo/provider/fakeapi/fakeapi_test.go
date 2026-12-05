@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kaneo/fakeapi"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 func TestFakeAuthAndUnknownRoutes(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // web is a provider whose list_issues makes one API request through the kit client.

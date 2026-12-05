@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 // MemBucket is an in-memory Bucket. PageSize caps one listing page (default

@@ -5,7 +5,7 @@ description: Archive a completed SDD change. Use when the user runs /sdd-archive
 
 Archive after all **Tasks** and **Validate** are `- [x]` and manifest `status: complete`.
 
-**CLI:** run `qrtx …` with your shell tool from the project root, with no `QRTX_REPO` and no `cd` elsewhere. The archive stays in the open project's git. If `qrtx` is not on `PATH`, stop and tell the user to install it (`go install github.com/millerscout/qrtx/cmd/qrtx@latest`).
+**CLI:** run `qrtx …` with your shell tool from the project root, with no `QRTX_REPO` and no `cd` elsewhere. The archive stays in the open project's git. If `qrtx` is not on `PATH`, stop and tell the user to install it (`go install github.com/millerscout/qrtx/src/qrtx@latest`).
 
 **Steps**
 

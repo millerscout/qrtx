@@ -3,16 +3,16 @@
 | Node | Role | Source |
 |---|---|---|
 | Planner | user |  |
-| /sdd-propose | orch | `skills/sdd-propose/SKILL.md` |
-| propose-context | compute | `propose_context.go` |
-| change.sdd.md | compute | `change.go` |
-| /sdd-apply | orch | `skills/sdd-apply/SKILL.md` |
-| finish-apply | compute | `finish.go` |
-| /sdd-archive | orch | `skills/sdd-archive/SKILL.md` |
-| contract.sdd.md | vector | `living.go` |
-| Issue tracker | ext | `tracker_lifecycle.go` |
-| Sync daemon | seed | `sync_daemon.go` |
-| Wiki | ext | `wiki/wiki.go` |
+| /sdd-propose | orch | `src/core/skills/sdd-propose/SKILL.md` |
+| propose-context | compute | `src/core/propose_context.go` |
+| change.sdd.md | compute | `src/core/change.go` |
+| /sdd-apply | orch | `src/core/skills/sdd-apply/SKILL.md` |
+| finish-apply | compute | `src/core/finish.go` |
+| /sdd-archive | orch | `src/core/skills/sdd-archive/SKILL.md` |
+| contract.sdd.md | vector | `src/core/living.go` |
+| Issue tracker | ext | `src/core/tracker_lifecycle.go` |
+| Sync daemon | seed | `src/core/sync_daemon.go` |
+| Wiki | ext | `src/core/wiki/wiki.go` |
 
 **Propose a change**
 

@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // Columns names the column slugs qrtx moves tasks to.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	kaneofake "github.com/millerscout/qrtx/providers/kaneo/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	kaneofake "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 // kaneoRepo is a repository on a fake Kaneo whose plugin calls time out

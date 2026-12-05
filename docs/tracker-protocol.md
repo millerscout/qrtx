@@ -189,7 +189,7 @@ When the service answers 401 to a credential from the envelope, the plugin retur
 
 ## Writing a provider with the kit
 
-Go providers use `github.com/millerscout/qrtx/providers/kit`. It imports only the protocol package `github.com/millerscout/qrtx/tracker` (standard library only), not the rest of qrtx.
+Go providers use `github.com/millerscout/qrtx/src/qrtx-kit`. It imports only the protocol package `github.com/millerscout/qrtx/src/core/tracker` (standard library only), not the rest of qrtx.
 
 ```go
 type Provider struct{ client *kit.Client }
@@ -211,7 +211,7 @@ What the kit provides:
 - **`kit.Client`:** maps HTTP statuses to error codes, retries a failed GET/PUT/PATCH once within the deadline, and refuses cross-host redirects.
 - **`tracker.EncodeMarker`/`DecodeMarker`:** keep `client_ref` and `sdd` links in a description when the backend has no field for them.
 
-Test with `kittest.Run(t, provider, config)` against a fake of the API. It runs the same conformance sequence as `qrtx tracker check --allow-writes`. The GitHub and Jira providers in `providers/` are worked examples, with their API fakes in `providers/*/fakeapi`.
+Test with `kittest.Run(t, provider, config)` against a fake of the API. It runs the same conformance sequence as `qrtx tracker check --allow-writes`. The GitHub and Jira providers in `src/qrtx-tracker-*/provider/` are worked examples, with their API fakes in `src/qrtx-tracker-*/provider/fakeapi`.
 
 ## Checking a plugin
 

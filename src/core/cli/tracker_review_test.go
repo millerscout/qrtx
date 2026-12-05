@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // contextLines returns the `sdd:` lines of `tracker get` output.

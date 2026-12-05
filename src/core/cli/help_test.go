@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // TestHelpWritesNothing runs the built qrtx with -h or --help in an empty

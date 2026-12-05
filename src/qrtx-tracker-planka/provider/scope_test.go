@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/planka"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider"
 )
 
 // TestScope checks the place each config reports in capabilities.

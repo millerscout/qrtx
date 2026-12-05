@@ -12,7 +12,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // current is what the one request this process serves says about

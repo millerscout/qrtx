@@ -35,8 +35,8 @@ func TestMain(m *testing.M) {
 	}
 	binDir = dir
 	for name, pkg := range map[string]string{
-		"qrtx":                "../cmd/qrtx",
-		"qrtx-tracker-github": "../cmd/qrtx-tracker-github",
+		"qrtx":                "github.com/millerscout/qrtx/src/qrtx",
+		"qrtx-tracker-github": "github.com/millerscout/qrtx/src/qrtx-tracker-github",
 		"qrtx-tracker-fake":   "./fakeplugin",
 	} {
 		out, err := exec.Command("go", "build", "-o", filepath.Join(dir, name), pkg).CombinedOutput()

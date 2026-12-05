@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // execTracker runs qrtx-tracker-<name> (see pluginPath), one process per

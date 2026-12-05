@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // AuthFunc sets the credential headers on a request.

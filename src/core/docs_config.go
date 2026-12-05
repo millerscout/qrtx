@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/wiki"
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
 )
 
 // DocsConfig is the `docs:` block of .sdd.yaml.

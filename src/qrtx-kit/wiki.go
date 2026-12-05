@@ -3,7 +3,7 @@ package kit
 import (
 	"encoding/json"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 // Wiki serves s as the "wiki" kind.

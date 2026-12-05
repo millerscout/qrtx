@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 func loadFixture(t *testing.T, name string) DocSpec {

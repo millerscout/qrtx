@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/tasksmd"
+	"github.com/millerscout/qrtx/src/core/tasksmd"
 )
 
 func init() {

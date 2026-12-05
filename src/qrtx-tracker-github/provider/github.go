@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // Config is .sdd.yaml tracker.config for backend github.

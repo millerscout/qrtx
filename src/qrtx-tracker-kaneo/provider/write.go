@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 const labelColor = "#6b7280"

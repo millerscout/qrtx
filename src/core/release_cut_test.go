@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 // cutRepo is a clone of a bare origin with a changelog on main and v0.9.0.
@@ -24,10 +26,7 @@ func cutRepo(t *testing.T, top string) (*relRepo, string) {
 
 func (r *relRepo) cut(args ...string) (string, error) {
 	r.t.Helper()
-	script, err := filepath.Abs("scripts/release-cut.sh")
-	if err != nil {
-		r.t.Fatal(err)
-	}
+	script := filepath.Join(testroot.Dir(r.t), "scripts", "release-cut.sh")
 	out, err := r.cmd("bash", append([]string{script}, args...)...).CombinedOutput()
 	return string(out), err
 }

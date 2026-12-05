@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // Tests for sync notice scope when sessions move, QRTX_REPO is set, and for

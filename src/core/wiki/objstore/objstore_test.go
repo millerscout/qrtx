@@ -3,8 +3,8 @@ package objstore_test
 import (
 	"testing"
 
-	"github.com/millerscout/qrtx/wiki/objstore"
-	"github.com/millerscout/qrtx/wiki/objstore/objstoretest"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore/objstoretest"
 )
 
 func TestMemBucketConformance(t *testing.T) {

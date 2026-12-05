@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 func TestTrackerStartWarns(t *testing.T) {

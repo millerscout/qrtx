@@ -4,8 +4,8 @@
 package main
 
 import (
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/providers/planka"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider"
 )
 
 func main() { kit.Main(kit.Tracker(&planka.Provider{})) }

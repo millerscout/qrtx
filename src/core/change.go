@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/millerscout/qrtx/tasksmd"
+	"github.com/millerscout/qrtx/src/core/tasksmd"
 	"gopkg.in/yaml.v3"
 )
 

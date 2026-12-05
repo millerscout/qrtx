@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/millerscout/qrtx/tracker"
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 // DocsOutput is everything `qrtx docs gen` produces. Nothing in it carries a

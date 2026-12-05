@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 	"gopkg.in/yaml.v3"
 )
 

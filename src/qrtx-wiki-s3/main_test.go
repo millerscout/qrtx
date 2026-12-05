@@ -15,11 +15,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
-	"github.com/millerscout/qrtx/wiki"
-	"github.com/millerscout/qrtx/wiki/objstore"
-	"github.com/millerscout/qrtx/wiki/objstore/objstoretest"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore/objstoretest"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // fakeS3 answers the calls the plugin makes, path-style: GetObject,

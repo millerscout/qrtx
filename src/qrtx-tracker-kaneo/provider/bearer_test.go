@@ -13,10 +13,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kaneo"
-	"github.com/millerscout/qrtx/providers/kaneo/fakeapi"
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 // front puts a recording proxy before the fake and returns it with its host.

@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/wiki"
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
+	"github.com/millerscout/qrtx/src/core/testroot"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 func wikiServe(t *testing.T, kinds map[string]kit.Handler, req string) (code int, resp map[string]json.RawMessage) {
@@ -71,7 +72,7 @@ func TestWikiAssetOverEnvelope(t *testing.T) {
 // TestWikiSchema keeps the JSON schemas in step with the Go constants.
 func TestWikiSchema(t *testing.T) {
 	read := func(name string) map[string]any {
-		b, err := os.ReadFile(filepath.Join("..", "..", "docs", "schema", "wiki", "v1", name))
+		b, err := os.ReadFile(filepath.Join(testroot.Dir(t), "docs", "schema", "wiki", "v1", name))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // daemonEnv is the environment for built-binary runs: daemons allowed.

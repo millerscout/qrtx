@@ -1,6 +1,6 @@
 package qrtx
 
-import "github.com/millerscout/qrtx/tracker"
+import "github.com/millerscout/qrtx/src/core/tracker"
 
 // The tracker protocol lives in package tracker (standard library only, so
 // provider plugins can import it). These aliases keep the root API.

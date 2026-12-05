@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 // TestReviewPacketSnapshot writes the packet of every saved bench plan
@@ -16,10 +18,7 @@ func TestReviewPacketSnapshot(t *testing.T) {
 	if glob == "" || out == "" {
 		t.Skip("set QRTX_PACKET_PLANS and QRTX_PACKET_OUT")
 	}
-	repoRoot, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	repoRoot := testroot.Dir(t)
 	plans, _ := filepath.Glob(glob)
 	if len(plans) == 0 {
 		t.Fatalf("no plans match %s", glob)

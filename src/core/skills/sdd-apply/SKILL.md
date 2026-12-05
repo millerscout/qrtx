@@ -5,7 +5,7 @@ description: Implement tasks from an SDD change manifest. Use when the user runs
 
 Implement tasks from `sdd/changes/<slug>/change.sdd.md`.
 
-**CLI:** run `qrtx …` with your shell tool from the project root, with no `QRTX_REPO` and no `cd` elsewhere. `sdd/changes/` lives in the open project so that project's git tracks it. Allow long timeouts for test commands. If `qrtx` is not on `PATH`, stop and tell the user to install it (`go install github.com/millerscout/qrtx/cmd/qrtx@latest`).
+**CLI:** run `qrtx …` with your shell tool from the project root, with no `QRTX_REPO` and no `cd` elsewhere. `sdd/changes/` lives in the open project so that project's git tracks it. Allow long timeouts for test commands. If `qrtx` is not on `PATH`, stop and tell the user to install it (`go install github.com/millerscout/qrtx/src/qrtx@latest`).
 
 **Steps**
 

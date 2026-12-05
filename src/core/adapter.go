@@ -3,7 +3,7 @@ package qrtx
 import (
 	"fmt"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // AdapterProtocol is the envelope version qrtx speaks to plugins.

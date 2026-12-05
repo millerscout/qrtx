@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // pathDriver is the merge driver written when PATH resolves to the binary.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 const (

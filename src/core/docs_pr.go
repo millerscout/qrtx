@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
 )
 
 // Pull-request publishing: with docs.wiki.mode: pr, the generated pages and

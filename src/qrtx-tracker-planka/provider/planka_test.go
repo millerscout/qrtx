@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit/kittest"
-	"github.com/millerscout/qrtx/providers/planka"
-	"github.com/millerscout/qrtx/providers/planka/fakeapi"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit/kittest"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider/fakeapi"
 )
 
 // setup starts a fake board with the four default lists and a provider bound

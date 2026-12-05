@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/cli"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/cli"
 	_ "modernc.org/sqlite" // the driver of the stored index; library users import it themselves
 )
 

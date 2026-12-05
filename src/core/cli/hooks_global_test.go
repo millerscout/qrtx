@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // chdir moves the test process to dir until the test ends, so nothing
@@ -264,7 +264,7 @@ func TestHooksGlobalRefusals(t *testing.T) {
 	// The test binary lives in a go-build temp dir, like a `go run` build.
 	t.Setenv("PATH", t.TempDir())
 	_, _, err := run(t, "skills", "install", "--hooks", "--global")
-	if err == nil || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/cmd/qrtx@latest") {
+	if err == nil || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx@latest") {
 		t.Fatalf("temp executable: %v", err)
 	}
 	if exists(settings) {

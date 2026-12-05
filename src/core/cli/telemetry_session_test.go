@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 func sessionStore(t *testing.T) {

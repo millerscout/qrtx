@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/millerscout/qrtx/tasksmd"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tasksmd"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // Values of .sdd.yaml tracker.mirror: change (the default, one issue per

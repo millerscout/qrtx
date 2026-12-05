@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/wiki"
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
-	"github.com/millerscout/qrtx/wiki/objstore"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore"
 )
 
 type drawioFile struct {

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/jira"
-	"github.com/millerscout/qrtx/providers/jira/fakeapi"
-	"github.com/millerscout/qrtx/providers/kit/kittest"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit/kittest"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-jira/provider"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-jira/provider/fakeapi"
 )
 
 func setup(t *testing.T) (*fakeapi.Server, *jira.Provider, json.RawMessage) {

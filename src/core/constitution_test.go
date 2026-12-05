@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 func writeFile(t *testing.T, root, rel, body string) {
@@ -143,7 +145,7 @@ func TestNewChangeAddsConstitutionSectionOnlyWhenConfigured(t *testing.T) {
 // the plan has a Constitution section.
 func TestFinishProposeConstitutionGate(t *testing.T) {
 	root := t.TempDir()
-	src := filepath.Join("examples", "tic-tac-toe", "sdd", "changes", "tic-tac-toe", "change.sdd.md")
+	src := filepath.Join(testroot.Dir(t), "examples", "tic-tac-toe", "sdd", "changes", "tic-tac-toe", "change.sdd.md")
 	raw, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)

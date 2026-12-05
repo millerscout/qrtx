@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] | features [--change <slug>] [--check] | publish --retry | status\n" +

@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 const domainUsage = "Usage: %s domain propose [--write] | apply [--yes]\n" +

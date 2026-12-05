@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // S14: --oidc-helper writes oidc.yaml and leaves credentials.yaml alone.
@@ -21,7 +21,7 @@ func TestSetupOIDC(t *testing.T) {
 	t.Setenv("QRTX_OIDC", oidc)
 	// Use the kaneo plugin built from this tree, not whatever release is on PATH.
 	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "../cmd/qrtx-tracker-kaneo")
+	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build kaneo plugin: %v\n%s", err, out)
 	}

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kaneo"
-	"github.com/millerscout/qrtx/providers/kit/kittest"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit/kittest"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider"
 )
 
 // TestRealKaneo runs the conformance check against a real Kaneo project (for

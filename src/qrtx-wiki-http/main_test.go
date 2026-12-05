@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
 )
 
 func TestAssetHeaders(t *testing.T) {

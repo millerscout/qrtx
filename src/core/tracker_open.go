@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // Tracker is the issue tracker a repository uses: the backend .sdd.yaml

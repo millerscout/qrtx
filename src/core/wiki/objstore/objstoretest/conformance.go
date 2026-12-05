@@ -9,9 +9,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/millerscout/qrtx/tracker"
-	"github.com/millerscout/qrtx/wiki"
-	"github.com/millerscout/qrtx/wiki/objstore"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore"
 )
 
 // Run runs the suite. open returns an empty bucket for each case.

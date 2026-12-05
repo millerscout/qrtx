@@ -5,14 +5,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/core/testroot"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 // Output captured from Claude Code, cut to the lines parseStream reads, with
 // the records its session left in the store. Session ids and the utilization
 // are replaced.
 func TestSmokeCaptured(t *testing.T) {
-	captured := filepath.Join("..", "..", "testdata", "telemetry", "smoke")
+	captured := filepath.Join(testroot.Dir(t), "src", "qrtx-telemetry", "testdata", "smoke")
 	for _, c := range []struct {
 		name, tool string
 		models     int

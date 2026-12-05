@@ -15,10 +15,10 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/millerscout/qrtx/providers/kaneo"
-	"github.com/millerscout/qrtx/providers/kaneo/fakeapi"
-	"github.com/millerscout/qrtx/providers/kit/kittest"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit/kittest"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 func setup(t *testing.T) (*fakeapi.Server, *kaneo.Provider) {

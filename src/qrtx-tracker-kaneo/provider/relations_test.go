@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/providers/kaneo/fakeapi"
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 func link(typ, id string) tracker.IssueLink { return tracker.IssueLink{Type: typ, ID: id} }

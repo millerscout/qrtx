@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/jira"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-jira/provider"
 )
 
 // TestScope checks the place each config reports in capabilities.

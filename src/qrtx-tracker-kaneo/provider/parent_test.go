@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kaneo/fakeapi"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
 )
 
 func setParent(id string) tracker.UpdateIssueInput { return tracker.UpdateIssueInput{SetParent: &id} }

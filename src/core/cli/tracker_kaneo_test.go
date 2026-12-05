@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	kaneofake "github.com/millerscout/qrtx/providers/kaneo/fakeapi"
-	plankafake "github.com/millerscout/qrtx/providers/planka/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	kaneofake "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
+	plankafake "github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider/fakeapi"
 )
 
 // The everyday commands move tasks in a Kaneo project: add lands in planned,

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/skills"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/skills"
 )
 
 func run(t *testing.T, args ...string) (string, string, error) {

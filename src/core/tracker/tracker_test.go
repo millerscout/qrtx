@@ -15,7 +15,7 @@ func TestTrackerPackageStdlibOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(out)); got != "github.com/millerscout/qrtx/tracker" {
+	if got := strings.TrimSpace(string(out)); got != "github.com/millerscout/qrtx/src/core/tracker" {
 		t.Fatalf("non-standard deps:\n%s", got)
 	}
 }

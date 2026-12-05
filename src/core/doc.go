@@ -22,7 +22,7 @@
 // ChangesMap, PlanningMap, Merge*IntoStatus), the issue tracker API (Issue,
 // IssueTracker, SetIssueTracker, OpenTracker, StartFromIssue, DrainOutbox,
 // MergeIssues, SetTrackerConfig, the sdd.adapter/v1 types, and the tracker,
-// providers/kit and provider packages), ranked code search
+// src/qrtx-kit and the provider packages), ranked code search
 // (RankedIndex and TextIndex.Ranked) and the propose-agent helpers
 // (ProposeBand, Regression*, WriteRoadmap, AcceptanceEcho and similar).
 package qrtx

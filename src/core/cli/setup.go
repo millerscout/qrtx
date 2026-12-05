@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/skills"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/skills"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // Prompting reads from promptIn, and only when isTerminal reports a terminal.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 // inherited variables that would change a run or tie it to the calling session.

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 // S1: the route commands are gone and a call writes nothing to the store.

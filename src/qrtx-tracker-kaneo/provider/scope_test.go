@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kaneo"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider"
 )
 
 // TestScope checks the place each config reports in capabilities.

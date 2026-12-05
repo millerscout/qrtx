@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // Link types Kaneo has a task relation for. A blocks relation's source is the

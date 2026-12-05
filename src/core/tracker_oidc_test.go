@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // fakeHelperMain is the OIDC helper the tests run: `fake-helper MODE FILE`.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 // compareFiles writes a store and the two runs files; version b costs half.

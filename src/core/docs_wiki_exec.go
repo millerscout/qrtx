@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 // execWiki is a wiki.Store served by the plugin qrtx-wiki-<driver>, run once

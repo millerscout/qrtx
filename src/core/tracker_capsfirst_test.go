@@ -25,7 +25,7 @@ func TestCapsNarrowEnvFirstParty(t *testing.T) {
 	}
 	names := []string{"github", "jira", "kaneo", "planka"}
 	for _, n := range names {
-		out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "qrtx-tracker-"+n), "./cmd/qrtx-tracker-"+n).CombinedOutput()
+		out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "qrtx-tracker-"+n), "github.com/millerscout/qrtx/src/qrtx-tracker-"+n).CombinedOutput()
 		if err != nil {
 			t.Fatalf("build %s: %v\n%s", n, err, out)
 		}

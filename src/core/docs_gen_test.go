@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
+	"github.com/millerscout/qrtx/src/core/testroot"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
 )
 
 // fixtureModule writes a module: files maps a path to Go source (package line
@@ -276,7 +277,7 @@ func TestWorkflowSources(t *testing.T) {
 		if n.Source == "" {
 			continue
 		}
-		if _, err := os.Stat(n.Source); err != nil {
+		if _, err := os.Stat(filepath.Join(testroot.Dir(t), n.Source)); err != nil {
 			t.Errorf("node %s: source %s: %v", n.ID, n.Source, err)
 		}
 	}

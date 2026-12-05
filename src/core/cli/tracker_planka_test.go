@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	plankafake "github.com/millerscout/qrtx/providers/planka/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	plankafake "github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider/fakeapi"
 )
 
 // The everyday commands move cards on a Planka board: add lands in Backlog,

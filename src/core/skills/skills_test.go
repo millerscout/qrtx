@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 func TestInstall(t *testing.T) {
@@ -226,7 +228,7 @@ func TestSkillDiffCheck(t *testing.T) {
 			t.Fatalf("sdd-apply skill lacks %q", want)
 		}
 	}
-	doc, err := os.ReadFile(filepath.Join("..", "docs", "config.md"))
+	doc, err := os.ReadFile(filepath.Join(testroot.Dir(t), "docs", "config.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -95,7 +95,7 @@ type IssueTracker interface {
 qrtx.SetIssueTracker(myTracker)
 ```
 
-The protocol types live in package `github.com/millerscout/qrtx/tracker` (standard library only). The root package re-exports them as aliases (`qrtx.Issue` is `tracker.Issue`). Provider plugins use `providers/kit` and `tracker` without the root package. A host tracker replaces the backend named in `.sdd.yaml` (`tracker.backend`). Without one, qrtx uses the built-in `file` backend (`sdd/issues.jsonl`), or runs `qrtx-tracker-<name>` from `PATH` as described in [tracker-protocol.md](tracker-protocol.md). The interface and the protocol may change before v1.
+The protocol types live in package `github.com/millerscout/qrtx/src/core/tracker` (standard library only). The core package, `github.com/millerscout/qrtx/src/core`, re-exports them as aliases (`qrtx.Issue` is `tracker.Issue`). Provider plugins use `src/qrtx-kit` and `tracker` without the root package. A host tracker replaces the backend named in `.sdd.yaml` (`tracker.backend`). Without one, qrtx uses the built-in `file` backend (`sdd/issues.jsonl`), or runs `qrtx-tracker-<name>` from `PATH` as described in [tracker-protocol.md](tracker-protocol.md). The interface and the protocol may change before v1.
 
 ## Stability
 

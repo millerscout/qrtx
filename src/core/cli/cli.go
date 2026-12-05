@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/skills"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/skills"
 )
 
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|plugin|init|sync|telemetry [--help]\n"
@@ -715,7 +715,7 @@ func installGlobalHooks(stdout io.Writer) error {
 	}
 	command := hookCommand()
 	if command != qrtx.CLIName && isTempBuild(strings.Trim(command, `"`)) {
-		return fmt.Errorf("skills install --global: %s is not on PATH and this binary is a temporary build; install it first (go install github.com/millerscout/qrtx/cmd/qrtx@latest)", qrtx.CLIName)
+		return fmt.Errorf("skills install --global: %s is not on PATH and this binary is a temporary build; install it first (go install github.com/millerscout/qrtx/src/qrtx@latest)", qrtx.CLIName)
 	}
 	path := filepath.Join(cfg, "settings.json")
 	changed, err := skills.InstallHooks(path, command)

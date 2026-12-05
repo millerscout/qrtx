@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	plankafake "github.com/millerscout/qrtx/providers/planka/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	plankafake "github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider/fakeapi"
 )
 
 func snapshotDir(t *testing.T, dir string) map[string]string {

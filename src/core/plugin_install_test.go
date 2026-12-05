@@ -11,13 +11,20 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 const stubGo = `#!/bin/sh
 echo "$@" > "$STUB_LOG"
-env | grep -E '^(GOWORK|GOFLAGS|GOTOOLCHAIN|GOOS|GOARCH|GOEXE)=' | sort >> "$STUB_LOG"
+echo "$2" >> "$STUB_LOG.calls"
+env| grep -E '^(GOWORK|GOFLAGS|GOTOOLCHAIN|GOOS|GOARCH|GOEXE)=' | sort >> "$STUB_LOG"
 case "$STUB_MODE" in
 fail) echo boom >&2; exit 1;;
+moved) case "$2" in */src/*) echo "go: module github.com/millerscout/qrtx@v1.0.0 found (v1.0.0), but does not contain package ${2%@*}" >&2; exit 1;; esac
+  pkg="$2"; name="${pkg##*/}"; name="${name%@*}"; printf '#!/bin/sh\n' > "$GOBIN/$name"; chmod +x "$GOBIN/$name";;
+missing) echo "go: module github.com/millerscout/qrtx@v1.2.3 found (v1.2.3), but does not contain package ${2%@*}" >&2; exit 1;;
+neterr) echo "dial tcp: lookup proxy.golang.org: no such host" >&2; exit 1;;
 two) echo a > "$GOBIN/a"; echo b > "$GOBIN/b";;
 none) ;;
 *) pkg="$2"; name="${pkg##*/}"; name="${name%@*}"; printf '#!/bin/sh\n' > "$GOBIN/$name"; chmod +x "$GOBIN/$name";;
@@ -95,7 +102,7 @@ func TestPluginInstallRecords(t *testing.T) {
 		t.Fatalf("record: %+v", rec)
 	}
 	log, _ := os.ReadFile(e.log)
-	for _, want := range []string{"install github.com/millerscout/qrtx/cmd/qrtx-wiki-s3@v1.2.3", "GOWORK=off", "GOFLAGS=\n", "GOTOOLCHAIN=auto"} {
+	for _, want := range []string{"install github.com/millerscout/qrtx/src/qrtx-wiki-s3@v1.2.3", "GOWORK=off", "GOFLAGS=\n", "GOTOOLCHAIN=auto"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("stub log lacks %q:\n%s", want, log)
 		}
@@ -148,7 +155,7 @@ func TestPluginInstallFailureKeepsOld(t *testing.T) {
 
 	t.Setenv("STUB_MODE", "fail")
 	err := InstallPlugin("wiki-s3", "", &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "boom") || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-s3@v1.2.3") {
+	if err == nil || !strings.Contains(err.Error(), "boom") || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx-wiki-s3@v1.2.3") {
 		t.Fatalf("want the cause and the manual line, got %v", err)
 	}
 	t.Setenv("PATH", t.TempDir()) // no go at all
@@ -408,8 +415,53 @@ func TestPluginUpdateRefusesWhenLocked(t *testing.T) {
 	}
 }
 
+func TestPluginInstallFallsBackToOldPath(t *testing.T) {
+	e := newPluginEnv(t, "v1.2.3")
+	t.Setenv("STUB_MODE", "moved")
+	var out bytes.Buffer
+	if err := InstallPlugin("wiki-s3", "", &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	calls, _ := os.ReadFile(e.log + ".calls")
+	want := "github.com/millerscout/qrtx/src/qrtx-wiki-s3@v1.2.3\ngithub.com/millerscout/qrtx/cmd/qrtx-wiki-s3@v1.2.3\n"
+	if string(calls) != want {
+		t.Fatalf("calls:\n%s\nwant:\n%s", calls, want)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "qrtx-wiki-s3")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPluginInstallNoFallbackOnOtherErrors(t *testing.T) {
+	e := newPluginEnv(t, "v1.2.3")
+	t.Setenv("STUB_MODE", "neterr")
+	err := InstallPlugin("wiki-s3", "", &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "no such host") {
+		t.Fatalf("want the network error, got %v", err)
+	}
+	calls, _ := os.ReadFile(e.log + ".calls")
+	if strings.Count(string(calls), "\n") != 1 {
+		t.Fatalf("a network error must not retry:\n%s", calls)
+	}
+	// Both paths missing: the error names both attempts and installs nothing.
+	t.Setenv("STUB_MODE", "")
+	_ = os.Remove(e.log + ".calls")
+}
+
+func TestPluginInstallBothPathsMissing(t *testing.T) {
+	e := newPluginEnv(t, "v1.2.3")
+	t.Setenv("STUB_MODE", "missing")
+	err := InstallPlugin("wiki-s3", "", &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "/src/qrtx-wiki-s3@v1.2.3") || !strings.Contains(err.Error(), "/cmd/qrtx-wiki-s3@v1.2.3") {
+		t.Fatalf("want both attempts named, got %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(e.dir, "qrtx-wiki-s3")); serr == nil {
+		t.Error("installed something")
+	}
+}
+
 func TestPluginCatalogMatchesCmd(t *testing.T) {
-	ents, err := os.ReadDir("cmd")
+	ents, err := os.ReadDir(filepath.Join(testroot.Dir(t), "src"))
 	if err != nil {
 		t.Fatal(err)
 	}

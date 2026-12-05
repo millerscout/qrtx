@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 // relRepo is a throwaway git repository for scripts/release-tag.sh.
@@ -55,10 +57,7 @@ func (r *relRepo) commit(top string) string {
 // release runs the script on sha, returning stdout+stderr and the error.
 func (r *relRepo) release(args ...string) (string, error) {
 	r.t.Helper()
-	script, err := filepath.Abs("scripts/release-tag.sh")
-	if err != nil {
-		r.t.Fatal(err)
-	}
+	script := filepath.Join(testroot.Dir(r.t), "scripts", "release-tag.sh")
 	out, err := r.cmd("bash", append([]string{script}, args...)...).CombinedOutput()
 	return string(out), err
 }

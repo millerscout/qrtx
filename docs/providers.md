@@ -5,10 +5,10 @@ qrtx keeps the project backlog in an issue tracker (see [tracker-protocol.md](tr
 | Provider | Install | Status |
 |---|---|---|
 | `file` | built into `qrtx` | first-party |
-| `github` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-github@latest` | first-party |
-| `jira` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-jira@latest` | first-party (Jira Cloud) |
-| `planka` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-planka@latest` | first-party (Planka v2, tested on 2.3.1) |
-| `kaneo` | `go install github.com/millerscout/qrtx/cmd/qrtx-tracker-kaneo@latest` | first-party (Kaneo, tested on 2.50.0) |
+| `github` | `go install github.com/millerscout/qrtx/src/qrtx-tracker-github@latest` | first-party |
+| `jira` | `go install github.com/millerscout/qrtx/src/qrtx-tracker-jira@latest` | first-party (Jira Cloud) |
+| `planka` | `go install github.com/millerscout/qrtx/src/qrtx-tracker-planka@latest` | first-party (Planka v2, tested on 2.3.1) |
+| `kaneo` | `go install github.com/millerscout/qrtx/src/qrtx-tracker-kaneo@latest` | first-party (Kaneo, tested on 2.50.0) |
 | GitLab, Linear, Azure DevOps | planned (`tracker-providers-more`) | — |
 | anything else | any `qrtx-tracker-<name>` qrtx [can find](#where-plugins-are-found) that passes `qrtx tracker check --allow-writes` | community |
 

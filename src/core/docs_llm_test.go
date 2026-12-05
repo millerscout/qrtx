@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	wikifs "github.com/millerscout/qrtx/wiki/fs"
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
 )
 
 const llmScript = `#!/bin/sh

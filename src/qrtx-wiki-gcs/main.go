@@ -29,10 +29,10 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 
-	"github.com/millerscout/qrtx/providers/kit"
-	"github.com/millerscout/qrtx/tracker"
-	"github.com/millerscout/qrtx/wiki"
-	"github.com/millerscout/qrtx/wiki/objstore"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/core/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki/objstore"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 func main() {

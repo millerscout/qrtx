@@ -133,15 +133,25 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 	return out, warns, nil
 }
 
+// isEntryDir reports whether dir is a binary's main package: src/qrtx or a
+// plugin at src/qrtx-<kind>-<name> (the kit and telemetry are libraries).
+func isEntryDir(dir string) bool {
+	name, ok := strings.CutPrefix(dir, "src/")
+	if !ok || strings.Contains(name, "/") {
+		return false
+	}
+	return name == "qrtx" || (strings.HasPrefix(name, "qrtx-") && name != "qrtx-kit" && name != "qrtx-telemetry")
+}
+
 func archRole(dir string) string {
 	switch {
-	case strings.HasPrefix(dir, "cmd/"):
+	case strings.HasPrefix(dir, "cmd/") || isEntryDir(dir):
 		return "user"
-	case strings.HasPrefix(dir, "providers/"):
+	case strings.HasPrefix(dir, "providers/") || strings.HasSuffix(dir, "/provider"):
 		return "ext"
-	case strings.HasPrefix(dir, "wiki"):
+	case strings.HasPrefix(dir, "wiki") || strings.HasPrefix(dir, "src/core/wiki"):
 		return "vector"
-	case dir == ".":
+	case dir == "src/core" || dir == ".":
 		return "orch"
 	}
 	return "compute"
@@ -288,7 +298,7 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 	}
 	var entries []string
 	for _, p := range pkgs {
-		if strings.HasPrefix(p.Dir, "cmd/") {
+		if strings.HasPrefix(p.Dir, "cmd/") || isEntryDir(p.Dir) {
 			entries = append(entries, p.Dir)
 		}
 	}

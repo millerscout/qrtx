@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
 )
 
 // DomainAssignment is the result of putting one issue under a domain.

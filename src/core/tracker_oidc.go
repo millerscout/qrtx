@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // helperTimeout bounds one OIDC helper run (a variable so tests can shorten it).

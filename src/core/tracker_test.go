@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 func TestIssueRoundTrip(t *testing.T) {
@@ -52,7 +54,7 @@ func TestAdapterEnvelope(t *testing.T) {
 // schemaChecks is a hand-rolled subset of JSON Schema: required keys and enums.
 func schemaRequired(t *testing.T, file string) (required []string, props map[string]any) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("docs", "schema", "tracker", "v1", file))
+	raw, err := os.ReadFile(filepath.Join(testroot.Dir(t), "docs", "schema", "tracker", "v1", file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +147,7 @@ func TestTrackerSchema(t *testing.T) {
 		t.Fatal("protocol")
 	}
 	eb, _ := json.Marshal(AdapterResponse{Error: &AdapterError{Code: ErrCodeAuth, Message: "no token"}})
-	raw, _ := os.ReadFile(filepath.Join("docs", "schema", "tracker", "v1", "response.json"))
+	raw, _ := os.ReadFile(filepath.Join(testroot.Dir(t), "docs", "schema", "tracker", "v1", "response.json"))
 	var rs map[string]any
 	_ = json.Unmarshal(raw, &rs)
 	codes := enumOf(rs["properties"].(map[string]any)["error"].(map[string]any)["properties"].(map[string]any)["code"])

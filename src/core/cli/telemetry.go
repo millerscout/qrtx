@@ -16,8 +16,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 const telemetryUsage = "Usage: %s telemetry enable [--port <n>] | disable [--purge] | status [--json] | start [--hook] | stop | serve | report [--change <slug> | --session <id>] [--json] |\n" +

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	ghfake "github.com/millerscout/qrtx/providers/github/fakeapi"
-	jirafake "github.com/millerscout/qrtx/providers/jira/fakeapi"
-	kaneofake "github.com/millerscout/qrtx/providers/kaneo/fakeapi"
-	plankafake "github.com/millerscout/qrtx/providers/planka/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	ghfake "github.com/millerscout/qrtx/src/qrtx-tracker-github/provider/fakeapi"
+	jirafake "github.com/millerscout/qrtx/src/qrtx-tracker-jira/provider/fakeapi"
+	kaneofake "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo/provider/fakeapi"
+	plankafake "github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider/fakeapi"
 )
 
 func tempCreds(t *testing.T) string {

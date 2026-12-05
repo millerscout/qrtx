@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // The JSON that agents and scripts read is a contract. These goldens pin

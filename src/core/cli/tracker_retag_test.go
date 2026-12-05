@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 func addRef(t *testing.T, args ...string) string {

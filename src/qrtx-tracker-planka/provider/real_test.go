@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/millerscout/qrtx/providers/kit/kittest"
-	"github.com/millerscout/qrtx/providers/planka"
-	"github.com/millerscout/qrtx/tracker"
+	"github.com/millerscout/qrtx/src/core/tracker"
+	"github.com/millerscout/qrtx/src/qrtx-kit/kittest"
+	"github.com/millerscout/qrtx/src/qrtx-tracker-planka/provider"
 )
 
 // TestRealPlanka runs the conformance check against a real Planka board (for

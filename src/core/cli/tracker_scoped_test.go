@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	ghfake "github.com/millerscout/qrtx/providers/github/fakeapi"
-	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/qrtx-kit"
+	ghfake "github.com/millerscout/qrtx/src/qrtx-tracker-github/provider/fakeapi"
 )
 
 // twoRepos serves o/r and o/other from one host, so that a move between them

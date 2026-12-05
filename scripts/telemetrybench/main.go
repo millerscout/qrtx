@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 const optIn = "QRTX_TELEMETRY_BENCH"

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 func withHookStdin(t *testing.T, body string) {

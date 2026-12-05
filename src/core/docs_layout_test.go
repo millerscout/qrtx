@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx/wiki"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 // bigSpec is a spec of n nodes in a chain, one flow through all of them.

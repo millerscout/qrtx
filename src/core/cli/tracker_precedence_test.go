@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
-	ghfake "github.com/millerscout/qrtx/providers/github/fakeapi"
-	jirafake "github.com/millerscout/qrtx/providers/jira/fakeapi"
+	"github.com/millerscout/qrtx/src/core"
+	ghfake "github.com/millerscout/qrtx/src/qrtx-tracker-github/provider/fakeapi"
+	jirafake "github.com/millerscout/qrtx/src/qrtx-tracker-jira/provider/fakeapi"
 )
 
 func getJSON(t *testing.T, ref string) qrtx.Issue {

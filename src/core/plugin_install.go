@@ -27,7 +27,7 @@ const PluginModule = "github.com/millerscout/qrtx"
 
 // PluginCatalog lists the first-party plugins `qrtx plugin install` can
 // install, named without the qrtx- prefix. A test keeps it equal to the plugin
-// directories under cmd/.
+// directories under src/ that start with qrtx-tracker- or qrtx-wiki-.
 var PluginCatalog = []string{
 	"tracker-github", "tracker-jira", "tracker-kaneo", "tracker-planka",
 	"wiki-gcs", "wiki-http", "wiki-s3",
@@ -132,7 +132,17 @@ func installHint(bin string) string {
 }
 
 func manualInstall(short, version string) string {
-	return "go install " + PluginModule + "/cmd/qrtx-" + short + "@" + version
+	return "go install " + pluginPackage(short, false) + "@" + version
+}
+
+// pluginPackage is the package path of a first-party plugin's main package:
+// src/qrtx-<short> now, cmd/qrtx-<short> in a tag from before the source moved
+// under src/ (old).
+func pluginPackage(short string, old bool) string {
+	if old {
+		return PluginModule + "/cmd/qrtx-" + short
+	}
+	return PluginModule + "/src/qrtx-" + short
 }
 
 // pluginRecord is what plugins.json remembers about one installed plugin.
@@ -306,21 +316,36 @@ func InstallPlugin(name, version string, w io.Writer) error {
 			return fail("%v", err)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), pluginBuildLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, goPath, "install", PluginModule+"/cmd/qrtx-"+short+"@"+version)
-	cmd.Dir = work
-	cmd.Env = childEnv(bin)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	// Try the current package path; a tag from before the source moved under
+	// src/ lacks it, and only that answer makes a second try with the old path.
+	var failures []string
+	for i, old := range []bool{false, true} {
+		ctx, cancel := context.WithTimeout(context.Background(), pluginBuildLimit)
+		cmd := exec.CommandContext(ctx, goPath, "install", pluginPackage(short, old)+"@"+version)
+		cmd.Dir = work
+		cmd.Env = childEnv(bin)
+		out, err := cmd.CombinedOutput()
+		timedOut := ctx.Err() != nil
+		cancel()
+		if err == nil {
+			failures = nil
+			break
+		}
 		msg := strings.TrimSpace(string(out))
-		if ctx.Err() != nil {
+		if timedOut {
 			msg = "timed out after " + pluginBuildLimit.String()
 		}
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fail("go install failed: %s", msg)
+		failures = append(failures, fmt.Sprintf("go install %s@%s: %s", pluginPackage(short, old), version, msg))
+		if i == 0 && !timedOut && strings.Contains(string(out), "does not contain package") {
+			continue
+		}
+		break
+	}
+	if len(failures) > 0 {
+		return fail("go install failed: %s", strings.Join(failures, "\n"))
 	}
 	built, _ := os.ReadDir(bin)
 	var files []string

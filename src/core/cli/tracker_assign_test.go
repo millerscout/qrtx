@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/millerscout/qrtx"
+	"github.com/millerscout/qrtx/src/core"
 )
 
 // holdIssue makes the file backend's issue ref look assigned, the way a plugin

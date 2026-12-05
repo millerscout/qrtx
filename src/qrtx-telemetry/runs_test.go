@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 const goodLine = `{"format":1,"run":"a-1","version":"a","task":"t","session_id":"s1","model":"m","effort":"low","claude_version":"1","ended":"ok","passed":false,"models":{"big":{"input_tokens":11,"output_tokens":22,"cache_read_tokens":33,"cache_write_tokens":44}}}`
@@ -100,7 +102,7 @@ func TestTelemetryCompareRunsRefused(t *testing.T) {
 
 // The example in the documentation is a line compare accepts.
 func TestTelemetryCompareRunsDocumented(t *testing.T) {
-	doc, err := os.ReadFile(filepath.Join("..", "docs", "telemetry.md"))
+	doc, err := os.ReadFile(filepath.Join(testroot.Dir(t), "docs", "telemetry.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

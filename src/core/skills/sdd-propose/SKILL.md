@@ -11,7 +11,7 @@ Propose a new **SDD-native** change under `sdd/changes/<slug>/`. Planning only â
 
 **Planning boundary**: Author or update `change.sdd.md`, linked `contract.sdd.md` packages, and tasks. Stop when planning artifacts are coherent. Implementation is `/sdd-apply`.
 
-**Where the plan lives:** `sdd/changes/<slug>/` is created in the open project so that project's git tracks it. The `qrtx` CLI must be on `PATH` (`go install github.com/millerscout/qrtx/cmd/qrtx@latest`). Run every `qrtx` command with your shell tool from the project root. Do not set `QRTX_REPO` and do not `cd` elsewhere. If `qrtx` is not on `PATH`, stop and tell the user how to install it.
+**Where the plan lives:** `sdd/changes/<slug>/` is created in the open project so that project's git tracks it. The `qrtx` CLI must be on `PATH` (`go install github.com/millerscout/qrtx/src/qrtx@latest`). Run every `qrtx` command with your shell tool from the project root. Do not set `QRTX_REPO` and do not `cd` elsewhere. If `qrtx` is not on `PATH`, stop and tell the user how to install it.
 
 ```bash
 qrtx change list

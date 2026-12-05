@@ -2,15 +2,18 @@ package qrtx
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
 // TestDocsCredentialHardening checks that the docs state the rules the
 // tracker-credentials-hardening change promises (S7, S10).
 func TestDocsCredentialHardening(t *testing.T) {
 	read := func(p string) string {
-		b, err := os.ReadFile(p)
+		b, err := os.ReadFile(filepath.Join(testroot.Dir(t), p))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +49,7 @@ func TestDocsCredentialHardening(t *testing.T) {
 // reuse, stderr scrubbing and the narrowed capabilities call (S14).
 func TestDocsCredentialFollowups(t *testing.T) {
 	read := func(p string) string {
-		b, err := os.ReadFile(p)
+		b, err := os.ReadFile(filepath.Join(testroot.Dir(t), p))
 		if err != nil {
 			t.Fatal(err)
 		}
