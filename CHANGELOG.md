@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.6 — 2026-12-05
+
 ### Fixed
 
 - **Race CI job** (change `gorace-plugin-env`): the plugin environment allowlist now passes `GORACE`, so a race-built test binary acting as the plugin no longer sleeps one second at every exit, which had pushed `go test -race ./...` past its time limit on `main`.
