@@ -58,6 +58,21 @@ This writes the `tracker:` block to `.sdd.yaml` and binds `localhost:5173` to th
 
 A repo that already has issues in another tracker is asked whether to copy them; add `--migrate copy --migrate-scope all` to copy without a prompt. Kaneo allows 100 requests a minute per key, so a large copy pauses and continues. If it stops, run the same command again. Comments and attachments are not copied.
 
+## 5. Sign in with OIDC instead of a key (optional)
+
+The local Kaneo above uses an API key. For a shared Kaneo, qrtx can sign in with OIDC so no long-lived key sits on your machine. The addresses, project id and audience below are placeholders; use your own.
+
+- **Behind a gateway** (works with a stock Kaneo): an OIDC-aware proxy sits in front of Kaneo. Keep the key in `token_command` in `credentials.yaml` and bind the proxy identity under `gateway:` in `oidc.yaml`. A stock Kaneo accepts only its own key, so this is the route to use today.
+- **Bearer** (for a Kaneo that accepts a verified OIDC token): bind the host in `oidc.yaml` with a `helper` and leave it out of `credentials.yaml`:
+
+  ```bash
+  qrtx tracker setup kaneo --url https://kaneo.example.com --project <project id> --oidc-helper gcloud-id-token --audience <audience>
+  ```
+
+  If your Kaneo refuses the token, the error names the host and the `oidc.yaml` binding. Remove the binding to go back to the key.
+
+[docs/providers.md](../../docs/providers.md#kaneo) has the full `oidc.yaml` and `credentials.yaml` blocks.
+
 ## Stop or reset
 
 ```bash

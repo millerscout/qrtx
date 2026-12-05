@@ -8,6 +8,8 @@
 
 ### Added
 
+- **Kaneo with OIDC** (change `kaneo-oidc-sso`): the Kaneo plugin now declares the `bearer` scheme, so a host bound with a `helper` or `source` in `oidc.yaml` sends the minted token as `Authorization: Bearer`, and `qrtx tracker setup kaneo --oidc-helper` no longer fails its check for a missing scheme. A token the service keeps refusing now fails with an `auth` error that names the host and the `oidc.yaml` binding, for every plugin; qrtx never falls back to the static key. A stock Kaneo still accepts only its key, so use the gateway route there; both are described in `docs/providers.md` and `examples/kaneo/README.md`. Run `qrtx plugin update` before adding a `helper` binding.
+
 - **Federated tracker credentials** (change `tracker-credentials-federated`, issue #111): a host can be bound in a new `oidc.yaml` (beside `credentials.yaml`, `$QRTX_OIDC`) so qrtx mints a short-lived OIDC token per plugin operation through a helper argv (`qrtx tracker setup ... --oidc-helper gcloud-id-token --audience A`), the GitHub Actions ID-token source or the Google metadata server, keeps it in memory and passes it to the plugin in a new `credential` envelope field. Plugins declare `host`, `cred_scope` and `auth_schemes` in `capabilities` (answered before any credential is resolved); the kit sends a gateway identity in `Proxy-Authorization` beside the tracker key in `Authorization`, and an expired credential is replayed once with a fresh one (`retry_credential`). Plugins released before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. Existing `token_env` and `token_command` bindings are unchanged. See docs/providers.md and docs/tracker-protocol.md.
 
 ### Changed

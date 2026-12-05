@@ -535,6 +535,43 @@ func TestCredentialRetry(t *testing.T) {
 	})
 }
 
+// A credential the service keeps refusing after the one replay fails with an
+// auth error that names the host and its oidc.yaml binding, and not the token.
+func TestOIDCRejectedAfterReplay(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A"})
+	root, dir, _ := oidcRepo(t, "ok", tok, "api_key bearer")
+	failCredentials(t, dir, 5)
+	tr, _ := OpenTracker(root)
+	_, err := tr.ListIssues(IssueFilter{})
+	if err == nil || adapterCode(err) != ErrCodeAuth {
+		t.Fatalf("want auth: %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "kaneo.example.com") || !strings.Contains(msg, "oidc.yaml") || strings.Contains(msg, tok) {
+		t.Fatalf("message must name the host and binding and hold no token: %s", msg)
+	}
+}
+
+// The hint is for a minted token that got a 401, not for a gateway-only
+// credential or a refusal of the plugin's own key.
+func TestRejectedHintOnlyForMintedToken(t *testing.T) {
+	t.Setenv("QRTX_OIDC", filepath.Join(t.TempDir(), "oidc.yaml"))
+	rejected := &AdapterError{Code: ErrCodeAuth, RetryCredential: true}
+	plain := &AdapterError{Code: ErrCodeAuth}
+	if h := rejectedHint(&AdapterCredential{Token: "t"}, rejected, "h.example.com"); !strings.Contains(h, "h.example.com") || !strings.Contains(h, "oidc.yaml") {
+		t.Errorf("minted token, 401: %q", h)
+	}
+	for name, h := range map[string]string{
+		"gateway only":  rejectedHint(&AdapterCredential{Gateway: "g"}, rejected, "h"),
+		"not a 401":     rejectedHint(&AdapterCredential{Token: "t"}, plain, "h"),
+		"no credential": rejectedHint(nil, rejected, "h"),
+	} {
+		if h != "" {
+			t.Errorf("%s: want no hint, got %q", name, h)
+		}
+	}
+}
+
 // S3, S4: a plugin that declares bearer or gateway must report its host.
 func TestOIDCBindingNoHost(t *testing.T) {
 	tok := fakeJWT(map[string]any{"aud": "A"})
