@@ -4,5 +4,5 @@
 {: id="phase-02-task-1"}
 - [x] 2.2 In `run` (`tracker_exec.go`) make the `retry_credential` replay call `mint` with `fresh` set, which skips and then overwrites the map entry, and drop the entry on any `auth` error of a run that carried a cached credential. verify: `go test . -run TestOIDCReuseRetry` (new, in `tracker_oidc_test.go`) covers the helper running again with an hour left, the replay carrying the new token, the next operation reusing it, and a plain `auth` error making the next operation mint again. covers S6,S15
 {: id="phase-02-task-2"}
-- [ ] 2.3 Add `resetTokenCache` in `tracker_helper_test.go` and call it from every test that mints, so no test sees another's token. verify: `go test . -run 'TestOIDC|TestTrackerOIDC' -count=1` passes. covers S3
+- [x] 2.3 Add `resetTokenCache` in `tracker_helper_test.go` and call it from every test that mints, so no test sees another's token. verify: `go test . -run 'TestOIDC|TestTrackerOIDC' -count=1` passes. covers S3
 {: id="phase-02-task-3"}
