@@ -51,6 +51,29 @@ diagram. Both take `group` for colour and a legend, and neither makes a draw.io 
 Examples: `testdata/docs/ticket-sequence.json` and `testdata/docs/ticket-usecase.json`.
 `qrtx docs lint` names the file, the diagram and the message or link of every error.
 
+## C4 diagrams
+
+Set `"kind": "c4"` and a `"level"` of `context`, `container` or `component` for a C4 diagram. A
+spec lists `elements` and `relationships`; there is no Mermaid block and no draw.io file.
+
+- An **element** has an `id`, a `name`, a `type` of `person`, `system`, `container` or
+  `component`, and optionally a `technology`, a `description`, `external: true` and a `group`.
+  The box shows the name, a `[Container: Go]` line and the description cut after three lines.
+  Persons get a head and shoulders; external elements are grey.
+- An element can name a `boundary`, which must be a system or container. The element it names
+  is drawn as a dashed frame around its members instead of as a box, and the members take whole
+  rows inside it. Boundaries do not nest, and a frame may not name a boundary itself.
+- A **relationship** has `from`, `to`, a `label` and optionally a `technology`, shown as
+  `label [technology]` on the arrow. An arrow joins the two boxes in a straight line.
+- Elements fill a grid in list order, three columns wide for six elements or fewer and four
+  otherwise, so put elements that talk to each other next to each other. A `group` colours an
+  element's stroke as in the other kinds. The legend lists the element types present and the
+  groups present.
+- A spec has up to 48 elements and 96 relationships.
+
+Examples: `src/core/testdata/docs/c4-context.json` and `src/core/testdata/docs/c4-container.json`.
+Clicking from one diagram into another is not part of this kind yet.
+
 ## Local pages
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the

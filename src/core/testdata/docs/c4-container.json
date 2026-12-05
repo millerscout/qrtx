@@ -1,0 +1,22 @@
+{
+  "id": "qrtx_containers",
+  "title": "qrtx: containers",
+  "kind": "c4",
+  "level": "container",
+  "elements": [
+    {"id": "developer", "name": "Developer", "type": "person", "description": "Runs qrtx in a repository."},
+    {"id": "qrtx", "name": "qrtx", "type": "system", "technology": "Go"},
+    {"id": "cli", "name": "qrtx binary", "type": "container", "technology": "Go", "boundary": "qrtx", "group": "core", "description": "The command line: change, docs, tracker and plugin commands."},
+    {"id": "core", "name": "Core library", "type": "container", "technology": "Go", "boundary": "qrtx", "group": "core", "description": "Changes, specs, diagrams, the call graph and the code index."},
+    {"id": "plugins", "name": "Plugins", "type": "container", "technology": "Go", "boundary": "qrtx", "group": "plugins", "description": "One program each for the trackers and the wiki stores."},
+    {"id": "tracker", "name": "Issue tracker", "type": "system", "external": true, "description": "GitHub, Jira, Planka or Kaneo."},
+    {"id": "wiki", "name": "Wiki", "type": "system", "external": true, "description": "Holds the generated pages and diagrams."}
+  ],
+  "relationships": [
+    {"from": "developer", "to": "cli", "label": "Runs commands", "technology": "CLI"},
+    {"from": "cli", "to": "core", "label": "Calls"},
+    {"from": "core", "to": "plugins", "label": "Starts, one call each", "technology": "JSON"},
+    {"from": "plugins", "to": "tracker", "label": "Reads and writes issues", "technology": "HTTPS"},
+    {"from": "plugins", "to": "wiki", "label": "Writes pages", "technology": "HTTPS"}
+  ]
+}

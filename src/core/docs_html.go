@@ -113,9 +113,12 @@ func writeKindView(b *strings.Builder, s DocSpec) {
 	fmt.Fprintf(b, "<h2>%s</h2>\n<div class=\"tabs\"><button type=\"button\" class=\"tab\" data-view=\"%s\">Diagram</button></div>\n", html.EscapeString(s.Title), id)
 	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"><div class=\"stage\">\n", id, steps)
 	b.WriteString(htmlViewportOpen)
-	if KindOf(s) == KindSequence {
+	switch KindOf(s) {
+	case KindSequence:
 		b.WriteString(renderSequenceSVG(s, svgOpts{inline: true}))
-	} else {
+	case KindC4:
+		b.WriteString(renderC4SVG(s, svgOpts{inline: true}))
+	default:
 		b.WriteString(renderUseCaseSVG(s, svgOpts{inline: true}))
 	}
 	b.WriteString("</div></div>")
@@ -150,7 +153,7 @@ func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 	}
 	fmt.Fprintf(&b, head, t, t)
 	for _, s := range specs {
-		if k := KindOf(s); k == KindSequence || k == KindUseCase {
+		if k := KindOf(s); k == KindSequence || k == KindUseCase || k == KindC4 {
 			writeKindView(&b, s)
 			continue
 		}
