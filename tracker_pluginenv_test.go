@@ -1,0 +1,149 @@
+package qrtx
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const envDumpScript = `#!/bin/sh
+cat > /dev/null
+env > "$QRTX_FAKE_LOG/env-$1"
+echo '{"result":{}}'
+`
+
+// envOf runs a plugin that dumps its environment through runPlugin and
+// returns the variables it saw.
+func envOf(t *testing.T, kind, deadline, bin, host string) map[string]string {
+	t.Helper()
+	log := t.TempDir()
+	t.Setenv("QRTX_FAKE_LOG", log)
+	path, err := pluginPath(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runPlugin(path, kind, deadline, "probe", nil, nil, 5*time.Second, os.Stderr, host); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(log, "env-probe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			seen[k] = v
+		}
+	}
+	return seen
+}
+
+func envFiles(t *testing.T, creds, oidc string) (credsPath string) {
+	t.Helper()
+	dir := t.TempDir()
+	credsPath = filepath.Join(dir, "credentials.yaml")
+	if err := os.WriteFile(credsPath, []byte(creds), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QRTX_CREDENTIALS", credsPath)
+	oidcPath := filepath.Join(dir, "oidc.yaml")
+	if oidc != "" {
+		if err := os.WriteFile(oidcPath, []byte(oidc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("QRTX_OIDC", oidcPath)
+	return credsPath
+}
+
+const twoHosts = "hosts:\n  kaneo.example.com:\n    token_env: KANEO_API_KEY\n    scopes: ['*']\n  planka.example.com:\n    token_env: PLANKA_KEY\n    email_env: PLANKA_MAIL\n    scopes: ['*']\n"
+
+func ambient(t *testing.T) {
+	t.Helper()
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ci-secret")
+	t.Setenv("FOO_SECRET", "foo")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("KANEO_API_KEY", "k1")
+	t.Setenv("PLANKA_KEY", "k2")
+	t.Setenv("PLANKA_MAIL", "m")
+	t.Setenv("CLOUDSDK_CONFIG", "/gcloud")
+}
+
+// S1, S2: only the base set, the bound variables and the deadline arrive.
+func TestPluginEnv(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript, "qrtx-wiki-envdump": envDumpScript})
+	creds := envFiles(t, twoHosts, "")
+	ambient(t)
+	before, _ := os.ReadFile(creds)
+
+	t.Run("host unknown passes every binding", func(t *testing.T) {
+		seen := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "")
+		for _, k := range []string{"PATH", "HOME", "XDG_CONFIG_HOME", "KANEO_API_KEY", "PLANKA_KEY", "PLANKA_MAIL", "QRTX_TRACKER_DEADLINE", "QRTX_FAKE_LOG"} {
+			if _, ok := seen[k]; !ok {
+				t.Errorf("%s missing", k)
+			}
+		}
+		for _, k := range []string{"ACTIONS_ID_TOKEN_REQUEST_TOKEN", "FOO_SECRET", "CLOUDSDK_CONFIG"} {
+			if _, ok := seen[k]; ok {
+				t.Errorf("%s leaked to the plugin", k)
+			}
+		}
+	})
+	t.Run("host known drops the other hosts", func(t *testing.T) {
+		seen := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "Kaneo.Example.com")
+		if seen["KANEO_API_KEY"] != "k1" {
+			t.Error("bound variable missing")
+		}
+		for _, k := range []string{"PLANKA_KEY", "PLANKA_MAIL", "FOO_SECRET"} {
+			if _, ok := seen[k]; ok {
+				t.Errorf("%s still passed", k)
+			}
+		}
+	})
+	t.Run("wiki plugin", func(t *testing.T) {
+		seen := envOf(t, "wiki", "QRTX_WIKI_DEADLINE", "qrtx-wiki-envdump", "")
+		if _, ok := seen["QRTX_WIKI_DEADLINE"]; !ok {
+			t.Error("wiki deadline missing")
+		}
+		if _, ok := seen["KANEO_API_KEY"]; !ok {
+			t.Error("bound variable missing")
+		}
+		for _, k := range []string{"ACTIONS_ID_TOKEN_REQUEST_TOKEN", "FOO_SECRET"} {
+			if _, ok := seen[k]; ok {
+				t.Errorf("%s leaked to the wiki plugin", k)
+			}
+		}
+	})
+	if after, _ := os.ReadFile(creds); string(after) != string(before) {
+		t.Error("credentials file changed")
+	}
+}
+
+// S16: env_allow in oidc.yaml extends the list.
+func TestPluginEnvAllow(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript})
+	envFiles(t, twoHosts, "env_allow: [CLOUDSDK_CONFIG]\n")
+	ambient(t)
+	seen := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")
+	if seen["CLOUDSDK_CONFIG"] != "/gcloud" {
+		t.Errorf("env_allow variable missing: %v", seen["CLOUDSDK_CONFIG"])
+	}
+	if _, ok := seen["FOO_SECRET"]; ok {
+		t.Error("FOO_SECRET leaked")
+	}
+}
+
+// A host bound with token_command keeps the full environment (a documented limit).
+func TestPluginEnvTokenCommandHost(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript})
+	envFiles(t, twoHosts+"  gh.example.com:\n    token_command: gh auth token\n    scopes: ['*']\n", "")
+	ambient(t)
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; !ok {
+		t.Error("token_command host lost the full environment")
+	}
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")["FOO_SECRET"]; ok {
+		t.Error("another host got the full environment")
+	}
+}

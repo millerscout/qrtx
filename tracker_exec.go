@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/millerscout/qrtx/providers/kit"
 )
 
 // execTracker runs qrtx-tracker-<name> (see pluginPath), one process per
@@ -23,6 +25,8 @@ type execTracker struct {
 	timeout time.Duration
 	stderr  io.Writer
 	caps    *TrackerCaps
+	// host is the credential host the plugin reported in capabilities ("" until then).
+	host string
 	// guard, when set, refuses writes (see Tracker.checkHandEdit).
 	guard func() error
 }
@@ -137,7 +141,7 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
-	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr)
+	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host)
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
@@ -148,7 +152,7 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 // given envelope kind to stdin, reads one response and returns its result. A
 // failure is an *AdapterError (a missing code becomes unavailable), never
 // wrapped; deadlineEnv names the variable that carries the plugin's deadline.
-func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer) (json.RawMessage, error) {
+func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string) (json.RawMessage, error) {
 	var argRaw json.RawMessage
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -168,7 +172,7 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
-	cmd.Env = append(os.Environ(), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
+	cmd.Env = append(pluginEnviron(host), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -198,6 +202,72 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: "response has neither result nor error"}
 	}
 	return resp.Result, nil
+}
+
+// pluginBaseEnv reports whether a plugin may see the variable name by default:
+// the process basics, locale, proxy and certificate settings, XDG and Windows
+// profile directories, and every QRTX_ variable.
+func pluginBaseEnv(name string) bool {
+	up := strings.ToUpper(name)
+	switch up {
+	case "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TMPDIR", "TEMP", "TMP",
+		"APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "USER", "USERNAME", "LOGNAME", "SHELL", "TERM", "TZ", "LANG", "LANGUAGE",
+		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY":
+		return true
+	}
+	for _, p := range []string{"XDG_", "LC_", "SSL_CERT_", "QRTX_"} {
+		if strings.HasPrefix(up, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// pluginEnviron is the environment a plugin starts with: the base set, the
+// env_allow list from oidc.yaml, and the token_env and email_env variables of
+// the bound hosts (only host's once a plugin has reported it, else every
+// host's, because released plugins resolve them before answering
+// capabilities). A host bound with token_command keeps the full environment,
+// since that command runs inside the plugin and needs its tools' variables;
+// with the host unknown, any token_command binding does so too. An unreadable
+// credentials file leaves the base set; the plugin reports the error itself.
+func pluginEnviron(host string) []string {
+	all := os.Environ()
+	allow := map[string]bool{}
+	if p, err := kit.OIDCPath(); err == nil {
+		if f, err := kit.LoadOIDC(p); err == nil {
+			for _, n := range f.EnvAllow {
+				allow[n] = true
+			}
+		}
+	}
+	if p, err := kit.CredentialsPath(); err == nil {
+		if binds, err := kit.LoadBindings(p); err == nil {
+			host = strings.ToLower(host)
+			for h, b := range binds {
+				if host != "" && h != host {
+					continue
+				}
+				if b.TokenCommand != "" {
+					return all
+				}
+				if b.TokenEnv != "" {
+					allow[b.TokenEnv] = true
+				}
+				if b.EmailEnv != "" {
+					allow[b.EmailEnv] = true
+				}
+			}
+		}
+	}
+	env := make([]string, 0, len(all))
+	for _, kv := range all {
+		name, _, _ := strings.Cut(kv, "=")
+		if allow[name] || pluginBaseEnv(name) {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 // call checks capabilities (once per process) before any other operation.
