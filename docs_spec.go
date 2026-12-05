@@ -71,12 +71,107 @@ type DocFlow struct {
 	Motion string `json:"motion,omitempty"`
 }
 
-// DocSpec is one diagram: its nodes and the flows that run over them.
+// The kinds of diagram a spec can be. An empty kind means KindFlow.
+const (
+	KindFlow     = "flow"
+	KindSequence = "sequence"
+	KindUseCase  = "usecase"
+)
+
+// Limits of the sequence and use case kinds.
+const (
+	MaxSeqParticipants = 16
+	MaxSeqMessages     = 64
+	MaxUCActors        = 12
+	MaxUCUseCases      = 24
+	MaxUCLinks         = 48
+	MaxUCRelations     = 48
+)
+
+// DocParticipant is one lifeline of a sequence diagram.
+type DocParticipant struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Actor draws the head as a person instead of a box.
+	Actor  bool   `json:"actor,omitempty"`
+	Group  string `json:"group,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+// DocMessage is one arrow of a sequence diagram, in time order. The reader sees
+// its position as the message number; nested numbers such as 3.1 are written by
+// the author in Label.
+type DocMessage struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Label string `json:"label,omitempty"`
+	// Reply draws the arrow dashed.
+	Reply bool `json:"reply,omitempty"`
+	// Activate draws an activation bar on the receiver, from this message to the
+	// last later message that goes from the receiver back to the sender, or to the
+	// end of the diagram.
+	Activate bool `json:"activate,omitempty"`
+}
+
+// DocActor is an actor of a use case diagram, drawn outside the system.
+type DocActor struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Group string `json:"group,omitempty"`
+}
+
+// DocUseCase is an oval inside the system of a use case diagram.
+type DocUseCase struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Group string `json:"group,omitempty"`
+}
+
+// DocLink joins an actor to a use case it takes part in.
+type DocLink struct {
+	Actor   string `json:"actor"`
+	UseCase string `json:"usecase"`
+}
+
+// The relations between two use cases.
+const (
+	RelInclude = "include"
+	RelExtend  = "extend"
+)
+
+// DocRelation is an include or extend arrow from one use case to another.
+type DocRelation struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Type string `json:"type"`
+}
+
+// DocSpec is one diagram. A flow diagram has nodes and the flows that run over
+// them; a sequence diagram has participants and messages; a use case diagram
+// has a system, actors, use cases, links and relations. Kind says which.
 type DocSpec struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
-	Nodes []DocNode `json:"nodes"`
-	Flows []DocFlow `json:"flows"`
+	Kind  string    `json:"kind,omitempty"`
+	Nodes []DocNode `json:"nodes,omitempty"`
+	Flows []DocFlow `json:"flows,omitempty"`
+
+	Participants []DocParticipant `json:"participants,omitempty"`
+	Messages     []DocMessage     `json:"messages,omitempty"`
+
+	System    string        `json:"system,omitempty"`
+	Actors    []DocActor    `json:"actors,omitempty"`
+	UseCases  []DocUseCase  `json:"usecases,omitempty"`
+	Links     []DocLink     `json:"links,omitempty"`
+	Relations []DocRelation `json:"relations,omitempty"`
+}
+
+// KindOf is the kind of s, with the empty kind read as flow.
+func KindOf(s DocSpec) string {
+	if s.Kind == "" {
+		return KindFlow
+	}
+	return s.Kind
 }
 
 // MarshalSpec is the stable JSON form of a spec.
@@ -111,8 +206,20 @@ func LintSpec(s DocSpec) []string {
 // LintSpecLimits is LintSpec with the given node and flow limits, which a
 // hand-written spec raises.
 func LintSpecLimits(s DocSpec, maxNodes, maxFlows int) []string {
+	switch s.Kind {
+	case "", KindFlow:
+	case KindSequence:
+		return lintSequence(s)
+	case KindUseCase:
+		return lintUseCase(s)
+	default:
+		return []string{fmt.Sprintf("spec kind %q is not known; use flow, sequence or usecase", s.Kind)}
+	}
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
+	if strayFields(s, KindFlow) != "" {
+		add("a flow spec takes nodes and flows, not %s", strayFields(s, KindFlow))
+	}
 	if len(s.Nodes) == 0 {
 		add("spec has no nodes")
 	}

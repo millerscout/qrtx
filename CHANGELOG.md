@@ -12,6 +12,12 @@
 - **Credential hardening** (change `tracker-credentials-hardening`, follow-up to `tracker-credentials-federated`): wiki plugins no longer get the full environment because a tracker host uses `token_command`, and they keep `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` by default so S3 and GCS wikis keep working. A plugin that declares `bearer` or `gateway` but reports no host fails with an auth error naming `qrtx plugin update` instead of silently skipping `oidc.yaml`; an unreported `cred_scope` reads `(none reported)`; a minted token or gateway identity echoed in a plugin error is replaced with `[redacted]`. Docs say that no first-party plugin declares `bearer` and that a plugin must not print a credential.
 - **Credential lifetime and stderr** (change `tracker-credentials-followups`): qrtx refuses a minted JWT whose `exp` has passed, and reuses a token with more than a minute left in memory for the same host and scope within one process, so a sync runs the helper once; a `retry_credential` replay or an `auth` refusal mints again, and nothing is written to disk. A minted token or gateway identity in a plugin's stderr is replaced with `[redacted]` line by line (a line over 1 MiB is withheld). A tracker plugin's `capabilities` call no longer gets the full environment because a host uses `token_command`; a plugin that fails it with `auth` is retried once with the full environment.
 
+## v0.11.5 — 2026-12-05
+
+### Added
+
+- **Sequence and use case diagrams** (change `docs-diagram-kinds`): a hand-written spec can set `kind` to `sequence` or `usecase`. A sequence has lifelines, numbered messages, dashed replies and activation bars, and also gets a Mermaid block; a use case has a system boundary, ovals, actors and labelled include and extend arrows. Both use group colours and a legend, pan and zoom on local pages, and make one SVG each. Flow specs are unchanged. See `docs/diagrams.md`.
+
 ## v0.11.4 — 2026-12-04
 
 ### Added

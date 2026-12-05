@@ -1,0 +1,28 @@
+{
+  "id": "ticket_selling",
+  "title": "Ticket Selling System",
+  "kind": "usecase",
+  "system": "Ticket Selling System",
+  "actors": [
+    {"id": "clerk", "label": "Clerk"},
+    {"id": "card_service", "label": "Credit Card Service", "group": "payments"},
+    {"id": "ticket_machine", "label": "Ticket Vending Machine"},
+    {"id": "supervisor", "label": "Supervisor"}
+  ],
+  "usecases": [
+    {"id": "buy_subscription", "label": "Buy Subscription"},
+    {"id": "make_charges", "label": "Make Charges", "group": "payments"},
+    {"id": "buy_tickets", "label": "Buy Tickets"},
+    {"id": "survey_sales", "label": "Survey Sales"}
+  ],
+  "links": [
+    {"actor": "clerk", "usecase": "buy_subscription"},
+    {"actor": "card_service", "usecase": "make_charges"},
+    {"actor": "ticket_machine", "usecase": "buy_tickets"},
+    {"actor": "supervisor", "usecase": "survey_sales"}
+  ],
+  "relations": [
+    {"from": "buy_subscription", "to": "make_charges", "type": "include"},
+    {"from": "buy_tickets", "to": "make_charges", "type": "include"}
+  ]
+}

@@ -31,6 +31,23 @@ folder).
   `diagrams/` folder. Every error names the file, the flow and the step; `docs gen` stops
   before writing anything when a spec has one.
 
+## Sequence and use case diagrams
+
+A spec is a flow by default. Set `"kind": "sequence"` or `"kind": "usecase"` for a UML-style
+diagram. Both take `group` for colour and a legend, and neither makes a draw.io file.
+
+- **sequence** has `participants` (`id`, `label`, `group`, optional `actor: true` for a stick
+  figure) and ordered `messages` (`from`, `to`, `label`, optional `reply: true` for a dashed
+  return arrow and `activate: true` to open an activation bar on the receiver until the last
+  later message back to the sender). Messages are numbered top to bottom. The wiki page also gets a Mermaid
+  `sequenceDiagram`, and the local page steps through the messages with Next and Previous.
+- **usecase** has `actors`, `usecases`, `links` (`actor`, `usecase`) and `relations`
+  (`from`, `to`, `type` of `include` or `extend`, drawn dashed with a `<<include>>` label).
+  Use cases sit inside a system boundary; actors stand outside it.
+
+Examples: `testdata/docs/ticket-sequence.json` and `testdata/docs/ticket-usecase.json`.
+`qrtx docs lint` names the file, the diagram and the message or link of every error.
+
 ## Local pages
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the
