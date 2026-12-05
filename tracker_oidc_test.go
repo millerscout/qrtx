@@ -252,6 +252,46 @@ func TestOIDCHelperOutbox(t *testing.T) {
 	}
 }
 
+// S1: an expired token is refused before the plugin runs.
+func TestOIDCExpired(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A", "exp": time.Now().Add(-10 * time.Second).Unix()})
+	root, dir, _ := oidcRepo(t, "ok", tok, "api_key bearer")
+	tr, err := OpenTracker(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tr.ListIssues(IssueFilter{})
+	if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "kaneo.example.com") || !strings.Contains(err.Error(), "expired") || strings.Contains(err.Error(), tok) {
+		t.Fatalf("error %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(dir, "cred-list_issues")); serr == nil {
+		t.Error("the plugin ran with an expired token")
+	}
+}
+
+// S2: a token with a future exp, no exp, a non-numeric exp, or an opaque access token is accepted.
+func TestOIDCNoExp(t *testing.T) {
+	cases := map[string]string{
+		"future":     fakeJWT(map[string]any{"aud": "A", "exp": time.Now().Add(time.Hour).Unix()}),
+		"no exp":     fakeJWT(map[string]any{"aud": "A"}),
+		"string exp": fakeJWT(map[string]any{"aud": "A", "exp": "soon"}),
+		"opaque":     "opaque-fake-access",
+	}
+	for name, tok := range cases {
+		t.Run(name, func(t *testing.T) {
+			b, _ := helperBinding(t, "ok", tok, func(b *kit.OIDCBinding) {
+				if name == "opaque" {
+					b.Token = "access"
+				}
+			})
+			c, err := mintCredential(b, "h", "proj")
+			if err != nil || c.Token != tok {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
+}
+
 // captureStd runs fn with os.Stdout and os.Stderr redirected and returns what was written.
 func captureStd(t *testing.T, fn func()) string {
 	t.Helper()

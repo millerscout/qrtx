@@ -102,16 +102,16 @@ Rollback: n/a (nothing persists; reverting the commits restores the old behaviou
 ## Tasks
 
 ### Phase expiry
-{: id="phase-01" status="review" file="phases/01-expiry.md"}
+{: id="phase-01" status="accepted" file="phases/01-expiry.md"}
 
 ### Phase reuse
-{: id="phase-02" status="review" file="phases/02-reuse.md"}
+{: id="phase-02" status="accepted" file="phases/02-reuse.md"}
 
 ### Phase stderr
-{: id="phase-03" status="review" file="phases/03-stderr.md"}
+{: id="phase-03" status="accepted" file="phases/03-stderr.md"}
 
 ### Phase env-narrow
-{: id="phase-04" status="review" file="phases/04-env-narrow.md"}
+{: id="phase-04" status="accepted" file="phases/04-env-narrow.md"}
 
 ## Validate
 

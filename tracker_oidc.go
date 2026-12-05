@@ -31,47 +31,101 @@ func oidcAuthErr(format string, a ...any) error {
 // scope the binding does not list. The token stays in memory; errors name the
 // helper and what differed, never a token.
 func mintCredential(b kit.OIDCBinding, host, scope string) (AdapterCredential, error) {
+	c, _, err := mintCredentialExp(b, host, scope)
+	return c, err
+}
+
+// mintCredentialExp is mintCredential that also returns the earliest `exp` of
+// the tokens it minted; the zero time means a token has no readable `exp`, so
+// the credential must not be reused.
+func mintCredentialExp(b kit.OIDCBinding, host, scope string) (AdapterCredential, time.Time, error) {
 	if !b.ScopeAllowed(scope) {
 		shown := scope
 		if shown == "" {
 			shown = "(none reported)" // the plugin reported neither cred_scope nor scope
 		}
-		return AdapterCredential{}, oidcAuthErr("%s is not in the scopes bound to host %s in oidc.yaml", shown, host)
+		return AdapterCredential{}, time.Time{}, oidcAuthErr("%s is not in the scopes bound to host %s in oidc.yaml", shown, host)
 	}
 	var c AdapterCredential
-	var err error
-	if b.Set() {
-		if c.Token, err = mintToken(b.Mint, host, scope); err != nil {
-			return AdapterCredential{}, err
+	var exp time.Time
+	known := true
+	note := func(e time.Time) {
+		switch {
+		case e.IsZero():
+			known = false
+		case exp.IsZero() || e.Before(exp):
+			exp = e
 		}
+	}
+	if b.Set() {
+		tok, e, err := mintTokenExp(b.Mint, host, scope)
+		if err != nil {
+			return AdapterCredential{}, time.Time{}, err
+		}
+		c.Token = tok
+		note(e)
 	}
 	if b.Gateway != nil {
-		if c.Gateway, err = mintToken(*b.Gateway, host, scope); err != nil {
-			return AdapterCredential{}, fmt.Errorf("gateway: %w", err)
+		tok, e, err := mintTokenExp(*b.Gateway, host, scope)
+		if err != nil {
+			return AdapterCredential{}, time.Time{}, fmt.Errorf("gateway: %w", err)
 		}
+		c.Gateway = tok
+		note(e)
 	}
-	return c, nil
+	if !known {
+		exp = time.Time{}
+	}
+	return c, exp, nil
 }
 
 // mintToken runs one Mint (helper or source) and checks the token's claims.
 func mintToken(m kit.Mint, host, scope string) (string, error) {
+	tok, _, err := mintTokenExp(m, host, scope)
+	return tok, err
+}
+
+// mintTokenExp is mintToken that also returns the token's `exp` (zero when it
+// has none) and refuses a token that has already expired.
+func mintTokenExp(m kit.Mint, host, scope string) (string, time.Time, error) {
 	var tok string
 	var err error
+	what := "oidc source " + m.Source
 	switch {
 	case len(m.Helper) > 0:
 		tok, err = runOIDCHelper(m.Helper, host, scope)
+		what = fmt.Sprintf("oidc helper %q", m.Helper[0])
 	case m.Source != "":
 		tok, err = mintFromSource(m, host)
 	default:
 		err = oidcAuthErr("host %s has no oidc helper or source", host)
 	}
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	if err := checkClaims(m, tok, host); err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
-	return tok, nil
+	exp, ok := tokenExpiry(tok)
+	if ok && !exp.After(time.Now()) {
+		return "", time.Time{}, oidcAuthErr("the token minted by %s for host %s has expired (exp %s); sign in again or fix the clock", what, host, exp.UTC().Format(time.RFC3339))
+	}
+	return tok, exp, nil
+}
+
+// tokenExpiry reads the numeric `exp` claim of a JWT. ok is false for an
+// opaque token, a JWT with no `exp` and a non-numeric `exp`: core does not
+// verify the claim, so it neither refuses nor reuses such a token.
+func tokenExpiry(tok string) (time.Time, bool) {
+	claims, isJWT := jwtClaims(tok)
+	if !isJWT {
+		return time.Time{}, false
+	}
+	secs, ok := claims["exp"].(float64)
+	if !ok || secs <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(int64(secs), 0), true
 }
 
 // runOIDCHelper runs the helper by argv (never a shell) in core's own
