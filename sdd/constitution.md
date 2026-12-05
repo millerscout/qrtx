@@ -46,3 +46,7 @@ An agent edits files with the Edit tool, not scripted find-and-replace heredocs,
 ## Rule 5: Long test runs go in the background
 
 A test run longer than about a minute runs in the background while the agent keeps working, and the agent reads the result when it finishes.
+
+## Rule 6: Leave no empty or useless folders
+
+An agent removes the folders it created when its work ends: a worktree folder (`git worktree remove`, then the folder itself if anything is left, such as `.sdd` state that a hook wrote into it), scratch and temporary directories, and any folder that is empty or holds only generated state nobody reads. Before reporting its work done the agent checks `git worktree list` and a listing of the parent folder, and removes what it finds that it created. It changes directory out of a worktree before removing it, because a hook run with the removed folder as the working directory can write the folder back. A folder the agent did not create is left alone and mentioned.
