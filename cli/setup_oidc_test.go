@@ -77,7 +77,7 @@ func TestSetupOIDC(t *testing.T) {
 			t.Error("--oidc-helper with --token-env accepted")
 		}
 		unknown := append([]string{}, args...)
-		unknown[8] ="no-such-preset"
+		unknown[8] = "no-such-preset"
 		if _, _, err := run(t, unknown...); err == nil || !strings.Contains(err.Error(), "gcloud-id-token") {
 			t.Errorf("unknown preset: %v", err)
 		}

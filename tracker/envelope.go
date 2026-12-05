@@ -53,6 +53,10 @@ type AdapterError struct {
 	RetryAfter int             `json:"retry_after,omitempty"`
 	Allowed    []string        `json:"allowed,omitempty"` // for invalid_transition
 	Detail     json.RawMessage `json:"detail,omitempty"`
+	// RetryCredential is set on an auth error when the service rejected the
+	// credential core put in the envelope (HTTP 401): core mints a fresh one
+	// and replays the operation once.
+	RetryCredential bool `json:"retry_credential,omitempty"`
 }
 
 func (e *AdapterError) Error() string {

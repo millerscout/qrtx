@@ -195,3 +195,25 @@ func TestRedirect(t *testing.T) {
 		t.Fatalf("redirect target was reached with %v", s.hdrs)
 	}
 }
+
+// S7 (plugin side): a 401 on an envelope credential asks core for a fresh one;
+// a 401 on a plugin-resolved binding does not.
+func TestCredentialEnvelopeRetryFlag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"expired"}`, http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	w := &web{mem: &mem{}, base: srv.URL}
+	credsFile(t, "hosts: {}\n")
+	resp := list(t, w, `,"credential":{"token":"fake-key"}`)
+	if resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || !resp.Error.RetryCredential {
+		t.Fatalf("%+v", resp.Error)
+	}
+	t.Setenv("FAKE_BOUND", "fake-bound-key")
+	credsFile(t, "hosts:\n  "+u.Host+":\n    token_env: FAKE_BOUND\n    scopes: ['*']\n")
+	resp = list(t, w, ``)
+	if resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || resp.Error.RetryCredential {
+		t.Fatalf("%+v", resp.Error)
+	}
+}

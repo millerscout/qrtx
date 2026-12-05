@@ -318,3 +318,54 @@ func TestOIDCHelperLeak(t *testing.T) {
 		})
 	}
 }
+
+func failCredentials(t *testing.T, dir string, n int) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "cred-fail"), []byte(fmt.Sprint(n)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S7: an expired credential is replayed once with a fresh one, never twice.
+func TestCredentialRetry(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A"})
+	t.Run("replay succeeds", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", tok, "api_key bearer")
+		failCredentials(t, dir, 1)
+		tr, _ := OpenTracker(root)
+		if _, err := tr.ListIssues(IssueFilter{}); err != nil {
+			t.Fatal(err)
+		}
+		if n := helperRuns(file); n != 2 {
+			t.Fatalf("helper ran %d times, want 2 (first mint and the refresh)", n)
+		}
+	})
+	t.Run("replay fails, no third attempt", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", tok, "api_key bearer")
+		failCredentials(t, dir, 5)
+		tr, _ := OpenTracker(root)
+		_, err := tr.ListIssues(IssueFilter{})
+		if err == nil || adapterCode(err) != ErrCodeAuth {
+			t.Fatalf("want auth: %v", err)
+		}
+		if n := helperRuns(file); n != 2 {
+			t.Fatalf("helper ran %d times, want 2", n)
+		}
+		if left, _ := os.ReadFile(filepath.Join(dir, "cred-fail")); strings.TrimSpace(string(left)) != "3" {
+			t.Fatalf("plugin was called %s more times than the 2 allowed", left)
+		}
+	})
+	t.Run("valid credential is never refreshed", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", tok, "api_key bearer")
+		seedFake(t, dir, Issue{ID: "F-1", Title: "one", Status: IssueStatus{Category: CategoryUnstarted}})
+		tr, _ := OpenTracker(root)
+		for i := 0; i < 3; i++ {
+			if _, err := tr.GetIssue("F-1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := helperRuns(file); n != 3 {
+			t.Fatalf("helper ran %d times for 3 operations", n)
+		}
+	})
+}

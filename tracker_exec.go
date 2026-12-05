@@ -148,6 +148,16 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		}
 	}
 	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred)
+	var ae *AdapterError
+	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && ae.RetryCredential {
+		// The service rejected the minted credential (it expired): mint a
+		// fresh one and replay once. A second failure is returned as is.
+		fresh, merr := e.mint()
+		if merr != nil {
+			return nil, e.fail(op, merr)
+		}
+		raw, err = runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, fresh)
+	}
 	if err != nil {
 		return nil, e.fail(op, err)
 	}

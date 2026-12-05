@@ -47,6 +47,9 @@ type Client struct {
 	deadline  time.Time
 	sleep     func(time.Duration)
 	userAgent string
+	// minted is true when core put a credential in the envelope, so a 401 is
+	// worth one replay with a fresh one.
+	minted bool
 }
 
 // Deadline is $QRTX_TRACKER_DEADLINE (set by qrtx for each plugin call), or 20s
@@ -98,7 +101,7 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	if cur.credential != nil {
 		creds.Gateway = cur.credential.Gateway
 	}
-	c := &Client{Base: u, Headers: http.Header{}, creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
+	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil, creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
 		if req.URL.Scheme != first.Scheme || !strings.EqualFold(req.URL.Host, first.Host) {
@@ -138,6 +141,9 @@ func (c *Client) Do(req Request, out any) (http.Header, error) {
 			return hdr, nil
 		}
 		aerr := mapFailure(status, hdr, body, err)
+		if status == http.StatusUnauthorized && c.minted {
+			aerr.RetryCredential = true
+		}
 		var ae *tracker.AdapterError
 		if errors.As(err, &ae) {
 			aerr = ae // refused redirect
