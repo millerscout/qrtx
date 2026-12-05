@@ -32,7 +32,11 @@ func oidcAuthErr(format string, a ...any) error {
 // helper and what differed, never a token.
 func mintCredential(b kit.OIDCBinding, host, scope string) (AdapterCredential, error) {
 	if !b.ScopeAllowed(scope) {
-		return AdapterCredential{}, oidcAuthErr("%s is not in the scopes bound to host %s in oidc.yaml", scope, host)
+		shown := scope
+		if shown == "" {
+			shown = "(none reported)" // the plugin reported neither cred_scope nor scope
+		}
+		return AdapterCredential{}, oidcAuthErr("%s is not in the scopes bound to host %s in oidc.yaml", shown, host)
 	}
 	var c AdapterCredential
 	var err error

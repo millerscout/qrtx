@@ -404,3 +404,12 @@ func TestOIDCBindingNoHost(t *testing.T) {
 		}
 	})
 }
+
+// S5: a plugin that reports no scope is named "(none reported)" in the scope error.
+func TestOIDCHelperUnreportedScope(t *testing.T) {
+	b, file := helperBinding(t, "ok", fakeJWT(map[string]any{"aud": "A"}), nil)
+	_, err := mintCredential(b, "h.example.com", "")
+	if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "(none reported) is not in the scopes bound to host h.example.com") || helperRuns(file) != 0 {
+		t.Fatalf("%v runs=%d", err, helperRuns(file))
+	}
+}

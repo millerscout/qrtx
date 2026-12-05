@@ -4,7 +4,7 @@
 {: id="phase-01-task-1"}
 - [x] 1.2 In `mint` (`tracker_exec.go`), when the plugin reported no host, `oidc.yaml` has hosts and `AuthSchemes` contains `bearer` or `gateway`, return an `auth` error naming the missing host and `qrtx plugin update` before any helper runs. verify: `go test . -run TestOIDCBindingNoHost` (new, in `tracker_oidc_test.go`, using the fake plugin's `schemes` file with no `host` file) covers the refusal with zero helper runs, an `api_key`-only plugin, and an empty `oidc.yaml`. covers S3,S4
 {: id="phase-01-task-2"}
-- [ ] 1.3 In `mintCredential` (`tracker_oidc.go`) name an empty scope `(none reported)` in the scope error. verify: `go test . -run TestOIDCHelperUnreportedScope` (new, in `tracker_oidc_test.go`) covers the message and a helper that did not run. covers S5
+- [x] 1.3 In `mintCredential` (`tracker_oidc.go`) name an empty scope `(none reported)` in the scope error. verify: `go test . -run TestOIDCHelperUnreportedScope` (new, in `tracker_oidc_test.go`) covers the message and a helper that did not run. covers S5
 {: id="phase-01-task-3"}
 - [ ] 1.4 Add `providers/kaneo/gateway_test.go`: call `kit.Serve` with `kaneo.Provider` and an envelope `credential: {"gateway": "G"}`, the key bound by `token_env`, against the fake API behind a recording wrapper. verify: `go test ./providers/kaneo -run TestKaneoGatewayHeaders` covers both headers on one request and a successful `list_issues`. covers S6
 {: id="phase-01-task-4"}
