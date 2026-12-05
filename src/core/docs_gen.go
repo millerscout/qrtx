@@ -54,6 +54,17 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	for _, f := range opts {
 		f(&o)
 	}
+	handBy, err := loadAllHandSpecs(repoRoot, slugs)
+	if err != nil {
+		return DocsOutput{}, err
+	}
+	targets := map[string]navTarget{}
+	for _, slug := range slugs { // only pages written in this run can be linked to
+		hs := handBy[slug]
+		for _, h := range hs {
+			targets[slug+"/"+h.Spec.ID] = navTarget{"spec-" + slug, firstView(h.Spec), h.Spec.Title}
+		}
+	}
 	var views []llmView
 	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal}
 	arch, aerr := BuildArchViewWith(repoRoot, finder)
@@ -62,7 +73,12 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	}
 	out.Arch, out.ArchErr = arch, aerr
 	if aerr == nil {
-		if err := out.addView("architecture", "Architecture", arch.Specs); err != nil {
+		specs := append(append([]DocSpec(nil), arch.Overviews...), arch.Specs...)
+		archTargets := map[string]navTarget{}
+		for _, s := range specs {
+			archTargets["/"+s.ID] = navTarget{"architecture", firstView(s), s.Title}
+		}
+		if err := out.addViewWith("architecture", "Architecture", specs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}); err != nil {
 			return DocsOutput{}, err
 		}
 		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
@@ -90,10 +106,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		views = append(views, llmView{page: "generated/bdd-" + slug + ".md", name: "bdd-" + slug, specs: v.Specs, unmapped: v.UnmappedScenarios})
 	}
 	for _, slug := range sorted {
-		hand, err := LoadHandSpecs(repoRoot, slug)
-		if err != nil {
-			return DocsOutput{}, fmt.Errorf("hand-written specs of %s: %w", slug, err)
-		}
+		hand := handBy[slug]
 		if len(hand) == 0 {
 			continue
 		}
@@ -101,7 +114,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		for i, h := range hand {
 			specs[i] = h.Spec
 		}
-		lim := viewLimits{prefix: slug + "__", nodes: MaxHandSpecNodes, flows: MaxHandSpecFlows}
+		lim := viewLimits{prefix: slug + "__", nodes: MaxHandSpecNodes, flows: MaxHandSpecFlows, self: slug, targets: targets}
 		if err := out.addViewWith("spec-"+slug, "Diagrams of "+slug, specs, lim); err != nil {
 			return DocsOutput{}, err
 		}
@@ -124,14 +137,26 @@ type viewLimits struct {
 	// uses "<slug>__" so two changes with the same spec id never collide.
 	prefix       string
 	nodes, flows int
+	// self and targets let a box of a hand-written spec open another diagram:
+	// self is the change of the page, targets maps "<slug>/<id>" to the page
+	// and view of every hand-written diagram.
+	self    string
+	targets map[string]navTarget
 }
 
 func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLimits) error {
+	var nav *htmlNav
+	if lim.targets != nil {
+		nav = &htmlNav{self: lim.self, page: view, targets: lim.targets}
+	}
 	var body strings.Builder
+	links := "" // the links under the previous diagram, written once it is
 	for _, s := range specs {
 		if p := LintSpecLimits(s, lim.nodes, lim.flows); len(p) != 0 {
 			return fmt.Errorf("spec %s: %s", s.ID, strings.Join(p, "; "))
 		}
+		body.WriteString(links)
+		links = nav.wikiLinks(s)
 		body.WriteString(RenderSpecMarkdown(s))
 		switch KindOf(s) {
 		case KindSequence:
@@ -147,6 +172,12 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 		case KindC4:
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
 			o.Assets[asset] = []byte(RenderC4SVG(s))
+			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
+			continue
+		}
+		if len(s.Flows) == 0 { // one picture of the boxes, with no steps
+			asset := "generated/" + lim.prefix + s.ID + ".svg"
+			o.Assets[asset] = []byte(RenderFlowSVG(s, DocFlow{ID: "d", Title: s.Title}))
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
 			continue
 		}
@@ -166,8 +197,9 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 		}
 		body.WriteString("\n")
 	}
+	body.WriteString(links)
 	o.Pages["generated/"+view+".md"] = strings.TrimRight(body.String(), "\n") + "\n"
-	o.HTML[view+".html"] = RenderHTMLWith(title, specs, o.animateLocal)
+	o.HTML[view+".html"] = renderHTMLNav(title, specs, o.animateLocal, nav)
 	return nil
 }
 

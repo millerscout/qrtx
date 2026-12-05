@@ -40,10 +40,15 @@ button.on{border-color:var(--acc);color:var(--acc)}
 svg .cap{display:none}
 svg .wire{opacity:.25}svg .wire.cur{opacity:1;stroke-width:3}svg .wire.done{opacity:.6}
 svg .node.hot rect{stroke-width:4}
+svg .opens{cursor:pointer}svg .opens:hover rect,svg .opens:hover ellipse,svg .opens:focus rect,svg .opens:focus ellipse{stroke:var(--acc);stroke-width:4}svg .opens:focus{outline:2px solid var(--acc);outline-offset:2px}
+.crumbs{display:flex;gap:12px;align-items:center;margin:10px 20px}.crumbs[hidden]{display:none}
+.crumbs ol{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;color:var(--mut)}
+.crumbs li+li::before{content:"›";margin-right:6px}.crumbs li[aria-current]{color:var(--fg);font-weight:600}
 </style>
 </head>
 <body>
 <header><h1>%s</h1><button id="theme" type="button">Light / dark</button></header>
+<nav class="crumbs" id="crumbs" aria-label="Diagrams opened" hidden><button type="button" id="back" disabled>← Back</button><ol id="trail"></ol></nav>
 `
 
 const htmlTail = `<script>
@@ -52,6 +57,13 @@ var st={};
 function show(id){document.querySelectorAll('.view').forEach(function(v){v.classList.toggle('show',v.id===id)});
 document.querySelectorAll('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.view===id)});
 if(!(id in st))st[id]=0;paint(id);var vp=document.getElementById(id).querySelector('.vp');if(vp&&!vp._z)fit(vp)}
+var crumbs=[];
+function trail(){var t=document.getElementById('trail');t.textContent='';crumbs.forEach(function(c,i){var li=document.createElement('li'),v=document.getElementById(c.id);li.textContent=v?v.dataset.title:c.id;if(i===crumbs.length-1)li.setAttribute('aria-current','page');t.appendChild(li)});document.getElementById('back').disabled=crumbs.length<2}
+function land(id){show(id);history.replaceState(null,'','#'+id);trail()}
+function go(h){if(h.indexOf('.html#')>0){location.href=h;return}
+var cur=crumbs[crumbs.length-1];cur.z=Object.assign({},zs(document.getElementById(cur.id).querySelector('.vp')));
+crumbs.push({id:h});document.getElementById(h).querySelector('.vp')._z=null;land(h)}
+function back(){if(crumbs.length<2)return;crumbs.pop();var c=crumbs[crumbs.length-1];land(c.id);if(c.z){var vp=document.getElementById(c.id).querySelector('.vp');vp._z=Object.assign({},c.z);put(vp)}}
 function zs(vp){return vp._z||(vp._z={k:1,x:0,y:0})}
 function put(vp){var z=zs(vp);vp.querySelector('.pz').style.transform='translate('+z.x+'px,'+z.y+'px) scale('+z.k+')'}
 function fit(vp){var s=vp.querySelector('svg'),w=+s.getAttribute('width'),h=+s.getAttribute('height'),z=zs(vp),k=Math.min(vp.clientWidth/w,vp.clientHeight/h);
@@ -60,10 +72,10 @@ function zoomAt(vp,f,cx,cy){var z=zs(vp),k=Math.max(.1,Math.min(8,z.k*f)),r=k/z.
 function mid(vp){return[vp.clientWidth/2,vp.clientHeight/2]}
 document.querySelectorAll('.vp').forEach(function(vp){var drag=null;
 vp.addEventListener('pointerdown',function(e){if(e.button!==0||e.target.closest('.zoom'))return;
-var z=zs(vp);drag={x:e.clientX,y:e.clientY,ox:z.x,oy:z.y};vp.setPointerCapture(e.pointerId);vp.classList.add('drag')});
-vp.addEventListener('pointermove',function(e){if(!drag)return;var z=zs(vp);z.x=drag.ox+e.clientX-drag.x;z.y=drag.oy+e.clientY-drag.y;put(vp)});
+var z=zs(vp);drag={x:e.clientX,y:e.clientY,ox:z.x,oy:z.y,hit:e.target.closest('.opens'),moved:0};vp.setPointerCapture(e.pointerId);vp.classList.add('drag')});
+vp.addEventListener('pointermove',function(e){if(!drag)return;drag.moved=Math.max(drag.moved,Math.hypot(e.clientX-drag.x,e.clientY-drag.y));var z=zs(vp);z.x=drag.ox+e.clientX-drag.x;z.y=drag.oy+e.clientY-drag.y;put(vp)});
 function end(){drag=null;vp.classList.remove('drag')}
-vp.addEventListener('pointerup',end);vp.addEventListener('pointercancel',end);
+vp.addEventListener('pointerup',function(e){var d=drag;end();if(d&&d.hit&&Math.max(d.moved,Math.hypot(e.clientX-d.x,e.clientY-d.y))<=4)go(d.hit.dataset.go)});vp.addEventListener('pointercancel',end);
 vp.addEventListener('wheel',function(e){e.preventDefault();var b=vp.getBoundingClientRect();zoomAt(vp,Math.exp(-e.deltaY*.0015),e.clientX-b.left,e.clientY-b.top)},{passive:false});
 vp.addEventListener('dblclick',function(e){if(!e.target.closest('.zoom'))fit(vp)})});
 function paint(id){var v=document.getElementById(id),n=+v.dataset.steps,k=st[id];
@@ -73,7 +85,8 @@ var cap=v.querySelector('.cap.s'+k);v.querySelector('.say').textContent=k?cap.te
 if(k){var info=v.querySelector('.steps li:nth-child('+k+')');info.dataset.nodes.split(' ').forEach(function(x){var e=v.querySelector('.n-'+x);if(e)e.classList.add('hot')})}
 v.querySelector('.pos').textContent=k+' / '+n}
 document.addEventListener('click',function(e){var t=e.target;
-if(t.classList.contains('tab'))show(t.dataset.view);
+if(t.classList.contains('tab')){crumbs=[{id:t.dataset.view}];land(t.dataset.view)}
+if(t.id==='back')back();
 var v=t.closest&&t.closest('.view');
 if(t.classList.contains('next')&&v){st[v.id]=Math.min(+v.dataset.steps,st[v.id]+1);paint(v.id)}
 if(t.classList.contains('prev')&&v){st[v.id]=Math.max(0,st[v.id]-1);paint(v.id)}
@@ -84,7 +97,13 @@ if(t.classList.contains('zout'))zoomAt(vp,.8,c[0],c[1]);
 if(t.classList.contains('zfit'))fit(vp);
 if(t.classList.contains('z100')){var z=zs(vp);zoomAt(vp,1/z.k,c[0],c[1])}}
 if(t.id==='theme')document.documentElement.classList.toggle('light')});
-var first=document.querySelector('.view');if(first)show(first.id)})();
+document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var e=v.querySelector('.n-'+k);if(!e)return;
+e.classList.add('opens');e.setAttribute('tabindex','0');e.setAttribute('role','link');e.dataset.go=m[k];var tv=document.getElementById(m[k].split('#').pop());e.setAttribute('aria-label','Open '+(tv?tv.dataset.title:m[k]))})});
+document.addEventListener('keydown',function(e){var t=e.target;if(e.key==='Enter'&&t.classList&&t.classList.contains('opens'))go(t.dataset.go)});
+window.addEventListener('hashchange',function(){var id=location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')&&(!crumbs.length||crumbs[crumbs.length-1].id!==id)){crumbs=[{id:id}];show(id);trail()}});
+if(document.querySelector('[data-opens]'))document.getElementById('crumbs').hidden=false;
+var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.querySelector('.view');
+if(first){crumbs=[{id:first.id}];show(first.id);trail()}})();
 </script>
 ` + htmlHoverScript + `</body>
 </html>
@@ -139,20 +158,22 @@ const htmlViewportOpen = "<div class=\"vp\"><div class=\"zoom\"><button type=\"b
 // writeKindView writes the single view of a sequence or use case spec. A
 // sequence steps through its messages with Next and Previous; a use case has no
 // steps, so its panel is hidden. The page script is the one the flow views use.
-func writeKindView(b *strings.Builder, s DocSpec) {
+func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 	id := "v-" + s.ID + "-d"
 	steps := 0
 	if KindOf(s) == KindSequence {
 		steps = len(s.Messages)
 	}
 	fmt.Fprintf(b, "<h2>%s</h2>\n<div class=\"tabs\"><button type=\"button\" class=\"tab\" data-view=\"%s\">Diagram</button></div>\n", html.EscapeString(s.Title), id)
-	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"><div class=\"stage\">\n", id, steps)
+	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"%s><div class=\"stage\">\n", id, steps, nav.attrs(s, s.Title))
 	b.WriteString(htmlViewportOpen)
 	switch KindOf(s) {
 	case KindSequence:
 		b.WriteString(renderSequenceSVG(s, svgOpts{inline: true}))
 	case KindC4:
 		b.WriteString(renderC4SVG(s, svgOpts{inline: true}))
+	case KindFlow:
+		b.WriteString(renderFlowSVG(s, DocFlow{ID: "d", Title: s.Title}, svgOpts{inline: true}))
 	default:
 		b.WriteString(renderUseCaseSVG(s, svgOpts{inline: true}))
 	}
@@ -180,6 +201,12 @@ func RenderHTML(title string, specs []DocSpec) string {
 // RenderHTMLWith is RenderHTML; animate adds the running-dash motion to the
 // arrows of the inline diagrams.
 func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
+	return renderHTMLNav(title, specs, animate, nil)
+}
+
+// renderHTMLNav is RenderHTMLWith with the navigation between diagrams: nav
+// says where each opens of a box leads. A nil nav leaves the boxes plain.
+func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) string {
 	var b strings.Builder
 	t := html.EscapeString(title)
 	head := strings.Replace(htmlHead, "</style>", themeCSS()+htmlHoverCSS+"</style>", 1)
@@ -188,8 +215,8 @@ func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 	}
 	fmt.Fprintf(&b, head, t, t)
 	for _, s := range specs {
-		if k := KindOf(s); k == KindSequence || k == KindUseCase || k == KindC4 {
-			writeKindView(&b, s)
+		if k := KindOf(s); k == KindSequence || k == KindUseCase || k == KindC4 || len(s.Flows) == 0 {
+			writeKindView(&b, s, nav)
 			continue
 		}
 		fmt.Fprintf(&b, "<h2>%s</h2>\n<div class=\"tabs\">", html.EscapeString(s.Title))
@@ -202,7 +229,11 @@ func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 			for _, n := range s.Nodes {
 				label[n.ID] = n.Label
 			}
-			fmt.Fprintf(&b, "<section class=\"view\" id=\"v-%s-%s\" data-steps=\"%d\"><div class=\"stage\">\n", s.ID, f.ID, len(f.Steps))
+			name := s.Title
+			if len(s.Flows) > 1 {
+				name += " · " + f.Title
+			}
+			fmt.Fprintf(&b, "<section class=\"view\" id=\"v-%s-%s\" data-steps=\"%d\"%s><div class=\"stage\">\n", s.ID, f.ID, len(f.Steps), nav.attrs(s, name))
 			b.WriteString("<div class=\"vp\"><div class=\"zoom\"><button type=\"button\" class=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" class=\"zout\" aria-label=\"Zoom out\">−</button><button type=\"button\" class=\"zfit\">Fit</button><button type=\"button\" class=\"z100\">100%</button></div><div class=\"pz\">")
 			b.WriteString(renderFlowSVG(s, f, svgOpts{inline: true}))
 			b.WriteString("</div></div>")
