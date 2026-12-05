@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -117,10 +118,10 @@ func loadAllHandSpecs(repoRoot string, slugs []string) (map[string][]HandSpec, e
 			continue
 		}
 		hand, err := LoadHandSpecs(repoRoot, slug)
-		if err != nil {
+		if err != nil && slices.Contains(slugs, slug) {
 			return nil, fmt.Errorf("hand-written specs of %s: %w", slug, err)
 		}
-		all[slug] = hand
+		all[slug] = hand // a change that was not named and does not load only offers no targets
 	}
 	named := map[string]bool{}
 	for _, s := range slugs {

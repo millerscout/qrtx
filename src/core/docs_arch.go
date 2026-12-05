@@ -196,7 +196,7 @@ func archViewOf(pkgs []GoPackage, finder string) (ArchView, error) {
 		v.DroppedFlows += dropped
 	}
 	if len(split.groups) > 1 {
-		v.Overviews = append(overviewSpecs("ov_arch", "Architecture overview", split.entries, 0), split.ovs...)
+		v.Overviews = append(overviewSpecs("ov__top", "Architecture overview", split.entries, 0), split.ovs...)
 	}
 	return v, nil
 }
@@ -340,7 +340,7 @@ func overviewSpec(id, title string, entries []archEntry) DocSpec {
 		if seen[nid]++; seen[nid] > 1 {
 			nid = fmt.Sprintf("%s_%d", nid, seen[nid])
 		}
-		spec.Nodes = append(spec.Nodes, DocNode{ID: nid, Label: fmt.Sprintf("%s (%d)", e.label, e.pkgs), Role: e.role, Opens: e.to})
+		spec.Nodes = append(spec.Nodes, DocNode{ID: nid, Label: fmt.Sprintf("(%d) %s", e.pkgs, e.label), Role: e.role, Opens: e.to})
 	}
 	return spec
 }

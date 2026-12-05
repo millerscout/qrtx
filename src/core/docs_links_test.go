@@ -50,12 +50,12 @@ func TestDocsGenOpens(t *testing.T) {
 		"b.json": specJSON(t, openSpec("payments", "billing/ledger")),
 	})
 	handChange(t, root, "billing", map[string]string{"c.json": specJSON(t, openSpec("ledger", ""))})
-	if _, err := GenerateDocs(root, []string{"shop"}); err != nil {
+	if _, err := GenerateDocs(root, []string{"shop", "billing"}); err != nil {
 		t.Fatal(err)
 	}
 
 	handChange(t, root, "shop", map[string]string{"a.json": specJSON(t, openSpec("main", "ghost"))})
-	out, err := GenerateDocs(root, []string{"shop"})
+	out, err := GenerateDocs(root, []string{"shop", "billing"})
 	if err == nil {
 		t.Fatal("a missing target must stop generation")
 	}
@@ -69,7 +69,7 @@ func TestDocsGenOpens(t *testing.T) {
 	}
 
 	handChange(t, root, "shop", map[string]string{"a.json": specJSON(t, openSpec("main", "nochange/x"))})
-	if _, err := GenerateDocs(root, []string{"shop"}); err == nil || !strings.Contains(err.Error(), `no change "nochange"`) {
+	if _, err := GenerateDocs(root, []string{"shop", "billing"}); err == nil || !strings.Contains(err.Error(), `no change "nochange"`) {
 		t.Errorf("unknown change: %v", err)
 	}
 }
@@ -97,7 +97,7 @@ func opensChanges(t *testing.T) string {
 // address; a spec with no opens gets none of it on its boxes.
 func TestRenderHTMLOpens(t *testing.T) {
 	root := opensChanges(t)
-	out, err := GenerateDocs(root, []string{"shop"})
+	out, err := GenerateDocs(root, []string{"shop", "billing"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRenderHTMLOpens(t *testing.T) {
 		`data-opens="{&#34;api&#34;:&#34;spec-billing.html#v-ledger-f&#34;,&#34;gateway&#34;:&#34;v-payments-f&#34;}"`,
 		`data-title="payments"`,
 		`id="crumbs"`, `id="back"`,
-		`Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4`, // a pan is not a click
+		`Math.max(d.moved,Math.hypot(e.clientX-d.x,e.clientY-d.y))<=4`, // a pan is not a click, even one that ends where it began
 		`e.key==='Enter'`, `hashchange`, `history.replaceState`,
 		`svg .opens{cursor:pointer}`, `outline:2px solid`,
 	} {
@@ -121,7 +121,7 @@ func TestRenderHTMLOpens(t *testing.T) {
 	if strings.Contains(other, ` data-opens=`) {
 		t.Error("a page with no opens has none")
 	}
-	again, _ := GenerateDocs(root, []string{"shop"})
+	again, _ := GenerateDocs(root, []string{"shop", "billing"})
 	if again.HTML["spec-shop.html"] != page {
 		t.Error("the page differs between runs")
 	}
@@ -129,7 +129,7 @@ func TestRenderHTMLOpens(t *testing.T) {
 
 // S9: the SVG assets carry no link, script or mark of the page.
 func TestDocsGenOpensSVGPlain(t *testing.T) {
-	out, err := GenerateDocs(opensChanges(t), []string{"shop"})
+	out, err := GenerateDocs(opensChanges(t), []string{"shop", "billing"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestDocsGenOpensSVGPlain(t *testing.T) {
 
 // S12: a spec with no flow still gets an SVG asset and one view with no steps.
 func TestRenderHTMLFlowless(t *testing.T) {
-	out, err := GenerateDocs(opensChanges(t), []string{"shop"})
+	out, err := GenerateDocs(opensChanges(t), []string{"shop", "billing"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestRenderHTMLFlowless(t *testing.T) {
 
 // S7: the wiki lists a link under the diagram for each box that opens one.
 func TestDocsGenOpensWikiLinks(t *testing.T) {
-	out, err := GenerateDocs(opensChanges(t), []string{"shop"})
+	out, err := GenerateDocs(opensChanges(t), []string{"shop", "billing"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,5 +188,22 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 	}
 	if n := strings.Count(md, "**Opens**"); n != 3 {
 		t.Errorf("want 3 lists, got %d", n)
+	}
+}
+
+// Naming one change checks its targets in the others, but writes links only
+// to pages of this run, and a broken change that was not named stops nothing.
+func TestDocsGenOpensUnnamedChange(t *testing.T) {
+	root := opensChanges(t)
+	handChange(t, root, "broken", map[string]string{"x.json": "{not json"})
+	out, err := GenerateDocs(root, []string{"shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.HTML["spec-shop.html"], "spec-billing.html") || strings.Contains(out.Pages["generated/spec-shop.md"], "spec-billing.md") {
+		t.Error("a link to a page that is not written in this run")
+	}
+	if _, err := GenerateDocs(root, []string{"shop", "broken"}); err == nil {
+		t.Error("a named change that does not load must stop the run")
 	}
 }

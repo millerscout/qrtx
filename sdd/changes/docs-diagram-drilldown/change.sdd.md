@@ -25,7 +25,7 @@ The user wants to click into a namespace and navigate inside it to understand ho
 ## Requirements
 
 - Q1 A box SHALL accept an optional `opens` naming a diagram of the same change by its id, or of another change as `<slug>/<id>`.
-- Q2 Lint and generation SHALL reject an `opens` whose target does not exist, and the error SHALL name the file, the diagram and the box.
+- Q2 Lint SHALL reject an `opens` of a wrong form, and generation SHALL reject one whose target does not exist, and the error SHALL name the file, the diagram and the box.
 - Q3 The local page SHALL open the target diagram when a box with `opens` is clicked or activated with Enter, and SHALL treat a pointer that moved more than four pixels as a pan, not a click.
 - Q4 The local page SHALL keep a breadcrumb of the diagrams opened, a back button and an address fragment naming the open diagram, and a page opened with a fragment SHALL show that diagram.
 - Q5 Opening a diagram by a click SHALL show it fitted to the viewport in a new breadcrumb entry, and going back to an entry of the same page SHALL restore the zoom and position that entry had.
@@ -36,13 +36,13 @@ The user wants to click into a namespace and navigate inside it to understand ho
 ## Scenarios
 
 - S1 (Q1) WHEN a node has `opens` set to `payments` and the change has a diagram with that id THEN the lint passes, and WHEN it is set to `billing/main` THEN the diagram `main` of the change `billing` is the target.
-- S2 (Q2) WHEN the node `gateway` of file `a.json` names the target `ghost` THEN lint prints the file, the diagram id and `node "gateway" opens "ghost", which does not exist`, and `docs gen` writes nothing.
+- S2 (Q2) WHEN the node `gateway` of file `a.json` names the target `ghost` THEN `docs gen` prints the file, the diagram id and `node "gateway" opens "ghost", which does not exist`, and `docs gen` writes nothing.
 - S3 (Q3) WHEN the reader clicks a box with `opens` THEN the target diagram is shown, WHEN a pointer moves 20 pixels before release THEN the diagram pans and no diagram opens, and WHEN the box has focus and Enter is pressed THEN the target opens.
 - S4 (Q4) WHEN the reader opens two diagrams in turn THEN the breadcrumb shows all three titles, the back button returns to the second, and the address fragment names the diagram on screen.
 - S5 (Q4) WHEN a page is opened with the fragment of a diagram THEN that diagram is shown with its breadcrumb starting there, and WHEN the fragment names no diagram THEN the first diagram is shown.
 - S6 (Q5) WHEN the reader zooms into diagram A, opens B and goes back THEN A is shown at the zoom and position it had, and B was shown fitted on arrival.
 - S7 (Q6) WHEN a diagram has two boxes that open diagrams THEN the wiki chunk lists two links under the diagram, each naming the box and the target.
-- S8 (Q7) WHEN the architecture of a repository splits into diagrams for `cmd`, `wiki` and `tracker` THEN an overview diagram shows three namespace boxes, each opening its diagram, and WHEN the architecture fits in one diagram THEN no overview is added and the existing goldens are unchanged.
+- S8 (Q7) WHEN the architecture of a repository splits into diagrams for `cmd`, `wiki` and `tracker` THEN an overview diagram shows three namespace boxes, each opening its diagram, and WHEN the architecture fits in one diagram THEN no overview is added and the architecture SVG and wiki goldens are unchanged (every local page gains the hidden breadcrumb bar and the navigation script, so the HTML page golden changes once).
 - S11 (Q7) WHEN two small namespaces share one packed diagram THEN their two overview boxes open that same diagram, and WHEN a namespace holds more than 12 packages THEN its box opens an overview of its own sub-namespaces, built by the same rule, WHEN all its packages share one sub-directory and are cut into slices THEN its overview has one box per slice, and WHEN a repository has 20 top-level directories THEN no overview holds more than 12 boxes and an overview of overviews sits above them.
 - S12 (Q7) WHEN a spec has no flow, as an overview has none, THEN it still gets a wiki SVG asset, a view on the local page with no steps and no Next or Previous buttons, and a box that opens it shows that view.
 - S9 (Q8) WHEN `docs gen` runs twice THEN every asset and page is identical, and no SVG contains `href` or `<script`.
@@ -95,6 +95,9 @@ Rollback: revert the commit, then delete the overview assets and pages that `doc
 - Generating a C4 diagram from the source.
 - Search, or a map of every diagram of the repository.
 - Restoring the zoom and position across a click into another change, which opens another page.
+- `qrtx docs lint <file>` resolving targets: it checks one file and knows no other diagrams, so only the form of `opens` is linted and `docs gen` resolves the targets.
+- Unique titles: two diagrams of one page with the same title get the same wiki anchor, so a wiki link may reach the first of them; titles are not required to differ.
+- Links into a change that `docs gen` did not write in the same run: its boxes are checked but get no link.
 
 ## Deferred
 

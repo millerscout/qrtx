@@ -59,7 +59,8 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		return DocsOutput{}, err
 	}
 	targets := map[string]navTarget{}
-	for slug, hs := range handBy {
+	for _, slug := range slugs { // only pages written in this run can be linked to
+		hs := handBy[slug]
 		for _, h := range hs {
 			targets[slug+"/"+h.Spec.ID] = navTarget{"spec-" + slug, firstView(h.Spec), h.Spec.Title}
 		}

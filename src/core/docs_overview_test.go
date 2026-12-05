@@ -54,7 +54,7 @@ func TestDocsGenSplitOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := checkOverviews(t, v)
-	if len(v.Overviews) != 1 || v.Overviews[0].ID != "ov_arch" {
+	if len(v.Overviews) != 1 || v.Overviews[0].ID != "ov__top" {
 		t.Fatalf("want one overview, got %d", len(v.Overviews))
 	}
 	top := v.Overviews[0]
@@ -62,7 +62,7 @@ func TestDocsGenSplitOverview(t *testing.T) {
 		t.Errorf("want 3 namespace boxes and no flow, got %+v", top.Nodes)
 	}
 	for _, n := range top.Nodes {
-		if !strings.Contains(n.Label, "(") {
+		if !strings.HasPrefix(n.Label, "(") { // the count comes first, so a long name is the part that is cut
 			t.Errorf("box %q shows no package count", n.Label)
 		}
 	}
@@ -95,7 +95,7 @@ func TestDocsGenOverviewShapes(t *testing.T) {
 	all := checkOverviews(t, v)
 	to := map[string]string{}
 	for _, n := range v.Overviews[0].Nodes {
-		to[strings.SplitN(n.Label, " (", 2)[0]] = n.Opens
+		to[strings.SplitN(n.Label, ") ", 2)[1]] = n.Opens
 	}
 	if to["tiny1"] == "" || to["tiny1"] != to["tiny2"] {
 		t.Errorf("two small namespaces share one diagram: %v", to)
@@ -122,7 +122,7 @@ func TestDocsGenOverviewShapes(t *testing.T) {
 	if len(w.Overviews) < 3 {
 		t.Errorf("20 namespaces need an overview of overviews, got %d overviews", len(w.Overviews))
 	}
-	if w.Overviews[0].ID != "ov_arch" || len(w.Overviews[0].Nodes) > MaxSpecNodes {
+	if w.Overviews[0].ID != "ov__top" || len(w.Overviews[0].Nodes) > MaxSpecNodes {
 		t.Errorf("top overview: %s with %d boxes", w.Overviews[0].ID, len(w.Overviews[0].Nodes))
 	}
 }
@@ -140,13 +140,51 @@ func TestDocsGenOverviewPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := out.HTML["architecture.html"]
-	if !strings.Contains(page, `id="v-ov_arch-d"`) || !strings.Contains(page, `data-opens=`) {
+	if !strings.Contains(page, `id="v-ov__top-d"`) || !strings.Contains(page, `data-opens=`) {
 		t.Error("the architecture page lacks the overview or its links")
 	}
 	if !strings.Contains(out.Pages["generated/architecture.md"], "opens [Architecture: ") {
 		t.Errorf("the wiki page lists no links:\n%s", out.Pages["generated/architecture.md"])
 	}
-	if _, ok := out.Assets["generated/ov_arch.svg"]; !ok {
+	if _, ok := out.Assets["generated/ov__top.svg"]; !ok {
 		t.Error("the overview has no SVG asset")
+	}
+}
+
+// A directory called arch or ov cannot take the id of an overview.
+func TestDocsGenOverviewIDsDoNotClash(t *testing.T) {
+	var dirs []string
+	for _, top := range []string{"arch", "ov", "arch_x"} {
+		for i := 1; i <= 13; i++ {
+			dirs = append(dirs, fmt.Sprintf("%s/p%02d", top, i))
+		}
+	}
+	v, _ := archViewOf(archPkgs(dirs...), "syntactic")
+	checkOverviews(t, v)
+	if v.Overviews[0].ID != "ov__top" {
+		t.Fatalf("top overview %s", v.Overviews[0].ID)
+	}
+	for _, n := range v.Overviews[0].Nodes {
+		if n.Opens == v.Overviews[0].ID {
+			t.Errorf("box %s opens its own overview", n.ID)
+		}
+	}
+}
+
+// A long namespace name is cut in the drawing, never the package count.
+func TestDocsGenOverviewLongNameKeepsCount(t *testing.T) {
+	var dirs []string
+	for i := 1; i <= 13; i++ {
+		dirs = append(dirs, fmt.Sprintf("src/qrtx-tracker-github-enterprise/p%02d", i), fmt.Sprintf("src/qrtx-tracker-kaneo-oidc/p%02d", i))
+	}
+	v, _ := archViewOf(archPkgs(dirs...), "syntactic")
+	checkOverviews(t, v)
+	for _, s := range v.Overviews {
+		svg := RenderFlowSVG(s, DocFlow{ID: "d", Title: s.Title})
+		for _, n := range s.Nodes {
+			if !strings.Contains(svg, ">("+strings.SplitN(n.Label[1:], ")", 2)[0]+") ") {
+				t.Errorf("%s: the count of %q is not drawn", s.ID, n.Label)
+			}
+		}
 	}
 }
