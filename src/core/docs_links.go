@@ -1,0 +1,284 @@
+package qrtx
+
+import (
+	"encoding/json"
+	"fmt"
+	"html"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+)
+
+// opensRE is the form of a target: a spec id of the same change, or
+// <slug>/<id> for a spec of another change.
+var opensRE = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*/)?[a-z][a-z0-9_]*$`)
+
+// openRef is one box that names another diagram.
+type openRef struct {
+	what, id, target string
+}
+
+// specOpens lists the boxes of s that carry an opens, in spec order.
+func specOpens(s DocSpec) []openRef {
+	var out []openRef
+	add := func(what, id, t string) {
+		if t != "" {
+			out = append(out, openRef{what, id, t})
+		}
+	}
+	for _, n := range s.Nodes {
+		add("node", n.ID, n.Opens)
+	}
+	for _, p := range s.Participants {
+		add("participant", p.ID, p.Opens)
+	}
+	for _, a := range s.Actors {
+		add("actor", a.ID, a.Opens)
+	}
+	for _, u := range s.UseCases {
+		add("usecase", u.ID, u.Opens)
+	}
+	for _, e := range s.Elements {
+		add("element", e.ID, e.Opens)
+	}
+	return out
+}
+
+// lintOpens checks the form of every opens of s. A c4 element drawn as a
+// frame is not a box, so it cannot open anything.
+func lintOpens(s DocSpec) []string {
+	var out []string
+	frame := map[string]bool{}
+	for _, e := range s.Elements {
+		if e.Boundary != "" {
+			frame[e.Boundary] = true
+		}
+	}
+	for _, r := range specOpens(s) {
+		switch {
+		case r.what == "element" && frame[r.id]:
+			out = append(out, fmt.Sprintf("element %q is drawn as a frame, so it cannot open a diagram", r.id))
+		case !opensRE.MatchString(r.target):
+			out = append(out, fmt.Sprintf("%s %q has opens %q; use a diagram id or <change>/<id>", r.what, r.id, r.target))
+		}
+	}
+	return out
+}
+
+// ResolveOpens checks every opens of the hand-written specs against the
+// diagrams that exist. byChange maps a change slug to its specs and must hold
+// every change, not only those being generated, so a target in a change that
+// was not named is found. Each problem names the file, the diagram and the box.
+func ResolveOpens(byChange map[string][]HandSpec) []string {
+	ids := map[string]map[string]bool{}
+	for slug, hs := range byChange {
+		ids[slug] = map[string]bool{}
+		for _, h := range hs {
+			ids[slug][h.Spec.ID] = true
+		}
+	}
+	slugs := make([]string, 0, len(byChange))
+	for slug := range byChange {
+		slugs = append(slugs, slug)
+	}
+	sort.Strings(slugs)
+	var out []string
+	for _, slug := range slugs {
+		for _, h := range byChange[slug] {
+			for _, r := range specOpens(h.Spec) {
+				if !opensRE.MatchString(r.target) {
+					continue // reported by lint
+				}
+				target, id := slug, r.target
+				if i := strings.IndexByte(r.target, '/'); i >= 0 {
+					target, id = r.target[:i], r.target[i+1:]
+				}
+				if _, ok := ids[target]; !ok {
+					out = append(out, fmt.Sprintf("%s: diagram %q: %s %q opens %q, but there is no change %q", h.File, h.Spec.ID, r.what, r.id, r.target, target))
+				} else if !ids[target][id] {
+					out = append(out, fmt.Sprintf("%s: diagram %q: %s %q opens %q, which does not exist", h.File, h.Spec.ID, r.what, r.id, r.target))
+				}
+			}
+		}
+	}
+	return out
+}
+
+// loadAllHandSpecs loads the hand-written specs of the named changes and of
+// every active change, so an opens into a change that was not named resolves,
+// and checks every opens of the named changes. Nothing is written when one
+// is wrong.
+func loadAllHandSpecs(repoRoot string, slugs []string) (map[string][]HandSpec, error) {
+	all := map[string][]HandSpec{}
+	names, _ := ListChanges(repoRoot)
+	for _, slug := range append(append([]string(nil), names...), slugs...) {
+		if _, done := all[slug]; done {
+			continue
+		}
+		hand, err := LoadHandSpecs(repoRoot, slug)
+		if err != nil {
+			return nil, fmt.Errorf("hand-written specs of %s: %w", slug, err)
+		}
+		all[slug] = hand
+	}
+	named := map[string]bool{}
+	for _, s := range slugs {
+		named[s] = true
+	}
+	var problems []string
+	for _, p := range ResolveOpens(all) {
+		for slug := range named {
+			for _, h := range all[slug] {
+				if strings.HasPrefix(p, h.File+":") {
+					problems = append(problems, p)
+				}
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(dedupe(problems), "; "))
+	}
+	return all, nil
+}
+
+func dedupe(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// navTarget is a hand-written diagram that a box can open.
+type navTarget struct {
+	slug, view, title string
+}
+
+// htmlNav says where the opens of a box lead. A target on the page being
+// written is a view id; a target on another page is "<page>#<view>".
+type htmlNav struct {
+	self    string               // slug of the change this page belongs to
+	targets map[string]navTarget // "<slug>/<id>" of every hand-written diagram
+}
+
+// firstView is the view a link to s lands on: its first flow, or the one view
+// of a spec that has none.
+func firstView(s DocSpec) string {
+	if KindOf(s) == KindFlow && len(s.Flows) > 0 {
+		return "v-" + s.ID + "-" + s.Flows[0].ID
+	}
+	return "v-" + s.ID + "-d"
+}
+
+func (n *htmlNav) find(target string) (navTarget, bool) {
+	if n == nil {
+		return navTarget{}, false
+	}
+	if !strings.Contains(target, "/") {
+		target = n.self + "/" + target
+	}
+	t, ok := n.targets[target]
+	return t, ok
+}
+
+// href resolves one opens of this page; "" when it leads nowhere known.
+func (n *htmlNav) href(target string) string {
+	t, ok := n.find(target)
+	switch {
+	case !ok:
+		return ""
+	case t.slug == n.self:
+		return t.view
+	}
+	return "spec-" + t.slug + ".html#" + t.view
+}
+
+// attrs are the data attributes of a view section: its title for the
+// breadcrumb and the boxes that open something.
+func (n *htmlNav) attrs(s DocSpec, title string) string {
+	out := fmt.Sprintf(" data-title=\"%s\"", html.EscapeString(title))
+	if n == nil {
+		return out
+	}
+	m := map[string]string{}
+	for _, r := range specOpens(s) {
+		if h := n.href(r.target); h != "" {
+			m[r.id] = h
+		}
+	}
+	if len(m) == 0 {
+		return out
+	}
+	raw, _ := json.Marshal(m)
+	return out + fmt.Sprintf(" data-opens=\"%s\"", html.EscapeString(string(raw)))
+}
+
+// mdAnchor is the fragment a markdown heading gets: lower case, spaces as
+// hyphens, anything but letters, digits, hyphens and underscores dropped.
+func mdAnchor(title string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(title) {
+		switch {
+		case r == ' ' || r == '-':
+			b.WriteByte('-')
+		case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// wikiLinks is the list a wiki page shows under a diagram, because an SVG
+// there cannot hold a link: one line per box that opens a diagram.
+func (n *htmlNav) wikiLinks(s DocSpec) string {
+	var b strings.Builder
+	for _, r := range specOpens(s) {
+		t, ok := n.find(r.target)
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(&b, "- %s opens [%s](generated/spec-%s.md#%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), t.slug, mdAnchor(t.title))
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\n**Opens**\n\n" + b.String() + "\n"
+}
+
+// boxLabel is the name a reader sees on the box of r in s.
+func boxLabel(s DocSpec, r openRef) string {
+	switch r.what {
+	case "node":
+		for _, n := range s.Nodes {
+			if n.ID == r.id {
+				return n.Label
+			}
+		}
+	case "participant":
+		return participantLabel(s, r.id)
+	case "actor":
+		for _, a := range s.Actors {
+			if a.ID == r.id {
+				return a.Label
+			}
+		}
+	case "usecase":
+		for _, u := range s.UseCases {
+			if u.ID == r.id {
+				return u.Label
+			}
+		}
+	case "element":
+		for _, e := range s.Elements {
+			if e.ID == r.id {
+				return e.Name
+			}
+		}
+	}
+	return r.id
+}

@@ -1,0 +1,192 @@
+package qrtx
+
+import (
+	"strings"
+	"testing"
+)
+
+func openSpec(id, opens string) DocSpec {
+	return DocSpec{ID: id, Title: id, Nodes: []DocNode{
+		{ID: "gateway", Label: "Gateway", Role: "orch", Opens: opens},
+		{ID: "api", Label: "API", Role: "orch"},
+	}, Flows: []DocFlow{{ID: "f", Title: "F", Steps: []DocStep{{From: "gateway", To: "api", Label: "call"}}}}}
+}
+
+// S1: opens takes a diagram id or <change>/<id>; any other form is refused.
+func TestSpecLintOpens(t *testing.T) {
+	for _, ok := range []string{"payments", "billing/main", "a-b/c_d"} {
+		if p := LintSpec(openSpec("main", ok)); len(p) != 0 {
+			t.Errorf("opens %q: %v", ok, p)
+		}
+	}
+	for _, bad := range []string{"Payments", "a/b/c", "billing/", "/x", "with space"} {
+		p := LintSpec(openSpec("main", bad))
+		if len(p) != 1 || !strings.Contains(p[0], `node "gateway" has opens `) {
+			t.Errorf("opens %q: want one form error, got %v", bad, p)
+		}
+	}
+}
+
+// A c4 element drawn as a frame is not a box.
+func TestSpecLintOpensFrame(t *testing.T) {
+	s := c4Copy(loadFixture(t, "c4-container.json"))
+	for i := range s.Elements {
+		if s.Elements[i].ID == "qrtx" {
+			s.Elements[i].Opens = "other"
+		}
+	}
+	p := LintSpec(s)
+	if len(p) != 1 || !strings.Contains(p[0], `element "qrtx" is drawn as a frame`) {
+		t.Errorf("got %v", p)
+	}
+}
+
+// S1, S2: a target is resolved in the same change and in another; a missing
+// one names the file, the diagram and the box, and nothing is written.
+func TestDocsGenOpens(t *testing.T) {
+	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
+	handChange(t, root, "shop", map[string]string{
+		"a.json": specJSON(t, openSpec("main", "payments")),
+		"b.json": specJSON(t, openSpec("payments", "billing/ledger")),
+	})
+	handChange(t, root, "billing", map[string]string{"c.json": specJSON(t, openSpec("ledger", ""))})
+	if _, err := GenerateDocs(root, []string{"shop"}); err != nil {
+		t.Fatal(err)
+	}
+
+	handChange(t, root, "shop", map[string]string{"a.json": specJSON(t, openSpec("main", "ghost"))})
+	out, err := GenerateDocs(root, []string{"shop"})
+	if err == nil {
+		t.Fatal("a missing target must stop generation")
+	}
+	for _, want := range []string{"a.json", `diagram "main"`, `node "gateway" opens "ghost", which does not exist`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+	if len(out.Assets) != 0 || len(out.Pages) != 0 {
+		t.Error("nothing is written when a target is missing")
+	}
+
+	handChange(t, root, "shop", map[string]string{"a.json": specJSON(t, openSpec("main", "nochange/x"))})
+	if _, err := GenerateDocs(root, []string{"shop"}); err == nil || !strings.Contains(err.Error(), `no change "nochange"`) {
+		t.Errorf("unknown change: %v", err)
+	}
+}
+
+func opensChanges(t *testing.T) string {
+	t.Helper()
+	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
+	two := openSpec("main", "payments")
+	two.Nodes[1].Opens = "billing/ledger"
+	flowless := DocSpec{ID: "overview", Title: "Overview", Nodes: []DocNode{
+		{ID: "pay", Label: "Pay", Role: "orch", Opens: "payments"},
+		{ID: "bill", Label: "Bill", Role: "orch"},
+	}}
+	handChange(t, root, "shop", map[string]string{
+		"a.json": specJSON(t, two),
+		"b.json": specJSON(t, openSpec("payments", "overview")),
+		"c.json": specJSON(t, flowless),
+	})
+	handChange(t, root, "billing", map[string]string{"d.json": specJSON(t, openSpec("ledger", ""))})
+	return root
+}
+
+// S3, S4, S5, S10: a page marks the boxes that open something and carries the
+// script that opens them, tells a click from a pan, keeps a trail and reads the
+// address; a spec with no opens gets none of it on its boxes.
+func TestRenderHTMLOpens(t *testing.T) {
+	root := opensChanges(t)
+	out, err := GenerateDocs(root, []string{"shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := out.HTML["spec-shop.html"]
+	for _, want := range []string{
+		`data-opens="{&#34;api&#34;:&#34;spec-billing.html#v-ledger-f&#34;,&#34;gateway&#34;:&#34;v-payments-f&#34;}"`,
+		`data-title="payments"`,
+		`id="crumbs"`, `id="back"`,
+		`Math.hypot(e.clientX-d.x,e.clientY-d.y)<=4`, // a pan is not a click
+		`e.key==='Enter'`, `hashchange`, `history.replaceState`,
+		`svg .opens{cursor:pointer}`, `outline:2px solid`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if n := strings.Count(page, ` data-opens=`); n != 3 {
+		t.Errorf("want data-opens on 3 views, got %d", n)
+	}
+	other := out.HTML["spec-billing.html"]
+	if strings.Contains(other, ` data-opens=`) {
+		t.Error("a page with no opens has none")
+	}
+	again, _ := GenerateDocs(root, []string{"shop"})
+	if again.HTML["spec-shop.html"] != page {
+		t.Error("the page differs between runs")
+	}
+}
+
+// S9: the SVG assets carry no link, script or mark of the page.
+func TestDocsGenOpensSVGPlain(t *testing.T) {
+	out, err := GenerateDocs(opensChanges(t), []string{"shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, svg := range out.Assets {
+		if !strings.HasSuffix(name, ".svg") || !strings.HasPrefix(name, "generated/shop__") {
+			continue
+		}
+		s := string(svg)
+		if strings.Contains(s, "href") || strings.Contains(s, "<script") || strings.Contains(s, "opens") {
+			t.Errorf("%s has a link, script or mark", name)
+		}
+	}
+}
+
+// S12: a spec with no flow still gets an SVG asset and one view with no steps.
+func TestRenderHTMLFlowless(t *testing.T) {
+	out, err := GenerateDocs(opensChanges(t), []string{"shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := out.Assets["generated/shop__overview.svg"]; !ok {
+		t.Error("no asset for a spec with no flow")
+	}
+	page := out.HTML["spec-shop.html"]
+	i := strings.Index(page, `id="v-overview-d"`)
+	if i < 0 {
+		t.Fatal("no view for a spec with no flow")
+	}
+	view := page[i:]
+	view = view[:strings.Index(view, "</section>")]
+	if !strings.Contains(view, `data-steps="0"`) || strings.Contains(view, `class="next"`) {
+		t.Error("a view with no steps has no Next button")
+	}
+	if strings.Contains(view, `opacity="0.35"`) {
+		t.Error("no box is dimmed when there are no steps")
+	}
+	if !strings.Contains(page, `&#34;pay&#34;:&#34;v-payments-f&#34;`) {
+		t.Error("a box of the flowless view opens a diagram")
+	}
+}
+
+// S7: the wiki lists a link under the diagram for each box that opens one.
+func TestDocsGenOpensWikiLinks(t *testing.T) {
+	out, err := GenerateDocs(opensChanges(t), []string{"shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := out.Pages["generated/spec-shop.md"]
+	for _, want := range []string{
+		"- Gateway opens [payments](generated/spec-shop.md#payments)",
+		"- API opens [ledger](generated/spec-billing.md#ledger)",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("page lacks %q:\n%s", want, md)
+		}
+	}
+	if n := strings.Count(md, "**Opens**"); n != 3 {
+		t.Errorf("want 3 lists, got %d", n)
+	}
+}

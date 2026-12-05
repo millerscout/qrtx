@@ -45,6 +45,9 @@ type DocNode struct {
 	Group string `json:"group,omitempty"`
 	// Source is a repository-relative path or "path:line"; never absolute.
 	Source string `json:"source,omitempty"`
+	// Opens names another diagram this box leads to: a spec id of the same
+	// change, or <change>/<id>.
+	Opens string `json:"opens,omitempty"`
 }
 
 // DocStep is one move of a flow, from a node to a node.
@@ -106,6 +109,7 @@ type DocC4Element struct {
 	External    bool   `json:"external,omitempty"`
 	Boundary    string `json:"boundary,omitempty"`
 	Group       string `json:"group,omitempty"`
+	Opens       string `json:"opens,omitempty"`
 }
 
 // DocC4Rel is a labelled arrow from one element to another.
@@ -134,6 +138,7 @@ type DocParticipant struct {
 	Actor  bool   `json:"actor,omitempty"`
 	Group  string `json:"group,omitempty"`
 	Source string `json:"source,omitempty"`
+	Opens  string `json:"opens,omitempty"`
 }
 
 // DocMessage is one arrow of a sequence diagram, in time order. The reader sees
@@ -156,6 +161,7 @@ type DocActor struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Group string `json:"group,omitempty"`
+	Opens string `json:"opens,omitempty"`
 }
 
 // DocUseCase is an oval inside the system of a use case diagram.
@@ -163,6 +169,7 @@ type DocUseCase struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Group string `json:"group,omitempty"`
+	Opens string `json:"opens,omitempty"`
 }
 
 // DocLink joins an actor to a use case it takes part in.
@@ -248,6 +255,10 @@ func LintSpec(s DocSpec) []string {
 // LintSpecLimits is LintSpec with the given node and flow limits, which a
 // hand-written spec raises.
 func LintSpecLimits(s DocSpec, maxNodes, maxFlows int) []string {
+	return append(lintSpecKind(s, maxNodes, maxFlows), lintOpens(s)...)
+}
+
+func lintSpecKind(s DocSpec, maxNodes, maxFlows int) []string {
 	switch s.Kind {
 	case "", KindFlow:
 	case KindSequence:

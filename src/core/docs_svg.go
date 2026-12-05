@@ -149,6 +149,11 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	for _, st := range flow.Steps {
 		on[st.From], on[st.To] = true, true
 	}
+	if len(flow.Steps) == 0 { // a spec with no flow shows every box, none dimmed
+		for _, n := range spec.Nodes {
+			on[n.ID] = true
+		}
+	}
 	grid := gridHeight(len(spec.Nodes))
 	legend := legendHeight(spec)
 	h := grid + legend + svgLineH*len(flow.Steps) + 16

@@ -102,23 +102,23 @@ Rollback: revert the commit, then delete the overview assets and pages that `doc
 
 ## Tasks
 
-### Phase 1 The opens field and its lint review
+### Phase 1 The opens field and its lint accepted
 
-- [ ] 1.1 In `src/core/docs_spec.go` add `opens` to every kind of box and lint its form; verify: `go test -run TestSpecLint ./src/core`; covers S1
-- [ ] 1.2 Add `src/core/docs_links.go` with `ResolveOpens`, which checks every `opens` against the diagrams of the change and the other changes loaded in the same run and names the file, diagram and box of a missing target, and call it from `src/core/docs_gen.go` before anything is written; verify: `go test -run TestDocsGen ./src/core`; covers S1,S2
+- [x] 1.1 In `src/core/docs_spec.go` add `opens` to every kind of box and lint its form; verify: `go test -run TestSpecLint ./src/core`; covers S1
+- [x] 1.2 Add `src/core/docs_links.go` with `ResolveOpens`, which checks every `opens` against the diagrams of the change and the other changes loaded in the same run and names the file, diagram and box of a missing target, and call it from `src/core/docs_gen.go` before anything is written; verify: `go test -run TestDocsGen ./src/core`; covers S1,S2
 
-### Phase 2 Navigation on the local page review
+### Phase 2 Navigation on the local page accepted
 
-- [ ] 2.1 In `src/core/docs_html.go` mark boxes that open something, open the target on click or Enter, and tell a click from a pan by distance; verify: `go test -run TestRenderHTML ./src/core`; covers S3,S10
-- [ ] 2.2 In `src/core/docs_html.go` add the breadcrumb, the back button, the address fragment and the zoom and position restore, and fit a diagram when it is first opened; verify: `go test -run TestRenderHTML ./src/core`; covers S4,S5,S6
+- [x] 2.1 In `src/core/docs_html.go` mark boxes that open something, open the target on click or Enter, and tell a click from a pan by distance; verify: `go test -run TestRenderHTML ./src/core`; covers S3,S10
+- [x] 2.2 In `src/core/docs_html.go` add the breadcrumb, the back button, the address fragment and the zoom and position restore, and fit a diagram when it is first opened; verify: `go test -run TestRenderHTML ./src/core`; covers S4,S5,S6
 
-- [ ] 2.3 In `src/core/docs_gen.go` and `src/core/docs_html.go` render a spec with no flow as one view with no steps and write its SVG and wiki asset, and decide click against pan at pointer release from the target recorded at press (D5); verify: `go test -run TestRenderHTML ./src/core`; covers S3,S12
+- [x] 2.3 In `src/core/docs_gen.go` and `src/core/docs_html.go` render a spec with no flow as one view with no steps and write its SVG and wiki asset, and decide click against pan at pointer release from the target recorded at press (D5); verify: `go test -run TestRenderHTML ./src/core`; covers S3,S12
 
-### Phase 3 Wiki links review
+### Phase 3 Wiki links accepted
 
-- [ ] 3.1 In `src/core/docs_md.go` and `src/core/docs_gen.go` list the links to the opened diagrams after each diagram in the wiki chunk, and keep the SVG free of links; verify: `go test -run TestDocsGen ./src/core`; covers S7,S9
+- [x] 3.1 In `src/core/docs_md.go` and `src/core/docs_gen.go` list the links to the opened diagrams after each diagram in the wiki chunk, and keep the SVG free of links; verify: `go test -run TestDocsGen ./src/core`; covers S7,S9
 
-### Phase 4 Namespace overview review
+### Phase 4 Namespace overview accepted
 
 - [ ] 4.1 In `src/core/docs_arch.go` add the overview diagram with one box per namespace when the architecture is split, each box opening its `archSpec` diagram, and add nothing when it is not, sharing boxes for packed keys and nesting an overview for a key split further; verify: `go test -run TestDocsGenSplit ./src/core`; covers S8,S11
 - [ ] 4.2 Add a navigation section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
