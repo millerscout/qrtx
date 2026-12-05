@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Race CI job** (change `gorace-plugin-env`): the plugin environment allowlist now passes `GORACE`, so a race-built test binary acting as the plugin no longer sleeps one second at every exit, which had pushed `go test -race ./...` past its time limit on `main`.
+
 ### Added
 
 - **Kaneo with OIDC** (change `kaneo-oidc-sso`): the Kaneo plugin now declares the `bearer` scheme, so a host bound with a `helper` or `source` in `oidc.yaml` sends the minted token as `Authorization: Bearer`, and `qrtx tracker setup kaneo --oidc-helper` no longer fails its check for a missing scheme. A token the service keeps refusing now fails with an `auth` error that names the host and the `oidc.yaml` binding, for every plugin; qrtx never falls back to the static key. A stock Kaneo still accepts only its key, so use the gateway route there; both are described in `docs/providers.md` and `examples/kaneo/README.md`. Run `qrtx plugin update` before adding a `helper` binding.
