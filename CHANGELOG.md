@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.5 — 2026-12-05
+
 ### Added
 
 - **Sequence and use case diagrams** (change `docs-diagram-kinds`): a hand-written spec can set `kind` to `sequence` or `usecase`. A sequence has lifelines, numbered messages, dashed replies and activation bars, and also gets a Mermaid block; a use case has a system boundary, ovals, actors and labelled include and extend arrows. Both use group colours and a legend, pan and zoom on local pages, and make one SVG each. Flow specs are unchanged. See `docs/diagrams.md`.
