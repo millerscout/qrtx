@@ -6,7 +6,7 @@
 {: id="phase-01-task-2"}
 - [x] 1.3 In `mintCredential` (`tracker_oidc.go`) name an empty scope `(none reported)` in the scope error. verify: `go test . -run TestOIDCHelperUnreportedScope` (new, in `tracker_oidc_test.go`) covers the message and a helper that did not run. covers S5
 {: id="phase-01-task-3"}
-- [ ] 1.4 Add `providers/kaneo/gateway_test.go`: call `kit.Serve` with `kaneo.Provider` and an envelope `credential: {"gateway": "G"}`, the key bound by `token_env`, against the fake API behind a recording wrapper. verify: `go test ./providers/kaneo -run TestKaneoGatewayHeaders` covers both headers on one request and a successful `list_issues`. covers S6
+- [x] 1.4 Add `providers/kaneo/gateway_test.go`: call `kit.Serve` with `kaneo.Provider` and an envelope `credential: {"gateway": "G"}`, the key bound by `token_env`, against the fake API behind a recording wrapper. verify: `go test ./providers/kaneo -run TestKaneoGatewayHeaders` covers both headers on one request and a successful `list_issues`. covers S6
 {: id="phase-01-task-4"}
 - [ ] 1.5 In the OIDC section of `docs/providers.md` state that no first-party plugin declares `bearer` and that they receive OIDC through `gateway`, and in `docs/tracker-protocol.md` say the refusal of a plugin without `auth_schemes` applies once it reports its host. verify: `grep -n 'no first-party plugin declares' docs/providers.md` prints the line. covers S4,S7
 {: id="phase-01-task-5"}
