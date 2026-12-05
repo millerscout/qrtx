@@ -125,16 +125,16 @@ Rollback: revert the commit and delete `oidc.yaml`; `credentials.yaml` was never
 ## Tasks
 
 ### Phase core credential broker
-{: id="phase-01" status="review" file="phases/01-core-broker.md"}
+{: id="phase-01" status="accepted" file="phases/01-core-broker.md"}
 
 ### Phase kit client and gateway slot
-{: id="phase-02" status="review" file="phases/02-kit-client.md"}
+{: id="phase-02" status="accepted" file="phases/02-kit-client.md"}
 
 ### Phase CI federation
-{: id="phase-03" status="review" file="phases/03-ci-federation.md"}
+{: id="phase-03" status="accepted" file="phases/03-ci-federation.md"}
 
 ### Phase protocol and docs
-{: id="phase-04" status="review" file="phases/04-protocol-docs.md"}
+{: id="phase-04" status="accepted" file="phases/04-protocol-docs.md"}
 
 ## Validate
 
