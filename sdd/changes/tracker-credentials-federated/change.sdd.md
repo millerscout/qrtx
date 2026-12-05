@@ -81,7 +81,7 @@ Mitigate secrets across qrtx machines: use OIDC so people sign in with SSO, and 
 - The allowlist removes a variable a released plugin or helper needs, such as a corporate proxy name or `CLOUDSDK_CONFIG` → the base set includes proxy, certificate and `XDG_*` variables, `env_allow` extends it, and a plugin `auth` message names the allowlist docs.
 - `kit` is documented as unstable until v1 and now sits in core's trust path → the new kit API is additive, and old plugins ignore it.
 - A helper such as `gcloud` is slow or unsigned-in → the 60 second limit and an error that says what to run.
-- `repo-layout-src` moves the source under `src/` while this change is open → write tasks with file names and re-resolve paths when that change lands; do not start apply until it merges or is deferred.
+- `repo-layout-src` moves the source under `src/` and applies only when no other session has unmerged changes to the moved files (its D8) → this change lands first and `repo-layout-src` rebases its paths afterwards; the task lines here use today's paths and stay valid until then.
 - The envelope carries a token on stdin of a child process → stdin is a pipe to a process the user already runs, and S9 proves it never reaches logs or disk.
 
 Deploy: ship core with the envelope field and the allowlist first (released plugins ignore the field and still read their own bound variables), then the kit and plugins that read `credential` and declare `auth_schemes`, then document. An old core with a new plugin keeps working because the plugin falls back to its own binding when no `credential` arrives.
