@@ -8,7 +8,7 @@
 {: id="phase-01-task-3"}
 - [x] 1.4 Add `providers/kaneo/gateway_test.go`: call `kit.Serve` with `kaneo.Provider` and an envelope `credential: {"gateway": "G"}`, the key bound by `token_env`, against the fake API behind a recording wrapper. verify: `go test ./providers/kaneo -run TestKaneoGatewayHeaders` covers both headers on one request and a successful `list_issues`. covers S6
 {: id="phase-01-task-4"}
-- [ ] 1.5 In the OIDC section of `docs/providers.md` state that no first-party plugin declares `bearer` and that they receive OIDC through `gateway`, and in `docs/tracker-protocol.md` say the refusal of a plugin without `auth_schemes` applies once it reports its host. verify: `grep -n 'no first-party plugin declares' docs/providers.md` prints the line. covers S4,S7
+- [x] 1.5 In the OIDC section of `docs/providers.md` state that no first-party plugin declares `bearer` and that they receive OIDC through `gateway`, and in `docs/tracker-protocol.md` say the refusal of a plugin without `auth_schemes` applies once it reports its host. verify: `grep -n 'no first-party plugin declares' docs/providers.md` prints the line. covers S4,S7
 {: id="phase-01-task-5"}
 - [ ] 1.6 In `pluginBaseEnv`'s caller `pluginEnviron` (`tracker_exec.go`) pass the prefixes `AWS_`, `GOOGLE_`, `CLOUDSDK_` and `AZURE_` for the wiki kind only. verify: `go test . -run TestPluginEnvWikiCloud` (new, in `tracker_pluginenv_test.go`) covers the three cloud variables kept for a wiki plugin, `FOO_SECRET` dropped, and a tracker plugin seeing none of them. covers S8
 {: id="phase-01-task-6"}
