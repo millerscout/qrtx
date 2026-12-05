@@ -27,6 +27,39 @@ button.on{border-color:var(--acc);color:var(--acc)}
 svg .cap{display:none}
 svg .wire{opacity:.25}svg .wire.cur{opacity:1;stroke-width:3}svg .wire.done{opacity:.6}
 svg .node.hot rect{stroke-width:4}
+:root{--q-bg:#0f172a;--q-title:#e2e8f0;--q-card:#1e293b;--q-text:#f1f5f9;--q-src:#94a3b8;--q-wire:#cbd5e1;--q-badge:#1e293b;--q-badgetext:#e2e8f0;--q-cap:#cbd5e1;--q-capdim:#94a3b8;--q-caplit:#ffffff;--q-dim:#cbd5e1;--q-lit:#2dd4bf;--q-glow:#fde047;--q-s0:#f472b6;--q-s1:#34d399;--q-s2:#60a5fa;--q-s3:#fbbf24;--q-s4:#a78bfa;--q-s5:#fb923c;--q-s6:#22d3ee;--q-s7:#f87171;--q-s8:#a3e635;--q-s9:#e879f9;--q-s10:#2dd4bf;--q-s11:#facc15;--q-s12:#38bdf8;--q-s13:#94a3b8;}
+:root.light{--q-bg:#f8fafc;--q-title:#0f172a;--q-card:#ffffff;--q-text:#0f172a;--q-src:#475569;--q-wire:#475569;--q-badge:#e2e8f0;--q-badgetext:#0f172a;--q-cap:#334155;--q-capdim:#475569;--q-caplit:#0f172a;--q-dim:#64748b;--q-lit:#0f766e;--q-glow:#b45309;--q-s0:#db2777;--q-s1:#059669;--q-s2:#2563eb;--q-s3:#b45309;--q-s4:#7c3aed;--q-s5:#c2410c;--q-s6:#0e7490;--q-s7:#dc2626;--q-s8:#4d7c0f;--q-s9:#a21caf;--q-s10:#0f766e;--q-s11:#a16207;--q-s12:#0369a1;--q-s13:#64748b;}
+svg.q-flow .bg{fill:var(--q-bg,#0f172a)}
+svg.q-flow .ti{fill:var(--q-title,#e2e8f0)}
+svg.q-flow .cd{fill:var(--q-card,#1e293b)}
+svg.q-flow .nl{fill:var(--q-text,#f1f5f9)}
+svg.q-flow .ns{fill:var(--q-src,#94a3b8)}
+svg.q-flow .ar{fill:var(--q-wire,#cbd5e1)}
+svg.q-flow .wire>path:first-of-type{stroke:var(--q-wire,#cbd5e1)}
+svg.q-flow .glow{stroke:var(--q-glow,#fde047)}
+svg.q-flow .bd{fill:var(--q-badge,#1e293b)}
+svg.q-flow .bd{stroke:var(--q-wire,#cbd5e1)}
+svg.q-flow .bt{fill:var(--q-badgetext,#e2e8f0)}
+svg.q-flow .cap{fill:var(--q-cap,#cbd5e1)}
+svg.q-flow .legend rect{fill:var(--q-card,#1e293b)}
+svg.q-flow .legend text{fill:var(--q-title,#e2e8f0)}
+svg.q-flow [stroke="#f472b6"]{stroke:var(--q-s0,#f472b6)}
+svg.q-flow [stroke="#34d399"]{stroke:var(--q-s1,#34d399)}
+svg.q-flow [stroke="#60a5fa"]{stroke:var(--q-s2,#60a5fa)}
+svg.q-flow [stroke="#fbbf24"]{stroke:var(--q-s3,#fbbf24)}
+svg.q-flow [stroke="#a78bfa"]{stroke:var(--q-s4,#a78bfa)}
+svg.q-flow [stroke="#fb923c"]{stroke:var(--q-s5,#fb923c)}
+svg.q-flow [stroke="#22d3ee"]{stroke:var(--q-s6,#22d3ee)}
+svg.q-flow [stroke="#f87171"]{stroke:var(--q-s7,#f87171)}
+svg.q-flow [stroke="#a3e635"]{stroke:var(--q-s8,#a3e635)}
+svg.q-flow [stroke="#e879f9"]{stroke:var(--q-s9,#e879f9)}
+svg.q-flow [stroke="#2dd4bf"]{stroke:var(--q-s10,#2dd4bf)}
+svg.q-flow [stroke="#facc15"]{stroke:var(--q-s11,#facc15)}
+svg.q-flow [stroke="#38bdf8"]{stroke:var(--q-s12,#38bdf8)}
+svg.q-flow [stroke="#94a3b8"]{stroke:var(--q-s13,#94a3b8)}
+svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire{opacity:.12}
+svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl{opacity:1}
+svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect{stroke:var(--acc);stroke-width:4}
 </style>
 </head>
 <body>
@@ -34,28 +67,28 @@ svg .node.hot rect{stroke-width:4}
 <h2>T</h2>
 <div class="tabs"><button type="button" class="tab" data-view="v-t-f">F</button><button type="button" class="tab" data-view="v-t-g">G &lt;&amp;&gt;</button></div>
 <section class="view" id="v-t-f" data-steps="2"><div class="stage">
-<div class="vp"><div class="zoom"><button type="button" class="zin" aria-label="Zoom in">+</button><button type="button" class="zout" aria-label="Zoom out">−</button><button type="button" class="zfit">Fit</button><button type="button" class="z100">100%</button></div><div class="pz"><svg viewBox="0 0 1000 556" width="1000" height="556" role="img" aria-label="F">
-<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker></defs>
-<rect width="1000" height="556" fill="#0f172a"/>
-<text x="20" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">F</text>
-<g class="wire s1"><path d="M219 87Q240 127 261 87" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/><circle cx="240" cy="107" r="11" fill="#1e293b" stroke="#cbd5e1"/><text x="240" y="111" fill="#e2e8f0" font-family="sans-serif" font-size="12" text-anchor="middle">1</text></g>
-<g class="wire s2"><path d="M459 87Q490 130 521 87" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/><circle cx="490" cy="108" r="11" fill="#1e293b" stroke="#cbd5e1"/><text x="490" y="112" fill="#e2e8f0" font-family="sans-serif" font-size="12" text-anchor="middle">2</text></g>
-<g class="node n-a" opacity="1"><rect x="20" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><text x="120" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">A</text><text x="120" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">cli/docs.go</text></g>
-<g class="node n-b" opacity="1"><rect x="260" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#e879f9" stroke-width="2"/><text x="360" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">B</text><text x="360" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">docs_svg.go:12</text></g>
-<g class="node n-c" opacity="1"><rect x="520" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/><text x="620" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">C</text></g>
+<div class="vp"><div class="zoom"><button type="button" class="zin" aria-label="Zoom in">+</button><button type="button" class="zout" aria-label="Zoom out">−</button><button type="button" class="zfit">Fit</button><button type="button" class="z100">100%</button></div><div class="pz"><svg class="q-flow" viewBox="0 0 1000 556" width="1000" height="556" role="img" aria-label="F">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker></defs>
+<rect class="bg" width="1000" height="556" fill="#0f172a"/>
+<text class="ti" x="20" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">F</text>
+<g class="wire s1" data-from="a" data-to="b"><path d="M219 87Q240 127 261 87" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/><circle class="bd" cx="240" cy="107" r="11" fill="#1e293b" stroke="#cbd5e1"/><text class="bt" x="240" y="111" fill="#e2e8f0" font-family="sans-serif" font-size="12" text-anchor="middle">1</text></g>
+<g class="wire s2" data-from="b" data-to="c"><path d="M459 87Q490 130 521 87" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/><circle class="bd" cx="490" cy="108" r="11" fill="#1e293b" stroke="#cbd5e1"/><text class="bt" x="490" y="112" fill="#e2e8f0" font-family="sans-serif" font-size="12" text-anchor="middle">2</text></g>
+<g class="node n-a" opacity="1" tabindex="0"><rect class="cd" x="20" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><text class="nl" x="120" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">A</text><text class="ns" x="120" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">cli/docs.go</text></g>
+<g class="node n-b" opacity="1" tabindex="0"><rect class="cd" x="260" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#e879f9" stroke-width="2"/><text class="nl" x="360" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">B</text><text class="ns" x="360" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">docs_svg.go:12</text></g>
+<g class="node n-c" opacity="1" tabindex="0"><rect class="cd" x="520" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/><text class="nl" x="620" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">C</text></g>
 <text class="cap s1" x="20" y="520" fill="#cbd5e1" font-family="sans-serif" font-size="13">1. A → B</text>
 <text class="cap s2" x="20" y="540" fill="#cbd5e1" font-family="sans-serif" font-size="13">2. B → C</text>
 </svg>
 </div></div><div class="panel"><div class="ctl"><button type="button" class="prev">Previous</button><button type="button" class="next">Next</button><span class="pos"></span></div><p class="say"></p><ol class="steps"><li data-nodes="a b">A → B</li><li data-nodes="b c">B → C</li></ol></div></div></section>
 <section class="view" id="v-t-g" data-steps="1"><div class="stage">
-<div class="vp"><div class="zoom"><button type="button" class="zin" aria-label="Zoom in">+</button><button type="button" class="zout" aria-label="Zoom out">−</button><button type="button" class="zfit">Fit</button><button type="button" class="z100">100%</button></div><div class="pz"><svg viewBox="0 0 1000 536" width="1000" height="536" role="img" aria-label="G &lt;&amp;&gt;">
-<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker></defs>
-<rect width="1000" height="536" fill="#0f172a"/>
-<text x="20" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">G &lt;&amp;&gt;</text>
-<g class="wire s1"><path d="M219 87Q240 127 261 87" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/><circle cx="240" cy="107" r="11" fill="#1e293b" stroke="#cbd5e1"/><text x="240" y="111" fill="#e2e8f0" font-family="sans-serif" font-size="12" text-anchor="middle">1</text></g>
-<g class="node n-a" opacity="1"><rect x="260" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><text x="360" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">A</text><text x="360" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">cli/docs.go</text></g>
-<g class="node n-b" opacity="0.35"><rect x="520" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#e879f9" stroke-width="2"/><text x="620" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">B</text><text x="620" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">docs_svg.go:12</text></g>
-<g class="node n-c" opacity="1"><rect x="20" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/><text x="120" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">C</text></g>
+<div class="vp"><div class="zoom"><button type="button" class="zin" aria-label="Zoom in">+</button><button type="button" class="zout" aria-label="Zoom out">−</button><button type="button" class="zfit">Fit</button><button type="button" class="z100">100%</button></div><div class="pz"><svg class="q-flow" viewBox="0 0 1000 536" width="1000" height="536" role="img" aria-label="G &lt;&amp;&gt;">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker></defs>
+<rect class="bg" width="1000" height="536" fill="#0f172a"/>
+<text class="ti" x="20" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">G &lt;&amp;&gt;</text>
+<g class="wire s1" data-from="c" data-to="a"><path d="M219 87Q240 127 261 87" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/><circle class="bd" cx="240" cy="107" r="11" fill="#1e293b" stroke="#cbd5e1"/><text class="bt" x="240" y="111" fill="#e2e8f0" font-family="sans-serif" font-size="12" text-anchor="middle">1</text></g>
+<g class="node n-a" opacity="1" tabindex="0"><rect class="cd" x="260" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><text class="nl" x="360" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">A</text><text class="ns" x="360" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">cli/docs.go</text></g>
+<g class="node n-b" opacity="0.35" tabindex="0"><rect class="cd" x="520" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#e879f9" stroke-width="2"/><text class="nl" x="620" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">B</text><text class="ns" x="620" y="103" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">docs_svg.go:12</text></g>
+<g class="node n-c" opacity="1" tabindex="0"><rect class="cd" x="20" y="45" width="200" height="84" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/><text class="nl" x="120" y="81" fill="#f1f5f9" font-family="sans-serif" font-size="15" text-anchor="middle">C</text></g>
 <text class="cap s1" x="20" y="520" fill="#cbd5e1" font-family="sans-serif" font-size="13">1. C → A: back &#34;q&#34;</text>
 </svg>
 </div></div><div class="panel"><div class="ctl"><button type="button" class="prev">Previous</button><button type="button" class="next">Next</button><span class="pos"></span></div><p class="say"></p><ol class="steps"><li data-nodes="c a">C → A: back &#34;q&#34;</li></ol></div></div></section>
@@ -98,6 +131,20 @@ if(t.classList.contains('zfit'))fit(vp);
 if(t.classList.contains('z100')){var z=zs(vp);zoomAt(vp,1/z.k,c[0],c[1])}}
 if(t.id==='theme')document.documentElement.classList.toggle('light')});
 var first=document.querySelector('.view');if(first)show(first.id)})();
+</script>
+<script>
+(function(){
+function clear(s){s.classList.remove('hov');s.querySelectorAll('.hl').forEach(function(e){e.classList.remove('hl')})}
+function light(nd){var s=nd.closest('svg.q-flow'),m=nd.getAttribute('class').match(/n-(\S+)/);if(!s||!m)return;clear(s);
+var id=m[1],on={};on[id]=1;
+s.querySelectorAll('.wire').forEach(function(w){var a=w.getAttribute('data-from'),z=w.getAttribute('data-to');if(a===id||z===id){w.classList.add('hl');on[a]=1;on[z]=1}});
+Object.keys(on).forEach(function(k){var e=s.querySelector('.n-'+k);if(e)e.classList.add('hl')});
+s.classList.add('hov')}
+function node(e){return e.target.closest?e.target.closest('svg.q-flow .node'):null}
+['mouseover','focusin'].forEach(function(t){document.addEventListener(t,function(e){var n=node(e);if(n)light(n)})});
+['mouseout','focusout'].forEach(function(t){document.addEventListener(t,function(e){var n=node(e);if(!n)return;var s=n.closest('svg.q-flow');clear(s);
+var a=document.activeElement;if(a&&a!==n&&a.classList&&a.classList.contains('node')&&a.closest('svg.q-flow')===s)light(a)})});
+})();
 </script>
 </body>
 </html>

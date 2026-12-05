@@ -157,8 +157,8 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	if o.inline {
 		ns = ""
 	}
-	fmt.Fprintf(&b, "<svg%s viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, svgW, h, svgW, h, html.EscapeString(flow.Title))
-	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
+	fmt.Fprintf(&b, "<svg%s class=\"q-flow\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, svgW, h, svgW, h, html.EscapeString(flow.Title))
+	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path class=\"ar\" d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
 	motion := flow.Motion
 	if motion == "" {
 		motion = MotionSequence
@@ -169,10 +169,11 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		motion = MotionFlow
 	}
 	if !o.inline {
-		b.WriteString(motionStyle(motion, len(flow.Steps)))
+		b.WriteString(themeStyle())
+		b.WriteString(motionStyle(motion, len(flow.Steps), true))
 	}
-	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", svgW, h)
-	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(flow.Title, 70)))
+	fmt.Fprintf(&b, "<rect class=\"bg\" width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", svgW, h)
+	fmt.Fprintf(&b, "<text class=\"ti\" x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(flow.Title, 70)))
 	boxes := make([]slot, 0, len(spec.Nodes))
 	for _, n := range spec.Nodes {
 		boxes = append(boxes, pos[n.ID])
@@ -200,16 +201,19 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		mx, my := badgePoint(sx, sy, cx, cy, ex, ey, boxes, badges)
 		badges = append(badges, [2]int{mx, my})
 		cls := fmt.Sprintf("wire s%d", i+1)
-		base := ""
+		base, ends := "", ""
 		if !o.inline {
 			base = " class=\"base\""
+		} else {
+			// the local page's hover finds the ends of a wire here
+			ends = fmt.Sprintf(" data-from=\"%s\" data-to=\"%s\"", html.EscapeString(st.From), html.EscapeString(st.To))
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"><path%s d=\"M%d %dQ%d %d %d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>", cls, base, sx, sy, cx, cy, ex, ey)
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><path%s d=\"M%d %dQ%d %d %d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>", cls, ends, base, sx, sy, cx, cy, ex, ey)
 		if !o.inline && motion == MotionSequence {
 			// the travelling glow: a short dash that starts off the path
 			fmt.Fprintf(&b, "<path class=\"glow\" d=\"M%d %dQ%d %d %d %d\" pathLength=\"100\" fill=\"none\" stroke=\"%s\" stroke-width=\"4\" stroke-dasharray=\"10 200\" stroke-dashoffset=\"10\"/>", sx, sy, cx, cy, ex, ey, motionGlow)
 		}
-		fmt.Fprintf(&b, "<circle cx=\"%d\" cy=\"%d\" r=\"%d\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%d</text></g>\n", mx, my, svgBadgeR, mx, my+4, i+1)
+		fmt.Fprintf(&b, "<circle class=\"bd\" cx=\"%d\" cy=\"%d\" r=\"%d\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text class=\"bt\" x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%d</text></g>\n", mx, my, svgBadgeR, mx, my+4, i+1)
 	}
 	for _, n := range spec.Nodes {
 		p := pos[n.ID]
@@ -218,14 +222,15 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		if !on[n.ID] {
 			op = "0.35"
 		}
-		cls := "node"
+		cls, focus := "node", ""
 		if o.inline {
-			cls = "node n-" + n.ID
+			// focusable, so the keyboard highlights a node as the pointer does
+			cls, focus = "node n-"+n.ID, " tabindex=\"0\""
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\" opacity=\"%s\"><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/>", cls, op, p.x, p.y, svgBoxW, svgBoxH, col)
-		fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"15\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+36, html.EscapeString(truncRunes(n.Label, svgMaxLbl)))
+		fmt.Fprintf(&b, "<g class=\"%s\" opacity=\"%s\"%s><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/>", cls, op, focus, p.x, p.y, svgBoxW, svgBoxH, col)
+		fmt.Fprintf(&b, "<text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"15\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+36, html.EscapeString(truncRunes(n.Label, svgMaxLbl)))
 		if n.Source != "" {
-			fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"monospace\" font-size=\"11\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+58, html.EscapeString(truncLeft(n.Source, svgMaxSrc)))
+			fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"monospace\" font-size=\"11\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+58, html.EscapeString(truncLeft(n.Source, svgMaxSrc)))
 		}
 		b.WriteString("</g>\n")
 	}

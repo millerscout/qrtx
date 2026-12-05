@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 476" width="1000" height="476" role="img" aria-label="Ticket Selling System">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker></defs>
+<rect width="1000" height="476" fill="#0f172a"/>
+<text x="20" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">Ticket Selling System</text>
+<rect class="boundary" x="250" y="60" width="500" height="254" rx="8" fill="none" stroke="#475569" stroke-width="2"/>
+<text x="500" y="86" fill="#94a3b8" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">Ticket Selling System</text>
+<line class="link" x1="126" y1="206" x2="292" y2="168" stroke="#94a3b8" stroke-width="2"/>
+<line class="link" x1="874" y1="206" x2="708" y2="168" stroke="#94a3b8" stroke-width="2"/>
+<line class="link" x1="126" y1="336" x2="305" y2="274" stroke="#94a3b8" stroke-width="2"/>
+<line class="link" x1="874" y1="336" x2="695" y2="274" stroke="#94a3b8" stroke-width="2"/>
+<g class="relation"><path d="M475 150L525 150" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arr)"/><text x="500" y="144" fill="#cbd5e1" font-family="sans-serif" font-size="12" text-anchor="middle">&lt;&lt;include&gt;&gt;</text></g>
+<g class="relation"><path d="M439 225L561 175" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arr)"/><text x="500" y="194" fill="#cbd5e1" font-family="sans-serif" font-size="12" text-anchor="middle">&lt;&lt;include&gt;&gt;</text></g>
+<g class="node"><ellipse cx="375" cy="150" rx="100" ry="34" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/><text x="375" y="155" fill="#f1f5f9" font-family="sans-serif" font-size="14" text-anchor="middle">Buy Subscription</text></g>
+<g class="node"><ellipse cx="625" cy="150" rx="100" ry="34" fill="#1e293b" stroke="#f472b6" stroke-width="2"/><text x="625" y="155" fill="#f1f5f9" font-family="sans-serif" font-size="14" text-anchor="middle">Make Charges</text></g>
+<g class="node"><ellipse cx="375" cy="250" rx="100" ry="34" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/><text x="375" y="255" fill="#f1f5f9" font-family="sans-serif" font-size="14" text-anchor="middle">Buy Tickets</text></g>
+<g class="node"><ellipse cx="625" cy="250" rx="100" ry="34" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/><text x="625" y="255" fill="#f1f5f9" font-family="sans-serif" font-size="14" text-anchor="middle">Survey Sales</text></g>
+<g class="node"><circle cx="110" cy="186" r="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><path d="M110 196L110 222M94 206L126 206M110 222L98 244M110 222L122 244" fill="none" stroke="#2dd4bf" stroke-width="2"/><text x="110" y="262" fill="#f1f5f9" font-family="sans-serif" font-size="13" text-anchor="middle">Clerk</text></g>
+<g class="node"><circle cx="890" cy="186" r="10" fill="#1e293b" stroke="#f472b6" stroke-width="2"/><path d="M890 196L890 222M874 206L906 206M890 222L878 244M890 222L902 244" fill="none" stroke="#f472b6" stroke-width="2"/><text x="890" y="262" fill="#f1f5f9" font-family="sans-serif" font-size="13" text-anchor="middle">Credit Card Service</text></g>
+<g class="node"><circle cx="110" cy="316" r="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><path d="M110 326L110 352M94 336L126 336M110 352L98 374M110 352L122 374" fill="none" stroke="#2dd4bf" stroke-width="2"/><text x="110" y="392" fill="#f1f5f9" font-family="sans-serif" font-size="13" text-anchor="middle">Ticket Vending Machine</text></g>
+<g class="node"><circle cx="890" cy="316" r="10" fill="#1e293b" stroke="#2dd4bf" stroke-width="2"/><path d="M890 326L890 352M874 336L906 336M890 352L878 374M890 352L902 374" fill="none" stroke="#2dd4bf" stroke-width="2"/><text x="890" y="392" fill="#f1f5f9" font-family="sans-serif" font-size="13" text-anchor="middle">Supervisor</text></g>
+<g class="legend"><rect x="20" y="434" width="16" height="16" rx="4" fill="#1e293b" stroke="#f472b6" stroke-width="3"/><text x="44" y="447" fill="#e2e8f0" font-family="sans-serif" font-size="13">payments</text></g>
+</svg>

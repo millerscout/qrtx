@@ -27,6 +27,13 @@ folder).
   by its own steps: the nodes it uses come first in step order (every second row runs right to
   left, so a step that wraps stays under the box it came from), and the other nodes follow dimmed.
   Step badges sit on their wire, clear of every box and of each other.
+- A flow diagram follows the reader's colour scheme: the wiki SVG carries a light palette under
+  `prefers-color-scheme: light` and keeps its dark colours as attributes, so a renderer that ignores
+  the style shows the dark picture. The animation reads its colours from the same custom
+  properties. On the local page the Light / dark button recolours the diagram with the page, and
+  pointing at a box, or tabbing to it, highlights it and the wires that touch it. The generated
+  architecture, workflow and scenario views are flow diagrams, so they follow the scheme too;
+  sequence and use case diagrams (and the C4 kind, when it lands) stay dark.
 - A node may name a `group` (snake_case, at most 12 per spec): a domain or a service. Each group
   is drawn in its own colour and listed in a legend under the grid, in the SVG, the draw.io file
   and the local page.

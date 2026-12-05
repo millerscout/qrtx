@@ -136,6 +136,14 @@ func TestRenderSVGSequence(t *testing.T) {
 	}
 }
 
+// TestKindsGolden holds the sequence and use case SVGs, which share legendSVG
+// with the flow renderer, byte for byte: a change to the flow theme must not
+// move them.
+func TestKindsGolden(t *testing.T) {
+	golden(t, "sequence.svg", RenderSequenceSVG(loadFixture(t, "ticket-sequence.json")))
+	golden(t, "usecase.svg", RenderUseCaseSVG(loadFixture(t, "ticket-usecase.json")))
+}
+
 func atoi(t *testing.T, s string) int {
 	t.Helper()
 	n := 0

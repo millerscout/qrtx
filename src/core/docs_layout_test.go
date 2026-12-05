@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func TestFlowOrder(t *testing.T) {
 
 var (
 	wireRE   = regexp.MustCompile(`<path class="base" d="M(-?\d+) (-?\d+)Q(-?\d+) (-?\d+) (-?\d+) (-?\d+)"`)
-	dimBoxRE = regexp.MustCompile(`<g class="node" opacity="0.35"><rect x="(\d+)" y="(\d+)"`)
+	dimBoxRE = regexp.MustCompile(`<g class="node" opacity="0.35"><rect class="cd" x="(\d+)" y="(\d+)"`)
 )
 
 // checkWiresClear fails when a sampled point of a wire of svg lies inside a
@@ -117,7 +118,7 @@ func checkWiresClear(t *testing.T, name, svg string) {
 	}
 }
 
-var badgeRE = regexp.MustCompile(`<circle cx="(-?\d+)" cy="(-?\d+)" r="11"`)
+var badgeRE = regexp.MustCompile(`<circle class="bd" cx="(-?\d+)" cy="(-?\d+)" r="11"`)
 
 // checkBadges fails when a badge overlaps a box or another badge in svg.
 func checkBadges(t *testing.T, name, svg string) {
@@ -197,6 +198,145 @@ func TestBadgePlacement(t *testing.T) {
 	}
 }
 
+// lum is the WCAG relative luminance of a #rrggbb colour.
+func lum(t *testing.T, hex string) float64 {
+	t.Helper()
+	var r, g, b int
+	if _, err := fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b); err != nil {
+		t.Fatalf("colour %q: %v", hex, err)
+	}
+	ch := func(v int) float64 {
+		c := float64(v) / 255
+		if c <= 0.03928 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(r) + 0.7152*ch(g) + 0.0722*ch(b)
+}
+
+func contrast(t *testing.T, a, b string) float64 {
+	t.Helper()
+	la, lb := lum(t, a), lum(t, b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+// S2: text reads at 4.5 to 1 and strokes at 3 to 1 on their background, in
+// both schemes.
+func TestThemeContrast(t *testing.T) {
+	val := func(name string, light bool) string {
+		for _, tk := range svgTheme {
+			if tk.name == name {
+				if light {
+					return tk.light
+				}
+				return tk.dark
+			}
+		}
+		t.Fatalf("no theme token %q", name)
+		return ""
+	}
+	text := [][2]string{{"title", "bg"}, {"text", "card"}, {"src", "card"}, {"cap", "bg"}, {"capdim", "bg"}, {"caplit", "bg"}, {"badgetext", "badge"}}
+	stroke := [][2]string{{"wire", "bg"}, {"dim", "bg"}, {"lit", "bg"}, {"glow", "bg"}}
+	for _, light := range []bool{false, true} {
+		scheme := map[bool]string{false: "dark", true: "light"}[light]
+		for _, p := range text {
+			if r := contrast(t, val(p[0], light), val(p[1], light)); r < 4.5 {
+				t.Errorf("%s: %s on %s is %.2f, want 4.5", scheme, p[0], p[1], r)
+			}
+		}
+		for _, p := range stroke {
+			if r := contrast(t, val(p[0], light), val(p[1], light)); r < 3 {
+				t.Errorf("%s: %s on %s is %.2f, want 3", scheme, p[0], p[1], r)
+			}
+		}
+		// the group and role outlines sit on the card
+		for _, s := range svgStrokes {
+			c := s.dark
+			if light {
+				c = s.light
+			}
+			if r := contrast(t, c, val("card", light)); r < 3 {
+				t.Errorf("%s: outline %s on the card is %.2f, want 3", scheme, c, r)
+			}
+		}
+	}
+}
+
+// S1, S3, S4: the flow SVG carries a light scheme, keeps its dark attributes,
+// animates through custom properties and stays inside what CheckSVG accepts.
+func TestThemeStyle(t *testing.T) {
+	s := bigSpec(5)
+	s.Nodes[0].Group, s.Nodes[1].Group = "auth", "billing"
+	s.Nodes[0].Source = "cli/docs.go"
+	svg := RenderFlowSVG(s, s.Flows[0])
+	if err := wiki.CheckSVG([]byte(svg)); err != nil {
+		t.Fatalf("themed svg rejected: %v", err)
+	}
+	if RenderFlowSVG(s, s.Flows[0]) != svg {
+		t.Fatal("two renders differ")
+	}
+	// S1: a light block, rules for each recoloured class, one dark default
+	if !strings.Contains(svg, "@media (prefers-color-scheme: light){:root{") {
+		t.Error("no light scheme block")
+	}
+	for _, sel := range []string{".bg", ".ti", ".cd", ".nl", ".ns", ".ar", ".glow", ".bd", ".bt", ".cap", ".legend rect", ".legend text", ".wire>path:first-of-type"} {
+		if !strings.Contains(svg, "svg.q-flow "+sel+"{") {
+			t.Errorf("no theme rule for %s", sel)
+		}
+	}
+	// every recoloured element keeps its dark colour as an attribute
+	for _, want := range []string{
+		`<rect class="bg" width="1000"`, `fill="#0f172a"`, `<text class="ti" x="20" y="28" fill="#e2e8f0"`,
+		`<rect class="cd" x=`, `fill="#1e293b"`, `<text class="nl" x=`, `fill="#f1f5f9"`,
+		`<text class="ns" x=`, `fill="#94a3b8"`, `<path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/>`,
+		`<circle class="bd"`, `stroke="#cbd5e1"`, `<text class="bt"`,
+	} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("svg lost %q", want)
+		}
+	}
+	for _, tk := range svgTheme {
+		if !strings.Contains(svg, "--q-"+tk.name+":"+tk.dark+";") || !strings.Contains(svg, "--q-"+tk.name+":"+tk.light+";") {
+			t.Errorf("token %s is not declared in both schemes", tk.name)
+		}
+	}
+	// S3: one set of keyframes, each animated colour a literal then var(--q-x, literal)
+	if n := strings.Count(svg, "@keyframes b1{"); n != 1 {
+		t.Errorf("want one set of keyframes, got %d", n)
+	}
+	for _, want := range []string{
+		"stroke:#cbd5e1;stroke:var(--q-dim,#cbd5e1)", "stroke:#2dd4bf;stroke:var(--q-lit,#2dd4bf)",
+		"fill:#94a3b8;fill:var(--q-capdim,#94a3b8)", "fill:#ffffff;fill:var(--q-caplit,#ffffff)",
+	} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("keyframes lack %q", want)
+		}
+	}
+	kf := svg[strings.Index(svg, "@keyframes b1{"):]
+	kf = kf[:strings.Index(kf, "\n")]
+	if strings.Contains(strings.ReplaceAll(kf, "var(--q-dim,#cbd5e1)", ""), "var(--q-dim,") {
+		t.Error("a var() with another fallback")
+	}
+	if !strings.Contains(svg, "prefers-reduced-motion: reduce") {
+		t.Error("the reduced-motion rule is gone")
+	}
+	// S4: no link, no script, no url() beyond the arrow marker fragment
+	for _, bad := range []string{"<script", "onload", "foreignObject", "href", "@import"} {
+		if strings.Contains(svg, bad) {
+			t.Errorf("svg contains %q", bad)
+		}
+	}
+	// the inline copy gets no style of its own: the page supplies the theme
+	inline := renderFlowSVG(s, s.Flows[0], svgOpts{inline: true})
+	if strings.Contains(inline, "<style") || !strings.Contains(inline, `class="q-flow"`) {
+		t.Error("inline svg must carry the q-flow class and no style")
+	}
+}
+
 func TestSpecLintHandLimits(t *testing.T) {
 	s := bigSpec(40)
 	if p := LintSpecLimits(s, MaxHandSpecNodes, MaxHandSpecFlows); len(p) != 0 {
@@ -227,7 +367,7 @@ func TestSpecLintGroups(t *testing.T) {
 	}
 }
 
-var rectRE = regexp.MustCompile(`<rect x="(\d+)" y="(\d+)" width="200" height="84"`)
+var rectRE = regexp.MustCompile(`<rect class="cd" x="(\d+)" y="(\d+)" width="200" height="84"`)
 
 func TestRenderSVGGrid(t *testing.T) {
 	s := bigSpec(30)
@@ -266,7 +406,8 @@ func TestRenderSVGGroups(t *testing.T) {
 	s := bigSpec(4)
 	s.Nodes[0].Group, s.Nodes[1].Group, s.Nodes[2].Group = "billing", "billing", "auth"
 	svg := RenderFlowSVG(s, s.Flows[0])
-	if strings.Count(svg, `stroke="`+groupPalette[0]+`"`) != 2+1 { // two billing nodes and the legend swatch
+	body := svg[strings.LastIndex(svg, "</style>"):] // the theme rules name the colour too
+	if strings.Count(body, `stroke="`+groupPalette[0]+`"`) != 2+1 { // two billing nodes and the legend swatch
 		t.Errorf("billing nodes and swatch should share %s", groupPalette[0])
 	}
 	if !strings.Contains(svg, `class="legend"`) || !strings.Contains(svg, ">billing<") || !strings.Contains(svg, ">auth<") {
@@ -276,7 +417,7 @@ func TestRenderSVGGroups(t *testing.T) {
 		t.Error("two renders differ")
 	}
 	plain := bigSpec(4)
-	if strings.Contains(RenderFlowSVG(plain, plain.Flows[0]), "legend") {
+	if strings.Contains(RenderFlowSVG(plain, plain.Flows[0]), `class="legend"`) {
 		t.Error("a spec with no groups has no legend")
 	}
 	d := RenderDrawio(s)
