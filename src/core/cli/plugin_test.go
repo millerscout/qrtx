@@ -59,7 +59,7 @@ func TestPluginCommandInstallListUpdate(t *testing.T) {
 	if !strings.Contains(out, filepath.Join(dir, "qrtx-wiki-s3")) || !strings.Contains(out, "pinned") {
 		t.Fatalf("install output: %q", out)
 	}
-	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "install github.com/millerscout/qrtx/cmd/qrtx-wiki-s3@v1.0.0") {
+	if b, _ := os.ReadFile(log); !strings.Contains(string(b), "install github.com/millerscout/qrtx/src/qrtx-wiki-s3@v1.0.0") {
 		t.Fatalf("stub log: %s", b)
 	}
 

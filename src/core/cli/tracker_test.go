@@ -45,7 +45,7 @@ func buildBin(t *testing.T, name string) string {
 	return p
 }
 
-// qrtxBinary builds cmd/qrtx so git can run it as the merge driver.
+// qrtxBinary builds src/qrtx so git can run it as the merge driver.
 func qrtxBinary(t *testing.T) string { return buildBin(t, "qrtx") }
 
 func gitEnv(repo string) []string {
