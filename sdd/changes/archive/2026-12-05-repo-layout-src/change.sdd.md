@@ -1,6 +1,6 @@
 ```change
 name: repo-layout-src
-status: planning
+status: complete
 packages: []
 issues: ["file:sdd-lqpfnz"]
 ```
@@ -123,13 +123,13 @@ New names this plan adds, absent from the repository today: `src/core`, `src/qrt
 
 ## Validate
 
-- [ ] V1.1 `go build ./...` covers S1,S2
-- [ ] V1.2 `go test ./src/core -run 'PluginInstall|PluginCatalog'` covers S4,S5
-- [ ] V1.3 `go test ./src/core -run 'Tracker|Example|Constitution|Review'` covers S2,S3
-- [ ] V1.4 `go vet ./...` covers S1,S2
-- [ ] V1.5 `git log --follow --oneline -1 -- src/core/plugin_install.go` covers S8
-- [ ] V1.6 `go test ./src/core -run 'DocsGen|DocsRender|DocsWorkflow'` covers S9
-- [ ] V1.7 `go test ./src/qrtx-telemetry ./src/qrtx-kit` covers S3
+- [x] V1.1 `go build ./...` covers S1,S2
+- [x] V1.2 `go test ./src/core -run 'PluginInstall|PluginCatalog'` covers S4,S5
+- [x] V1.3 `go test ./src/core -run 'Tracker|Example|Constitution|Review'` covers S2,S3
+- [x] V1.4 `go vet ./...` covers S1,S2
+- [x] V1.5 `git log --follow --oneline -1 -- src/core/plugin_install.go` covers S8
+- [x] V1.6 `go test ./src/core -run 'DocsGen|DocsRender|DocsWorkflow'` covers S9
+- [x] V1.7 `go test ./src/qrtx-telemetry ./src/qrtx-kit` covers S3
 
 ## Constitution
 
