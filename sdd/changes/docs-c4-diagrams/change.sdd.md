@@ -59,7 +59,7 @@ C4 is how many teams explain a system: who uses it (context), what it is built f
 
 - Description text wrapped in a fixed box can overflow → the renderer wraps at a fixed width, truncates after three lines with an ellipsis in a box sized for them (Q2), and scenario S2 checks the box.
 - Boundary boxes of different systems could overlap or cover other elements on the grid → members of one boundary take whole rows (D3) and S10 checks that no non-member lies inside a box and that boxes do not overlap.
-- `docs-diagram-kinds` is not merged when this is applied → this change names it as its base and is applied after it.
+- `docs-gen-flow-layout` also edits `docs_layout.go` and changes how a flow places its nodes → this change adds `docs_c4.go` with its own grid placement and touches `docs_layout.go` only to collect groups in `specGroups`, so a merge of either order is a small conflict at most; the flow goldens are not its business.
 
 Deploy: n/a (docs generation only; no data persists beyond generated files).
 
@@ -67,16 +67,16 @@ Rollback: revert the commit, then delete the c4 SVG assets and pages that `docs 
 
 ## Observed
 
-- The `kind` field, `LoadHandSpecs`, the group palette, `legendSVG` and the viewport script are created by `docs-gen-hand-specs` (pull request 110) and `docs-diagram-kinds`; this change adds the `c4` kind next to `sequence` and `usecase`.
+- The `kind` field, `LoadHandSpecs`, the group palette, `legendSVG` and the viewport script are merged (pull requests 110 and 113). The source now lives under `src/core/`, so every file below is `src/core/<name>`. `src/core/docs_spec.go` has `KindFlow`, `KindSequence`, `KindUseCase` and `KindOf`; `LintSpecLimits` switches on the kind to `lintSequence` and `lintUseCase` in `src/core/docs_spec_kinds.go`, which also has `strayFields`; `src/core/docs_gen.go` `addViewWith` switches on `KindOf` to write one SVG asset per spec; `src/core/docs_html.go` `writeKindView` draws a kind in the viewport; `src/core/docs_layout.go` `specGroups` collects the groups of nodes, participants, actors and use cases; this change adds the `c4` kind to each of those places.
+- The fixtures of the other kinds are `src/core/testdata/docs/ticket-sequence.json` and `ticket-usecase.json`, tested by `src/core/docs_kinds_test.go` (`TestSpecLintKinds`, `TestRenderSVGSequence`, `TestRenderSVGUseCase`, `TestDocsGenKinds`, `TestRenderHTMLKinds`); the c4 tests go in a new `src/core/docs_c4_test.go`. Tests run with `go test -run <Name> ./src/core`.
 - `docs_arch.go` builds the architecture view: `archSpec` makes one flow diagram of packages, `splitArch` splits a large tree by directory prefix, and `docNodeID` makes the ids; it is the source for the code level.
 - `docs_layout.go` has `gridHeight`, `legendHeight` and `nodeColour`, which a c4 element can reuse for its stroke when it has a group.
 - `docs_html.go` renders each diagram in a viewport with pan and zoom, and `docs_gen.go` `addViewWith` writes one SVG asset for each spec.
-- Existing tests this change extends: `TestSpecLint`, `TestRenderSVG`, `TestRenderHTML`, `TestDocsGen`.
-- Names the tasks use, existing: `docs_spec.go`, `docs_gen.go`, `docs_html.go`, `docs_layout.go`, `docs/diagrams.md`, `CHANGELOG.md`. New, added by this change: `docs_c4.go`, `testdata/docs/c4-context.json`, `testdata/docs/c4-container.json`, `elements`, `relationships`.
+- Names the tasks use, existing: `src/core/docs_spec.go`, `src/core/docs_spec_kinds.go`, `src/core/docs_gen.go`, `src/core/docs_html.go`, `src/core/docs_layout.go`, `docs/diagrams.md`, `CHANGELOG.md`, `lintSequence`, `strayFields`, `specGroups`. New, added by this change: `src/core/docs_c4.go`, `src/core/docs_c4_test.go`, `src/core/testdata/docs/c4-context.json`, `src/core/testdata/docs/c4-container.json`, `elements`, `relationships`, `lintC4`, `TestSpecLintC4`, `TestRenderSVGC4`, `TestDocsGenC4`, `TestRenderHTMLC4`.
 
 ## Assumptions
 
-- `docs-gen-hand-specs` and `docs-diagram-kinds` are merged before this change is applied.
+- `docs-gen-hand-specs` and `docs-diagram-kinds` are merged (pull requests 110 and 113), and the `src/` layout is in place.
 - The qrtx context diagram has the people and systems the repository already names: the developer, the wiki, the tracker and the LLM command.
 
 ## Non-goals
@@ -94,23 +94,25 @@ Rollback: revert the commit, then delete the c4 SVG assets and pages that `docs 
 
 ### Phase 1 The c4 spec model and lint review
 
-- [ ] 1.1 In `docs_spec.go` add the `c4` kind with `elements` and `relationships` and lint it with the limits of D7, the boundary rules and the file, diagram and element in every error; verify: `go test -run TestSpecLint .`; covers S5,S6
-- [ ] 1.2 Add `testdata/docs/c4-context.json` and `testdata/docs/c4-container.json` for qrtx and check that they load and lint; verify: `go test -run TestDocsGen .`; covers S1,S3
+- [ ] 1.1 In `src/core/docs_spec.go` add the `c4` kind with `elements` and `relationships`, and in `src/core/docs_spec_kinds.go` add `lintC4` (called from the kind switch, and `strayFields` for the other kinds' fields) with the limits of D7, the boundary rules and the file, diagram and element in every error; test it in `src/core/docs_c4_test.go`; verify: `go test -run TestSpecLintC4 ./src/core`; covers S5,S6
+- [ ] 1.2 Add `src/core/testdata/docs/c4-context.json` and `src/core/testdata/docs/c4-container.json` for qrtx and check in `src/core/docs_c4_test.go` that they load and lint; verify: `go test -run TestDocsGenC4 ./src/core`; covers S1,S3
 
 ### Phase 2 The c4 renderer review
 
-- [ ] 2.1 Add `docs_c4.go` with the SVG renderer: grid placement with boundary members together, boxes with name, type and technology line and wrapped description, the person shape, grey external elements, dashed boundary boxes and labelled relationship arrows; verify: `go test -run TestRenderSVG .`; covers S1,S2,S3,S4,S10
-- [ ] 2.2 In `docs_c4.go` draw the legend of the types present and apply `group` strokes through `docs_layout.go`; verify: `go test -run TestRenderSVG .`; covers S7,S8
+- [ ] 2.1 Add `src/core/docs_c4.go` with the SVG renderer: grid placement with boundary members together, boxes with name, type and technology line and wrapped description, the person shape, grey external elements, dashed boundary boxes and labelled relationship arrows; verify: `go test -run TestRenderSVGC4 ./src/core`; covers S1,S2,S3,S4,S10
+- [ ] 2.2 In `src/core/docs_c4.go` draw the legend of the types present, and in `src/core/docs_layout.go` make `specGroups` collect the groups of c4 elements so their strokes use the group colours; verify: `go test -run TestRenderSVGC4 ./src/core`; covers S7,S8
 
 ### Phase 3 Wiring and docs review
 
-- [ ] 3.1 In `docs_gen.go` write the SVG asset of each `c4` spec, and in `docs_html.go` show it with pan and zoom; verify: `go test -run TestRenderHTML .`; covers S9
-- [ ] 3.2 Add a C4 section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen .`; covers S9
+- [ ] 3.1 In `src/core/docs_gen.go` write the SVG asset of each `c4` spec (no Mermaid block, no draw.io file), and in `src/core/docs_html.go` show it in the viewport with pan and zoom; verify: `go test -run TestRenderHTMLC4 ./src/core`; covers S9
+- [ ] 3.2 Add a C4 section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGenC4 ./src/core`; covers S9
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestSpecLint|TestRenderSVG' .` covers S1,S2,S3,S4,S5,S6,S7,S8,S10
-- [ ] V1.2 `go test -run 'TestRenderHTML|TestDocsGen' .` covers S9
+- [ ] V1.1 `go test -run TestSpecLintC4 ./src/core` covers S5,S6
+- [ ] V1.2 `go test -run TestRenderSVGC4 ./src/core` covers S1,S2,S3,S4,S7,S8,S10
+- [ ] V1.3 `go test -run TestDocsGenC4 ./src/core` covers S9
+- [ ] V1.4 `go test -run TestRenderHTMLC4 ./src/core` covers S9
 
 ## Constitution
 
