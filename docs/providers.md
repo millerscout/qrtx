@@ -147,7 +147,37 @@ The rules:
 - **Hosts:** a host is the exact API host, with its port when the URL has one: `api.github.com`, not `github.com`. GitHub Enterprise Server uses `HOST` from `https://HOST/api/v3`. A host with no binding gets an `auth` error, and no request is sent.
 - **Scopes:** `scopes` lists the repos (GitHub) or project keys (Jira) the credential may be used for. `*` allows any. A repo or project outside the list gets an `auth` error naming it.
 - **Sources:** a binding names where the secret comes from, never the secret itself. `token_env` and `email_env` are environment variables. `token_command` is a command that prints a token. Literal `token`/`password` keys are rejected.
-- **Short-lived tokens:** `token_command` runs with `QRTX_CRED_HOST` and `QRTX_CRED_SCOPE` set. An OIDC exchange, a GitHub App installation-token minter or a zero-trust broker can use them to mint a short-lived token scoped to that one repository or project. Built-in sources for those are planned (`tracker-credentials-federated`). SSH certificates don't apply: GitHub's and Jira's REST APIs don't accept SSH auth.
+- **Short-lived tokens:** `token_command` runs with `QRTX_CRED_HOST` and `QRTX_CRED_SCOPE` set. An OIDC exchange, a GitHub App installation-token minter or a zero-trust broker can use them to mint a short-lived token scoped to that one repository or project. For OIDC without a static secret on the machine, use an `oidc.yaml` binding (next section). SSH certificates don't apply: GitHub's and Jira's REST APIs don't accept SSH auth.
+- **Plugin environment:** a plugin does not inherit qrtx's environment; see [Plugin environment](tracker-protocol.md#plugin-environment). A host bound with `token_command` keeps the full environment, because that command runs inside the plugin, and every plugin's first `capabilities` call receives all bound token variables. Both are known limits; moving the host to an `oidc` helper removes the first.
+
+### OIDC: sign in with SSO, or federate from CI
+
+An `oidc` binding makes qrtx mint a short-lived token for one host and audience and hand it to the plugin for that one operation, so no long-lived key sits on the machine. It lives in `oidc.yaml` beside `credentials.yaml` (`$QRTX_OIDC`, else the same directory), **not** in `credentials.yaml`: plugins built before this change fail the whole credentials file on a key they do not know, so one `oidc` host there would break every host. (Issue #111 sketched the binding nested under the host in `credentials.yaml`; this is the one departure from it.) Neither file accepts a literal token.
+
+```yaml
+env_allow: [CLOUDSDK_CONFIG]          # extra variables plugins may see
+hosts:
+  kaneo.example.com:
+    helper: [gcloud, auth, print-identity-token, --audiences=https://gw.example.com]
+    audience: https://gw.example.com  # required; no default
+    token: id                         # id | access; required; no default
+    expect: { email: me@example.com } # optional: the token's email and/or sub must match
+    scopes: [PROJECT_ID]
+  ci-tracker.example.com:
+    source: github                    # or google-metadata
+    audience: https://gw.example.com
+    token: id
+    scopes: ['*']
+```
+
+- **Helper:** `helper` is an argv list, never a shell string. qrtx runs it in its own environment with `QRTX_CRED_HOST` and `QRTX_CRED_SCOPE` set, for at most 60 seconds, and reads the token from stdout. A helper that fails, prints nothing or times out gives an `auth` error that names the helper; queued writes stay in the outbox. `qrtx tracker setup <backend> ... --oidc-helper gcloud-id-token --audience A` writes the binding after asking (`--yes` to skip), leaving `credentials.yaml` untouched.
+- **Sources:** `source: github` asks the Actions runtime for an ID token with the binding's audience (the job needs `permissions: id-token: write`); `source: google-metadata` asks the Google metadata server. Core reads the ambient identity; the plugin never sees it, and nothing is written to disk.
+- **Checks:** qrtx compares `aud` (and `email` or `sub` when `expect` names them) with the token's claims, without verifying the signature (the service does), and never prints the token. A scope outside `scopes` fails before the helper runs.
+- **Refresh:** a token is minted per plugin operation and kept in memory. If the service answers 401, qrtx mints once more and replays the operation once.
+- **Gateway:** a `gateway:` block (same fields as above) mints a gateway identity that the kit sends as `Proxy-Authorization: Bearer …`, beside the tracker's own key in `Authorization`; with only `gateway:` set the key still comes from `credentials.yaml`.
+- **Plugin support:** the plugin must declare `auth_schemes` (`bearer` for a token, `gateway` for a gateway identity). Plugins from before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. The first-party plugins declare `api_key` and `gateway`.
+- **Kaneo:** Kaneo takes only its own API key, not an OIDC token. Until upstream accepts one (`kaneo-bearer-oidc`), put Kaneo behind an OIDC-aware gateway, keep the key in `token_command` (for example from Secret Manager) and bind the gateway identity in `oidc.yaml`.
+- **GitHub and Jira:** their REST APIs accept neither token, so they stay on `token_env` or `token_command`.
 - **Redirects:** a redirect to another scheme, host or port is refused, so credentials never follow one.
 - **Plain http:** allowed only for a loopback host (tests).
 
