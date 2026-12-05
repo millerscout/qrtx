@@ -30,6 +30,9 @@ type Binding struct {
 type Creds struct {
 	Token string
 	Email string
+	// Gateway is a gateway identity (an OIDC token for an identity-aware
+	// proxy), sent in Proxy-Authorization beside the tracker credential.
+	Gateway string
 }
 
 // CredentialsPath is $QRTX_CREDENTIALS, else <user config dir>/qrtx/credentials.yaml

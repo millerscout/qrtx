@@ -27,6 +27,15 @@ func BearerAuth(r *http.Request, c Creds) { r.Header.Set("Authorization", "Beare
 // BasicAuth sets HTTP basic auth with email and token.
 func BasicAuth(r *http.Request, c Creds) { r.SetBasicAuth(c.Email, c.Token) }
 
+// GatewayAuth sets Proxy-Authorization: Bearer <gateway> when the credentials
+// carry a gateway identity. It runs beside the plugin's AuthFunc and leaves
+// Authorization, the tracker's own credential, alone.
+func GatewayAuth(r *http.Request, c Creds) {
+	if c.Gateway != "" {
+		r.Header.Set("Proxy-Authorization", "Bearer "+c.Gateway)
+	}
+}
+
 // Client is an HTTP client for one API base URL and scope. Credentials are
 // resolved for the base URL's host before any request is made.
 type Client struct {
@@ -85,6 +94,9 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 		if creds, err = Credentials(u.Host, scope); err != nil {
 			return nil, err
 		}
+	}
+	if cur.credential != nil {
+		creds.Gateway = cur.credential.Gateway
 	}
 	c := &Client{Base: u, Headers: http.Header{}, creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -187,6 +199,7 @@ func (c *Client) once(req Request) (http.Header, int, []byte, error) {
 	}
 	r.Header.Set("User-Agent", c.userAgent)
 	c.auth(r, c.creds)
+	GatewayAuth(r, c.creds)
 	resp, err := c.hc.Do(r)
 	if err != nil {
 		var ue *url.Error

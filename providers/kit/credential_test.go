@@ -140,3 +140,39 @@ func TestCapabilitiesBeforeCredentials(t *testing.T) {
 		t.Fatalf("after capabilities: %+v", resp.Error)
 	}
 }
+
+// S6: the gateway identity and the tracker key travel in separate headers.
+func TestGatewayHeader(t *testing.T) {
+	var s seen
+	srv := s.server(t)
+	u, _ := url.Parse(srv.URL)
+	w := &web{mem: &mem{}, base: srv.URL}
+	last := func() http.Header { return s.hdrs[len(s.hdrs)-1] }
+
+	t.Run("both in the envelope", func(t *testing.T) {
+		credsFile(t, "hosts: {}\n")
+		if resp := list(t, w, `,"credential":{"token":"fake-key","gateway":"fake-gateway"}`); resp.Error != nil {
+			t.Fatalf("%+v", resp.Error)
+		}
+		if last().Get("Proxy-Authorization") != "Bearer fake-gateway" || last().Get("Authorization") != "Bearer fake-key" {
+			t.Fatalf("headers %v", last())
+		}
+	})
+	t.Run("gateway only keeps the bound key", func(t *testing.T) {
+		t.Setenv("FAKE_BOUND", "fake-bound-key")
+		credsFile(t, "hosts:\n  "+u.Host+":\n    token_env: FAKE_BOUND\n    scopes: ['*']\n")
+		if resp := list(t, w, `,"credential":{"gateway":"fake-gateway"}`); resp.Error != nil {
+			t.Fatalf("%+v", resp.Error)
+		}
+		if last().Get("Proxy-Authorization") != "Bearer fake-gateway" || last().Get("Authorization") != "Bearer fake-bound-key" {
+			t.Fatalf("headers %v", last())
+		}
+	})
+	t.Run("no gateway, no header", func(t *testing.T) {
+		credsFile(t, "hosts: {}\n")
+		list(t, w, `,"credential":{"token":"fake-key"}`)
+		if _, ok := last()["Proxy-Authorization"]; ok {
+			t.Fatalf("headers %v", last())
+		}
+	})
+}
