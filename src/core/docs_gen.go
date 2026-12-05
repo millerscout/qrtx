@@ -61,7 +61,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	targets := map[string]navTarget{}
 	for slug, hs := range handBy {
 		for _, h := range hs {
-			targets[slug+"/"+h.Spec.ID] = navTarget{slug, firstView(h.Spec), h.Spec.Title}
+			targets[slug+"/"+h.Spec.ID] = navTarget{"spec-" + slug, firstView(h.Spec), h.Spec.Title}
 		}
 	}
 	var views []llmView
@@ -72,7 +72,12 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	}
 	out.Arch, out.ArchErr = arch, aerr
 	if aerr == nil {
-		if err := out.addView("architecture", "Architecture", arch.Specs); err != nil {
+		specs := append(append([]DocSpec(nil), arch.Overviews...), arch.Specs...)
+		archTargets := map[string]navTarget{}
+		for _, s := range specs {
+			archTargets["/"+s.ID] = navTarget{"architecture", firstView(s), s.Title}
+		}
+		if err := out.addViewWith("architecture", "Architecture", specs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}); err != nil {
 			return DocsOutput{}, err
 		}
 		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
@@ -141,7 +146,7 @@ type viewLimits struct {
 func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLimits) error {
 	var nav *htmlNav
 	if lim.targets != nil {
-		nav = &htmlNav{self: lim.self, targets: lim.targets}
+		nav = &htmlNav{self: lim.self, page: view, targets: lim.targets}
 	}
 	var body strings.Builder
 	links := "" // the links under the previous diagram, written once it is

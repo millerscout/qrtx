@@ -156,14 +156,15 @@ func dedupe(in []string) []string {
 
 // navTarget is a hand-written diagram that a box can open.
 type navTarget struct {
-	slug, view, title string
+	page, view, title string // page is the page name without extension
 }
 
 // htmlNav says where the opens of a box lead. A target on the page being
 // written is a view id; a target on another page is "<page>#<view>".
 type htmlNav struct {
-	self    string               // slug of the change this page belongs to
-	targets map[string]navTarget // "<slug>/<id>" of every hand-written diagram
+	self    string               // slug of the change this page belongs to; "" for the architecture page
+	page    string               // name of this page, without extension
+	targets map[string]navTarget // "<slug>/<id>" of every diagram that can be opened
 }
 
 // firstView is the view a link to s lands on: its first flow, or the one view
@@ -192,10 +193,10 @@ func (n *htmlNav) href(target string) string {
 	switch {
 	case !ok:
 		return ""
-	case t.slug == n.self:
+	case t.page == n.page:
 		return t.view
 	}
-	return "spec-" + t.slug + ".html#" + t.view
+	return t.page + ".html#" + t.view
 }
 
 // attrs are the data attributes of a view section: its title for the
@@ -242,7 +243,7 @@ func (n *htmlNav) wikiLinks(s DocSpec) string {
 		if !ok {
 			continue
 		}
-		fmt.Fprintf(&b, "- %s opens [%s](generated/spec-%s.md#%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), t.slug, mdAnchor(t.title))
+		fmt.Fprintf(&b, "- %s opens [%s](generated/%s.md#%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), t.page, mdAnchor(t.title))
 	}
 	if b.Len() == 0 {
 		return ""

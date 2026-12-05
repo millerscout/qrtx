@@ -8,6 +8,8 @@
 
 - **Example `docs.llm.command`** (change `docs-llm-example`): `examples/docs-llm/llm.sh` is a shell script that speaks the `docs.llm` protocol, wraps any model command named in `QRTX_LLM_CMD`, and runs in a stub mode (`QRTX_LLM_STUB=1`) with no model so you can check the wiring first. Its README shows the `.sdd.yaml` block and the request and reply shapes, and a test runs it through `docs gen` so it cannot drift.
 
+- **Drill-down between diagrams** (change `docs-diagram-drilldown`): a box of any diagram kind can name another diagram with `opens` (an id, or `<change>/<id>`). On the local page the box opens it on click or Enter, a breadcrumb and a Back button keep the path with each diagram's zoom, and the address names the open diagram; a drag never counts as a click. The wiki lists a link under each diagram, since its SVG holds none. A missing target stops `docs gen` with the file, diagram and box. A spec with no `flows` is now drawn as one picture of its boxes. A split architecture gets an **Architecture overview** with one box per namespace that opens its diagram of packages. See `docs/diagrams.md`.
+
 ### Changed
 
 - **Constitution Rule 6** (change `constitution-no-stray-folders`): agents remove the folders they create when their work ends (a worktree folder and any state a hook wrote into it, scratch directories, empty folders), check `git worktree list` and the parent folder before reporting done, and change directory out of a worktree before removing it.

@@ -81,6 +81,38 @@ spec lists `elements` and `relationships`; there is no Mermaid block and no draw
 Examples: `src/core/testdata/docs/c4-context.json` and `src/core/testdata/docs/c4-container.json`.
 Clicking from one diagram into another is not part of this kind yet.
 
+## Opening one diagram from another
+
+Any box can lead to another diagram with `"opens"`: a flow `node`, a sequence `participant`, a
+use case `actor` or `usecase`, or a C4 `element`. The value is the `id` of a diagram of the same
+change, or `<change>/<id>` for one of another change. A C4 element drawn as a frame (one that
+others name as their `boundary`) is not a box and cannot open anything.
+
+```json
+{"id": "web", "label": "Web", "role": "user", "opens": "payments"}
+```
+
+- `qrtx docs lint <file>` checks the form of the value. `docs gen` checks every target against
+  the diagrams of all active changes, not only the ones you name, and stops before writing
+  anything with `a.json: diagram "main": node "gateway" opens "ghost", which does not exist`.
+- On the local page a box that opens something has a pointer cursor and a focus outline. Click
+  it, or focus it with Tab and press Enter, to show that diagram, fitted to the viewport. A drag
+  that moves more than four pixels pans and never opens. A breadcrumb shows the diagrams you
+  came through, **Back** returns to the one before with its zoom and position restored, and the
+  address (`#v-<id>-<flow>`) names the diagram on screen, so a link to the page opens there. A
+  target in another change is a link to that change's page.
+- A spec with no `flows` is drawn as one picture of its boxes with no steps, so it can be a
+  target.
+- The wiki holds plain SVG, which cannot carry a link. Under each diagram it lists one line per
+  box that opens another: `- Gateway opens [Payments](generated/spec-shop.md#payments)`.
+
+When the generated architecture has more packages than fit in one diagram, `docs gen` adds an
+**Architecture overview** with one box per top-level directory and its package count. A box opens
+the diagram that holds those packages; small directories that share a diagram share a target; a
+directory split further has an overview of its own, and one cut into slices has one box per
+slice. An overview has at most 12 boxes, with an overview of overviews above when there are more.
+Package boxes open nothing yet. An architecture that fits in one diagram is unchanged.
+
 ## Local pages
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the

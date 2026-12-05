@@ -30,7 +30,11 @@ type GoPackage struct {
 
 // ArchView is the architecture diagrams of a repository.
 type ArchView struct {
-	Specs        []DocSpec
+	Specs []DocSpec
+	// Overviews are the diagrams of namespaces, one box per namespace, each
+	// opening the diagram that holds its packages. Empty when the whole
+	// architecture fits in one diagram.
+	Overviews    []DocSpec
 	Packages     int
 	WithContract int
 	// DroppedFlows counts import chains left out of a diagram by the 6-flow limit.
@@ -185,10 +189,14 @@ func archViewOf(pkgs []GoPackage, finder string) (ArchView, error) {
 			v.WithContract++
 		}
 	}
-	for _, g := range splitArch(pkgs, "arch", 0) {
+	split := splitArch(pkgs, "arch", 0)
+	for _, g := range split.groups {
 		spec, dropped := archSpec(g.id, g.title, g.pkgs, finder)
 		v.Specs = append(v.Specs, spec)
 		v.DroppedFlows += dropped
+	}
+	if len(split.groups) > 1 {
+		v.Overviews = append(overviewSpecs("ov_arch", "Architecture overview", split.entries, 0), split.ovs...)
 	}
 	return v, nil
 }
@@ -198,13 +206,31 @@ type archGroup struct {
 	pkgs      []GoPackage
 }
 
-func splitArch(pkgs []GoPackage, id string, depth int) []archGroup {
+// archEntry is one namespace box of an overview: a top-level key, a packed
+// shared diagram's key or a slice, and the diagram that holds its packages.
+type archEntry struct {
+	label string
+	pkgs  int
+	role  string
+	to    string // id of the diagram or overview the box opens
+}
+
+// archSplit is the diagrams of an architecture and what an overview needs:
+// one entry per top-level namespace, and the overviews of the namespaces that
+// were split further.
+type archSplit struct {
+	groups  []archGroup
+	entries []archEntry
+	ovs     []DocSpec
+}
+
+func splitArch(pkgs []GoPackage, id string, depth int) archSplit {
 	if len(pkgs) <= MaxSpecNodes {
 		title := "Architecture"
 		if id != "arch" {
 			title = "Architecture: " + strings.TrimPrefix(id, "arch_")
 		}
-		return []archGroup{{id: id, title: title, pkgs: pkgs}}
+		return archSplit{groups: []archGroup{{id: id, title: title, pkgs: pkgs}}}
 	}
 	keyOf := func(dir string) string {
 		parts := strings.Split(dir, "/")
@@ -228,18 +254,21 @@ func splitArch(pkgs []GoPackage, id string, depth int) []archGroup {
 	sort.Strings(keys)
 	if len(keys) == 1 {
 		// cannot split by directory: cut into slices of MaxSpecNodes
-		var out []archGroup
+		var out archSplit
 		for i := 0; i*MaxSpecNodes < len(pkgs); i++ {
 			lo, hi := i*MaxSpecNodes, min((i+1)*MaxSpecNodes, len(pkgs))
-			out = append(out, archGroup{id: id + "_part" + string(rune('1'+i)), title: "Architecture: " + strings.TrimPrefix(id, "arch_") + " part " + string(rune('1'+i)), pkgs: pkgs[lo:hi]})
+			g := archGroup{id: id + "_part" + string(rune('1'+i)), title: "Architecture: " + strings.TrimPrefix(id, "arch_") + " part " + string(rune('1'+i)), pkgs: pkgs[lo:hi]}
+			out.groups = append(out.groups, g)
+			out.entries = append(out.entries, archEntry{label: strings.TrimPrefix(id, "arch_") + " part " + string(rune('1'+i)), pkgs: hi - lo, role: archRole(pkgs[lo].Dir), to: g.id})
 		}
 		return out
 	}
 	// Pack whole top-level groups, in sorted order, into diagrams of at most
 	// MaxSpecNodes; a group that is too big alone is split further.
-	var out []archGroup
+	var out archSplit
 	var bucket []GoPackage
 	var names []string
+	var pending []archEntry // the boxes of the bucket being filled
 	flush := func() {
 		if len(bucket) == 0 {
 			return
@@ -249,14 +278,22 @@ func splitArch(pkgs []GoPackage, id string, depth int) []archGroup {
 		if len(names) > 3 {
 			title = "Architecture: " + strings.Join(names[:3], ", ") + " and " + fmt.Sprint(len(names)-3) + " more"
 		}
-		out = append(out, archGroup{id: bid, title: title, pkgs: bucket})
-		bucket, names = nil, nil
+		out.groups = append(out.groups, archGroup{id: bid, title: title, pkgs: bucket})
+		for _, e := range pending {
+			e.to = bid
+			out.entries = append(out.entries, e)
+		}
+		bucket, names, pending = nil, nil, nil
 	}
 	for _, k := range keys {
 		g := groups[k]
 		if len(g) > MaxSpecNodes {
 			flush()
-			out = append(out, splitArch(g, "arch_"+docNodeID(k), depth+1)...)
+			sub := splitArch(g, "arch_"+docNodeID(k), depth+1)
+			out.groups = append(out.groups, sub.groups...)
+			ov := overviewSpecs("ov_"+docNodeID(k), "Architecture overview: "+k, sub.entries, 0)
+			out.ovs = append(append(out.ovs, ov...), sub.ovs...)
+			out.entries = append(out.entries, archEntry{label: k, pkgs: len(g), role: archRole(g[0].Dir), to: ov[0].ID})
 			continue
 		}
 		if len(bucket)+len(g) > MaxSpecNodes {
@@ -264,9 +301,48 @@ func splitArch(pkgs []GoPackage, id string, depth int) []archGroup {
 		}
 		bucket = append(bucket, g...)
 		names = append(names, k)
+		pending = append(pending, archEntry{label: k, pkgs: len(g), role: archRole(g[0].Dir)})
 	}
 	flush()
 	return out
+}
+
+// overviewSpecs draws entries as an overview of at most MaxSpecNodes boxes,
+// each opening what it names. More entries are packed into overviews of that
+// size, with an overview of those above them; the first spec is the top.
+func overviewSpecs(id, title string, entries []archEntry, level int) []DocSpec {
+	if len(entries) <= MaxSpecNodes {
+		return []DocSpec{overviewSpec(id, title, entries)}
+	}
+	var chunks []DocSpec
+	var above []archEntry
+	for i := 0; i*MaxSpecNodes < len(entries); i++ {
+		part := entries[i*MaxSpecNodes : min((i+1)*MaxSpecNodes, len(entries))]
+		cid := fmt.Sprintf("%s_g%d_%d", id, level, i+1)
+		ctitle := fmt.Sprintf("%s, %s to %s", title, part[0].label, part[len(part)-1].label)
+		chunks = append(chunks, overviewSpec(cid, ctitle, part))
+		n := 0
+		for _, e := range part {
+			n += e.pkgs
+		}
+		above = append(above, archEntry{label: part[0].label + " to " + part[len(part)-1].label, pkgs: n, role: part[0].role, to: cid})
+	}
+	return append(overviewSpecs(id, title, above, level+1), chunks...)
+}
+
+// overviewSpec is one overview diagram: no flow, one box per entry showing the
+// number of packages it holds.
+func overviewSpec(id, title string, entries []archEntry) DocSpec {
+	spec := DocSpec{ID: id, Title: title}
+	seen := map[string]int{}
+	for _, e := range entries {
+		nid := docNodeID(e.label)
+		if seen[nid]++; seen[nid] > 1 {
+			nid = fmt.Sprintf("%s_%d", nid, seen[nid])
+		}
+		spec.Nodes = append(spec.Nodes, DocNode{ID: nid, Label: fmt.Sprintf("%s (%d)", e.label, e.pkgs), Role: e.role, Opens: e.to})
+	}
+	return spec
 }
 
 // archSpec makes one diagram of pkgs and the flows over it.

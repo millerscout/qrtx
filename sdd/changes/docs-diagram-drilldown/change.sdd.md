@@ -112,16 +112,16 @@ Rollback: revert the commit, then delete the overview assets and pages that `doc
 - [x] 2.1 In `src/core/docs_html.go` mark boxes that open something, open the target on click or Enter, and tell a click from a pan by distance; verify: `go test -run TestRenderHTML ./src/core`; covers S3,S10
 - [x] 2.2 In `src/core/docs_html.go` add the breadcrumb, the back button, the address fragment and the zoom and position restore, and fit a diagram when it is first opened; verify: `go test -run TestRenderHTML ./src/core`; covers S4,S5,S6
 
-- [x] 2.3 In `src/core/docs_gen.go` and `src/core/docs_html.go` render a spec with no flow as one view with no steps and write its SVG and wiki asset, and decide click against pan at pointer release from the target recorded at press (D5); verify: `go test -run TestRenderHTML ./src/core`; covers S3,S12
+- [x] 2.3 In `src/core/docs_svg.go` (no box dimmed without steps), `src/core/docs_gen.go` and `src/core/docs_html.go` render a spec with no flow as one view with no steps and write its SVG and wiki asset, and decide click against pan at pointer release from the target recorded at press (D5); verify: `go test -run TestRenderHTML ./src/core`; covers S3,S12
 
 ### Phase 3 Wiki links accepted
 
-- [x] 3.1 In `src/core/docs_md.go` and `src/core/docs_gen.go` list the links to the opened diagrams after each diagram in the wiki chunk, and keep the SVG free of links; verify: `go test -run TestDocsGen ./src/core`; covers S7,S9
+- [x] 3.1 In `src/core/docs_links.go` (the link list) and `src/core/docs_gen.go` list the links to the opened diagrams after each diagram in the wiki chunk, and keep the SVG free of links; verify: `go test -run TestDocsGen ./src/core`; covers S7,S9
 
 ### Phase 4 Namespace overview accepted
 
-- [ ] 4.1 In `src/core/docs_arch.go` add the overview diagram with one box per namespace when the architecture is split, each box opening its `archSpec` diagram, and add nothing when it is not, sharing boxes for packed keys and nesting an overview for a key split further; verify: `go test -run TestDocsGenSplit ./src/core`; covers S8,S11
-- [ ] 4.2 Add a navigation section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
+- [x] 4.1 In `src/core/docs_arch.go` (tested in `src/core/docs_overview_test.go`) add the overview diagram with one box per namespace when the architecture is split, each box opening its `archSpec` diagram, and add nothing when it is not, sharing boxes for packed keys and nesting an overview for a key split further; verify: `go test -run TestDocsGenSplit ./src/core`; covers S8,S11
+- [x] 4.2 Add a navigation section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
 
 ## Validate
 
