@@ -176,3 +176,22 @@ func TestGatewayHeader(t *testing.T) {
 		}
 	})
 }
+
+// S15: a redirect to another host or port is refused and neither header is sent there.
+func TestRedirect(t *testing.T) {
+	var s seen
+	target := s.server(t)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/x", http.StatusFound)
+	}))
+	t.Cleanup(src.Close)
+	credsFile(t, "hosts: {}\n")
+	w := &web{mem: &mem{}, base: src.URL}
+	resp := list(t, w, `,"credential":{"token":"fake-key","gateway":"fake-gateway"}`)
+	if resp.Error == nil || !strings.Contains(resp.Error.Message, "refused redirect") {
+		t.Fatalf("%+v", resp.Error)
+	}
+	if len(s.hdrs) != 0 {
+		t.Fatalf("redirect target was reached with %v", s.hdrs)
+	}
+}

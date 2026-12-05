@@ -4,7 +4,7 @@
 {: id="phase-02-task-1"}
 - [x] 2.2 Add `Creds.Gateway` (`providers/kit/credentials.go`) and a `GatewayAuth` step (`providers/kit/http.go`, tests in `providers/kit/credential_test.go`) that sets `Proxy-Authorization: Bearer`, applied beside the plugin's `AuthFunc`. verify: `go test ./providers/kit -run TestGatewayHeader` covers both headers on one request. covers S6
 {: id="phase-02-task-2"}
-- [ ] 2.3 Keep the redirect rule and prove neither header leaves the original host. verify: `go test ./providers/kit -run TestRedirect` covers a redirect to another host with both headers set. covers S15
+- [x] 2.3 Keep the redirect rule (unchanged in `providers/kit/http.go`; test in `providers/kit/credential_test.go`) and prove neither header leaves the original host. verify: `go test ./providers/kit -run TestRedirect` covers a redirect to another host with both headers set. covers S15
 {: id="phase-02-task-3"}
 - [ ] 2.4 Return `auth` with `retry_credential: true` when the service answers 401 on an envelope credential; in core, replay the operation once with a freshly minted credential and stop after one retry. verify: `go test . -run TestCredentialRetry` covers success on replay, failure on replay without a third try, and no refresh when the first call succeeds. covers S7,S8
 {: id="phase-02-task-4"}
