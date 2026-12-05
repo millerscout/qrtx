@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.9 — 2026-12-05
+
 ### Added
 
 - **Light and dark flow diagrams, and hover** (change `docs-gen-style`): the wiki SVG of a flow now carries a light palette under `prefers-color-scheme: light` and keeps its dark colours as attributes, so a renderer that ignores the style still shows the dark picture; the animation reads its colours from the same custom properties and stays readable on both. On the local page the Light / dark button recolours the diagram with the page, and pointing at a box, or tabbing to it, highlights it and the wires that touch it and dims the rest, without changing the step state. Group and role outlines get a darker variant on the light card. Regenerate with `qrtx docs gen`; the generated architecture, workflow and scenario views are flow diagrams and change too. Sequence and use case diagrams, draw.io and Mermaid are unchanged.
