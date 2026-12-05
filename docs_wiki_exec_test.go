@@ -9,7 +9,7 @@ import (
 )
 
 const memfakeScript = `#!/bin/sh
-cat > "$FAKE_LOG/req-$1"
+cat > "$QRTX_FAKE_LOG/req-$1"
 case "$1" in
   get_page) echo '{"result":{"path":"a.md","body":"hi","version":"v1"}}' ;;
   list_pages) echo '{"result":[{"path":"a.md","version":"v1"}]}' ;;
@@ -51,7 +51,7 @@ func repoWithDriver(t *testing.T, yaml string) string {
 // S1: ops reach the plugin as kind wiki with the config block, and the result comes back.
 func TestWikiExecRoundTrip(t *testing.T) {
 	log := t.TempDir()
-	t.Setenv("FAKE_LOG", log)
+	t.Setenv("QRTX_FAKE_LOG", log) // QRTX_ variables pass the plugin environment allowlist
 	withPluginDir(t, map[string]string{"qrtx-wiki-memfake": memfakeScript})
 	root := repoWithDriver(t, "docs:\n  wiki:\n    driver: memfake\n    config:\n      bucket: b1\n")
 	s, loc, err := OpenDocsWiki(root)
