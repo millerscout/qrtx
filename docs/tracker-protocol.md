@@ -61,7 +61,7 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 
 | Op | `args` | `result` |
 |---|---|---|
-| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false,"assign":false,"scope":"owner/repo"}` |
+| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false,"assign":false,"scope":"owner/repo","host":"api.example.com","cred_scope":"owner/repo","auth_schemes":["api_key","gateway"]}` |
 | `list_issues` | `{"filter":{"categories":[…],"labels":[…],"assignee":"","text":"","change":"","limit":0,"cursor":""}}` | `{"issues":[…],"cursor":"…"}` |
 | `get_issue` | `{"id":"…"}` | an issue |
 | `create_issue` | `{"title","description","category","labels","sdd":[…],"priority","parent","client_ref","fresh"}` | the issue |
@@ -162,6 +162,30 @@ With `tracker.mirror: phases`, a change that lists an issue gets one subtask per
 Bindings name an environment variable or a `token_command`, never a token. `token_command` gets `QRTX_CRED_HOST` and `QRTX_CRED_SCOPE`, so an OIDC or zero-trust broker can mint a short-lived, narrowly scoped token. Plugins written without the kit SHOULD follow the same rules. See [providers.md](providers.md#credentials).
 
 qrtx sets `QRTX_TRACKER_DEADLINE` (RFC 3339) in the plugin's environment: the moment qrtx stops waiting. A plugin should not start a retry it cannot finish by then.
+
+### Plugin environment
+
+A plugin starts with an allowlisted environment, not qrtx's: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, the temp directories, `XDG_*`, `APPDATA`, `LOCALAPPDATA`, locale, proxy and `SSL_CERT_*` variables, every `QRTX_*` variable, the names in `env_allow` in `oidc.yaml`, and the `token_env` and `email_env` variables of the bindings. Once a plugin has reported its `host` in `capabilities`, only that host's variables are passed; until then (and for every call to a plugin that reports no `host`) every binding's are, because plugins built before this change resolve them before answering `capabilities`. A host bound with `token_command` keeps the full environment, since that command runs inside the plugin. So an ambient CI identity such as `ACTIONS_ID_TOKEN_REQUEST_TOKEN` does not reach a plugin.
+
+### Auth schemes and the `credential` field
+
+A plugin declares in `capabilities`:
+
+- `host`: the API host, with its port when the URL has one, as `credentials.yaml` keys it;
+- `cred_scope`: the string a binding's `scopes` is checked against (the repo or project, not the `host/project` of `scope`);
+- `auth_schemes`: any of `api_key` (a key the plugin resolves itself), `bearer` (it accepts a short-lived OIDC token from the envelope as the tracker credential) and `gateway` (it sends a gateway identity in `Proxy-Authorization`).
+
+A plugin that declares `auth_schemes` MUST answer `capabilities` with these three fields before it resolves any credential, so a host with no binding at all still gets an answer. A plugin that declares no `auth_schemes`, or that fails `capabilities` with `auth` before reporting any (every plugin released before this field), is `api_key` only: it cannot serve a host bound in `oidc.yaml`, and qrtx fails the call with an `auth` error that says to run `qrtx plugin update`, without running the helper.
+
+For a host bound in `oidc.yaml`, qrtx mints the credential itself and sends it on every operation after `capabilities`, in an optional field of the request:
+
+```json
+{"protocol":"sdd.adapter/v1","kind":"tracker","op":"list_issues","config":{…},"args":{…},"credential":{"token":"…","gateway":"…"}}
+```
+
+`token` is the tracker credential and `gateway` the gateway identity; either may be absent. The plugin MUST use `credential.token` instead of resolving one, MUST send `gateway` as `Proxy-Authorization: Bearer …` and the tracker credential in `Authorization`, MUST never store or log either, and MUST not send them to another scheme, host or port. When no `credential` arrives the plugin resolves its own binding as before; plugins that do not know the field ignore it.
+
+When the service answers 401 to a credential from the envelope, the plugin returns `auth` with `"retry_credential": true`. qrtx then mints a fresh credential and replays the operation once; a second failure is returned as it is. A plugin does no refresh of its own.
 
 ## Writing a provider with the kit
 
