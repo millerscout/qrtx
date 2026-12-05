@@ -16,5 +16,5 @@
 {: id="phase-01-task-7"}
 - [x] 1.8 In `docs/providers.md` and `docs/tracker-protocol.md` say that `env_allow` is read from `oidc.yaml`, which a user with no OIDC may create with only that key, that the wiki cloud variables pass by default, and that a plugin MUST NOT print a credential. verify: `grep -n 'env_allow' docs/providers.md docs/tracker-protocol.md` prints the new text. covers S10
 {: id="phase-01-task-8"}
-- [ ] 1.9 Run `qrtx change run-validate --change tracker-credentials-hardening`; if a `grep` Validate line is refused, replace it with a `go test` docs check. Add a CHANGELOG entry (`CHANGELOG.md`), noting that a bullet under `## Unreleased` cuts a release on merge, and archive the change on this branch with `/sdd-archive tracker-credentials-hardening`. verify: `qrtx change list` no longer lists the slug.
+- [x] 1.9 Run `qrtx change run-validate --change tracker-credentials-hardening`; if a `grep` Validate line is refused, replace it with a `go test` docs check (`tracker_docs_test.go`). Add a CHANGELOG entry (`CHANGELOG.md`), noting that a bullet under `## Unreleased` cuts a release on merge, and archive the change on this branch with `/sdd-archive tracker-credentials-hardening`. verify: `qrtx change list` no longer lists the slug.
 {: id="phase-01-task-9"}

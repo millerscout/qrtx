@@ -1,6 +1,6 @@
 ```change
 name: tracker-credentials-hardening
-status: planning
+status: complete
 packages: []
 ```
 
@@ -104,10 +104,9 @@ Rollback: n/a (revert the commits; nothing persists).
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestPluginEnvWiki|TestOIDCBindingNoHost|TestOIDCHelperUnreportedScope|TestOIDCHelperRedacts'` covers S1,S2,S3,S4,S5,S8,S9
-- [ ] V1.2 `go test ./providers/kaneo -run TestKaneoGatewayHeaders` covers S6
-- [ ] V1.3 `grep -n 'no first-party plugin declares' docs/providers.md` covers S7
-- [ ] V1.4 `grep -n 'env_allow' docs/providers.md docs/tracker-protocol.md` covers S10
+- [x] V1.1 `go test . -run 'TestPluginEnvWiki|TestOIDCBindingNoHost|TestOIDCHelperUnreportedScope|TestOIDCHelperRedacts'` covers S1,S2,S3,S4,S5,S8,S9
+- [x] V1.2 `go test ./providers/kaneo -run TestKaneoGatewayHeaders` covers S6
+- [x] V1.3 `go test . -run TestDocsCredentialHardening` covers S7,S10
 
 ## Constitution
 
@@ -131,5 +130,5 @@ Rollback: n/a (revert the commits; nothing persists).
 - R10 K3 the fake Kaneo API holds types only and no header assertions → not a conflict because the recording wrapper in task 1.4 asserts the two headers.
 - R12 Q8,S8,D6 the S3 and GCS wiki plugins read the SDK default credential chains, which the archived allowlist dropped (found in a later review, not by the cold reader) → D6 and task 1.6 add the prefixes for the wiki kind.
 - R13 Q9,S9,D7 a hostile or careless plugin can echo the token in an error message or on stderr → D7 redacts the message and says why stderr is excluded; not a conflict with the archived promise, which covers core's own output.
-- R14 V1.3,V1.4 grep-only Validate lines may not be runnable by `run-validate` → task 1.9 runs `qrtx change run-validate` before archive and, if a grep line is refused, swaps in a `go test` docs check.
+- R14 V1.3,V1.4 grep-only Validate lines may not be runnable by `run-validate` → task 1.9 runs `qrtx change run-validate` before archive and, if a grep line is refused, swaps in a `go test` docs check. Outcome: the grep lines were refused (not allowlisted) and replaced by V1.3 (`TestDocsCredentialHardening`, covers S7,S10); the old V1.4 was dropped.
 - R11 C1-C5 the reader could not open `sdd/` → not a conflict because the Constitution lines cite a task or Validate line each.

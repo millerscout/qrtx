@@ -9,6 +9,7 @@
 ### Changed
 
 - **Plugins start with an allowlisted environment** (change `tracker-credentials-federated`): tracker and wiki plugins no longer inherit qrtx's whole environment, so ambient CI identity such as `ACTIONS_ID_TOKEN_REQUEST_TOKEN` does not reach them. They get the base set (`PATH`, `HOME`, `XDG_*`, `APPDATA`, proxy and `SSL_CERT_*` variables), `QRTX_*`, the `env_allow` list in `oidc.yaml` and the bound hosts' `token_env` and `email_env` variables; a host bound with `token_command` keeps the full environment. A plugin or fixture that read another variable needs it in `env_allow`.
+- **Credential hardening** (change `tracker-credentials-hardening`, follow-up to `tracker-credentials-federated`): wiki plugins no longer get the full environment because a tracker host uses `token_command`, and they keep `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` by default so S3 and GCS wikis keep working. A plugin that declares `bearer` or `gateway` but reports no host fails with an auth error naming `qrtx plugin update` instead of silently skipping `oidc.yaml`; an unreported `cred_scope` reads `(none reported)`; a minted token or gateway identity echoed in a plugin error is replaced with `[redacted]`. Docs say that no first-party plugin declares `bearer` and that a plugin must not print a credential.
 
 ## v0.11.4 — 2026-12-04
 
