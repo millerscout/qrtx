@@ -1,6 +1,0 @@
-# Phase example script and test
-
-- [ ] 1.1 Write `examples/docs-llm/llm.sh`: read the request with `jq`, answer `prose` and `name_component` in stub mode (`QRTX_LLM_STUB=1`), and in real mode pipe a prompt to `QRTX_LLM_CMD`; reject a package not in the list, trim a component reply to its first line, and fail on a `prose` reply that is empty, over 8192 bytes or holds a marker. covers S1,S2,S3,S4,S7,S8. verify: `go test ./src/core -run LLMExample`
-- [ ] 1.2 Write `examples/docs-llm/README.md` with the `.sdd.yaml` block, both request and reply shapes, the `jq` requirement and the privacy note; link it from `docs/config.md` and reword "qrtx ships none" there to "qrtx ships only an example". covers S1,S2. verify: `grep -n "examples/docs-llm" docs/config.md`
-- [ ] 1.3 Add `src/core/docs_llm_example_test.go` with `TestLLMExample`: run `GenerateDocs` with the script in stub mode, check the `architecture-prose` chunk, the unlisted-package, unset-command and bad-prose failures and the first-line trim; skip without `jq`. covers S3,S4,S5,S6,S7,S8. verify: `go test ./src/core -run LLMExample`
-- [ ] 1.4 Add a `CHANGELOG.md` entry under Unreleased and archive the change in this PR with `qrtx change archive docs-llm-example --run-validate`. verify: `qrtx change status --change docs-llm-example`

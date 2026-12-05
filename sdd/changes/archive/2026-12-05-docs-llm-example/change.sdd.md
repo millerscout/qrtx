@@ -1,6 +1,6 @@
 ```change
 name: docs-llm-example
-status: planning
+status: complete
 packages: []
 ```
 
@@ -81,11 +81,11 @@ Rollback: n/a (revert the pull request).
 ## Tasks
 
 ### Phase example script and test
-{: id="phase-01" status="review" file="phases/01-example.md"}
+{: id="phase-01" status="accepted" file="phases/01-example.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run LLMExample` covers S1,S2,S3,S4,S5,S6,S7,S8
+- [x] V1.1 `go test ./src/core -run LLMExample` covers S1,S2,S3,S4,S5,S6,S7,S8
 
 ## Constitution
 
