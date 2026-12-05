@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,8 @@ func runTestHelper() bool {
 		os.Exit(fakeTrackerMain())
 	case "sdd-child":
 		os.Exit(childMain())
+	case "fake-helper":
+		os.Exit(fakeHelperMain())
 	}
 	return false
 }
@@ -76,9 +79,10 @@ func fakeReply(result any, errCode string) int {
 func fakeTrackerMain() int {
 	raw, _ := io.ReadAll(os.Stdin)
 	var req struct {
-		Op     string          `json:"op"`
-		Args   json.RawMessage `json:"args"`
-		Config struct {
+		Op         string          `json:"op"`
+		Args       json.RawMessage `json:"args"`
+		Credential json.RawMessage `json:"credential"`
+		Config     struct {
 			Scope  string `json:"scope"`
 			Parent bool   `json:"parent"`
 			Broken bool   `json:"broken"`
@@ -89,6 +93,33 @@ func fakeTrackerMain() int {
 	if p, err := os.OpenFile(filepath.Join(fakeDir(), "places"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 		fmt.Fprintln(p, req.Op+" "+fakePlace)
 		p.Close()
+	}
+	// The credential core sent, if any, is recorded per op (and reported on the
+	// whole by the "cred-code" file in "credmode" tests).
+	if len(req.Credential) > 0 {
+		_ = os.WriteFile(filepath.Join(fakeDir(), "cred-"+req.Op), req.Credential, 0o644)
+	}
+	if b, err := os.ReadFile(filepath.Join(fakeDir(), "cred-fail")); err == nil && len(req.Credential) > 0 {
+		// A "cred-fail" file makes the fake report an expired credential: its
+		// content is how many calls fail before the plugin accepts one.
+		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		if n > 0 {
+			_ = os.WriteFile(filepath.Join(fakeDir(), "cred-fail"), []byte(strconv.Itoa(n-1)), 0o644)
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeAuth, "message": "credential expired", "retry_credential": true}})
+			return 1
+		}
+	}
+	// A "cred-auth" file makes the fake refuse any credential with a plain auth
+	// error (no retry_credential), as a plugin that does not send it would.
+	if _, err := os.Stat(filepath.Join(fakeDir(), "cred-auth")); err == nil && len(req.Credential) > 0 {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeAuth, "message": "credential refused"}})
+		return 1
+	}
+	// An "echo-cred" file makes the fake put the credential it received in its
+	// error message, as a careless plugin would.
+	if _, err := os.Stat(filepath.Join(fakeDir(), "echo-cred")); err == nil && len(req.Credential) > 0 {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeInvalid, "message": "bad request, credential was " + string(req.Credential)}})
+		return 1
 	}
 	f, _ := os.OpenFile(filepath.Join(fakeDir(), "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	fmt.Fprintln(f, req.Op)
@@ -124,6 +155,16 @@ func fakeTrackerMain() int {
 	if req.Op == OpCapabilities {
 		caps := TrackerCaps{Protocols: []string{AdapterProtocol}, Ops: []string{OpCapabilities, OpListIssues, OpGetIssue, OpCreateIssue, OpUpdateIssue, OpTransitionIssue, OpComment}}
 		caps.Scope, caps.Parent = fakePlace, req.Config.Parent
+		// "host", "cred-scope" and "schemes" files make the fake report the
+		// credential fields new plugins do.
+		for name, dst := range map[string]*string{"host": &caps.Host, "cred-scope": &caps.CredScope} {
+			if b, err := os.ReadFile(filepath.Join(fakeDir(), name)); err == nil {
+				*dst = strings.TrimSpace(string(b))
+			}
+		}
+		if b, err := os.ReadFile(filepath.Join(fakeDir(), "schemes")); err == nil {
+			caps.AuthSchemes = strings.Fields(string(b))
+		}
 		// An "assign" file makes the fake declare assign support; an
 		// "assign-error" file holds the code a set_assignee update fails with.
 		_, noAssign := os.Stat(filepath.Join(fakeDir(), "assign"))
@@ -299,6 +340,18 @@ func fakeRepo(t *testing.T, extraYAML string) (root, dir string) {
 		t.Fatal(err)
 	}
 	return root, dir
+}
+
+// resetTokenCache forgets every reused credential, now and when the test ends.
+func resetTokenCache(t *testing.T) {
+	t.Helper()
+	clear := func() {
+		tokenMu.Lock()
+		tokenCache = map[string]cachedToken{}
+		tokenMu.Unlock()
+	}
+	clear()
+	t.Cleanup(clear)
 }
 
 func setFakeMode(t *testing.T, dir, mode string) {

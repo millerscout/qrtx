@@ -15,6 +15,20 @@ import (
 	"github.com/millerscout/qrtx/tracker"
 )
 
+// current is what the one request this process serves says about
+// credentials. A plugin process serves exactly one request, so it is a plain
+// package value; Serve sets it before dispatching.
+type current struct {
+	credential *tracker.Credential
+	// deferCreds is set for capabilities, which answers before any credential
+	// is resolved so core can learn host, cred_scope and auth_schemes first.
+	deferCreds bool
+	// host and scope are what the last NewClient call bound.
+	host, scope string
+}
+
+var cur current
+
 // Handler serves every op of one envelope kind.
 type Handler interface {
 	Handle(op string, config, args json.RawMessage) (any, error)
@@ -51,6 +65,10 @@ func Serve(kinds map[string]Handler, in io.Reader, out io.Writer) int {
 	if !ok {
 		return respond(out, nil, invalidf("kind %q is not served by this plugin", req.Kind))
 	}
+	// A credential core minted for this operation replaces the binding the
+	// plugin would resolve itself; without one the existing path stays.
+	cur = current{credential: req.Credential, deferCreds: req.Op == tracker.OpCapabilities}
+	defer func() { cur = current{} }()
 	res, err := h.Handle(req.Op, req.Config, req.Args)
 	return respond(out, res, err)
 }

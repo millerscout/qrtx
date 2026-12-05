@@ -27,6 +27,15 @@ func BearerAuth(r *http.Request, c Creds) { r.Header.Set("Authorization", "Beare
 // BasicAuth sets HTTP basic auth with email and token.
 func BasicAuth(r *http.Request, c Creds) { r.SetBasicAuth(c.Email, c.Token) }
 
+// GatewayAuth sets Proxy-Authorization: Bearer <gateway> when the credentials
+// carry a gateway identity. It runs beside the plugin's AuthFunc and leaves
+// Authorization, the tracker's own credential, alone.
+func GatewayAuth(r *http.Request, c Creds) {
+	if c.Gateway != "" {
+		r.Header.Set("Proxy-Authorization", "Bearer "+c.Gateway)
+	}
+}
+
 // Client is an HTTP client for one API base URL and scope. Credentials are
 // resolved for the base URL's host before any request is made.
 type Client struct {
@@ -38,6 +47,9 @@ type Client struct {
 	deadline  time.Time
 	sleep     func(time.Duration)
 	userAgent string
+	// minted is true when core put a credential in the envelope, so a 401 is
+	// worth one replay with a fresh one.
+	minted bool
 }
 
 // Deadline is $QRTX_TRACKER_DEADLINE (set by qrtx for each plugin call), or 20s
@@ -73,11 +85,30 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	default:
 		return nil, &tracker.AdapterError{Code: tracker.ErrCodeInvalid, Message: fmt.Sprintf("API URL %s must use https", base)}
 	}
-	creds, err := Credentials(u.Host, scope)
-	if err != nil {
-		return nil, err
+	cur.host, cur.scope = strings.ToLower(u.Host), scope
+	var creds Creds
+	switch {
+	case cur.deferCreds:
+		// capabilities makes no request, so a host with no binding at all must
+		// still answer (core needs its host and auth_schemes first). A bound
+		// host keeps failing as before when its scope or secret is wrong, so
+		// setup can still tell a place its credentials do not cover.
+		var err error
+		if creds, err = Credentials(u.Host, scope); err != nil && !isUnbound(err) {
+			return nil, err
+		}
+	case cur.credential != nil && cur.credential.Token != "":
+		creds.Token = cur.credential.Token
+	default:
+		var err error
+		if creds, err = Credentials(u.Host, scope); err != nil {
+			return nil, err
+		}
 	}
-	c := &Client{Base: u, Headers: http.Header{}, creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
+	if cur.credential != nil {
+		creds.Gateway = cur.credential.Gateway
+	}
+	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil && cur.credential.Token != "", creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
 		if req.URL.Scheme != first.Scheme || !strings.EqualFold(req.URL.Host, first.Host) {
@@ -117,6 +148,9 @@ func (c *Client) Do(req Request, out any) (http.Header, error) {
 			return hdr, nil
 		}
 		aerr := mapFailure(status, hdr, body, err)
+		if status == http.StatusUnauthorized && c.minted {
+			aerr.RetryCredential = true
+		}
 		var ae *tracker.AdapterError
 		if errors.As(err, &ae) {
 			aerr = ae // refused redirect
@@ -178,6 +212,7 @@ func (c *Client) once(req Request) (http.Header, int, []byte, error) {
 	}
 	r.Header.Set("User-Agent", c.userAgent)
 	c.auth(r, c.creds)
+	GatewayAuth(r, c.creds)
 	resp, err := c.hc.Do(r)
 	if err != nil {
 		var ue *url.Error

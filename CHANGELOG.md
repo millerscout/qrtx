@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- **Federated tracker credentials** (change `tracker-credentials-federated`, issue #111): a host can be bound in a new `oidc.yaml` (beside `credentials.yaml`, `$QRTX_OIDC`) so qrtx mints a short-lived OIDC token per plugin operation through a helper argv (`qrtx tracker setup ... --oidc-helper gcloud-id-token --audience A`), the GitHub Actions ID-token source or the Google metadata server, keeps it in memory and passes it to the plugin in a new `credential` envelope field. Plugins declare `host`, `cred_scope` and `auth_schemes` in `capabilities` (answered before any credential is resolved); the kit sends a gateway identity in `Proxy-Authorization` beside the tracker key in `Authorization`, and an expired credential is replayed once with a fresh one (`retry_credential`). Plugins released before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. Existing `token_env` and `token_command` bindings are unchanged. See docs/providers.md and docs/tracker-protocol.md.
+
+### Changed
+
+- **Plugins start with an allowlisted environment** (change `tracker-credentials-federated`): tracker and wiki plugins no longer inherit qrtx's whole environment, so ambient CI identity such as `ACTIONS_ID_TOKEN_REQUEST_TOKEN` does not reach them. They get the base set (`PATH`, `HOME`, `XDG_*`, `APPDATA`, proxy and `SSL_CERT_*` variables), `QRTX_*`, the `env_allow` list in `oidc.yaml` and the bound hosts' `token_env` and `email_env` variables; a host bound with `token_command` keeps the full environment. A plugin or fixture that read another variable needs it in `env_allow`.
+- **Credential hardening** (change `tracker-credentials-hardening`, follow-up to `tracker-credentials-federated`): wiki plugins no longer get the full environment because a tracker host uses `token_command`, and they keep `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` by default so S3 and GCS wikis keep working. A plugin that declares `bearer` or `gateway` but reports no host fails with an auth error naming `qrtx plugin update` instead of silently skipping `oidc.yaml`; an unreported `cred_scope` reads `(none reported)`; a minted token or gateway identity echoed in a plugin error is replaced with `[redacted]`. Docs say that no first-party plugin declares `bearer` and that a plugin must not print a credential.
+- **Credential lifetime and stderr** (change `tracker-credentials-followups`): qrtx refuses a minted JWT whose `exp` has passed, and reuses a token with more than a minute left in memory for the same host and scope within one process, so a sync runs the helper once; a `retry_credential` replay or an `auth` refusal mints again, and nothing is written to disk. A minted token or gateway identity in a plugin's stderr is replaced with `[redacted]` line by line (a line over 1 MiB is withheld). A tracker plugin's `capabilities` call no longer gets the full environment because a host uses `token_command`; a plugin that fails it with `auth` is retried once with the full environment.
+
 ## v0.11.5 — 2026-12-05
 
 ### Added

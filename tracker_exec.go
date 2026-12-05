@@ -12,7 +12,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/wiki"
 )
 
 // execTracker runs qrtx-tracker-<name> (see pluginPath), one process per
@@ -23,6 +27,8 @@ type execTracker struct {
 	timeout time.Duration
 	stderr  io.Writer
 	caps    *TrackerCaps
+	// host is the credential host the plugin reported in capabilities ("" until then).
+	host string
 	// guard, when set, refuses writes (see Tracker.checkHandEdit).
 	guard func() error
 }
@@ -137,18 +143,185 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
-	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr)
+	var cred *AdapterCredential
+	if op != OpCapabilities {
+		if cred, err = e.mint(false); err != nil {
+			return nil, e.fail(op, err)
+		}
+	}
+	// capabilities runs before the host is known and carries no credential, so
+	// it gets the allowlisted environment; a released plugin that resolves a
+	// token_command inside capabilities fails with auth there and gets one
+	// retry with the full environment.
+	narrow := op == OpCapabilities
+	raw, err := runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred, narrow)
+	var ae *AdapterError
+	if narrow && err != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && hasTokenCommandBinding() {
+		raw, err = runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred, false)
+	}
+	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && ae.RetryCredential {
+		// The service rejected the minted credential (it expired): mint a
+		// fresh one, bypassing and replacing any reused token, and replay
+		// once. A second failure is returned as is.
+		fresh, merr := e.mint(true)
+		if merr != nil {
+			return nil, e.fail(op, merr)
+		}
+		cred = fresh
+		raw, err = runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, fresh)
+	}
+	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth {
+		// Do not keep serving a credential the service refused.
+		e.dropCachedCredential()
+	}
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
 	return raw, nil
 }
 
+// oidcHint is appended to an auth failure of a plugin's first call when
+// oidc.yaml binds any host: a released plugin resolves credentials before it
+// answers capabilities, so it cannot say whether it supports an oidc host.
+func oidcHint() string {
+	p, err := kit.OIDCPath()
+	if err != nil {
+		return ""
+	}
+	if f, err := kit.LoadOIDC(p); err != nil || len(f.Hosts) == 0 {
+		return ""
+	}
+	return "; if this host is bound in oidc.yaml, the plugin may predate OIDC support: run `qrtx plugin update`"
+}
+
+// mint mints the credential for the host the plugin reported when oidc.yaml
+// binds that host. A token with more than a minute left is reused within the
+// process (fresh skips and replaces it). A plugin that does not declare the
+// scheme the binding needs is refused before any helper runs (D9).
+func (e *execTracker) mint(fresh bool) (*AdapterCredential, error) {
+	if e.caps == nil {
+		return nil, nil
+	}
+	path, err := kit.OIDCPath()
+	if err != nil {
+		return nil, nil
+	}
+	f, err := kit.LoadOIDC(path)
+	if err != nil {
+		return nil, &AdapterError{Code: ErrCodeAuth, Message: err.Error()}
+	}
+	if e.host == "" {
+		// A plugin that declares bearer or gateway promised to report its
+		// host; without it core cannot tell which oidc binding applies.
+		// An api_key-only plugin cannot be tied to an oidc host and goes on.
+		if len(f.Hosts) > 0 && (containsString(e.caps.AuthSchemes, "bearer") || containsString(e.caps.AuthSchemes, "gateway")) {
+			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("plugin %s declares auth_schemes %v but reported no host in capabilities, so no oidc.yaml binding can apply; run `qrtx plugin update`", e.bin(), e.caps.AuthSchemes)}
+		}
+		return nil, nil
+	}
+	b, ok := f.Hosts[e.host]
+	if !ok {
+		return nil, nil
+	}
+	need := []string{}
+	if b.Set() {
+		need = append(need, "bearer")
+	}
+	if b.Gateway != nil {
+		need = append(need, "gateway")
+	}
+	for _, s := range need {
+		if !containsString(e.caps.AuthSchemes, s) {
+			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("host %s is bound in oidc.yaml, but plugin %s does not declare the %q auth scheme (it declares %v); run `qrtx plugin update`", e.host, e.bin(), s, e.caps.AuthSchemes)}
+		}
+	}
+	scope := e.credScope()
+	key := tokenKey(e.host, scope)
+	if !fresh {
+		if c, ok := cachedCredential(key); ok {
+			return &c, nil
+		}
+	}
+	c, exp, err := mintCredentialExp(b, e.host, scope)
+	if err != nil {
+		dropCredential(key)
+		return nil, err
+	}
+	storeCredential(key, c, exp)
+	return &c, nil
+}
+
+// credScope is the scope the plugin reported for its credential.
+func (e *execTracker) credScope() string {
+	if e.caps == nil {
+		return ""
+	}
+	if e.caps.CredScope != "" {
+		return e.caps.CredScope
+	}
+	return e.caps.Scope
+}
+
+// dropCachedCredential forgets the reused credential of this host and scope.
+func (e *execTracker) dropCachedCredential() { dropCredential(tokenKey(e.host, e.credScope())) }
+
+// tokenReuseMargin is how much life a cached token must have left to be reused.
+const tokenReuseMargin = 60 * time.Second
+
+type cachedToken struct {
+	cred AdapterCredential
+	exp  time.Time
+}
+
+var (
+	tokenMu    sync.Mutex
+	tokenCache = map[string]cachedToken{}
+)
+
+func tokenKey(host, scope string) string { return host + "\x00" + scope }
+
+// cachedCredential returns the reused credential for key while it has more
+// than tokenReuseMargin left. The cache lives in memory only.
+func cachedCredential(key string) (AdapterCredential, bool) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	t, ok := tokenCache[key]
+	if !ok || !time.Now().Add(tokenReuseMargin).Before(t.exp) {
+		return AdapterCredential{}, false
+	}
+	return t.cred, true
+}
+
+// storeCredential keeps a credential for reuse only when every token in it
+// has a readable exp (zero exp means one has not); otherwise it forgets key.
+func storeCredential(key string, c AdapterCredential, exp time.Time) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if exp.IsZero() {
+		delete(tokenCache, key)
+		return
+	}
+	tokenCache[key] = cachedToken{cred: c, exp: exp}
+}
+
+func dropCredential(key string) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	delete(tokenCache, key)
+}
+
 // runPlugin runs the plugin at path once for op: it writes one request of the
 // given envelope kind to stdin, reads one response and returns its result. A
 // failure is an *AdapterError (a missing code becomes unavailable), never
 // wrapped; deadlineEnv names the variable that carries the plugin's deadline.
-func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer) (json.RawMessage, error) {
+func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential) (json.RawMessage, error) {
+	return runPluginEnv(path, kind, deadlineEnv, op, config, args, timeout, stderr, host, cred, false)
+}
+
+// runPluginEnv is runPlugin with narrow set for a tracker's capabilities call
+// before its host is known: the plugin then gets the allowlisted environment
+// even while a token_command binding exists (see pluginEnviron).
+func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential, narrow bool) (json.RawMessage, error) {
 	var argRaw json.RawMessage
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -157,7 +330,7 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		}
 		argRaw = b
 	}
-	req, err := json.Marshal(AdapterRequest{Protocol: AdapterProtocol, Kind: kind, Op: op, Config: config, Args: argRaw})
+	req, err := json.Marshal(AdapterRequest{Protocol: AdapterProtocol, Kind: kind, Op: op, Config: config, Args: argRaw, Credential: cred})
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +341,13 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
-	cmd.Env = append(os.Environ(), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
+	if cred != nil && (cred.Token != "" || cred.Gateway != "") {
+		// A credentialed run: scrub the minted strings from the plugin's stderr.
+		rw := newRedactWriter(stderr, cred.Token, cred.Gateway)
+		defer rw.Close()
+		cmd.Stderr = rw
+	}
+	cmd.Env = append(pluginEnviron(kind, host, narrow), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -183,11 +362,15 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		if runErr != nil {
 			msg += " (" + runErr.Error() + ")"
 		}
-		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: msg}
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: redactCredential(msg, cred)}
 	}
 	if resp.Error != nil {
 		if resp.Error.Code == "" {
 			resp.Error.Code = ErrCodeUnavailable
+		}
+		resp.Error.Message = redactCredential(resp.Error.Message, cred)
+		if len(resp.Error.Detail) > 0 {
+			resp.Error.Detail = json.RawMessage(redactCredential(string(resp.Error.Detail), cred))
 		}
 		return nil, resp.Error
 	}
@@ -198,6 +381,222 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: "response has neither result nor error"}
 	}
 	return resp.Result, nil
+}
+
+// redactCredential removes the minted token and gateway identity from s, so a
+// plugin that echoes them in an error does not put them in qrtx's output.
+// The plugin's stderr is scrubbed by redactWriter.
+func redactCredential(s string, cred *AdapterCredential) string {
+	if cred == nil {
+		return s
+	}
+	for _, secret := range []string{cred.Token, cred.Gateway} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "[redacted]")
+		}
+	}
+	return s
+}
+
+// redactLineMax bounds the line redactWriter buffers (a variable for tests).
+var redactLineMax = 1 << 20
+
+// redactWriter passes a plugin's stderr on line by line with the secrets
+// replaced by [redacted]. A token can arrive across two writes, so a line is
+// held until its newline (or Close); a line over redactLineMax is withheld,
+// because the text before a cut could end in half a token.
+type redactWriter struct {
+	mu       sync.Mutex
+	w        io.Writer
+	secrets  []string
+	buf      []byte
+	dropping bool
+	closed   bool
+}
+
+func newRedactWriter(w io.Writer, secrets ...string) *redactWriter {
+	rw := &redactWriter{w: w}
+	for _, s := range secrets {
+		if s != "" {
+			rw.secrets = append(rw.secrets, s)
+		}
+	}
+	return rw
+}
+
+func (r *redactWriter) scrub(b []byte) []byte {
+	s := string(b)
+	for _, secret := range r.secrets {
+		s = strings.ReplaceAll(s, secret, "[redacted]")
+	}
+	return []byte(s)
+}
+
+func (r *redactWriter) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return len(p), nil
+	}
+	rest := p
+	for len(rest) > 0 {
+		i := bytes.IndexByte(rest, '\n')
+		chunk := rest
+		if i >= 0 {
+			chunk = rest[:i+1]
+		}
+		rest = rest[len(chunk):]
+		if !r.dropping {
+			r.buf = append(r.buf, chunk...)
+			if len(r.buf) > redactLineMax {
+				r.buf, r.dropping = nil, true
+			}
+		}
+		if i < 0 {
+			continue
+		}
+		var out []byte
+		if r.dropping {
+			out = []byte("[line too long, withheld]\n")
+		} else {
+			out = r.scrub(r.buf)
+		}
+		r.buf, r.dropping = nil, false
+		if _, err := r.w.Write(out); err != nil {
+			return len(p) - len(rest), err
+		}
+	}
+	return len(p), nil
+}
+
+// Close writes what is left of an unfinished line, scrubbed, and ignores any
+// later write (a killed plugin's copy goroutine can still be writing).
+func (r *redactWriter) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	var out []byte
+	switch {
+	case r.dropping:
+		out = []byte("[line too long, withheld]\n")
+	case len(r.buf) > 0:
+		out = r.scrub(r.buf)
+	}
+	r.buf = nil
+	if len(out) == 0 {
+		return nil
+	}
+	_, err := r.w.Write(out)
+	return err
+}
+
+// pluginBaseEnv reports whether a plugin may see the variable name by default:
+// the process basics, locale, proxy and certificate settings, XDG and Windows
+// profile directories, and every QRTX_ variable.
+func pluginBaseEnv(name string) bool {
+	up := strings.ToUpper(name)
+	switch up {
+	case "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TMPDIR", "TEMP", "TMP",
+		"APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "USER", "USERNAME", "LOGNAME", "SHELL", "TERM", "TZ", "LANG", "LANGUAGE",
+		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY":
+		return true
+	}
+	for _, p := range []string{"XDG_", "LC_", "SSL_CERT_", "QRTX_"} {
+		if strings.HasPrefix(up, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// wikiCloudEnv reports whether name is a variable the object-store wiki
+// plugins' SDK credential chains read (qrtx-wiki-s3, qrtx-wiki-gcs): they
+// cannot say beforehand which one they need, so a wiki plugin gets them by
+// prefix.
+func wikiCloudEnv(name string) bool {
+	up := strings.ToUpper(name)
+	for _, p := range []string{"AWS_", "GOOGLE_", "CLOUDSDK_", "AZURE_"} {
+		if strings.HasPrefix(up, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// pluginEnviron is the environment a plugin starts with: the base set, the
+// env_allow list from oidc.yaml, and the token_env and email_env variables of
+// the bound hosts (only host's once a plugin has reported it, else every
+// host's, because released plugins resolve them before answering
+// capabilities). A host bound with token_command keeps the full environment,
+// since that command runs inside the plugin and needs its tools' variables;
+// with the host unknown, any token_command binding does so too. An unreadable
+// credentials file leaves the base set; the plugin reports the error itself.
+//
+// A wiki plugin never resolves a tracker credential, so a token_command
+// binding does not widen its environment. narrow is set for a tracker's
+// capabilities call, which runs before the host is known: it skips the
+// token_command rule (the caller retries with the full environment once if a
+// released plugin fails that call with auth).
+func pluginEnviron(kind, host string, narrow bool) []string {
+	wikiKind := kind == wiki.Kind
+	all := os.Environ()
+	allow := map[string]bool{}
+	if p, err := kit.OIDCPath(); err == nil {
+		if f, err := kit.LoadOIDC(p); err == nil {
+			for _, n := range f.EnvAllow {
+				allow[n] = true
+			}
+		}
+	}
+	if p, err := kit.CredentialsPath(); err == nil {
+		if binds, err := kit.LoadBindings(p); err == nil {
+			host = strings.ToLower(host)
+			for h, b := range binds {
+				if host != "" && h != host {
+					continue
+				}
+				if b.TokenCommand != "" && !wikiKind && !narrow {
+					return all
+				}
+				if b.TokenEnv != "" {
+					allow[b.TokenEnv] = true
+				}
+				if b.EmailEnv != "" {
+					allow[b.EmailEnv] = true
+				}
+			}
+		}
+	}
+	env := make([]string, 0, len(all))
+	for _, kv := range all {
+		name, _, _ := strings.Cut(kv, "=")
+		if allow[name] || pluginBaseEnv(name) || (wikiKind && wikiCloudEnv(name)) {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+// hasTokenCommandBinding reports whether credentials.yaml binds any host with
+// token_command (an unreadable file counts as none).
+func hasTokenCommandBinding() bool {
+	p, err := kit.CredentialsPath()
+	if err != nil {
+		return false
+	}
+	binds, err := kit.LoadBindings(p)
+	if err != nil {
+		return false
+	}
+	for _, b := range binds {
+		if b.TokenCommand != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // call checks capabilities (once per process) before any other operation.
@@ -228,6 +627,14 @@ func (e *execTracker) Capabilities() (TrackerCaps, error) {
 	}
 	raw, err := e.run(OpCapabilities, struct{}{})
 	if err != nil {
+		var ae *AdapterError
+		if errors.As(err, &ae) && ae.Code == ErrCodeAuth {
+			if h := oidcHint(); h != "" {
+				wrapped := *ae
+				wrapped.Message += h
+				return TrackerCaps{}, e.fail(OpCapabilities, &wrapped)
+			}
+		}
 		return TrackerCaps{}, err
 	}
 	var caps TrackerCaps
@@ -239,6 +646,7 @@ func (e *execTracker) Capabilities() (TrackerCaps, error) {
 			Message: fmt.Sprintf("plugin speaks %v, qrtx speaks [%s]; no shared protocol version", caps.Protocols, AdapterProtocol)})
 	}
 	e.caps = &caps
+	e.host = strings.ToLower(caps.Host)
 	return caps, nil
 }
 
