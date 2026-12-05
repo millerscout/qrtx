@@ -128,7 +128,7 @@ func installHint(bin string) string {
 	if short, ok := catalogName(bin); ok {
 		return "qrtx plugin install " + short
 	}
-	return "go install " + PluginModule + "/cmd/" + bin + "@latest"
+	return "go install " + pluginPackage(strings.TrimPrefix(bin, "qrtx-"), false) + "@latest"
 }
 
 func manualInstall(short, version string) string {

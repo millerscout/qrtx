@@ -81,7 +81,7 @@ func TestPluginPathInstallDir(t *testing.T) {
 		t.Fatalf("miss: %v", err)
 	}
 	// A third-party plugin keeps the go install line.
-	if _, err := pluginPath("qrtx-wiki-fakeplug"); err == nil || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-fakeplug@latest") {
+	if _, err := pluginPath("qrtx-wiki-fakeplug"); err == nil || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx-wiki-fakeplug@latest") {
 		t.Fatalf("third-party miss: %v", err)
 	}
 

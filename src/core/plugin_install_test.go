@@ -491,7 +491,7 @@ func TestPluginInstallHint(t *testing.T) {
 	if got := installHint("qrtx-wiki-s3"); got != "qrtx plugin install wiki-s3" {
 		t.Errorf("first-party: %q", got)
 	}
-	if got := installHint("qrtx-tracker-fakeplug"); !strings.HasPrefix(got, "go install github.com/millerscout/qrtx/cmd/qrtx-tracker-fakeplug@") {
+	if got := installHint("qrtx-tracker-fakeplug"); !strings.HasPrefix(got, "go install github.com/millerscout/qrtx/src/qrtx-tracker-fakeplug@") {
 		t.Errorf("third-party: %q", got)
 	}
 }

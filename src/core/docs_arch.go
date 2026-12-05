@@ -147,7 +147,7 @@ func archRole(dir string) string {
 	switch {
 	case strings.HasPrefix(dir, "cmd/") || isEntryDir(dir):
 		return "user"
-	case strings.HasPrefix(dir, "providers/") || strings.HasSuffix(dir, "/provider"):
+	case strings.HasPrefix(dir, "providers/") || strings.HasSuffix(dir, "/provider") || dir == "src/qrtx-kit":
 		return "ext"
 	case strings.HasPrefix(dir, "wiki") || strings.HasPrefix(dir, "src/core/wiki"):
 		return "vector"

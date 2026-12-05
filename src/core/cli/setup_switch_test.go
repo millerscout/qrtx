@@ -144,7 +144,7 @@ func TestTrackerSetupFileAndConfig(t *testing.T) {
 			t.Fatalf(".sdd.yaml missing %q:\n%s", want, raw)
 		}
 	}
-	if !strings.Contains(out, "go install github.com/millerscout/qrtx/cmd/qrtx-tracker-fakeplug@latest") {
+	if !strings.Contains(out, "go install github.com/millerscout/qrtx/src/qrtx-tracker-fakeplug@latest") {
 		t.Fatalf("no install hint:\n%s", out)
 	}
 	if _, _, err := run(t, "tracker", "setup", "fakeplug", "--config", "novalue"); err == nil {

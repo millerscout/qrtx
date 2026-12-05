@@ -476,7 +476,7 @@ func TestDocsPluginDriverCLI(t *testing.T) {
 
 	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    driver: nosuchplugin\n")
 	out, _ = mustRun(t, "docs", "status")
-	if !strings.Contains(out, "wiki: unavailable") || !strings.Contains(out, "go install github.com/millerscout/qrtx/cmd/qrtx-wiki-nosuchplugin@latest") || !strings.Contains(out, "queued publishes: none") {
+	if !strings.Contains(out, "wiki: unavailable") || !strings.Contains(out, "go install github.com/millerscout/qrtx/src/qrtx-wiki-nosuchplugin@latest") || !strings.Contains(out, "queued publishes: none") {
 		t.Fatalf("missing plugin:\n%s", out)
 	}
 
