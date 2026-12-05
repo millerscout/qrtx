@@ -37,14 +37,25 @@ func pct(x, loop int) string {
 	return fmt.Sprintf("%d.%02d%%", h/100, h%100)
 }
 
-// motionStyle returns the <style> element of a flow of n steps in mode.
-func motionStyle(mode string, n int) string {
+// motionStyle returns the <style> element of a flow of n steps in mode. With
+// themed set, each animated colour is its literal followed by the same property
+// read from a theme custom property with the literal as fallback, so one set of
+// keyframes serves both colour schemes; the sequence renderer passes false and
+// keeps its literal colours.
+func motionStyle(mode string, n int, themed bool) string {
+	col := func(prop, literal, name string) string {
+		if !themed {
+			return prop + ":" + literal
+		}
+		return prop + ":" + literal + ";" + prop + ":" + themeVar(name)
+	}
 	var b strings.Builder
 	b.WriteString("<style>\n")
 	switch mode {
 	case MotionFlow:
 		fmt.Fprintf(&b, ".base{animation:dash 1.20s linear infinite}\n")
-		fmt.Fprintf(&b, "@keyframes dash{from{stroke:%s;stroke-dasharray:8 6;stroke-dashoffset:0}to{stroke:%s;stroke-dasharray:8 6;stroke-dashoffset:-14}}\n", motionLit, motionLit)
+		lit := col("stroke", motionLit, "lit") + ";"
+		fmt.Fprintf(&b, "@keyframes dash{from{%sstroke-dasharray:8 6;stroke-dashoffset:0}to{%sstroke-dasharray:8 6;stroke-dashoffset:-14}}\n", lit, lit)
 	default:
 		step, loop := motionTiming(n)
 		ramp := max(step/6, 1)
@@ -52,8 +63,8 @@ func motionStyle(mode string, n int) string {
 		for i := 1; i <= n; i++ {
 			a, e := (i-1)*step, i*step
 			fmt.Fprintf(&b, ".wire.s%d .base{animation:b%d %s linear infinite}.wire.s%d .glow{animation:g%d %s linear infinite}.cap.s%d{animation:c%d %s linear infinite}\n", i, i, dur, i, i, dur, i, i, dur)
-			fmt.Fprintf(&b, "@keyframes b%d{%s}\n", i, litFrames(a, e, ramp, loop, "stroke:"+motionDim+";stroke-width:2", "stroke:"+motionLit+";stroke-width:3"))
-			fmt.Fprintf(&b, "@keyframes c%d{%s}\n", i, litFrames(a, e, ramp, loop, "fill:#94a3b8", "fill:#ffffff"))
+			fmt.Fprintf(&b, "@keyframes b%d{%s}\n", i, litFrames(a, e, ramp, loop, col("stroke", motionDim, "dim")+";stroke-width:2", col("stroke", motionLit, "lit")+";stroke-width:3"))
+			fmt.Fprintf(&b, "@keyframes c%d{%s}\n", i, litFrames(a, e, ramp, loop, col("fill", "#94a3b8", "capdim"), col("fill", "#ffffff", "caplit")))
 			fmt.Fprintf(&b, "@keyframes g%d{%s%s{stroke-dashoffset:10}%s{stroke-dashoffset:-100}100%%{stroke-dashoffset:-100}}\n", i, zeroFrame(a), pct(a, loop), pct(e, loop))
 		}
 	}

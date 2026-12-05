@@ -104,6 +104,68 @@ func TestRenderHTML(t *testing.T) {
 	}
 }
 
+// S5, S6, S7: the page carries the palette for both themes, the inline diagram
+// carries the hooks hover needs, and the hover script leaves the step state alone.
+func TestHoverMarkup(t *testing.T) {
+	s := renderSpec()
+	page := RenderHTML("Page", []DocSpec{s})
+	// S5: the same palette as the standalone SVG, for the dark and the light page
+	if !strings.Contains(page, ":root{"+themeVars(false)+"}") || !strings.Contains(page, ":root.light{"+themeVars(true)+"}") {
+		t.Error("the page does not define the palette for :root and :root.light")
+	}
+	if !strings.Contains(page, "svg.q-flow .bg{fill:var(--q-bg,#0f172a)}") {
+		t.Error("the page lacks the theme rules")
+	}
+	for _, svg := range regexp.MustCompile(`(?s)<svg.*?</svg>`).FindAllString(page, -1) {
+		if strings.Contains(svg, "<style") {
+			t.Error("an inline diagram has a style of its own")
+		}
+	}
+	// S6: wires name their ends, nodes take focus, and the standalone file has neither
+	wires := 0
+	for _, f := range s.Flows {
+		wires += len(f.Steps)
+	}
+	if n := strings.Count(page, ` data-from="`); n != wires || strings.Count(page, ` data-to="`) != wires {
+		t.Errorf("want data-from and data-to on the %d wires, got %d", wires, n)
+	}
+	if n := strings.Count(page, `<g class="node n-`); n == 0 || strings.Count(page, ` tabindex="0">`) != n {
+		t.Errorf("every inline node must be focusable, nodes %d", n)
+	}
+	standalone := RenderFlowSVG(s, s.Flows[0])
+	for _, bad := range []string{"data-from", "data-to", "tabindex"} {
+		if strings.Contains(standalone, bad) {
+			t.Errorf("the wiki svg must not carry %s", bad)
+		}
+	}
+	for _, want := range []string{"svg.q-flow.hov .node{opacity:.3}", "svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl{opacity:1}", ":focus-visible rect"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks the hover rule %q", want)
+		}
+	}
+	// S7: the hover script reacts to the pointer and to focus, and never touches the step state
+	i := strings.Index(page, "function clear(s)")
+	if i < 0 {
+		t.Fatal("no hover script")
+	}
+	hover := page[i:]
+	hover = hover[:strings.Index(hover, "</script>")]
+	for _, want := range []string{"'mouseover'", "'focusin'", "'mouseout'", "'focusout'"} {
+		if !strings.Contains(hover, want) {
+			t.Errorf("the hover script does not listen for %s", want)
+		}
+	}
+	// leaving a box with the pointer must not drop the highlight of a box that still has focus
+	if !strings.Contains(hover, "document.activeElement") {
+		t.Error("the hover script does not restore the focused box")
+	}
+	for _, bad := range []string{"st[", "paint(", ".pos", ".cur", ".done", ".hot", "textContent"} {
+		if strings.Contains(hover, bad) {
+			t.Errorf("the hover script touches the step state through %q", bad)
+		}
+	}
+}
+
 // The local page is not animated: its inline SVGs must stay as they were
 // before docs-gen-animated, byte for byte.
 func TestHTMLPageUnchangedByAnimation(t *testing.T) {

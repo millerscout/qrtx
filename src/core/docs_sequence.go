@@ -100,7 +100,7 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 		motion = MotionFlow
 	}
 	if !o.inline {
-		b.WriteString(motionStyle(motion, len(spec.Messages)))
+		b.WriteString(motionStyle(motion, len(spec.Messages), false))
 	}
 	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", seqWidth(len(spec.Participants)), h)
 	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))

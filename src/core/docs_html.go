@@ -86,8 +86,43 @@ if(t.classList.contains('z100')){var z=zs(vp);zoomAt(vp,1/z.k,c[0],c[1])}}
 if(t.id==='theme')document.documentElement.classList.toggle('light')});
 var first=document.querySelector('.view');if(first)show(first.id)})();
 </script>
-</body>
+` + htmlHoverScript + `</body>
 </html>
+`
+
+// themeCSS is the palette of the flow diagrams on the page: the custom
+// properties for the dark page and, under .light, for the light page, so the
+// Light / dark button recolours the inline diagrams with the page, and the
+// rules that read them (the same rules the standalone SVG carries).
+func themeCSS() string {
+	return ":root{" + themeVars(false) + "}\n:root.light{" + themeVars(true) + "}\n" + themeRules()
+}
+
+// htmlHoverCSS dims every box and wire of a flow diagram except the ones the
+// hover script marks, and gives a focused box a visible outline. The dimming
+// is a class on the svg, so removing it restores whatever the step state shows.
+const htmlHoverCSS = `svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire{opacity:.12}
+svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl{opacity:1}
+svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect{stroke:var(--acc);stroke-width:4}
+`
+
+// htmlHoverScript highlights the box under the pointer, or focused, and the
+// wires and boxes it touches. It is a script of its own and never writes the
+// step state of the page script.
+const htmlHoverScript = `<script>
+(function(){
+function clear(s){s.classList.remove('hov');s.querySelectorAll('.hl').forEach(function(e){e.classList.remove('hl')})}
+function light(nd){var s=nd.closest('svg.q-flow'),m=nd.getAttribute('class').match(/n-(\S+)/);if(!s||!m)return;clear(s);
+var id=m[1],on={};on[id]=1;
+s.querySelectorAll('.wire').forEach(function(w){var a=w.getAttribute('data-from'),z=w.getAttribute('data-to');if(a===id||z===id){w.classList.add('hl');on[a]=1;on[z]=1}});
+Object.keys(on).forEach(function(k){var e=s.querySelector('.n-'+k);if(e)e.classList.add('hl')});
+s.classList.add('hov')}
+function node(e){return e.target.closest?e.target.closest('svg.q-flow .node'):null}
+['mouseover','focusin'].forEach(function(t){document.addEventListener(t,function(e){var n=node(e);if(n)light(n)})});
+['mouseout','focusout'].forEach(function(t){document.addEventListener(t,function(e){var n=node(e);if(!n)return;var s=n.closest('svg.q-flow');clear(s);
+var a=document.activeElement;if(a&&a!==n&&a.classList&&a.classList.contains('node')&&a.closest('svg.q-flow')===s)light(a)})});
+})();
+</script>
 `
 
 // htmlMotion animates the arrows of the inline diagrams as running dashes. It is
@@ -147,7 +182,7 @@ func RenderHTML(title string, specs []DocSpec) string {
 func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 	var b strings.Builder
 	t := html.EscapeString(title)
-	head := htmlHead
+	head := strings.Replace(htmlHead, "</style>", themeCSS()+htmlHoverCSS+"</style>", 1)
 	if animate {
 		head = strings.Replace(head, "</style>", htmlMotion+"</style>", 1)
 	}

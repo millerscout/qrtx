@@ -81,6 +81,114 @@ func flowSlot(k int) slot {
 	return slot{svgCols[c], rowY(r)}
 }
 
+// svgTheme is the colour of each custom property of a flow diagram in the dark
+// and the light scheme. The dark values are the colours the drawing has always
+// had, and they stay in the SVG as presentation attributes, so a renderer that
+// ignores the style shows the dark picture. The light values sit on the light
+// background with at least 4.5 to 1 for text and 3 to 1 for strokes
+// (TestThemeContrast).
+var svgTheme = []struct{ name, dark, light string }{
+	{"bg", "#0f172a", "#f8fafc"},
+	{"title", "#e2e8f0", "#0f172a"},
+	{"card", "#1e293b", "#ffffff"},
+	{"text", "#f1f5f9", "#0f172a"},
+	{"src", "#94a3b8", "#475569"},
+	{"wire", "#cbd5e1", "#475569"},
+	{"badge", "#1e293b", "#e2e8f0"},
+	{"badgetext", "#e2e8f0", "#0f172a"},
+	{"cap", "#cbd5e1", "#334155"},
+	{"capdim", "#94a3b8", "#475569"},
+	{"caplit", "#ffffff", "#0f172a"},
+	{"dim", "#cbd5e1", "#64748b"},
+	{"lit", "#2dd4bf", "#0f766e"},
+	{"glow", "#fde047", "#b45309"},
+}
+
+// svgStrokes maps each node outline and legend swatch colour of the dark
+// palette (the group palette and the role colours) to the darker colour that
+// reads on the light card. Both are matched by attribute value, so the shared
+// legendSVG needs no class (TestThemeContrast holds each light value at 3 to 1
+// against the light card).
+var svgStrokes = []struct{ dark, light string }{
+	{"#f472b6", "#db2777"}, {"#34d399", "#059669"}, {"#60a5fa", "#2563eb"}, {"#fbbf24", "#b45309"},
+	{"#a78bfa", "#7c3aed"}, {"#fb923c", "#c2410c"}, {"#22d3ee", "#0e7490"}, {"#f87171", "#dc2626"},
+	{"#a3e635", "#4d7c0f"}, {"#e879f9", "#a21caf"}, {"#2dd4bf", "#0f766e"}, {"#facc15", "#a16207"},
+	{"#38bdf8", "#0369a1"}, {"#94a3b8", "#64748b"},
+}
+
+// themeVars returns the custom property declarations of the dark or light
+// scheme, for a rule body.
+func themeVars(light bool) string {
+	var b strings.Builder
+	for _, t := range svgTheme {
+		v := t.dark
+		if light {
+			v = t.light
+		}
+		fmt.Fprintf(&b, "--q-%s:%s;", t.name, v)
+	}
+	for i, s := range svgStrokes {
+		v := s.dark
+		if light {
+			v = s.light
+		}
+		fmt.Fprintf(&b, "--q-s%d:%s;", i, v)
+	}
+	return b.String()
+}
+
+// themeDark is the dark value of a theme token, for a var() fallback.
+func themeDark(name string) string {
+	for _, t := range svgTheme {
+		if t.name == name {
+			return t.dark
+		}
+	}
+	return ""
+}
+
+// themeVar writes var(--q-name, dark value): the colour of the current scheme,
+// or the dark value where custom properties are not resolved.
+func themeVar(name string) string {
+	return "var(--q-" + name + "," + themeDark(name) + ")"
+}
+
+// themeRules returns the rules that recolour a flow diagram from the custom
+// properties. Every selector starts with svg.q-flow, so the rules reach no
+// other diagram kind, and the legend is reached by descendant selectors
+// because legendSVG is shared with the sequence and use case renderers.
+func themeRules() string {
+	rule := func(sel, prop, name string) string {
+		return "svg.q-flow " + sel + "{" + prop + ":" + themeVar(name) + "}\n"
+	}
+	var b strings.Builder
+	b.WriteString(rule(".bg", "fill", "bg"))
+	b.WriteString(rule(".ti", "fill", "title"))
+	b.WriteString(rule(".cd", "fill", "card"))
+	b.WriteString(rule(".nl", "fill", "text"))
+	b.WriteString(rule(".ns", "fill", "src"))
+	b.WriteString(rule(".ar", "fill", "wire"))
+	b.WriteString(rule(".wire>path:first-of-type", "stroke", "wire"))
+	b.WriteString(rule(".glow", "stroke", "glow"))
+	b.WriteString(rule(".bd", "fill", "badge"))
+	b.WriteString(rule(".bd", "stroke", "wire"))
+	b.WriteString(rule(".bt", "fill", "badgetext"))
+	b.WriteString(rule(".cap", "fill", "cap"))
+	b.WriteString(rule(".legend rect", "fill", "card"))
+	b.WriteString(rule(".legend text", "fill", "title"))
+	for i, s := range svgStrokes {
+		fmt.Fprintf(&b, "svg.q-flow [stroke=\"%s\"]{stroke:var(--q-s%d,%s)}\n", s.dark, i, s.dark)
+	}
+	return b.String()
+}
+
+// themeStyle returns the <style> of a standalone flow SVG: the custom
+// properties for the dark scheme, those for the light scheme under
+// prefers-color-scheme, and the rules that use them.
+func themeStyle() string {
+	return "<style>\n:root{" + themeVars(false) + "}\n@media (prefers-color-scheme: light){:root{" + themeVars(true) + "}}\n" + themeRules() + "</style>\n"
+}
+
 // specGroups lists the groups of a spec in order of first appearance.
 func specGroups(s DocSpec) []string {
 	var out []string

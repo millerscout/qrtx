@@ -1,6 +1,6 @@
 ```change
 name: docs-gen-style
-status: planning
+status: complete
 packages: []
 ```
 
@@ -48,6 +48,7 @@ The flow diagram has one fixed dark look, and the local page lets a reader step 
 - D3 Only the flow kind changes. The sequence, use case and C4 renderers keep their dark background rectangle, so they stay legible on a light page. Rejected: theming every kind now, because each has its own renderer and goldens, and the dark slab is a correct picture, only not a light one.
 - D4 The palettes are fixed constants and a test checks their contrast. Rejected: user-chosen themes, because the group colours already give a free choice and a custom theme could fail contrast silently.
 - D7 `legendSVG` output stays byte-identical, because the sequence and use case renderers share it. The light block reaches the legend of a flow through descendant selectors (`.legend rect`, `.legend text`), which the legend's existing class makes possible. Rejected: adding classes inside `legendSVG`, because it would change the sequence and use case bytes that Q7 promises.
+- D8 (found in apply by the independent critic) Group and role outlines get a darker light-scheme variant, mapped by the dark colour as an attribute selector (`svg.q-flow [stroke="#f472b6"]`) to a custom property, so the shared `legendSVG` swatches follow the scheme without a class; `TestThemeContrast` holds each light outline at 3 to 1 on the light card. The generated architecture, workflow and scenario views are flow diagrams and so follow the scheme as well. Rejected: leaving the dark palette on the light card, because pale yellow and green outlines measured 1.5 to 1.
 - D5 Hover is local page only, driven by `data-from` and `data-to` attributes that the inline diagram adds to wires, a `tabindex="0"` on inline nodes so they can take focus, and a few lines of script. The hover code restores each element to the step state (`cur`, `done`, `hot`), not to a fixed value. The wiki SVG gets no hover, because it must not hold script, and a CSS-only hover in an image does not run. Rejected: hover in the wiki SVG through `:hover` rules, because an SVG shown through `<img>` receives no pointer events.
 - D6 No gradients, shadows or filters. Rejected: them, because renderers differ and the bytes would depend on effects that a sanitiser may drop.
 
@@ -89,30 +90,30 @@ Rollback: n/a (generated files only; regenerating with the previous binary resto
 
 ## Tasks
 
-### Phase 1 Theme the flow SVG review
+### Phase 1 Theme the flow SVG accepted
 
-- [ ] 1.0 Before any change, add `TestKindsGolden` in `src/core/docs_kinds_test.go` and save today's sequence and use case SVGs with groups as `src/core/testdata/docs/sequence.svg` and `src/core/testdata/docs/usecase.svg`; verify: `go test -run TestKindsGolden ./src/core`; covers S8
-- [ ] 1.1 In `src/core/docs_layout.go` add `svgTheme`, the dark and light colour tokens (text, background, card, and the lit, dim and glow strokes), and `themeStyle`, which returns the custom property declarations and the `@media (prefers-color-scheme: light)` block; verify: `go test -run TestThemeContrast ./src/core`; covers S2
-- [ ] 1.2 In `src/core/docs_svg.go` give the recoloured elements classes, keep their dark attributes, and write `themeStyle` into the standalone SVG, reaching the legend through `.legend rect` and `.legend text` and leaving `legendSVG` unchanged; verify: `go test -run TestThemeStyle ./src/core` and `go test -run TestKindsGolden ./src/core`; covers S1,S4,S8
-- [ ] 1.3 In `src/core/docs_motion.go` make `motionStyle` read the lit, dim and caption colours from the custom properties, each with a literal fallback; verify: `go test -run TestMotionBothModes ./src/core`; covers S3
-- [ ] 1.4 Refresh `src/core/testdata/docs/flow.svg` and `src/core/testdata/docs/flow-motion.svg` and check the other goldens did not move; verify: `go test -run TestRenderSVG ./src/core`; covers S1,S3,S8
+- [x] 1.0 Before any change, add `TestKindsGolden` in `src/core/docs_kinds_test.go` and save today's sequence and use case SVGs with groups as `src/core/testdata/docs/sequence.svg` and `src/core/testdata/docs/usecase.svg`; verify: `go test -run TestKindsGolden ./src/core`; covers S8
+- [x] 1.1 In `src/core/docs_layout.go` add `svgTheme`, the dark and light colour tokens (text, background, card, and the lit, dim and glow strokes), and `themeStyle`, which returns the custom property declarations and the `@media (prefers-color-scheme: light)` block; verify: `go test -run TestThemeContrast ./src/core`; covers S2
+- [x] 1.2 In `src/core/docs_svg.go` give the recoloured elements classes, keep their dark attributes, and write `themeStyle` into the standalone SVG, reaching the legend through `.legend rect` and `.legend text` and leaving `legendSVG` unchanged; verify: `go test -run TestThemeStyle ./src/core` and `go test -run TestKindsGolden ./src/core`; covers S1,S4,S8
+- [x] 1.3 In `src/core/docs_motion.go` make `motionStyle` read the lit, dim and caption colours from the custom properties, each with a literal fallback, only when its new `themed` argument is set, so the call in `src/core/docs_sequence.go` passes false and keeps its bytes; verify: `go test -run TestMotionBothModes ./src/core`; covers S3
+- [x] 1.4 Refresh `src/core/testdata/docs/flow.svg` and `src/core/testdata/docs/flow-motion.svg` and check the other goldens did not move; verify: `go test -run TestRenderSVG ./src/core`; covers S1,S3,S8
 
-### Phase 2 Page theme and hover review
+### Phase 2 Page theme and hover accepted
 
-- [ ] 2.1 In `src/core/docs_html.go` declare the palette variables for `:root` and `:root.light` and read them from the inline diagram, and in `src/core/docs_svg.go` add `data-from` and `data-to` to inline wires and `tabindex="0"` to inline nodes only; verify: `go test -run TestHoverMarkup ./src/core`; covers S5
-- [ ] 2.2 In `src/core/docs_html.go` add the hover and focus rules and script, kept apart from the step script, and refresh `src/core/testdata/docs/page.html`; verify: `go test -run TestRenderHTML ./src/core` and `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S6,S7
-- [ ] 2.3 Describe the themes and hover in `docs/diagrams.md` and add an Added entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
+- [x] 2.1 In `src/core/docs_html.go` declare the palette variables for `:root` and `:root.light` and read them from the inline diagram, and in `src/core/docs_svg.go` add `data-from` and `data-to` to inline wires and `tabindex="0"` to inline nodes only; verify: `go test -run TestHoverMarkup ./src/core`; covers S5
+- [x] 2.2 In `src/core/docs_html.go` add the hover and focus rules and script, kept apart from the step script, add `TestHoverMarkup` to `src/core/docs_render_test.go`, and refresh `src/core/testdata/docs/page.html`; verify: `go test -run TestRenderHTML ./src/core` and `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S6,S7
+- [x] 2.3 Describe the themes and hover in `docs/diagrams.md` and add an Added entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
 
 ## Validate
 
-- [ ] V1.1 `go test -run TestThemeContrast ./src/core`; covers S2
-- [ ] V1.2 `go test -run TestThemeStyle ./src/core`; covers S1,S4
-- [ ] V1.3 `go test -run TestMotionBothModes ./src/core`; covers S3
-- [ ] V1.4 `go test -run TestHoverMarkup ./src/core`; covers S5,S6,S7
-- [ ] V1.5 `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S6,S7
-- [ ] V1.6 `go test -run TestKindsGolden ./src/core`; covers S8
-- [ ] V1.7 `go test -run TestDrawioLeavesOtherRenderers ./src/core`; covers S8
-- [ ] V1.8 manual: open a regenerated page in the browser pane, press Next twice, hover a node, move the pointer away, press Tab to focus a node, and press Light / dark; the counter, lit wire and caption hold throughout, the hover and the focus dim the rest and restore on leaving, and the diagram changes theme; covers S6,S7
+- [x] V1.1 `go test -run TestThemeContrast ./src/core`; covers S2
+- [x] V1.2 `go test -run TestThemeStyle ./src/core`; covers S1,S4
+- [x] V1.3 `go test -run TestMotionBothModes ./src/core`; covers S3
+- [x] V1.4 `go test -run TestHoverMarkup ./src/core`; covers S5,S6,S7
+- [x] V1.5 `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S6,S7
+- [x] V1.6 `go test -run TestKindsGolden ./src/core`; covers S8
+- [x] V1.7 `go test -run TestDrawioLeavesOtherRenderers ./src/core`; covers S8
+- [x] V1.8 manual: open a regenerated page in the browser pane, press Next twice, hover a node, move the pointer away, press Tab to focus a node, and press Light / dark; the counter, lit wire and caption hold throughout, the hover and the focus dim the rest and restore on leaving, and the diagram changes theme; covers S6,S7
 
 ## Constitution
 
