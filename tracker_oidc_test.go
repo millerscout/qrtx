@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,4 +152,169 @@ func TestOIDCHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// oidcRepo is a fake-plugin repo whose plugin reports host kaneo.example.com
+// and the given auth schemes, with an oidc.yaml binding that mints through
+// the fake helper in mode. It returns the repo, the fake plugin's dir and the
+// token file.
+func oidcRepo(t *testing.T, mode, token, schemes string) (root, dir, tokenFile string) {
+	t.Helper()
+	root, dir = fakeRepo(t, "")
+	b, file := helperBinding(t, mode, token, nil)
+	b.Scopes = []string{"*"}
+	cfg := t.TempDir()
+	t.Setenv("QRTX_CREDENTIALS", filepath.Join(cfg, "credentials.yaml"))
+	oidc := filepath.Join(cfg, "oidc.yaml")
+	t.Setenv("QRTX_OIDC", oidc)
+	if _, err := kit.BindOIDC(oidc, "kaneo.example.com", b); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, v string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(v), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("host", "kaneo.example.com")
+	write("cred-scope", "proj")
+	if schemes != "" {
+		write("schemes", schemes)
+	}
+	return root, dir, file
+}
+
+// S3: the plugin receives the minted token in the envelope, after capabilities.
+func TestOIDCBindingEnvelope(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A", "sub": "fake-envelope"})
+	root, dir, file := oidcRepo(t, "ok", tok, "api_key bearer")
+	tr, err := OpenTracker(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.ListIssues(IssueFilter{}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "cred-list_issues"))
+	var c AdapterCredential
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.Token != tok {
+		t.Fatalf("envelope credential %q: %v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cred-capabilities")); err == nil {
+		t.Error("capabilities carried a credential")
+	}
+	if got, _ := os.ReadFile(file + ".ran"); strings.TrimSpace(string(got)) != "kaneo.example.com proj" {
+		t.Errorf("helper saw %q (want the plugin's host and cred_scope)", got)
+	}
+}
+
+// S13: a plugin without auth_schemes cannot serve an oidc host, and no helper runs.
+func TestOIDCBindingRefusesOldPlugin(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A"})
+	t.Run("capabilities lack auth_schemes", func(t *testing.T) {
+		root, _, file := oidcRepo(t, "ok", tok, "")
+		tr, _ := OpenTracker(root)
+		_, err := tr.ListIssues(IssueFilter{})
+		if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "qrtx plugin update") || helperRuns(file) != 0 {
+			t.Fatalf("%v runs=%d", err, helperRuns(file))
+		}
+	})
+	t.Run("capabilities fail with auth first", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", tok, "api_key bearer")
+		setFakeMode(t, dir, "auth")
+		tr, _ := OpenTracker(root)
+		_, err := tr.ListIssues(IssueFilter{})
+		if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "qrtx plugin update") || helperRuns(file) != 0 {
+			t.Fatalf("%v runs=%d", err, helperRuns(file))
+		}
+	})
+}
+
+// S4: a failing helper leaves the queued write in the outbox.
+func TestOIDCHelperOutbox(t *testing.T) {
+	root, _, file := oidcRepo(t, "fail", "unused", "api_key bearer")
+	e, err := queueEntry(root, "k1", OpCreateIssue, "fake", "", "", CreateIssueInput{Title: "queued"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appendOutbox(root, []OutboxEntry{e}); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := OpenTracker(root)
+	rep := DrainOutbox(root, tr)
+	if rep.Pending != 1 || rep.Sent != 0 {
+		t.Fatalf("report %+v", rep)
+	}
+	if list, _ := ListOutbox(root); len(list) != 1 {
+		t.Fatalf("outbox %v", list)
+	}
+	if helperRuns(file) == 0 {
+		t.Fatal("helper never ran")
+	}
+}
+
+// captureStd runs fn with os.Stdout and os.Stderr redirected and returns what was written.
+func captureStd(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oo, oe := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = w, w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	func() {
+		defer func() { os.Stdout, os.Stderr = oo, oe; w.Close() }()
+		fn()
+	}()
+	return <-done
+}
+
+// S9: the token reaches the plugin and nowhere else.
+func TestOIDCHelperLeak(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A", "sub": "LEAKMARK-fake-token"})
+	root, dir, _ := oidcRepo(t, "ok", tok, "api_key bearer")
+	var tr *Tracker
+	out := captureStd(t, func() {
+		var err error
+		if tr, err = OpenTracker(root); err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := tr.ListIssues(IssueFilter{}); err != nil {
+			t.Error(err)
+		}
+		if _, err := tr.CreateIssue(CreateIssueInput{Title: "leak check"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := os.Stat(filepath.Join(dir, "cred-list_issues")); err != nil {
+		t.Fatal("plugin never got a credential; the scan would prove nothing")
+	}
+	needles := []string{tok, "LEAKMARK", strings.Split(tok, ".")[1]}
+	if strings.Contains(out, "LEAKMARK") || strings.Contains(out, tok) {
+		t.Errorf("token in stdout/stderr: %q", out)
+	}
+	// Every file qrtx wrote: the repo, the config dir (credentials.yaml,
+	// oidc.yaml) and the outbox. The fake plugin's own recording dir is its
+	// private fixture, not qrtx output.
+	oidcPath, _ := kit.OIDCPath()
+	roots := []string{root, filepath.Dir(oidcPath), filepath.Dir(outboxPath(root))}
+	for _, r := range roots {
+		_ = filepath.WalkDir(r, func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			b, _ := os.ReadFile(p)
+			for _, n := range needles {
+				if strings.Contains(string(b), n) {
+					t.Errorf("token found in %s", p)
+				}
+			}
+			return nil
+		})
+	}
 }

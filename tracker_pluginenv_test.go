@@ -24,7 +24,7 @@ func envOf(t *testing.T, kind, deadline, bin, host string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runPlugin(path, kind, deadline, "probe", nil, nil, 5*time.Second, os.Stderr, host); err != nil {
+	if _, err := runPlugin(path, kind, deadline, "probe", nil, nil, 5*time.Second, os.Stderr, host, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(log, "env-probe"))

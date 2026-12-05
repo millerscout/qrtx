@@ -401,6 +401,15 @@ type TrackerCaps struct {
 	// one backend with the same scope reach the same issues. Empty means the
 	// plugin does not tell places apart.
 	Scope string `json:"scope,omitempty"`
+	// Host is the host (with port) the plugin's credentials are bound to, as
+	// kit.Credentials keys it. CredScope is the string a binding's scopes are
+	// checked against (a repo or project). AuthSchemes lists how the plugin
+	// can authenticate: api_key, bearer (an OIDC token in the envelope) and
+	// gateway (Proxy-Authorization). A plugin that declares none is api_key
+	// only and cannot serve an oidc host.
+	Host        string   `json:"host,omitempty"`
+	CredScope   string   `json:"cred_scope,omitempty"`
+	AuthSchemes []string `json:"auth_schemes,omitempty"`
 }
 
 // Has reports whether op is declared.

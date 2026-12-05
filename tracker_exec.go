@@ -141,18 +141,80 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
-	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host)
+	var cred *AdapterCredential
+	if op != OpCapabilities {
+		if cred, err = e.mint(); err != nil {
+			return nil, e.fail(op, err)
+		}
+	}
+	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred)
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
 	return raw, nil
 }
 
+// oidcHint is appended to an auth failure of a plugin's first call when
+// oidc.yaml binds any host: a released plugin resolves credentials before it
+// answers capabilities, so it cannot say whether it supports an oidc host.
+func oidcHint() string {
+	p, err := kit.OIDCPath()
+	if err != nil {
+		return ""
+	}
+	if f, err := kit.LoadOIDC(p); err != nil || len(f.Hosts) == 0 {
+		return ""
+	}
+	return "; if this host is bound in oidc.yaml, the plugin may predate OIDC support: run `qrtx plugin update`"
+}
+
+// mint mints the credential for the host the plugin reported when oidc.yaml
+// binds that host, once per plugin operation. A plugin that does not declare
+// the scheme the binding needs is refused before any helper runs (D9).
+func (e *execTracker) mint() (*AdapterCredential, error) {
+	if e.host == "" || e.caps == nil {
+		return nil, nil
+	}
+	path, err := kit.OIDCPath()
+	if err != nil {
+		return nil, nil
+	}
+	f, err := kit.LoadOIDC(path)
+	if err != nil {
+		return nil, &AdapterError{Code: ErrCodeAuth, Message: err.Error()}
+	}
+	b, ok := f.Hosts[e.host]
+	if !ok {
+		return nil, nil
+	}
+	need := []string{}
+	if b.Set() {
+		need = append(need, "bearer")
+	}
+	if b.Gateway != nil {
+		need = append(need, "gateway")
+	}
+	for _, s := range need {
+		if !containsString(e.caps.AuthSchemes, s) {
+			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("host %s is bound in oidc.yaml, but plugin %s does not declare the %q auth scheme (it declares %v); run `qrtx plugin update`", e.host, e.bin(), s, e.caps.AuthSchemes)}
+		}
+	}
+	scope := e.caps.CredScope
+	if scope == "" {
+		scope = e.caps.Scope
+	}
+	c, err := mintCredential(b, e.host, scope)
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 // runPlugin runs the plugin at path once for op: it writes one request of the
 // given envelope kind to stdin, reads one response and returns its result. A
 // failure is an *AdapterError (a missing code becomes unavailable), never
 // wrapped; deadlineEnv names the variable that carries the plugin's deadline.
-func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string) (json.RawMessage, error) {
+func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential) (json.RawMessage, error) {
 	var argRaw json.RawMessage
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -161,7 +223,7 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		}
 		argRaw = b
 	}
-	req, err := json.Marshal(AdapterRequest{Protocol: AdapterProtocol, Kind: kind, Op: op, Config: config, Args: argRaw})
+	req, err := json.Marshal(AdapterRequest{Protocol: AdapterProtocol, Kind: kind, Op: op, Config: config, Args: argRaw, Credential: cred})
 	if err != nil {
 		return nil, err
 	}
@@ -298,6 +360,14 @@ func (e *execTracker) Capabilities() (TrackerCaps, error) {
 	}
 	raw, err := e.run(OpCapabilities, struct{}{})
 	if err != nil {
+		var ae *AdapterError
+		if errors.As(err, &ae) && ae.Code == ErrCodeAuth {
+			if h := oidcHint(); h != "" {
+				wrapped := *ae
+				wrapped.Message += h
+				return TrackerCaps{}, e.fail(OpCapabilities, &wrapped)
+			}
+		}
 		return TrackerCaps{}, err
 	}
 	var caps TrackerCaps
@@ -309,6 +379,7 @@ func (e *execTracker) Capabilities() (TrackerCaps, error) {
 			Message: fmt.Sprintf("plugin speaks %v, qrtx speaks [%s]; no shared protocol version", caps.Protocols, AdapterProtocol)})
 	}
 	e.caps = &caps
+	e.host = strings.ToLower(caps.Host)
 	return caps, nil
 }
 

@@ -47,7 +47,7 @@ func (e *execWiki) call(op string, args, out any) error {
 	if err != nil {
 		return err
 	}
-	raw, err := runPlugin(path, wiki.Kind, "QRTX_WIKI_DEADLINE", op, e.config, args, e.timeout, os.Stderr, "")
+	raw, err := runPlugin(path, wiki.Kind, "QRTX_WIKI_DEADLINE", op, e.config, args, e.timeout, os.Stderr, "", nil)
 	if err != nil {
 		return err
 	}
