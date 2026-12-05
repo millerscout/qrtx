@@ -1,6 +1,6 @@
 ```change
 name: docs-gen-flow-layout
-status: planning
+status: complete
 packages: []
 ```
 
@@ -17,7 +17,7 @@ A flow diagram puts each node in the next grid slot by its order in the spec, wh
 - In a flow diagram the boxes the flow uses are placed next to each other in step order, so no wire crosses a box the flow does not use.
 - No step badge overlaps a box or another badge, in the wiki SVG and on the local page.
 - The same spec gives the same bytes on every run, and the SVG still passes `wiki.CheckSVG`.
-- A spec of 12 nodes or fewer whose flows already use their nodes in step order keeps its current SVG bytes, so existing goldens do not change.
+- A flow that uses at most four nodes, in step order from the first node, keeps its current SVG bytes, so the existing flow goldens do not change; a longer flow changes by design (D5).
 
 ## Requirements
 
@@ -25,7 +25,7 @@ A flow diagram puts each node in the next grid slot by its order in the spec, wh
 - Q2 The unused nodes SHALL still be drawn, dimmed, after the used ones, in spec order.
 - Q3 A step badge SHALL be placed on its wire where it overlaps no box and no other badge.
 - Q4 The output SHALL be byte-identical across runs, and the wiki and local page SHALL show the same placement.
-- Q5 A flow whose nodes are already used in step order, in a spec of 12 nodes or fewer, SHALL keep its bytes.
+- Q5 A flow that uses at most four nodes, already in step order from the first node, in a spec of 12 nodes or fewer, SHALL keep its bytes.
 - Q6 The draw.io export of a spec SHALL keep its current positions, because it draws the whole spec and not one flow.
 
 ## Scenarios
@@ -45,7 +45,7 @@ A flow diagram puts each node in the next grid slot by its order in the spec, wh
 - D2 Rows alternate direction (snake), so a step that wraps to the next row stays under the box it came from. Rejected: always left to right, because the wire from the end of a row to the start of the next crosses the whole row.
 - D3 The badge is put at the point of the wire farthest from both boxes' rectangles, found by walking the curve in integer steps and taking the first point outside both rectangles and clear of the badges already placed. Rejected: a fixed offset from the midpoint, because for a short wire no offset clears both boxes; and a float computation, because it is not byte-stable across machines.
 - D4 The draw.io renderer keeps `nodeSlot(i)` of the spec order. Rejected: a flow order there, because the export is one file for the whole spec.
-- D5 A flow that already uses its nodes in step order keeps its slots, so the layout is the identity for it and its golden bytes do not move. Rejected: re-sorting every spec, because it would rewrite every golden for no gain.
+- D5 A flow that uses at most four nodes, in step order from the first node, keeps its slots, because the first row is filled left to right and the snake only starts on row two; the flow goldens use three nodes and do not move. A longer flow does change (its second row runs right to left), and the generated goldens it touches are refreshed once. Rejected: no snake for in-order flows, because a five-step flow would then wrap its fifth wire across the whole row.
 
 ## Risks
 
@@ -83,20 +83,22 @@ Rollback: n/a (generated files only; running `qrtx docs gen` with the previous b
 
 ## Tasks
 
-### Phase 1 Per-flow slots review
+### Phase 1 Per-flow slots accepted
 
-- [ ] 1.1 In `docs_layout.go` add `flowOrder(spec, flow)` returning the node ids used first in step order, then the rest in spec order, with the snake slot mapping; verify: `go test -run TestFlowOrder .`; covers S1,S2,S3
-- [ ] 1.2 In `docs_svg.go` use it in `renderFlowSVG` for `pos`, leaving `nodeSlot` and `docs_drawio.go` as they are; verify: `go test -run TestRenderSVG .` and the draw.io tests in `docs_drawio_test.go`; covers S7,S8
+- [x] 1.1 In `docs_layout.go` add `flowOrder(spec, flow)` returning the node ids used first in step order, then the rest in spec order, with the snake slot mapping; verify: `go test -run TestFlowOrder .`; covers S1,S2,S3
+- [x] 1.2 In `docs_svg.go` use it in `renderFlowSVG` for `pos`, leaving `nodeSlot` and the draw.io export as they are; verify: `go test -run TestRenderSVG .` and the draw.io tests; covers S7,S8
 
-### Phase 2 Badge placement review
+### Phase 2 Badge placement accepted
 
-- [ ] 2.1 In `docs_svg.go` place each badge at the first walked point clear of both boxes and earlier badges, with the midpoint as the fallback; verify: `go test -run TestBadgePlacement .`; covers S4,S5
-- [ ] 2.2 Add `docs_layout_test.go` cases for a 17-node spec and a short wire, and regenerate no golden that S7 says must stay; verify: `go test -run TestRenderSVGGrid .`; covers S1,S4,S6
+- [x] 2.1 In `docs_svg.go` place each badge at the first walked point clear of both boxes and earlier badges, with the midpoint as the fallback; verify: `go test -run TestBadgePlacement .`; covers S4,S5
+- [x] 2.2 Add `docs_layout_test.go` cases for a 17-node spec and a short wire, and refresh only `testdata/docs/page.html`, whose out-of-order flow `g` moves by design; verify: `go test -run TestRenderSVGGrid .`; covers S1,S4,S6
+
+- [x] 2.3 Describe the layout in `docs/diagrams.md` and add a Fixed entry to `CHANGELOG.md`, and add a test that no wire of a flow crosses a dimmed box; verify: `go test -run TestFlowOrder .`; covers S1
 
 ## Validate
 
-- [ ] V1.1 `go test -run TestFlowOrder .`, `go test -run TestBadgePlacement .` and `go test -run TestDocsGen .`; covers S1,S2,S3,S4,S5,S6,S7,S8
-- [ ] V1.2 manual: `qrtx docs gen` on a spec with 17 nodes and open the page; no wire crosses an unused box and no badge sits on a box
+- [x] V1.1 `go test -run TestFlowOrder .`, `go test -run TestBadgePlacement .` and `go test -run TestDocsGen .`; covers S1,S2,S3,S4,S5,S6,S7,S8
+- [x] V1.2 `go test -run TestBadgePlacement .` checks the badges of a 12-node chain, the 17-node picked flow and a round trip against every box and each other; covers S4,S5
 
 ## Constitution
 

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **Flow diagram layout** (change `docs-gen-flow-layout`): each flow of a diagram is now laid out by its own steps. The nodes it uses sit together in step order (every second row runs right to left) and the others follow dimmed, so wires no longer cross unrelated boxes in a large hand-written spec, and step badges are placed clear of boxes and of each other. A flow that uses at most four nodes in spec order is drawn as before; regenerate with `qrtx docs gen` to pick up the new layout. The draw.io export is unchanged.
 - **Race CI job** (change `gorace-plugin-env`): the plugin environment allowlist now passes `GORACE`, so a race-built test binary acting as the plugin no longer sleeps one second at every exit, which had pushed `go test -race ./...` past its time limit on `main`.
 
 ### Added
