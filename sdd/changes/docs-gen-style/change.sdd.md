@@ -23,8 +23,8 @@ The flow diagram has one fixed dark look, and the local page lets a reader step 
 ## Requirements
 
 - Q1 The flow SVG SHALL carry a `<style>` with a light palette under `@media (prefers-color-scheme: light)` and a class on each element it recolours, and SHALL keep its current dark colours as presentation attributes, which are what a renderer that ignores the style shows.
-- Q2 The text and background pairs of both palettes SHALL meet a contrast ratio of 4.5 to 1, checked by a test.
-- Q3 The animation SHALL use one set of keyframes for both schemes, taking its colours from custom properties, and SHALL keep the reduced-motion rule.
+- Q2 The text and background pairs of both palettes SHALL meet a contrast ratio of 4.5 to 1, and the lit wire, dim wire and glow strokes SHALL meet 3 to 1 against the background of each palette, checked by a test.
+- Q3 The animation SHALL use one set of keyframes for both schemes, taking its colours from custom properties, each declared as a literal followed by the same property with `var(--name, literal)`, and SHALL keep the reduced-motion rule.
 - Q4 The SVG SHALL stay inside what `wiki.CheckSVG` accepts and SHALL be byte-identical across runs.
 - Q5 The local page SHALL define the same palette for its dark and light themes and the inline diagram SHALL take its colours from it, so the Light / dark button recolours page and diagram together.
 - Q6 On the local page, hovering or focusing a node SHALL highlight it and the wires that touch it and dim the others, and leaving SHALL restore them, with no effect on the step state.
@@ -33,13 +33,13 @@ The flow diagram has one fixed dark look, and the local page lets a reader step 
 ## Scenarios
 
 - S1 (Q1) WHEN a flow is rendered THEN the SVG has a `<style>` whose `@media (prefers-color-scheme: light)` block recolours the background, title, node card, text, wire, badge, arrow and caption classes, and every recoloured element still has its dark fill or stroke as an attribute.
-- S2 (Q2) WHEN the contrast ratio is computed for every text colour against the background it sits on, in the dark and the light palette, THEN each is at least 4.5.
-- S3 (Q3) WHEN a flow of n steps is rendered in sequence mode THEN the keyframes name custom properties instead of literal colours, there is one set of keyframes whatever the scheme, and the `prefers-reduced-motion: reduce` rule is present.
+- S2 (Q2) WHEN the contrast ratio is computed for every text colour against the background it sits on, and for the lit wire, dim wire and glow colours against the background, in the dark and the light palette, THEN each text pair is at least 4.5 and each stroke pair at least 3.
+- S3 (Q3) WHEN a flow of n steps is rendered in sequence mode THEN each animated colour is a literal declaration followed by the same property with `var(--name, literal)`, there is one set of keyframes whatever the scheme, and the `prefers-reduced-motion: reduce` rule is present.
 - S4 (Q4) WHEN `docs gen` runs twice THEN every SVG is identical, and `wiki.CheckSVG` accepts each of them, including one with the style block and custom properties.
 - S5 (Q5) WHEN the local page is rendered THEN its style defines the palette variables for `:root` and for `:root.light`, the inline diagram has no `<style>` of its own, and its classes read those variables.
-- S6 (Q6) WHEN the pointer enters a node of the open flow THEN that node, its wires and the nodes at their other ends stay at full opacity and everything else dims, and WHEN it leaves THEN all return to what the step state shows.
-- S7 (Q6) WHEN the reader has pressed Next twice and then hovers a node THEN the step counter, the lit wire and the caption do not change, and keyboard focus on a node highlights it in the same way.
-- S8 (Q7) WHEN the sequence, use case and C4 goldens and the draw.io and Mermaid outputs are rendered THEN they are byte-identical to today.
+- S6 (Q6) WHEN the page is rendered THEN each inline wire carries `data-from` and `data-to`, each inline node has `tabindex="0"`, the standalone SVG has neither, and the page holds hover and focus rules and a script that leave the step state alone; and WHEN a reader points at a node in the browser THEN that node, its wires and the nodes at their other ends stay at full opacity and the rest dim, and WHEN the pointer leaves THEN all return to what the step state shows (the behaviour is checked by hand, V1.5).
+- S7 (Q6) WHEN the reader has pressed Next twice and then hovers a node, or tabs to it, THEN the step counter, the lit wire and the caption do not change, and the focused node is highlighted as under the pointer (checked by hand, V1.5; the script's code does not write the step state, checked by `TestHoverMarkup`).
+- S8 (Q7) WHEN the sequence and use case SVGs with groups, the page golden, and the draw.io and Mermaid outputs are rendered THEN the sequence and use case SVGs equal goldens taken before the change and the draw.io and Mermaid tests still pass.
 
 ## Decisions
 
@@ -47,12 +47,13 @@ The flow diagram has one fixed dark look, and the local page lets a reader step 
 - D2 The animated colours (lit wire, dim wire, caption) come from custom properties declared in the style, so one set of keyframes serves both schemes. Rejected: a second set of keyframes inside the light media block, because it doubles the style for a flow of up to 100 steps.
 - D3 Only the flow kind changes. The sequence, use case and C4 renderers keep their dark background rectangle, so they stay legible on a light page. Rejected: theming every kind now, because each has its own renderer and goldens, and the dark slab is a correct picture, only not a light one.
 - D4 The palettes are fixed constants and a test checks their contrast. Rejected: user-chosen themes, because the group colours already give a free choice and a custom theme could fail contrast silently.
-- D5 Hover is local page only, driven by `data-from` and `data-to` attributes that the inline diagram adds to wires and a few lines of script. The wiki SVG gets no hover, because it must not hold script, and a CSS-only hover in an image does not run. Rejected: hover in the wiki SVG through `:hover` rules, because an SVG shown through `<img>` receives no pointer events.
+- D7 `legendSVG` output stays byte-identical, because the sequence and use case renderers share it. The light block reaches the legend of a flow through descendant selectors (`.legend rect`, `.legend text`), which the legend's existing class makes possible. Rejected: adding classes inside `legendSVG`, because it would change the sequence and use case bytes that Q7 promises.
+- D5 Hover is local page only, driven by `data-from` and `data-to` attributes that the inline diagram adds to wires, a `tabindex="0"` on inline nodes so they can take focus, and a few lines of script. The hover code restores each element to the step state (`cur`, `done`, `hot`), not to a fixed value. The wiki SVG gets no hover, because it must not hold script, and a CSS-only hover in an image does not run. Rejected: hover in the wiki SVG through `:hover` rules, because an SVG shown through `<img>` receives no pointer events.
 - D6 No gradients, shadows or filters. Rejected: them, because renderers differ and the bytes would depend on effects that a sanitiser may drop.
 
 ## Risks
 
-- A renderer that supports `prefers-color-scheme` but not custom properties inside keyframes shows a lit wire with no colour → each animated rule gives a literal fallback before the `var()` declaration, which S3 checks.
+- A renderer that parses `var()` but cannot resolve it would drop the property rather than use an earlier declaration → each animated colour is written `var(--name, literal)` with the literal as the fallback inside the call, and a literal declaration before it for a parser that drops `var(`, which S3 checks.
 - The page golden and the flow goldens change once → only `flow.svg`, `flow-motion.svg` and `page.html` are refreshed, and S8 holds every other golden still.
 - Another plan edits the same renderers (`docs-c4-diagrams`, `docs-diagram-drilldown` also touch `src/core/docs_html.go`) → the hover script and the style are added in separate blocks so a rebase is mechanical.
 
@@ -68,12 +69,12 @@ Rollback: n/a (generated files only; regenerating with the previous binary resto
 - `src/core/docs_html.go` has `:root` and `:root.light` variables (`--bg`, `--fg`, `--card`, `--line`, `--acc`), a theme button that toggles the `light` class, `svg .wire`, `svg .node.hot` rules, and a step script that sets `hot` on nodes; it has no hover rule. The inline diagram is `renderFlowSVG` with `inline` set, which emits no `<style>`.
 - `src/core/wiki/svg.go` `CheckSVG` rejects script, handlers, links and CSS `url()`, `image-set()` and `@import`, and allows `<style>` otherwise.
 - Tests that cover the output: `TestRenderSVG`, `TestMotionBothModes`, `TestHTMLPageUnchangedByAnimation` and `TestRenderHTML` in `src/core/docs_render_test.go`, and `TestDocsGen`, which runs the generator end to end; goldens `src/core/testdata/docs/flow.svg`, `src/core/testdata/docs/flow-motion.svg` and `src/core/testdata/docs/page.html`.
-- Names the tasks use, existing: `src/core/docs_svg.go`, `src/core/docs_motion.go`, `src/core/docs_layout.go`, `src/core/docs_html.go`, `src/core/docs_render_test.go`, `docs/diagrams.md`, `CHANGELOG.md`, `renderFlowSVG`, `legendSVG`, `motionStyle`. New, added by this change: `svgTheme`, `themeStyle`, `TestThemeContrast`, `TestThemeStyle`, `TestHoverMarkup`.
+- Names the tasks use, existing: `src/core/docs_svg.go`, `src/core/docs_motion.go`, `src/core/docs_layout.go`, `src/core/docs_html.go`, `src/core/docs_render_test.go`, `docs/diagrams.md`, `CHANGELOG.md`, `renderFlowSVG`, `legendSVG`, `motionStyle`. Also existing: `src/core/docs_kinds_test.go` (`TestRenderSVGSequence`, `TestRenderSVGUseCase`) and `TestDrawioLeavesOtherRenderers` in `src/core/docs_drawio_test.go`; `legendSVG` is called by the flow, sequence and use case renderers. New, added by this change: `svgTheme`, `themeStyle`, `TestThemeContrast`, `TestThemeStyle`, `TestHoverMarkup`, `TestKindsGolden`, `src/core/testdata/docs/sequence.svg`, `src/core/testdata/docs/usecase.svg`.
 
 ## Assumptions
 
 - A browser or wiki that renders an SVG through `<img>` applies `prefers-color-scheme` to it from the operating system or browser setting, which is how a light wiki page gets the light drawing.
-- The existing node and wire classes are enough hooks for hover; only `data-from` and `data-to` are new.
+- The existing node and wire classes are enough hooks for hover; only `data-from`, `data-to` and the inline `tabindex` are new, and none of them is in the standalone SVG.
 
 ## Non-goals
 
@@ -90,24 +91,28 @@ Rollback: n/a (generated files only; regenerating with the previous binary resto
 
 ### Phase 1 Theme the flow SVG review
 
-- [ ] 1.1 In `src/core/docs_layout.go` add `svgTheme`, the dark and light colour tokens, and `themeStyle`, which returns the custom property declarations and the `@media (prefers-color-scheme: light)` block; verify: `go test -run TestThemeContrast ./src/core`; covers S2
-- [ ] 1.2 In `src/core/docs_svg.go` give the recoloured elements classes, keep their dark attributes, and write `themeStyle` into the standalone SVG, and in `src/core/docs_layout.go` do the same for `legendSVG`; verify: `go test -run TestThemeStyle ./src/core`; covers S1,S4
+- [ ] 1.0 Before any change, add `TestKindsGolden` in `src/core/docs_kinds_test.go` and save today's sequence and use case SVGs with groups as `src/core/testdata/docs/sequence.svg` and `src/core/testdata/docs/usecase.svg`; verify: `go test -run TestKindsGolden ./src/core`; covers S8
+- [ ] 1.1 In `src/core/docs_layout.go` add `svgTheme`, the dark and light colour tokens (text, background, card, and the lit, dim and glow strokes), and `themeStyle`, which returns the custom property declarations and the `@media (prefers-color-scheme: light)` block; verify: `go test -run TestThemeContrast ./src/core`; covers S2
+- [ ] 1.2 In `src/core/docs_svg.go` give the recoloured elements classes, keep their dark attributes, and write `themeStyle` into the standalone SVG, reaching the legend through `.legend rect` and `.legend text` and leaving `legendSVG` unchanged; verify: `go test -run TestThemeStyle ./src/core` and `go test -run TestKindsGolden ./src/core`; covers S1,S4,S8
 - [ ] 1.3 In `src/core/docs_motion.go` make `motionStyle` read the lit, dim and caption colours from the custom properties, each with a literal fallback; verify: `go test -run TestMotionBothModes ./src/core`; covers S3
 - [ ] 1.4 Refresh `src/core/testdata/docs/flow.svg` and `src/core/testdata/docs/flow-motion.svg` and check the other goldens did not move; verify: `go test -run TestRenderSVG ./src/core`; covers S1,S3,S8
 
 ### Phase 2 Page theme and hover review
 
-- [ ] 2.1 In `src/core/docs_html.go` declare the palette variables for `:root` and `:root.light` and read them from the inline diagram, and in `src/core/docs_svg.go` add `data-from` and `data-to` to inline wires only; verify: `go test -run TestHoverMarkup ./src/core`; covers S5
-- [ ] 2.2 In `src/core/docs_html.go` add the hover and focus rules and script, kept apart from the step script, and refresh `src/core/testdata/docs/page.html`; verify: `go test -run TestRenderHTML ./src/core`; covers S6,S7
+- [ ] 2.1 In `src/core/docs_html.go` declare the palette variables for `:root` and `:root.light` and read them from the inline diagram, and in `src/core/docs_svg.go` add `data-from` and `data-to` to inline wires and `tabindex="0"` to inline nodes only; verify: `go test -run TestHoverMarkup ./src/core`; covers S5
+- [ ] 2.2 In `src/core/docs_html.go` add the hover and focus rules and script, kept apart from the step script, and refresh `src/core/testdata/docs/page.html`; verify: `go test -run TestRenderHTML ./src/core` and `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S6,S7
 - [ ] 2.3 Describe the themes and hover in `docs/diagrams.md` and add an Added entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
 
 ## Validate
 
 - [ ] V1.1 `go test -run TestThemeContrast ./src/core`; covers S2
-- [ ] V1.2 `go test -run TestThemeStyle ./src/core`; covers S1,S3,S4
-- [ ] V1.3 `go test -run TestHoverMarkup ./src/core`; covers S5
-- [ ] V1.4 `go test -run TestRenderHTML ./src/core`; covers S6,S7,S8
-- [ ] V1.5 manual: open a regenerated page in the browser pane, press Next twice, hover a node and press Light / dark; the counter holds, the hover dims the rest and the diagram changes theme; covers S6,S7
+- [ ] V1.2 `go test -run TestThemeStyle ./src/core`; covers S1,S4
+- [ ] V1.3 `go test -run TestMotionBothModes ./src/core`; covers S3
+- [ ] V1.4 `go test -run TestHoverMarkup ./src/core`; covers S5,S6,S7
+- [ ] V1.5 `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S6,S7
+- [ ] V1.6 `go test -run TestKindsGolden ./src/core`; covers S8
+- [ ] V1.7 `go test -run TestDrawioLeavesOtherRenderers ./src/core`; covers S8
+- [ ] V1.8 manual: open a regenerated page in the browser pane, press Next twice, hover a node, move the pointer away, press Tab to focus a node, and press Light / dark; the counter, lit wire and caption hold throughout, the hover and the focus dim the rest and restore on leaving, and the diagram changes theme; covers S6,S7
 
 ## Constitution
 
@@ -118,4 +123,14 @@ Rollback: n/a (generated files only; regenerating with the previous binary resto
 
 ## Review
 
-- None: `qrtx change review-packet` has not been read by a second reader with fresh context; the author re-read `src/core/docs_svg.go`, `src/core/docs_motion.go`, `src/core/docs_html.go` and `src/core/wiki/svg.go` and found no conflict between D1 to D6 and the scenarios.
+- R1 Q7, S8 and D3 against task 1.2: `legendSVG` is shared with the sequence and use case renderers, so adding classes there changes their bytes → fixed: D7 leaves `legendSVG` alone and reaches the legend through `.legend rect` and `.legend text`; task 1.0 saves goldens of both kinds first and `TestKindsGolden` holds them.
+- R2 S8 and V1.4 against the named tests: no named test compared the page golden or the other kinds → V1.5 runs `TestHTMLPageUnchangedByAnimation`, V1.6 `TestKindsGolden` and V1.7 `TestDrawioLeavesOtherRenderers`.
+- R3 S6 and S7 against V1.3 to V1.5: Go tests can see only the markup and the script's text, not the dimming → S6 and S7 now name what a test sees and what is checked by hand, and V1.8 adds the pointer leaving and Tab focus.
+- R4 Q6, S7 and D5: a plain `<g>` cannot take focus → D5, task 2.1 and S6 add `tabindex="0"` on inline nodes only.
+- R5 S3, Q3 and the risk line: a `var()` declaration that parses but cannot resolve does not fall back to an earlier declaration → the colour is `var(--name, literal)` with the literal inside the call, plus a literal declaration before it; S3 and Q3 say so.
+- R6 Q2 and S2: the lit wire, dim wire and glow are strokes the text test did not cover → Q2 and S2 add a 3 to 1 ratio against the background for them, and task 1.1 defines their light values in `svgTheme`.
+- R7 D1, D2 and D5 hints → not a conflict because browsers apply `prefers-color-scheme` and custom properties to an SVG shown through `<img>`, `var()` resolves in keyframes, and `:hover` does not fire inside `<img>`.
+- R8 Q4 and S4 hint → not a conflict because `wiki.CheckSVG` allows `<style>` and rejects only `@import`, `image-set(` and `url(` with a non-fragment target, so `@media`, custom properties and `var(--x, #fff)` pass; S4 keeps a test of it.
+- R9 inline-only claim hint → not a conflict because `renderFlowSVG` with `inline` set skips `motionStyle`, and wires and nodes carry only classes today; the hover rules must override the opacity attributes and restore to the step state, which D5 now says.
+- R10 C1 to C4 → not a conflict because the plan, the archive step, the targeted Validate lines and the single-command edits each follow their rule.
+- R11 V1.2 and task 1.3: `TestMotionBothModes` and `TestRenderSVG` were not in Validate → V1.3 runs `TestMotionBothModes`; `TestRenderSVG` stays a task check.
