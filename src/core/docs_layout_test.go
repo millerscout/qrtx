@@ -406,7 +406,7 @@ func TestRenderSVGGroups(t *testing.T) {
 	s := bigSpec(4)
 	s.Nodes[0].Group, s.Nodes[1].Group, s.Nodes[2].Group = "billing", "billing", "auth"
 	svg := RenderFlowSVG(s, s.Flows[0])
-	body := svg[strings.LastIndex(svg, "</style>"):] // the theme rules name the colour too
+	body := svg[strings.LastIndex(svg, "</style>"):]                // the theme rules name the colour too
 	if strings.Count(body, `stroke="`+groupPalette[0]+`"`) != 2+1 { // two billing nodes and the legend swatch
 		t.Errorf("billing nodes and swatch should share %s", groupPalette[0])
 	}
