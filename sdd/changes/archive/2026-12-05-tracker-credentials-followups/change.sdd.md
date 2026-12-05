@@ -1,6 +1,6 @@
 ```change
 name: tracker-credentials-followups
-status: planning
+status: complete
 packages: []
 ```
 
@@ -115,11 +115,11 @@ Rollback: n/a (nothing persists; reverting the commits restores the old behaviou
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestOIDCExpired|TestOIDCNoExp'` covers S1,S2
-- [ ] V1.2 `go test . -run 'TestOIDCReuse|TestOIDCReuseRetry'` covers S3,S4,S5,S6,S15
-- [ ] V1.3 `go test . -run 'TestPluginStderrRedact'` covers S7,S8,S9
-- [ ] V1.4 `go test . -run 'TestCapsNarrowEnv|TestPluginEnvTokenCommand'` covers S10,S11,S12,S13
-- [ ] V1.5 `go test . -run TestDocsCredentialFollowups` covers S14
+- [x] V1.1 `go test . -run 'TestOIDCExpired|TestOIDCNoExp'` covers S1,S2
+- [x] V1.2 `go test . -run 'TestOIDCReuse|TestOIDCReuseRetry'` covers S3,S4,S5,S6,S15
+- [x] V1.3 `go test . -run 'TestPluginStderrRedact'` covers S7,S8,S9
+- [x] V1.4 `go test . -run 'TestCapsNarrowEnv|TestPluginEnvTokenCommand'` covers S10,S11,S12,S13
+- [x] V1.5 `go test . -run TestDocsCredentialFollowups` covers S14
 
 ## Constitution
 
