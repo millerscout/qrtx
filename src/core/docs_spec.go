@@ -76,7 +76,45 @@ const (
 	KindFlow     = "flow"
 	KindSequence = "sequence"
 	KindUseCase  = "usecase"
+	KindC4       = "c4"
 )
+
+// The levels, element types and limits of the c4 kind.
+const (
+	C4Context   = "context"
+	C4Container = "container"
+	C4Component = "component"
+
+	C4Person = "person"
+	C4System = "system"
+	C4Box    = "container"
+	C4Part   = "component"
+
+	MaxC4Elements      = 48
+	MaxC4Relationships = 96
+)
+
+// DocC4Element is a person, software system, container or component of a c4
+// diagram. An element that others name as their Boundary is drawn as the
+// dashed frame around them.
+type DocC4Element struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Technology  string `json:"technology,omitempty"`
+	Description string `json:"description,omitempty"`
+	External    bool   `json:"external,omitempty"`
+	Boundary    string `json:"boundary,omitempty"`
+	Group       string `json:"group,omitempty"`
+}
+
+// DocC4Rel is a labelled arrow from one element to another.
+type DocC4Rel struct {
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Label      string `json:"label"`
+	Technology string `json:"technology,omitempty"`
+}
 
 // Limits of the sequence and use case kinds.
 const (
@@ -164,6 +202,10 @@ type DocSpec struct {
 	UseCases  []DocUseCase  `json:"usecases,omitempty"`
 	Links     []DocLink     `json:"links,omitempty"`
 	Relations []DocRelation `json:"relations,omitempty"`
+
+	Level         string         `json:"level,omitempty"`
+	Elements      []DocC4Element `json:"elements,omitempty"`
+	Relationships []DocC4Rel     `json:"relationships,omitempty"`
 }
 
 // KindOf is the kind of s, with the empty kind read as flow.
@@ -212,8 +254,10 @@ func LintSpecLimits(s DocSpec, maxNodes, maxFlows int) []string {
 		return lintSequence(s)
 	case KindUseCase:
 		return lintUseCase(s)
+	case KindC4:
+		return lintC4(s)
 	default:
-		return []string{fmt.Sprintf("spec kind %q is not known; use flow, sequence or usecase", s.Kind)}
+		return []string{fmt.Sprintf("spec kind %q is not known; use flow, sequence, usecase or c4", s.Kind)}
 	}
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }

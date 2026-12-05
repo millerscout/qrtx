@@ -45,6 +45,17 @@ func strayFields(s DocSpec, kind string) string {
 			bad = append(bad, "relations")
 		}
 	}
+	if kind != KindC4 {
+		if s.Level != "" {
+			bad = append(bad, "level")
+		}
+		if len(s.Elements) > 0 {
+			bad = append(bad, "elements")
+		}
+		if len(s.Relationships) > 0 {
+			bad = append(bad, "relationships")
+		}
+	}
 	return strings.Join(bad, ", ")
 }
 
@@ -174,6 +185,102 @@ func lintUseCase(s DocSpec) []string {
 			if !cases[ref] {
 				add("relation %d names usecase %q, which does not exist", i+1, ref)
 			}
+		}
+	}
+	return out
+}
+
+func lintC4(s DocSpec) []string {
+	var out []string
+	add := func(format string, a ...any) {
+		out = append(out, fmt.Sprintf("c4 %q: ", s.ID)+fmt.Sprintf(format, a...))
+	}
+	if bad := strayFields(s, KindC4); bad != "" {
+		add("a c4 spec takes level, elements and relationships, not %s", bad)
+	}
+	switch s.Level {
+	case C4Context, C4Container, C4Component:
+	default:
+		add("level is %q; use context, container or component", s.Level)
+	}
+	if len(s.Elements) == 0 {
+		add("spec has no elements")
+	}
+	if len(s.Elements) > MaxC4Elements {
+		add("spec has %d elements; the limit is %d", len(s.Elements), MaxC4Elements)
+	}
+	if len(s.Relationships) > MaxC4Relationships {
+		add("spec has %d relationships; the limit is %d", len(s.Relationships), MaxC4Relationships)
+	}
+	gl := &groupLinter{groups: map[string]bool{}, add: add}
+	byID := map[string]DocC4Element{}
+	for _, e := range s.Elements {
+		switch {
+		case !specIDRE.MatchString(e.ID):
+			add("element id %q must be snake_case", e.ID)
+		default:
+			if _, dup := byID[e.ID]; dup {
+				add("duplicate id %q", e.ID)
+			}
+		}
+		switch e.Type {
+		case C4Person, C4System, C4Box, C4Part:
+		default:
+			add("element %q has type %q; use person, system, container or component", e.ID, e.Type)
+		}
+		if strings.TrimSpace(e.Name) == "" {
+			add("element %q has no name", e.ID)
+		}
+		byID[e.ID] = e
+		gl.check("element", e.ID, e.Group)
+	}
+	isBoundary := map[string]bool{}
+	for _, e := range s.Elements {
+		if e.Boundary != "" {
+			isBoundary[e.Boundary] = true
+		}
+	}
+	for _, e := range s.Elements {
+		if e.Boundary == "" {
+			continue
+		}
+		b, ok := byID[e.Boundary]
+		if !ok {
+			add("element %q names boundary %q, which does not exist", e.ID, e.Boundary)
+			continue
+		}
+		if b.Type != C4System && b.Type != C4Box {
+			add("element %q has boundary %q, a %s; a boundary must be a system or container", e.ID, e.Boundary, b.Type)
+			continue
+		}
+		// follow the chain: a loop is an error of its own
+		loops := false
+		seen := map[string]bool{e.ID: true}
+		for cur := e.Boundary; cur != ""; cur = byID[cur].Boundary {
+			if seen[cur] {
+				loops = true
+				break
+			}
+			seen[cur] = true
+		}
+		switch {
+		case loops:
+			add("element %q: its boundary chain loops; a boundary must be a system or container and must not loop", e.ID)
+		case isBoundary[e.ID]:
+			add("element %q is a boundary and names boundary %q; boundaries do not nest", e.ID, e.Boundary)
+		}
+	}
+	for i, r := range s.Relationships {
+		for _, ref := range []string{r.From, r.To} {
+			if _, ok := byID[ref]; !ok {
+				add("relationship %d names element %q, which does not exist", i+1, ref)
+			}
+		}
+		if r.From == r.To {
+			add("relationship %d joins element %q to itself", i+1, r.From)
+		}
+		if strings.TrimSpace(r.Label) == "" {
+			add("relationship %d has no label", i+1)
 		}
 	}
 	return out

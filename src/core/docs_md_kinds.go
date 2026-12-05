@@ -62,3 +62,36 @@ func renderUseCaseMarkdown(spec DocSpec) string {
 	}
 	return b.String()
 }
+
+// renderC4Markdown describes a c4 spec: a table of the elements, then the
+// relationships as a list.
+func renderC4Markdown(spec DocSpec) string {
+	name := map[string]string{}
+	for _, e := range spec.Elements {
+		name[e.ID] = e.Name
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "### %s\n\n", spec.Title)
+	b.WriteString("| Element | Type | Technology | Description |\n|---|---|---|---|\n")
+	for _, e := range spec.Elements {
+		kind := e.Type
+		if e.External {
+			kind = "external " + kind
+		}
+		if e.Boundary != "" {
+			kind += " in " + mdCell(name[e.Boundary])
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", mdCell(e.Name), kind, mdCell(e.Technology), mdCell(e.Description))
+	}
+	if len(spec.Relationships) > 0 {
+		b.WriteString("\n")
+	}
+	for _, r := range spec.Relationships {
+		fmt.Fprintf(&b, "- %s → %s: %s", name[r.From], name[r.To], r.Label)
+		if r.Technology != "" {
+			fmt.Fprintf(&b, " [%s]", r.Technology)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}

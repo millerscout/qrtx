@@ -63,7 +63,7 @@ func TestSpecLintKinds(t *testing.T) {
 		t.Errorf("want a relation type error, got %v", p)
 	}
 	// S10: an unknown kind
-	if p := LintSpec(DocSpec{ID: "x", Title: "X", Kind: "state"}); len(p) != 1 || !strings.Contains(p[0], "flow, sequence or usecase") {
+	if p := LintSpec(DocSpec{ID: "x", Title: "X", Kind: "state"}); len(p) != 1 || !strings.Contains(p[0], "flow, sequence, usecase or c4") {
 		t.Errorf("want an unknown kind error, got %v", p)
 	}
 	// a flow spec is unchanged: the empty kind and flow both lint as before
