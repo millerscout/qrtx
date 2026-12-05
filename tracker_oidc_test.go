@@ -369,3 +369,38 @@ func TestCredentialRetry(t *testing.T) {
 		}
 	})
 }
+
+// S3, S4: a plugin that declares bearer or gateway must report its host.
+func TestOIDCBindingNoHost(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A"})
+	noHost := func(t *testing.T, schemes string) (string, string) {
+		root, dir, file := oidcRepo(t, "ok", tok, schemes)
+		if err := os.Remove(filepath.Join(dir, "host")); err != nil {
+			t.Fatal(err)
+		}
+		return root, file
+	}
+	t.Run("declares gateway, no host", func(t *testing.T) {
+		root, file := noHost(t, "api_key gateway")
+		tr, _ := OpenTracker(root)
+		_, err := tr.ListIssues(IssueFilter{})
+		if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "reported no host") || !strings.Contains(err.Error(), "qrtx plugin update") || helperRuns(file) != 0 {
+			t.Fatalf("%v runs=%d", err, helperRuns(file))
+		}
+	})
+	t.Run("api_key only, no host", func(t *testing.T) {
+		root, _ := noHost(t, "api_key")
+		tr, _ := OpenTracker(root)
+		if _, err := tr.ListIssues(IssueFilter{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("no oidc.yaml hosts", func(t *testing.T) {
+		root, _ := noHost(t, "api_key gateway")
+		t.Setenv("QRTX_OIDC", filepath.Join(t.TempDir(), "none.yaml"))
+		tr, _ := OpenTracker(root)
+		if _, err := tr.ListIssues(IssueFilter{}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

@@ -183,7 +183,7 @@ func oidcHint() string {
 // binds that host, once per plugin operation. A plugin that does not declare
 // the scheme the binding needs is refused before any helper runs (D9).
 func (e *execTracker) mint() (*AdapterCredential, error) {
-	if e.host == "" || e.caps == nil {
+	if e.caps == nil {
 		return nil, nil
 	}
 	path, err := kit.OIDCPath()
@@ -193,6 +193,15 @@ func (e *execTracker) mint() (*AdapterCredential, error) {
 	f, err := kit.LoadOIDC(path)
 	if err != nil {
 		return nil, &AdapterError{Code: ErrCodeAuth, Message: err.Error()}
+	}
+	if e.host == "" {
+		// A plugin that declares bearer or gateway promised to report its
+		// host; without it core cannot tell which oidc binding applies.
+		// An api_key-only plugin cannot be tied to an oidc host and goes on.
+		if len(f.Hosts) > 0 && (containsString(e.caps.AuthSchemes, "bearer") || containsString(e.caps.AuthSchemes, "gateway")) {
+			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("plugin %s declares auth_schemes %v but reported no host in capabilities, so no oidc.yaml binding can apply; run `qrtx plugin update`", e.bin(), e.caps.AuthSchemes)}
+		}
+		return nil, nil
 	}
 	b, ok := f.Hosts[e.host]
 	if !ok {

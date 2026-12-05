@@ -2,7 +2,7 @@
 
 - [x] 1.1 Give `pluginEnviron` the plugin kind in `tracker_exec.go` (through `runPlugin`'s signature, with callers in `tracker_exec.go` and `docs_wiki_exec.go`) and skip the `token_command` full-environment rule for a wiki plugin. verify: `go test . -run TestPluginEnvWiki` (new, in `tracker_pluginenv_test.go`) covers a wiki plugin with `token_command` bound, and the tracker host cases that keep the full environment. covers S1,S2
 {: id="phase-01-task-1"}
-- [ ] 1.2 In `mint` (`tracker_exec.go`), when the plugin reported no host, `oidc.yaml` has hosts and `AuthSchemes` contains `bearer` or `gateway`, return an `auth` error naming the missing host and `qrtx plugin update` before any helper runs. verify: `go test . -run TestOIDCBindingNoHost` (new, in `tracker_oidc_test.go`, using the fake plugin's `schemes` file with no `host` file) covers the refusal with zero helper runs, an `api_key`-only plugin, and an empty `oidc.yaml`. covers S3,S4
+- [x] 1.2 In `mint` (`tracker_exec.go`), when the plugin reported no host, `oidc.yaml` has hosts and `AuthSchemes` contains `bearer` or `gateway`, return an `auth` error naming the missing host and `qrtx plugin update` before any helper runs. verify: `go test . -run TestOIDCBindingNoHost` (new, in `tracker_oidc_test.go`, using the fake plugin's `schemes` file with no `host` file) covers the refusal with zero helper runs, an `api_key`-only plugin, and an empty `oidc.yaml`. covers S3,S4
 {: id="phase-01-task-2"}
 - [ ] 1.3 In `mintCredential` (`tracker_oidc.go`) name an empty scope `(none reported)` in the scope error. verify: `go test . -run TestOIDCHelperUnreportedScope` (new, in `tracker_oidc_test.go`) covers the message and a helper that did not run. covers S5
 {: id="phase-01-task-3"}
