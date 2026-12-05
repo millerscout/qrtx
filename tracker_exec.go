@@ -326,6 +326,12 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
+	if cred != nil && (cred.Token != "" || cred.Gateway != "") {
+		// A credentialed run: scrub the minted strings from the plugin's stderr.
+		rw := newRedactWriter(stderr, cred.Token, cred.Gateway)
+		defer rw.Close()
+		cmd.Stderr = rw
+	}
 	cmd.Env = append(pluginEnviron(kind, host), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
@@ -364,7 +370,7 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 
 // redactCredential removes the minted token and gateway identity from s, so a
 // plugin that echoes them in an error does not put them in qrtx's output.
-// The plugin's own stderr is not scrubbed (a token can span two writes).
+// The plugin's stderr is scrubbed by redactWriter.
 func redactCredential(s string, cred *AdapterCredential) string {
 	if cred == nil {
 		return s
@@ -375,6 +381,101 @@ func redactCredential(s string, cred *AdapterCredential) string {
 		}
 	}
 	return s
+}
+
+// redactLineMax bounds the line redactWriter buffers (a variable for tests).
+var redactLineMax = 1 << 20
+
+// redactWriter passes a plugin's stderr on line by line with the secrets
+// replaced by [redacted]. A token can arrive across two writes, so a line is
+// held until its newline (or Close); a line over redactLineMax is withheld,
+// because the text before a cut could end in half a token.
+type redactWriter struct {
+	mu       sync.Mutex
+	w        io.Writer
+	secrets  []string
+	buf      []byte
+	dropping bool
+	closed   bool
+}
+
+func newRedactWriter(w io.Writer, secrets ...string) *redactWriter {
+	rw := &redactWriter{w: w}
+	for _, s := range secrets {
+		if s != "" {
+			rw.secrets = append(rw.secrets, s)
+		}
+	}
+	return rw
+}
+
+func (r *redactWriter) scrub(b []byte) []byte {
+	s := string(b)
+	for _, secret := range r.secrets {
+		s = strings.ReplaceAll(s, secret, "[redacted]")
+	}
+	return []byte(s)
+}
+
+func (r *redactWriter) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return len(p), nil
+	}
+	rest := p
+	for len(rest) > 0 {
+		i := bytes.IndexByte(rest, '\n')
+		chunk := rest
+		if i >= 0 {
+			chunk = rest[:i+1]
+		}
+		rest = rest[len(chunk):]
+		if !r.dropping {
+			r.buf = append(r.buf, chunk...)
+			if len(r.buf) > redactLineMax {
+				r.buf, r.dropping = nil, true
+			}
+		}
+		if i < 0 {
+			continue
+		}
+		var out []byte
+		if r.dropping {
+			out = []byte("[line too long, withheld]\n")
+		} else {
+			out = r.scrub(r.buf)
+		}
+		r.buf, r.dropping = nil, false
+		if _, err := r.w.Write(out); err != nil {
+			return len(p) - len(rest), err
+		}
+	}
+	return len(p), nil
+}
+
+// Close writes what is left of an unfinished line, scrubbed, and ignores any
+// later write (a killed plugin's copy goroutine can still be writing).
+func (r *redactWriter) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	var out []byte
+	switch {
+	case r.dropping:
+		out = []byte("[line too long, withheld]\n")
+	case len(r.buf) > 0:
+		out = r.scrub(r.buf)
+	}
+	r.buf = nil
+	if len(out) == 0 {
+		return nil
+	}
+	_, err := r.w.Write(out)
+	return err
 }
 
 // pluginBaseEnv reports whether a plugin may see the variable name by default:
