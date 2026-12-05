@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/millerscout/qrtx/providers/kit"
+	"github.com/millerscout/qrtx/wiki"
 )
 
 // execTracker runs qrtx-tracker-<name> (see pluginPath), one process per
@@ -244,7 +245,7 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
-	cmd.Env = append(pluginEnviron(host), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
+	cmd.Env = append(pluginEnviron(kind, host), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -303,7 +304,11 @@ func pluginBaseEnv(name string) bool {
 // since that command runs inside the plugin and needs its tools' variables;
 // with the host unknown, any token_command binding does so too. An unreadable
 // credentials file leaves the base set; the plugin reports the error itself.
-func pluginEnviron(host string) []string {
+//
+// A wiki plugin never resolves a tracker credential, so a token_command
+// binding does not widen its environment.
+func pluginEnviron(kind, host string) []string {
+	wikiKind := kind == wiki.Kind
 	all := os.Environ()
 	allow := map[string]bool{}
 	if p, err := kit.OIDCPath(); err == nil {
@@ -320,7 +325,7 @@ func pluginEnviron(host string) []string {
 				if host != "" && h != host {
 					continue
 				}
-				if b.TokenCommand != "" {
+				if b.TokenCommand != "" && !wikiKind {
 					return all
 				}
 				if b.TokenEnv != "" {

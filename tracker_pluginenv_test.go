@@ -147,3 +147,30 @@ func TestPluginEnvTokenCommandHost(t *testing.T) {
 		t.Error("another host got the full environment")
 	}
 }
+
+// S1, S2: a token_command binding widens a tracker plugin's environment, not a wiki plugin's.
+func TestPluginEnvWiki(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript, "qrtx-wiki-envdump": envDumpScript})
+	envFiles(t, twoHosts+"  gh.example.com:\n    token_command: gh auth token\n    scopes: ['*']\n", "")
+	ambient(t)
+	wikiSeen := envOf(t, "wiki", "QRTX_WIKI_DEADLINE", "qrtx-wiki-envdump", "")
+	for _, k := range []string{"FOO_SECRET", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"} {
+		if _, ok := wikiSeen[k]; ok {
+			t.Errorf("%s reached the wiki plugin", k)
+		}
+	}
+	for _, k := range []string{"PATH", "XDG_CONFIG_HOME", "QRTX_WIKI_DEADLINE"} {
+		if _, ok := wikiSeen[k]; !ok {
+			t.Errorf("%s missing for the wiki plugin", k)
+		}
+	}
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; !ok {
+		t.Error("token_command host lost the full environment")
+	}
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "")["FOO_SECRET"]; !ok {
+		t.Error("unknown host with a token_command binding lost the full environment")
+	}
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")["FOO_SECRET"]; ok {
+		t.Error("a token_env host got the full environment")
+	}
+}
