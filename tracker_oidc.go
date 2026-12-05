@@ -5,7 +5,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -159,7 +163,92 @@ func checkClaims(m kit.Mint, tok, host string) error {
 	return nil
 }
 
-// mintFromSource mints from a built-in CI source (task 3).
+// mintFromSource mints from a built-in CI source. The ambient identity
+// (GitHub's request variables, the metadata server) is read here, in core,
+// and never handed to a plugin; nothing is written to disk.
 func mintFromSource(m kit.Mint, host string) (string, error) {
-	return "", oidcAuthErr("oidc source %q for host %s is not supported yet", m.Source, host)
+	switch m.Source {
+	case "github":
+		return mintGitHubActions(m.Audience, host)
+	case "google-metadata":
+		return mintGoogleMetadata(m.Audience, host)
+	}
+	return "", oidcAuthErr("oidc source %q for host %s is not supported", m.Source, host)
+}
+
+// googleMetadataURL is the identity endpoint of the Google metadata server
+// (a variable so tests can point it at a fake).
+var googleMetadataURL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
+
+// fetchToken GETs rawURL with audience added and the given headers and
+// returns the response body (at most 64 KiB). Errors never include the URL's
+// query or any header value.
+func fetchToken(rawURL, audience string, headers map[string]string) ([]byte, int, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, 0, fmt.Errorf("invalid URL")
+	}
+	q := u.Query()
+	q.Set("audience", audience)
+	u.RawQuery = q.Encode()
+	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("invalid URL")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // drop the URL, which carries the audience query
+		}
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	return body, resp.StatusCode, err
+}
+
+// mintGitHubActions requests an ID token for audience from the Actions
+// runtime. It needs `permissions: id-token: write` on the job.
+func mintGitHubActions(audience, host string) (string, error) {
+	reqURL, reqTok := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+	if reqURL == "" || reqTok == "" {
+		return "", oidcAuthErr("host %s uses the github oidc source, but ACTIONS_ID_TOKEN_REQUEST_URL and ACTIONS_ID_TOKEN_REQUEST_TOKEN are not set; give the job `permissions: id-token: write`", host)
+	}
+	body, status, err := fetchToken(reqURL, audience, map[string]string{"Authorization": "Bearer " + reqTok, "Accept": "application/json"})
+	if err != nil {
+		return "", oidcAuthErr("github oidc source for host %s: the token request failed: %v", host, err)
+	}
+	if status != http.StatusOK {
+		return "", oidcAuthErr("github oidc source for host %s: the token request answered HTTP %d; check `permissions: id-token: write`", host, status)
+	}
+	var out struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(body, &out) != nil || out.Value == "" {
+		return "", oidcAuthErr("github oidc source for host %s: the token response had no value", host)
+	}
+	return out.Value, nil
+}
+
+// mintGoogleMetadata requests an identity token for audience from the Google
+// metadata server (Compute Engine, Cloud Run, GKE workload identity).
+func mintGoogleMetadata(audience, host string) (string, error) {
+	body, status, err := fetchToken(googleMetadataURL, audience, map[string]string{"Metadata-Flavor": "Google"})
+	if err != nil {
+		return "", oidcAuthErr("google-metadata oidc source for host %s: the metadata server is unreachable (%v); this source works only on Google Cloud", host, err)
+	}
+	if status != http.StatusOK {
+		return "", oidcAuthErr("google-metadata oidc source for host %s: the metadata server answered HTTP %d", host, status)
+	}
+	tok := strings.TrimSpace(string(body))
+	if tok == "" {
+		return "", oidcAuthErr("google-metadata oidc source for host %s: the metadata server returned no token", host)
+	}
+	return tok, nil
 }
