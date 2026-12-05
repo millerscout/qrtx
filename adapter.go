@@ -24,6 +24,8 @@ type (
 	AdapterRequest  = tracker.AdapterRequest
 	AdapterResponse = tracker.AdapterResponse
 	AdapterError    = tracker.AdapterError
+	// AdapterCredential is the short-lived credential core puts in a request.
+	AdapterCredential = tracker.Credential
 )
 
 // ValidBackendName reports whether name may be resolved as qrtx-tracker-<name>.

@@ -19,6 +19,15 @@ const (
 	ErrCodeUnavailable       = "unavailable"
 )
 
+// Credential is a short-lived credential core minted for one operation. It
+// travels in the request envelope, in memory, and is never stored.
+type Credential struct {
+	// Token is the tracker credential (an OIDC token).
+	Token string `json:"token,omitempty"`
+	// Gateway is the gateway identity, sent as Proxy-Authorization.
+	Gateway string `json:"gateway,omitempty"`
+}
+
 // AdapterRequest is the one JSON document qrtx writes to a plugin's stdin.
 type AdapterRequest struct {
 	Protocol string          `json:"protocol"`
@@ -26,6 +35,9 @@ type AdapterRequest struct {
 	Op       string          `json:"op"`
 	Config   json.RawMessage `json:"config,omitempty"`
 	Args     json.RawMessage `json:"args,omitempty"`
+	// Credential is set by core after capabilities for an oidc host. Plugins
+	// that do not know the field ignore it.
+	Credential *Credential `json:"credential,omitempty"`
 }
 
 // AdapterResponse is the one JSON document a plugin writes to stdout.

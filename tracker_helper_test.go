@@ -22,6 +22,8 @@ func runTestHelper() bool {
 		os.Exit(fakeTrackerMain())
 	case "sdd-child":
 		os.Exit(childMain())
+	case "fake-helper":
+		os.Exit(fakeHelperMain())
 	}
 	return false
 }

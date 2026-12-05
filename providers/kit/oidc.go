@@ -105,6 +105,16 @@ func checkMint(path, host, what string, m Mint) error {
 	return nil
 }
 
+// ScopeAllowed reports whether scope (a repo or project) is in the binding's scopes.
+func (b OIDCBinding) ScopeAllowed(scope string) bool {
+	for _, s := range b.Scopes {
+		if s == "*" || strings.EqualFold(s, scope) {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks one binding as LoadOIDC does, for callers that build one.
 func (b OIDCBinding) Validate(host string) error {
 	if !b.Set() && b.Gateway == nil {
