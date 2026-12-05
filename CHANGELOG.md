@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.7 — 2026-12-05
+
 ### Changed
 
 - **Source layout** (change `repo-layout-src`): the Go source now lives under `src/`. The core is `src/core` (import path `github.com/millerscout/qrtx/src/core`, was the module root), the binary is `src/qrtx`, each plugin is `src/qrtx-<kind>-<name>` with its provider code in `provider/`, and `src/qrtx-kit` and `src/qrtx-telemetry` are the shared packages. Embedders must change their import path; install with `go install github.com/millerscout/qrtx/src/qrtx@latest` (the old `.../cmd/qrtx` path still works at tags before this one). `qrtx plugin install` falls back to the old `cmd/` path for older tags. The module path and `go.mod` are unchanged.
