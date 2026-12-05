@@ -174,3 +174,29 @@ func TestPluginEnvWiki(t *testing.T) {
 		t.Error("a token_env host got the full environment")
 	}
 }
+
+// S8: a wiki plugin keeps the cloud SDK credential variables; a tracker plugin does not.
+func TestPluginEnvWikiCloud(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript, "qrtx-wiki-envdump": envDumpScript})
+	envFiles(t, twoHosts, "")
+	ambient(t)
+	cloud := []string{"AWS_ACCESS_KEY_ID", "AWS_REGION", "GOOGLE_APPLICATION_CREDENTIALS"}
+	for _, k := range cloud {
+		t.Setenv(k, "fake-"+k)
+	}
+	wikiSeen := envOf(t, "wiki", "QRTX_WIKI_DEADLINE", "qrtx-wiki-envdump", "")
+	for _, k := range cloud {
+		if wikiSeen[k] != "fake-"+k {
+			t.Errorf("%s missing for the wiki plugin", k)
+		}
+	}
+	if _, ok := wikiSeen["FOO_SECRET"]; ok {
+		t.Error("FOO_SECRET reached the wiki plugin")
+	}
+	trackerSeen := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")
+	for _, k := range append(cloud, "FOO_SECRET") {
+		if _, ok := trackerSeen[k]; ok {
+			t.Errorf("%s reached the tracker plugin", k)
+		}
+	}
+}

@@ -10,7 +10,7 @@
 {: id="phase-01-task-4"}
 - [x] 1.5 In the OIDC section of `docs/providers.md` state that no first-party plugin declares `bearer` and that they receive OIDC through `gateway`, and in `docs/tracker-protocol.md` say the refusal of a plugin without `auth_schemes` applies once it reports its host. verify: `grep -n 'no first-party plugin declares' docs/providers.md` prints the line. covers S4,S7
 {: id="phase-01-task-5"}
-- [ ] 1.6 In `pluginBaseEnv`'s caller `pluginEnviron` (`tracker_exec.go`) pass the prefixes `AWS_`, `GOOGLE_`, `CLOUDSDK_` and `AZURE_` for the wiki kind only. verify: `go test . -run TestPluginEnvWikiCloud` (new, in `tracker_pluginenv_test.go`) covers the three cloud variables kept for a wiki plugin, `FOO_SECRET` dropped, and a tracker plugin seeing none of them. covers S8
+- [x] 1.6 In `pluginBaseEnv`'s caller `pluginEnviron` (`tracker_exec.go`) pass the prefixes `AWS_`, `GOOGLE_`, `CLOUDSDK_` and `AZURE_` for the wiki kind only. verify: `go test . -run TestPluginEnvWikiCloud` (new, in `tracker_pluginenv_test.go`) covers the three cloud variables kept for a wiki plugin, `FOO_SECRET` dropped, and a tracker plugin seeing none of them. covers S8
 {: id="phase-01-task-6"}
 - [ ] 1.7 In `runPlugin` (`tracker_exec.go`) replace the minted token and gateway identity with `[redacted]` in the error message of a plugin response when a credential was sent. verify: `go test . -run TestOIDCHelperRedacts` (new, in `tracker_oidc_test.go`, the fake plugin echoing the credential in its error) covers both strings removed and the rest of the message kept. covers S9
 {: id="phase-01-task-7"}

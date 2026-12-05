@@ -305,6 +305,20 @@ func pluginBaseEnv(name string) bool {
 	return false
 }
 
+// wikiCloudEnv reports whether name is a variable the object-store wiki
+// plugins' SDK credential chains read (qrtx-wiki-s3, qrtx-wiki-gcs): they
+// cannot say beforehand which one they need, so a wiki plugin gets them by
+// prefix.
+func wikiCloudEnv(name string) bool {
+	up := strings.ToUpper(name)
+	for _, p := range []string{"AWS_", "GOOGLE_", "CLOUDSDK_", "AZURE_"} {
+		if strings.HasPrefix(up, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // pluginEnviron is the environment a plugin starts with: the base set, the
 // env_allow list from oidc.yaml, and the token_env and email_env variables of
 // the bound hosts (only host's once a plugin has reported it, else every
@@ -349,7 +363,7 @@ func pluginEnviron(kind, host string) []string {
 	env := make([]string, 0, len(all))
 	for _, kv := range all {
 		name, _, _ := strings.Cut(kv, "=")
-		if allow[name] || pluginBaseEnv(name) {
+		if allow[name] || pluginBaseEnv(name) || (wikiKind && wikiCloudEnv(name)) {
 			env = append(env, kv)
 		}
 	}
