@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Constitution Rule 6** (change `constitution-no-stray-folders`): agents remove the folders they create when their work ends (a worktree folder and any state a hook wrote into it, scratch directories, empty folders), check `git worktree list` and the parent folder before reporting done, and change directory out of a worktree before removing it.
+
 ## v0.11.8 — 2026-12-05
 
 ### Added

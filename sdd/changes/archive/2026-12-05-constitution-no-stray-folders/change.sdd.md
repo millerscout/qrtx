@@ -1,6 +1,6 @@
 ```change
 name: constitution-no-stray-folders
-status: planning
+status: complete
 packages: []
 ```
 
@@ -60,13 +60,13 @@ Rollback: n/a (revert the commit; nothing persists).
 
 ## Tasks
 
-- [ ] 1.1 Add `## Rule 6: Leave no empty or useless folders` to the end of `sdd/constitution.md`. verify: `qrtx constitution show` prints `Rule 6: Leave no empty or useless folders` and the first five rules; covers S1
+- [x] 1.1 Add `## Rule 6: Leave no empty or useless folders` to the end of `sdd/constitution.md`. verify: `qrtx constitution show` prints `Rule 6: Leave no empty or useless folders` and the first five rules; covers S1
 {: id="task-1"}
 
 ## Validate
 
-- [ ] V1.1 `qrtx constitution show` lists Rule 6 after Rule 5; covers S1
-- [ ] V1.2 `go test ./src/core -run Constitution` passes (regression only: those tests use fixture rules, not this file)
+- [x] V1.1 `qrtx constitution show` lists Rule 6 after Rule 5; covers S1
+- [x] V1.2 `go test ./src/core -run Constitution` passes (regression only: those tests use fixture rules, not this file)
 
 ## Constitution
 
@@ -75,6 +75,7 @@ Rollback: n/a (revert the commit; nothing persists).
 - C3 Rule 3: Validate lines are targeted → V1.2 uses a `-run` filter.
 - C4 Rule 4: Agents edit with the Edit tool and never chain an edit with a test, commit or push → the edit and each check run as separate commands.
 - C5 Rule 5: Long test runs go in the background → both checks take seconds.
+- C6 Rule 6: Leave no empty or useless folders → this change adds the rule, and its own worktree folder and any state a hook wrote into it are removed once its PR merges.
 
 ## Review
 
