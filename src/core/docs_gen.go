@@ -144,6 +144,11 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 			o.Assets[asset] = []byte(RenderUseCaseSVG(s))
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
 			continue
+		case KindC4:
+			asset := "generated/" + lim.prefix + s.ID + ".svg"
+			o.Assets[asset] = []byte(RenderC4SVG(s))
+			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
+			continue
 		}
 		for _, f := range s.Flows {
 			asset := "generated/" + lim.prefix + s.ID + "__" + f.ID + ".svg"

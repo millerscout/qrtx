@@ -1,0 +1,17 @@
+{
+  "id": "qrtx_context",
+  "title": "qrtx: system context",
+  "kind": "c4",
+  "level": "context",
+  "elements": [
+    {"id": "developer", "name": "Developer", "type": "person", "description": "Plans changes, applies them and archives them in a repository."},
+    {"id": "qrtx", "name": "qrtx", "type": "system", "technology": "Go", "description": "Spec-driven development: plans changes, checks them, generates the docs and keeps the backlog."},
+    {"id": "tracker", "name": "Issue tracker", "type": "system", "external": true, "description": "GitHub, Jira, Planka or Kaneo, reached through a plugin."},
+    {"id": "wiki", "name": "Wiki", "type": "system", "external": true, "description": "A folder or an object store that holds the generated pages and diagrams."}
+  ],
+  "relationships": [
+    {"from": "developer", "to": "qrtx", "label": "Runs commands", "technology": "CLI"},
+    {"from": "qrtx", "to": "tracker", "label": "Reads and writes issues", "technology": "plugin"},
+    {"from": "qrtx", "to": "wiki", "label": "Publishes generated docs", "technology": "plugin"}
+  ]
+}

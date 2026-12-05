@@ -72,20 +72,20 @@ Rollback: revert the commit, then delete the overview assets and pages that `doc
 
 ## Observed
 
-- `docs_arch.go` `splitArch(pkgs, id, depth)` returns one group when there are at most `MaxSpecNodes` packages. Otherwise it keys each package by its first `depth+1` path parts, sorts the keys, and packs whole keys into a shared bucket of at most `MaxSpecNodes` packages (id `arch_<first key>`, title listing up to three keys); a key with more than `MaxSpecNodes` packages is split again with `depth+1`; when only one key exists it cuts slices with ids ending `_part1`, `_part2` and so on. `archSpec` draws one group and `docNodeID` makes a node id from a directory.
-- `docs_gen.go` `addViewWith` writes assets and `docs_html.go` writes page views only per flow, so a spec with no flow gets no SVG, no view and no draw.io file today; the page script keeps one zoom state per view (`vp._z`) and fits a view only on its first visit; the viewport calls `setPointerCapture` on every primary press; `docs gen` with slugs loads only the named changes and uses `ListChanges` only when none is named (`cli/docs.go`); one change already gets two pages, `bdd-<slug>.html` and `spec-<slug>.html`; `addViewWith` lints each spec with the limit of 12 nodes for generated views.
-- `wiki/svg.go` `CheckSVG` rejects a `script` or `foreignObject` element, event-handler attributes and any `href` whose value does not start with `#`; the wiki page embeds each SVG as an image.
-- `docs_gen.go` `GenerateDocsWith` builds the architecture, workflow and scenario views and the hand-written views, and then `addViewWith` writes the pages; no view reads another view's diagrams today.
-- `docs_html.go` has a tab per diagram, a viewport with pan and zoom and one click handler; there is no use of the address fragment and no history.
-- `docs_svg.go` writes no link or script, and the wiki's `CheckSVG` refuses both.
-- `docs_layout.go` has the node colour and the legend.
-- `docs-gen-hand-specs` (pull request 110) and the plans `docs-diagram-kinds` and `docs-c4-diagrams` add `LoadHandSpecs`, the `kind` field and the sequence, use case and `c4` kinds that `opens` must work on.
+- `src/core/docs_arch.go` `splitArch(pkgs, id, depth)` returns one group when there are at most `MaxSpecNodes` packages. Otherwise it keys each package by its first `depth+1` path parts, sorts the keys, and packs whole keys into a shared bucket of at most `MaxSpecNodes` packages (id `arch_<first key>`, title listing up to three keys); a key with more than `MaxSpecNodes` packages is split again with `depth+1`; when only one key exists it cuts slices with ids ending `_part1`, `_part2` and so on. `archSpec` draws one group and `docNodeID` makes a node id from a directory.
+- `src/core/docs_gen.go` `addViewWith` writes assets and `src/core/docs_html.go` writes page views only per flow, so a spec with no flow gets no SVG, no view and no draw.io file today; the page script keeps one zoom state per view (`vp._z`) and fits a view only on its first visit; the viewport calls `setPointerCapture` on every primary press; `docs gen` with slugs loads only the named changes and uses `ListChanges` only when none is named (`cli/docs.go`); one change already gets two pages, `bdd-<slug>.html` and `spec-<slug>.html`; `addViewWith` lints each spec with the limit of 12 nodes for generated views.
+- `src/core/wiki/svg.go` `CheckSVG` rejects a `script` or `foreignObject` element, event-handler attributes and any `href` whose value does not start with `#`; the wiki page embeds each SVG as an image.
+- `src/core/docs_gen.go` `GenerateDocsWith` builds the architecture, workflow and scenario views and the hand-written views, and then `addViewWith` writes the pages; no view reads another view's diagrams today.
+- `src/core/docs_html.go` has a tab per diagram, a viewport with pan and zoom and one click handler; there is no use of the address fragment and no history.
+- `src/core/docs_svg.go` writes no link or script, and the wiki's `CheckSVG` refuses both.
+- `src/core/docs_layout.go` has the node colour and the legend.
+- `docs-gen-hand-specs` (#110), `docs-diagram-kinds` (#113) and `docs-c4-diagrams` (#121) are merged: `LoadHandSpecs`, the `kind` field and the sequence, use case and `c4` kinds exist, and `opens` must work on all of them. A C4 element that is a boundary is drawn as a frame, not a box, so a frame element takes no `opens` and lint says so (`src/core/docs_c4.go`, `lintC4`).
 - Existing tests this change extends: `TestSpecLint`, `TestRenderHTML`, `TestDocsGen`, `TestDocsGenSplit`.
-- Names the tasks use, existing: `docs_spec.go`, `docs_gen.go`, `docs_html.go`, `docs_arch.go`, `docs_md.go`, `docs/diagrams.md`, `CHANGELOG.md`. New, added by this change: `opens`, `docs_links.go`.
+- Names the tasks use, existing: `src/core/docs_spec.go`, `src/core/docs_gen.go`, `src/core/docs_html.go`, `src/core/docs_arch.go`, `src/core/docs_md.go`, `docs/diagrams.md`, `CHANGELOG.md`. New, added by this change: `opens`, `src/core/docs_links.go`.
 
 ## Assumptions
 
-- The three changes land in the order `docs-diagram-kinds`, `docs-c4-diagrams`, then this one, each from the branch before it.
+- The three changes landed in the order `docs-diagram-kinds`, `docs-c4-diagrams`, then this one, which starts from `main`; the docs-gen-style work also edits `src/core/docs_html.go`, so rebase on it before phase 2.
 - The wiki renders a markdown link to another page of the wiki with a fragment.
 - Browsers used for the local page support pointer events, as the pan and zoom already needs.
 
@@ -104,29 +104,29 @@ Rollback: revert the commit, then delete the overview assets and pages that `doc
 
 ### Phase 1 The opens field and its lint review
 
-- [ ] 1.1 In `docs_spec.go` add `opens` to every kind of box and lint its form; verify: `go test -run TestSpecLint .`; covers S1
-- [ ] 1.2 Add `docs_links.go` with `ResolveOpens`, which checks every `opens` against the diagrams of the change and the other changes loaded in the same run and names the file, diagram and box of a missing target, and call it from `docs_gen.go` before anything is written; verify: `go test -run TestDocsGen .`; covers S1,S2
+- [ ] 1.1 In `src/core/docs_spec.go` add `opens` to every kind of box and lint its form; verify: `go test -run TestSpecLint ./src/core`; covers S1
+- [ ] 1.2 Add `src/core/docs_links.go` with `ResolveOpens`, which checks every `opens` against the diagrams of the change and the other changes loaded in the same run and names the file, diagram and box of a missing target, and call it from `src/core/docs_gen.go` before anything is written; verify: `go test -run TestDocsGen ./src/core`; covers S1,S2
 
 ### Phase 2 Navigation on the local page review
 
-- [ ] 2.1 In `docs_html.go` mark boxes that open something, open the target on click or Enter, and tell a click from a pan by distance; verify: `go test -run TestRenderHTML .`; covers S3,S10
-- [ ] 2.2 In `docs_html.go` add the breadcrumb, the back button, the address fragment and the zoom and position restore, and fit a diagram when it is first opened; verify: `go test -run TestRenderHTML .`; covers S4,S5,S6
+- [ ] 2.1 In `src/core/docs_html.go` mark boxes that open something, open the target on click or Enter, and tell a click from a pan by distance; verify: `go test -run TestRenderHTML ./src/core`; covers S3,S10
+- [ ] 2.2 In `src/core/docs_html.go` add the breadcrumb, the back button, the address fragment and the zoom and position restore, and fit a diagram when it is first opened; verify: `go test -run TestRenderHTML ./src/core`; covers S4,S5,S6
 
-- [ ] 2.3 In `docs_gen.go` and `docs_html.go` render a spec with no flow as one view with no steps and write its SVG and wiki asset, and decide click against pan at pointer release from the target recorded at press (D5); verify: `go test -run TestRenderHTML .`; covers S3,S12
+- [ ] 2.3 In `src/core/docs_gen.go` and `src/core/docs_html.go` render a spec with no flow as one view with no steps and write its SVG and wiki asset, and decide click against pan at pointer release from the target recorded at press (D5); verify: `go test -run TestRenderHTML ./src/core`; covers S3,S12
 
 ### Phase 3 Wiki links review
 
-- [ ] 3.1 In `docs_md.go` and `docs_gen.go` list the links to the opened diagrams after each diagram in the wiki chunk, and keep the SVG free of links; verify: `go test -run TestDocsGen .`; covers S7,S9
+- [ ] 3.1 In `src/core/docs_md.go` and `src/core/docs_gen.go` list the links to the opened diagrams after each diagram in the wiki chunk, and keep the SVG free of links; verify: `go test -run TestDocsGen ./src/core`; covers S7,S9
 
 ### Phase 4 Namespace overview review
 
-- [ ] 4.1 In `docs_arch.go` add the overview diagram with one box per namespace when the architecture is split, each box opening its `archSpec` diagram, and add nothing when it is not, sharing boxes for packed keys and nesting an overview for a key split further; verify: `go test -run TestDocsGenSplit .`; covers S8,S11
-- [ ] 4.2 Add a navigation section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen .`; covers S8
+- [ ] 4.1 In `src/core/docs_arch.go` add the overview diagram with one box per namespace when the architecture is split, each box opening its `archSpec` diagram, and add nothing when it is not, sharing boxes for packed keys and nesting an overview for a key split further; verify: `go test -run TestDocsGenSplit ./src/core`; covers S8,S11
+- [ ] 4.2 Add a navigation section to `docs/diagrams.md` and an entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S8
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestSpecLint|TestDocsGen' .` covers S1,S2,S7,S8,S9,S11
-- [ ] V1.2 `go test -run TestRenderHTML .` covers S3,S4,S5,S6,S10,S12
+- [ ] V1.1 `go test -run 'TestSpecLint|TestDocsGen' ./src/core` covers S1,S2,S7,S8,S9,S11
+- [ ] V1.2 `go test -run TestRenderHTML ./src/core` covers S3,S4,S5,S6,S10,S12
 
 ## Constitution
 

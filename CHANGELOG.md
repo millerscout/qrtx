@@ -6,6 +6,12 @@
 
 - **Light and dark flow diagrams, and hover** (change `docs-gen-style`): the wiki SVG of a flow now carries a light palette under `prefers-color-scheme: light` and keeps its dark colours as attributes, so a renderer that ignores the style still shows the dark picture; the animation reads its colours from the same custom properties and stays readable on both. On the local page the Light / dark button recolours the diagram with the page, and pointing at a box, or tabbing to it, highlights it and the wires that touch it and dims the rest, without changing the step state. Group and role outlines get a darker variant on the light card. Regenerate with `qrtx docs gen`; the generated architecture, workflow and scenario views are flow diagrams and change too. Sequence and use case diagrams, draw.io and Mermaid are unchanged.
 
+## v0.11.8 — 2026-12-05
+
+### Added
+
+- **C4 diagrams** (change `docs-c4-diagrams`): a hand-written spec can set `kind` to `c4` with a `level` of `context`, `container` or `component`, a list of `elements` (person, system, container, component, with technology, description, `external`, `group` and an optional `boundary`) and `relationships`. It is drawn in the colours of the C4 model: a person with a head and shoulders, grey external elements, dashed frames around the members of a system or container, labelled arrows, and a legend of the types and groups present. It gets one SVG for the wiki and a pan and zoom view on the local page, and `qrtx docs lint` names the file, the diagram and the element or relationship of every error. No Mermaid or draw.io output yet, and boundaries do not nest. See `docs/diagrams.md`.
+
 ## v0.11.7 — 2026-12-05
 
 ### Changed

@@ -211,6 +211,9 @@ func specGroups(s DocSpec) []string {
 	for _, u := range s.UseCases {
 		note(u.Group)
 	}
+	for _, e := range s.Elements {
+		note(e.Group)
+	}
 	return out
 }
 

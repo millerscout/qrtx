@@ -13,6 +13,8 @@ func RenderSpecMarkdown(spec DocSpec) string {
 		return renderSequenceMarkdown(spec)
 	case KindUseCase:
 		return renderUseCaseMarkdown(spec)
+	case KindC4:
+		return renderC4Markdown(spec)
 	}
 	label := map[string]string{}
 	for _, n := range spec.Nodes {
