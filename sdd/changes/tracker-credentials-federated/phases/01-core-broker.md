@@ -10,5 +10,5 @@
 {: id="phase-01-task-4"}
 - [x] 1.5 Add `--oidc-helper`, `--audience` and `--oidc-token` flags to `cli/setup.go` (tests in `cli/setup_oidc_test.go`; the description is `describeOIDC` beside `describeBinding`; writing `oidc.yaml`, asking first, leaving `credentials.yaml` untouched), a `gcloud-id-token` preset (a fixed argv, no shell string), and `describeBinding` output. verify: `go test ./cli -run TestSetupOIDC` covers the written binding, the description and the refused literal token. covers S14
 {: id="phase-01-task-5"}
-- [ ] 1.6 Add a leak test that runs a full operation with a fake helper token and scans stderr, stdout, the outbox, `.sdd.yaml` and `credentials.yaml` for it. verify: `go test . -run TestOIDCHelper` covers the leak scan. covers S9
+- [x] 1.6 Add a leak test (`TestOIDCHelperLeak` in `tracker_oidc_test.go`, committed with 1.4 because the file is shared) that runs a full operation with a fake helper token and scans stderr, stdout, the outbox, `.sdd.yaml` and `credentials.yaml` for it. verify: `go test . -run TestOIDCHelper` covers the leak scan. covers S9
 {: id="phase-01-task-6"}
