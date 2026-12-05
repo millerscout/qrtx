@@ -269,11 +269,15 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		if runErr != nil {
 			msg += " (" + runErr.Error() + ")"
 		}
-		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: msg}
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: redactCredential(msg, cred)}
 	}
 	if resp.Error != nil {
 		if resp.Error.Code == "" {
 			resp.Error.Code = ErrCodeUnavailable
+		}
+		resp.Error.Message = redactCredential(resp.Error.Message, cred)
+		if len(resp.Error.Detail) > 0 {
+			resp.Error.Detail = json.RawMessage(redactCredential(string(resp.Error.Detail), cred))
 		}
 		return nil, resp.Error
 	}
@@ -284,6 +288,21 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: "response has neither result nor error"}
 	}
 	return resp.Result, nil
+}
+
+// redactCredential removes the minted token and gateway identity from s, so a
+// plugin that echoes them in an error does not put them in qrtx's output.
+// The plugin's own stderr is not scrubbed (a token can span two writes).
+func redactCredential(s string, cred *AdapterCredential) string {
+	if cred == nil {
+		return s
+	}
+	for _, secret := range []string{cred.Token, cred.Gateway} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "[redacted]")
+		}
+	}
+	return s
 }
 
 // pluginBaseEnv reports whether a plugin may see the variable name by default:

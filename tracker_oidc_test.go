@@ -413,3 +413,40 @@ func TestOIDCHelperUnreportedScope(t *testing.T) {
 		t.Fatalf("%v runs=%d", err, helperRuns(file))
 	}
 }
+
+// S9: a plugin that echoes the credential in its error does not get it into qrtx's output.
+func TestOIDCHelperRedacts(t *testing.T) {
+	tok := fakeJWT(map[string]any{"aud": "A", "sub": "REDACTMARK-token"})
+	gwTok := fakeJWT(map[string]any{"aud": "G", "sub": "REDACTMARK-gateway"})
+	root, dir, _ := oidcRepo(t, "ok", tok, "api_key bearer gateway")
+	gw, _ := helperBinding(t, "ok", gwTok, func(b *kit.OIDCBinding) { b.Audience = "G" })
+	oidcPath, _ := kit.OIDCPath()
+	f, err := kit.LoadOIDC(oidcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := f.Hosts["kaneo.example.com"]
+	b.Gateway = &gw.Mint
+	if _, err := kit.BindOIDC(oidcPath, "kaneo.example.com", b); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "echo-cred"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := OpenTracker(root)
+	_, err = tr.ListIssues(IssueFilter{})
+	if err == nil || !strings.Contains(err.Error(), "bad request, credential was") {
+		t.Fatalf("want the plugin's error: %v", err)
+	}
+	for _, secret := range []string{tok, gwTok, "REDACTMARK"} {
+		if secret == "REDACTMARK" {
+			continue // the marker sits inside the tokens' payloads, which are base64
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("credential in the error: %v", err)
+		}
+	}
+	if !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("nothing was redacted: %v", err)
+	}
+}

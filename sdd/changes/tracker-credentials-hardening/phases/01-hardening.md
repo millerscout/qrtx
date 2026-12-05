@@ -12,7 +12,7 @@
 {: id="phase-01-task-5"}
 - [x] 1.6 In `pluginBaseEnv`'s caller `pluginEnviron` (`tracker_exec.go`) pass the prefixes `AWS_`, `GOOGLE_`, `CLOUDSDK_` and `AZURE_` for the wiki kind only. verify: `go test . -run TestPluginEnvWikiCloud` (new, in `tracker_pluginenv_test.go`) covers the three cloud variables kept for a wiki plugin, `FOO_SECRET` dropped, and a tracker plugin seeing none of them. covers S8
 {: id="phase-01-task-6"}
-- [ ] 1.7 In `runPlugin` (`tracker_exec.go`) replace the minted token and gateway identity with `[redacted]` in the error message of a plugin response when a credential was sent. verify: `go test . -run TestOIDCHelperRedacts` (new, in `tracker_oidc_test.go`, the fake plugin echoing the credential in its error) covers both strings removed and the rest of the message kept. covers S9
+- [x] 1.7 In `runPlugin` (`tracker_exec.go`) replace the minted token and gateway identity with `[redacted]` in the error message of a plugin response when a credential was sent. verify: `go test . -run TestOIDCHelperRedacts` (new, in `tracker_oidc_test.go`, the fake plugin in `tracker_helper_test.go` echoing the credential in its error) covers both strings removed and the rest of the message kept. covers S9
 {: id="phase-01-task-7"}
 - [ ] 1.8 In `docs/providers.md` and `docs/tracker-protocol.md` say that `env_allow` is read from `oidc.yaml`, which a user with no OIDC may create with only that key, that the wiki cloud variables pass by default, and that a plugin MUST NOT print a credential. verify: `grep -n 'env_allow' docs/providers.md docs/tracker-protocol.md` prints the new text. covers S10
 {: id="phase-01-task-8"}

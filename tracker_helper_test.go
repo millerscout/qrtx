@@ -109,6 +109,12 @@ func fakeTrackerMain() int {
 			return 1
 		}
 	}
+	// An "echo-cred" file makes the fake put the credential it received in its
+	// error message, as a careless plugin would.
+	if _, err := os.Stat(filepath.Join(fakeDir(), "echo-cred")); err == nil && len(req.Credential) > 0 {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeInvalid, "message": "bad request, credential was " + string(req.Credential)}})
+		return 1
+	}
 	f, _ := os.OpenFile(filepath.Join(fakeDir(), "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	fmt.Fprintln(f, req.Op)
 	f.Close()
