@@ -495,13 +495,16 @@ func (r *redactWriter) Close() error {
 
 // pluginBaseEnv reports whether a plugin may see the variable name by default:
 // the process basics, locale, proxy and certificate settings, XDG and Windows
-// profile directories, and every QRTX_ variable.
+// profile directories, the race detector's GORACE and every QRTX_ variable.
 func pluginBaseEnv(name string) bool {
 	up := strings.ToUpper(name)
 	switch up {
 	case "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TMPDIR", "TEMP", "TMP",
 		"APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "USER", "USERNAME", "LOGNAME", "SHELL", "TERM", "TZ", "LANG", "LANGUAGE",
-		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY":
+		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+		// GORACE tunes a race-built binary (CI sets atexit_sleep_ms=0, since
+		// the test binary runs as the plugin); it holds no secret.
+		"GORACE":
 		return true
 	}
 	for _, p := range []string{"XDG_", "LC_", "SSL_CERT_", "QRTX_"} {

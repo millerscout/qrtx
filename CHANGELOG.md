@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Race CI job** (change `gorace-plugin-env`): the plugin environment allowlist now passes `GORACE`, so a race-built test binary acting as the plugin no longer sleeps one second at every exit, which had pushed `go test -race ./...` past its time limit on `main`.
+
 ### Added
 
 - **Federated tracker credentials** (change `tracker-credentials-federated`, issue #111): a host can be bound in a new `oidc.yaml` (beside `credentials.yaml`, `$QRTX_OIDC`) so qrtx mints a short-lived OIDC token per plugin operation through a helper argv (`qrtx tracker setup ... --oidc-helper gcloud-id-token --audience A`), the GitHub Actions ID-token source or the Google metadata server, keeps it in memory and passes it to the plugin in a new `credential` envelope field. Plugins declare `host`, `cred_scope` and `auth_schemes` in `capabilities` (answered before any credential is resolved); the kit sends a gateway identity in `Proxy-Authorization` beside the tracker key in `Authorization`, and an expired credential is replayed once with a fresh one (`retry_credential`). Plugins released before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. Existing `token_env` and `token_command` bindings are unchanged. See docs/providers.md and docs/tracker-protocol.md.

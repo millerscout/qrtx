@@ -1,6 +1,6 @@
 ```change
 name: gorace-plugin-env
-status: planning
+status: complete
 packages: []
 ```
 
@@ -55,15 +55,15 @@ Rollback: n/a (revert the commit; nothing persists).
 
 ## Tasks
 
-- [ ] 1.1 In `tracker_exec.go` add `GORACE` to the `case` list of `pluginBaseEnv`, update its doc comment to name the race-detector setting, and add `tracker_goenv_test.go` with `TestPluginEnvGoRace`. Add `GORACE` to the allowlist lists in `docs/tracker-protocol.md` and the CHANGELOG entry. verify: `go test . -run 'TestPluginEnvGoRace|TestPluginEnv'` passes; covers S1
+- [x] 1.1 In `tracker_exec.go` add `GORACE` to the `case` list of `pluginBaseEnv`, update its doc comment to name the race-detector setting, and add `tracker_goenv_test.go` with `TestPluginEnvGoRace`. Add `GORACE` to the allowlist lists in `docs/tracker-protocol.md` and the CHANGELOG entry. verify: `go test . -run 'TestPluginEnvGoRace|TestPluginEnv'` passes; covers S1
 {: id="task-1"}
-- [ ] 1.2 Run the race check in the background. verify: `go test -race . -run TestTrackerExec` passes; covers S2
+- [x] 1.2 Run the race check in the background. verify: `go test -race . -run TestTrackerExec` passes; covers S2
 {: id="task-1"}
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestPluginEnvGoRace|TestPluginEnv'` covers S1
-- [ ] V1.2 `go test -race . -run 'TestTrackerExec'` covers S2
+- [x] V1.1 `go test . -run 'TestPluginEnvGoRace|TestPluginEnv'` covers S1
+- [x] V1.2 `go test -race . -run 'TestTrackerExec'` covers S2
 
 ## Constitution
 
