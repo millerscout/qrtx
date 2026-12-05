@@ -7,7 +7,7 @@
 - [x] 4.3 Keep the host rules for operations: a `token_command` host gets the full environment, a `token_env` host does not. verify: `go test . -run TestPluginEnvTokenCommand` (`TestPluginEnvTokenCommandOps`, new, in `tracker_pluginenv_test.go`) covers both. covers S13
 {: id="phase-04-task-3"}
 
-- [ ] 4.4 In `docs/providers.md` and `docs/tracker-protocol.md` describe the expiry check, token reuse, stderr scrubbing with its 1 MiB line limit, and the narrowed `capabilities` call with its retry. verify: `go test . -run TestDocsCredentialFollowups` (new, in `tracker_docs_test.go`) asserts the new phrases in both files. covers S14
+- [x] 4.4 In `docs/providers.md` and `docs/tracker-protocol.md` describe the expiry check, token reuse, stderr scrubbing with its 1 MiB line limit, and the narrowed `capabilities` call with its retry. verify: `go test . -run TestDocsCredentialFollowups` (new, in `tracker_docs_test.go`) asserts the new phrases in both files. covers S14
 {: id="phase-04-task-4"}
 - [ ] 4.5 Add a CHANGELOG entry (`CHANGELOG.md`), run `qrtx change run-validate --change tracker-credentials-followups`, and archive with `/sdd-archive tracker-credentials-followups` on this branch. verify: `qrtx change list` no longer lists the slug.
 {: id="phase-04-task-5"}

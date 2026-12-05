@@ -40,3 +40,38 @@ func TestDocsCredentialHardening(t *testing.T) {
 		}
 	}
 }
+
+// TestDocsCredentialFollowups checks the docs describe the expiry check, token
+// reuse, stderr scrubbing and the narrowed capabilities call (S14).
+func TestDocsCredentialFollowups(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	want := map[string][]string{
+		"docs/providers.md": {
+			"refuses a minted JWT whose `exp` has passed",
+			"reused in memory for the same host and scope",
+			"in its stderr (a line over 1 MiB is withheld)",
+			"retries it once with the full environment",
+		},
+		"docs/tracker-protocol.md": {
+			"refuses a minted JWT whose `exp` has passed",
+			"reuses a token with an `exp` more than a minute ahead",
+			"line by line, in its stderr",
+			"a line over 1 MiB is withheld",
+			"The `capabilities` call is narrowed",
+		},
+	}
+	for name, phrases := range want {
+		doc := read(name)
+		for _, s := range phrases {
+			if !strings.Contains(doc, s) {
+				t.Errorf("%s must contain %q", name, s)
+			}
+		}
+	}
+}
