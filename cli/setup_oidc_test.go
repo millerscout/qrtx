@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,6 +19,13 @@ func TestSetupOIDC(t *testing.T) {
 	creds := tempCreds(t)
 	oidc := filepath.Join(filepath.Dir(creds), "oidc.yaml")
 	t.Setenv("QRTX_OIDC", oidc)
+	// Use the kaneo plugin built from this tree, not whatever release is on PATH.
+	bin := t.TempDir()
+	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "../cmd/qrtx-tracker-kaneo")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build kaneo plugin: %v\n%s", err, out)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := kit.BindHost(creds, "other.example.com", kit.Binding{TokenEnv: "OTHER_KEY", Scopes: []string{"x"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -29,6 +37,11 @@ func TestSetupOIDC(t *testing.T) {
 	// PATH (it predates auth_schemes); the binding is written either way.
 	if err != nil && !strings.Contains(err.Error(), "check(s) failed") {
 		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	// An unreachable host may still fail the check, but the plugin built from
+	// this tree declares bearer, so it never refuses the binding for lack of it.
+	if strings.Contains(out, "does not declare") || (err != nil && strings.Contains(err.Error(), "does not declare")) {
+		t.Fatalf("the kaneo plugin must declare bearer:\n%v\n%s", err, out)
 	}
 	raw, _ := os.ReadFile(oidc)
 	for _, want := range []string{"kaneo.example.com:", "gcloud", "print-identity-token", "--audiences=A", "audience: A", "token: id", "p1"} {

@@ -127,10 +127,13 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		scope = host + "/" + p.cfg.Project
 	}
 	return tracker.TrackerCaps{
-		Scope:      scope,
-		Protocols:  []string{tracker.AdapterProtocol},
-		Interfaces: []string{"tracker@v1"},
-		LinkTypes:  tracker.LinkTypes,
+		Scope: scope,
+		// The key and a minted OIDC token both travel as Authorization: Bearer
+		// (kit.BearerAuth), and a gateway identity as Proxy-Authorization.
+		AuthSchemes: []string{"api_key", "bearer", "gateway"},
+		Protocols:   []string{tracker.AdapterProtocol},
+		Interfaces:  []string{"tracker@v1"},
+		LinkTypes:   tracker.LinkTypes,
 		// blocks and relates are Kaneo task relations.
 		NativeLinks: true,
 		// A parent is a subtask relation.
@@ -147,11 +150,13 @@ func (p *Provider) send(req kit.Request, out any) error {
 	_, err := p.client.Do(req, out)
 	var ae *tracker.AdapterError
 	if errors.As(err, &ae) && ae.Code == tracker.ErrCodeAuth {
-		msg := "Kaneo refused the API key (missing, invalid, expired, or without access): " + ae.Message
+		msg := "Kaneo refused the API key or token (missing, invalid, expired, or without access): " + ae.Message
 		if len(p.denied.missing) > 0 {
 			msg += " (missing permission " + strings.Join(p.denied.missing, ", ") + ")"
 		}
-		return &tracker.AdapterError{Code: tracker.ErrCodeAuth, Message: msg}
+		// Keep RetryCredential: core replays a refused minted token once and
+		// names its oidc.yaml binding only when the service answered 401 to it.
+		return &tracker.AdapterError{Code: tracker.ErrCodeAuth, Message: msg, RetryCredential: ae.RetryCredential}
 	}
 	return err
 }

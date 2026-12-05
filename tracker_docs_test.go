@@ -20,7 +20,8 @@ func TestDocsCredentialHardening(t *testing.T) {
 	proto := read("docs/tracker-protocol.md")
 	want := map[string][]string{
 		"docs/providers.md": {
-			"no first-party plugin declares",
+			"The Kaneo plugin declares `api_key`, `bearer` and `gateway`",
+			"because those services accept no OIDC token",
 			"env_allow",
 			"with only that key",
 			"AWS_*",

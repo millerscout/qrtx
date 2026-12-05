@@ -171,13 +171,31 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		raw, err = runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, fresh)
 	}
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth {
-		// Do not keep serving a credential the service refused.
+		// Do not keep serving a credential the service refused, and say which
+		// binding made it: the service's own message knows nothing of oidc.yaml.
 		e.dropCachedCredential()
+		ae.Message += rejectedHint(cred, ae, e.host)
 	}
 	if err != nil {
 		return nil, e.fail(op, err)
 	}
 	return raw, nil
+}
+
+// rejectedHint names the oidc.yaml binding behind a credential the service
+// refused, so a user knows to check the helper, the audience or the service.
+//
+// Only a minted token the service answered 401 to gets it: a gateway-only
+// binding, or a refusal of the plugin's own key, is not the binding's doing.
+func rejectedHint(cred *AdapterCredential, ae *AdapterError, host string) string {
+	if cred == nil || cred.Token == "" || !ae.RetryCredential {
+		return ""
+	}
+	p, err := kit.OIDCPath()
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("; the credential for %s was minted by its binding in %s and the service refused it: check the helper and audience, or remove the binding", host, p)
 }
 
 // oidcHint is appended to an auth failure of a plugin's first call when
