@@ -1,6 +1,6 @@
 ```change
 name: docs-diagram-drilldown
-status: planning
+status: complete
 packages: []
 ```
 
@@ -128,8 +128,8 @@ Rollback: revert the commit, then delete the overview assets and pages that `doc
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestSpecLint|TestDocsGen' ./src/core` covers S1,S2,S7,S8,S9,S11
-- [ ] V1.2 `go test -run TestRenderHTML ./src/core` covers S3,S4,S5,S6,S10,S12
+- [x] V1.1 `go test -run 'TestSpecLint|TestDocsGen' ./src/core` covers S1,S2,S7,S8,S9,S11
+- [x] V1.2 `go test -run TestRenderHTML ./src/core` covers S3,S4,S5,S6,S10,S12
 
 ## Constitution
 
