@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Example `docs.llm.command`** (change `docs-llm-example`): `examples/docs-llm/llm.sh` is a shell script that speaks the `docs.llm` protocol, wraps any model command named in `QRTX_LLM_CMD`, and runs in a stub mode (`QRTX_LLM_STUB=1`) with no model so you can check the wiring first. Its README shows the `.sdd.yaml` block and the request and reply shapes, and a test runs it through `docs gen` so it cannot drift.
+
 ### Changed
 
 - **Constitution Rule 6** (change `constitution-no-stray-folders`): agents remove the folders they create when their work ends (a worktree folder and any state a hook wrote into it, scratch directories, empty folders), check `git worktree list` and the parent folder before reporting done, and change directory out of a worktree before removing it.
