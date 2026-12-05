@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -79,6 +80,7 @@ type setupPlan struct {
 	cfg         map[string]any
 	host, scope string
 	bind        kit.Binding
+	oidc        *kit.OIDCBinding // set by --oidc-helper: bound in oidc.yaml, not credentials.yaml
 	noBind      bool
 	root        string
 	rep         qrtx.SwitchReport
@@ -104,6 +106,10 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.backend = pos[0]
 	}
 	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command")}
+	oidcOn := flagValue(args, "--oidc-helper") != ""
+	if oidcOn && (p.bind.TokenEnv != "" || p.bind.TokenCommand != "") {
+		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --token-env/--token-command, not both")
+	}
 	timeout := 0
 	switch p.backend {
 	case "github":
@@ -122,7 +128,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 			return nil, err
 		}
 		p.scope = repo
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
 			v, err := need(args, "--token-command", "Command that prints a GitHub token (for example: gh auth token)", stdout)
 			if err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
@@ -151,7 +157,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 				return nil, err
 			}
 		}
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Atlassian API token", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
@@ -173,7 +179,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 			return nil, err
 		}
 		p.scope = board
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Planka API key", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
@@ -192,7 +198,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 			return nil, err
 		}
 		p.scope = project
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Kaneo API key", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
@@ -215,6 +221,16 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.cfg, p.noBind = cfg, true
 	}
 	p.bind.Scopes = []string{p.scope}
+	if oidcOn {
+		if p.noBind {
+			return nil, fmt.Errorf("tracker setup: --oidc-helper needs a backend that binds a host (github, jira, planka or kaneo)")
+		}
+		b, err := oidcFromFlags(args, p.scope, stdout)
+		if err != nil {
+			return nil, err
+		}
+		p.oidc = &b
+	}
 	have, err := qrtx.LoadRepoConfig(root)
 	if err != nil {
 		return nil, err
@@ -413,7 +429,11 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 	}
 	var bindSteps []step
 	if !p.noBind {
-		st, declined, err := bindCredentials(p, args, stdout)
+		bindFn := bindCredentials
+		if p.oidc != nil {
+			bindFn = bindOIDC
+		}
+		st, declined, err := bindFn(p, args, stdout)
 		if err != nil {
 			if switching {
 				printSteps(stdout, steps)
@@ -551,6 +571,93 @@ func bindCredentials(p *setupPlan, args []string, stdout io.Writer) (steps []ste
 		return nil, false, err
 	}
 	return []step{{"updated", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
+}
+
+// oidcFromFlags builds the oidc.yaml binding for --oidc-helper NAME (a preset,
+// so the helper is a fixed argv, never a shell string), --audience and
+// --oidc-token (id or access; a preset implies id). A value that is neither
+// id nor access is refused as a literal token and never echoed.
+func oidcFromFlags(args []string, scope string, stdout io.Writer) (kit.OIDCBinding, error) {
+	name := flagValue(args, "--oidc-helper")
+	preset, ok := kit.OIDCPresets[name]
+	if !ok {
+		names := make([]string, 0, len(kit.OIDCPresets))
+		for n := range kit.OIDCPresets {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		return kit.OIDCBinding{}, fmt.Errorf("tracker setup: unknown --oidc-helper %q (presets: %s); for another helper write the argv list in oidc.yaml", name, strings.Join(names, ", "))
+	}
+	aud, err := need(args, "--audience", "Audience the token is minted for", stdout)
+	if err != nil {
+		return kit.OIDCBinding{}, err
+	}
+	kind := flagValue(args, "--oidc-token")
+	switch kind {
+	case "":
+		kind = "id"
+	case "id", "access":
+	default:
+		return kit.OIDCBinding{}, fmt.Errorf("tracker setup: --oidc-token is id or access; literal tokens are never stored (qrtx mints them at run time)")
+	}
+	return kit.OIDCBinding{Mint: kit.Mint{Helper: preset(aud), Audience: aud, Token: kind}, Scopes: []string{scope}}, nil
+}
+
+// bindOIDC writes (or reuses) the oidc.yaml binding for p's host. It never
+// touches credentials.yaml.
+func bindOIDC(p *setupPlan, args []string, stdout io.Writer) (steps []step, declined bool, err error) {
+	path, err := kit.OIDCPath()
+	if err != nil {
+		return nil, false, err
+	}
+	f, err := kit.LoadOIDC(path)
+	if err != nil {
+		return nil, false, err
+	}
+	b := *p.oidc
+	if have, ok := f.Hosts[p.host]; ok && describeOIDC(have) == describeOIDC(b) {
+		return []step{{"unchanged", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
+	}
+	fmt.Fprintf(stdout, "oidc file %s will bind host %s:\n  %s\n", path, p.host, describeOIDC(b))
+	ok := hasFlag(args, "--yes")
+	if !ok && isTerminal() {
+		ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write this binding? [y/N] ")), "y")
+	} else if !ok {
+		return nil, false, fmt.Errorf("pass --yes to write the oidc binding (no terminal to ask)")
+	}
+	if !ok {
+		fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\n", path, p.host, describeOIDC(b))
+		return []step{{"skipped", "oidc binding (declined)"}}, true, nil
+	}
+	if _, err := kit.BindOIDC(path, p.host, b); err != nil {
+		return nil, false, err
+	}
+	return []step{{"updated", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
+}
+
+// describeOIDC is describeBinding for an oidc.yaml binding.
+func describeOIDC(b kit.OIDCBinding) string {
+	var parts []string
+	switch {
+	case len(b.Helper) > 0:
+		parts = append(parts, fmt.Sprintf("helper: %q", b.Helper))
+	case b.Source != "":
+		parts = append(parts, "source: "+b.Source)
+	}
+	if b.Set() {
+		parts = append(parts, "audience: "+b.Audience, "token: "+b.Token)
+	}
+	if b.Expect.Email != "" {
+		parts = append(parts, "expect.email: "+b.Expect.Email)
+	}
+	if b.Expect.Sub != "" {
+		parts = append(parts, "expect.sub: "+b.Expect.Sub)
+	}
+	if b.Gateway != nil {
+		parts = append(parts, "gateway audience: "+b.Gateway.Audience)
+	}
+	parts = append(parts, "scopes: ["+strings.Join(b.Scopes, ", ")+"]")
+	return strings.Join(parts, ", ")
 }
 
 func actionOf(changed bool) string {
