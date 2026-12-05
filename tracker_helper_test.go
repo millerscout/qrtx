@@ -109,6 +109,12 @@ func fakeTrackerMain() int {
 			return 1
 		}
 	}
+	// A "cred-auth" file makes the fake refuse any credential with a plain auth
+	// error (no retry_credential), as a plugin that does not send it would.
+	if _, err := os.Stat(filepath.Join(fakeDir(), "cred-auth")); err == nil && len(req.Credential) > 0 {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeAuth, "message": "credential refused"}})
+		return 1
+	}
 	// An "echo-cred" file makes the fake put the credential it received in its
 	// error message, as a careless plugin would.
 	if _, err := os.Stat(filepath.Join(fakeDir(), "echo-cred")); err == nil && len(req.Credential) > 0 {
@@ -334,6 +340,18 @@ func fakeRepo(t *testing.T, extraYAML string) (root, dir string) {
 		t.Fatal(err)
 	}
 	return root, dir
+}
+
+// resetTokenCache forgets every reused credential, now and when the test ends.
+func resetTokenCache(t *testing.T) {
+	t.Helper()
+	clear := func() {
+		tokenMu.Lock()
+		tokenCache = map[string]cachedToken{}
+		tokenMu.Unlock()
+	}
+	clear()
+	t.Cleanup(clear)
 }
 
 func setFakeMode(t *testing.T, dir, mode string) {

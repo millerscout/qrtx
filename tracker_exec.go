@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/millerscout/qrtx/providers/kit"
@@ -144,7 +145,7 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	}
 	var cred *AdapterCredential
 	if op != OpCapabilities {
-		if cred, err = e.mint(); err != nil {
+		if cred, err = e.mint(false); err != nil {
 			return nil, e.fail(op, err)
 		}
 	}
@@ -152,12 +153,18 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	var ae *AdapterError
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && ae.RetryCredential {
 		// The service rejected the minted credential (it expired): mint a
-		// fresh one and replay once. A second failure is returned as is.
-		fresh, merr := e.mint()
+		// fresh one, bypassing and replacing any reused token, and replay
+		// once. A second failure is returned as is.
+		fresh, merr := e.mint(true)
 		if merr != nil {
 			return nil, e.fail(op, merr)
 		}
+		cred = fresh
 		raw, err = runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, fresh)
+	}
+	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth {
+		// Do not keep serving a credential the service refused.
+		e.dropCachedCredential()
 	}
 	if err != nil {
 		return nil, e.fail(op, err)
@@ -180,9 +187,10 @@ func oidcHint() string {
 }
 
 // mint mints the credential for the host the plugin reported when oidc.yaml
-// binds that host, once per plugin operation. A plugin that does not declare
-// the scheme the binding needs is refused before any helper runs (D9).
-func (e *execTracker) mint() (*AdapterCredential, error) {
+// binds that host. A token with more than a minute left is reused within the
+// process (fresh skips and replaces it). A plugin that does not declare the
+// scheme the binding needs is refused before any helper runs (D9).
+func (e *execTracker) mint(fresh bool) (*AdapterCredential, error) {
 	if e.caps == nil {
 		return nil, nil
 	}
@@ -219,15 +227,79 @@ func (e *execTracker) mint() (*AdapterCredential, error) {
 			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("host %s is bound in oidc.yaml, but plugin %s does not declare the %q auth scheme (it declares %v); run `qrtx plugin update`", e.host, e.bin(), s, e.caps.AuthSchemes)}
 		}
 	}
-	scope := e.caps.CredScope
-	if scope == "" {
-		scope = e.caps.Scope
+	scope := e.credScope()
+	key := tokenKey(e.host, scope)
+	if !fresh {
+		if c, ok := cachedCredential(key); ok {
+			return &c, nil
+		}
 	}
-	c, err := mintCredential(b, e.host, scope)
+	c, exp, err := mintCredentialExp(b, e.host, scope)
 	if err != nil {
+		dropCredential(key)
 		return nil, err
 	}
+	storeCredential(key, c, exp)
 	return &c, nil
+}
+
+// credScope is the scope the plugin reported for its credential.
+func (e *execTracker) credScope() string {
+	if e.caps == nil {
+		return ""
+	}
+	if e.caps.CredScope != "" {
+		return e.caps.CredScope
+	}
+	return e.caps.Scope
+}
+
+// dropCachedCredential forgets the reused credential of this host and scope.
+func (e *execTracker) dropCachedCredential() { dropCredential(tokenKey(e.host, e.credScope())) }
+
+// tokenReuseMargin is how much life a cached token must have left to be reused.
+const tokenReuseMargin = 60 * time.Second
+
+type cachedToken struct {
+	cred AdapterCredential
+	exp  time.Time
+}
+
+var (
+	tokenMu    sync.Mutex
+	tokenCache = map[string]cachedToken{}
+)
+
+func tokenKey(host, scope string) string { return host + "\x00" + scope }
+
+// cachedCredential returns the reused credential for key while it has more
+// than tokenReuseMargin left. The cache lives in memory only.
+func cachedCredential(key string) (AdapterCredential, bool) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	t, ok := tokenCache[key]
+	if !ok || !time.Now().Add(tokenReuseMargin).Before(t.exp) {
+		return AdapterCredential{}, false
+	}
+	return t.cred, true
+}
+
+// storeCredential keeps a credential for reuse only when every token in it
+// has a readable exp (zero exp means one has not); otherwise it forgets key.
+func storeCredential(key string, c AdapterCredential, exp time.Time) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	if exp.IsZero() {
+		delete(tokenCache, key)
+		return
+	}
+	tokenCache[key] = cachedToken{cred: c, exp: exp}
+}
+
+func dropCredential(key string) {
+	tokenMu.Lock()
+	defer tokenMu.Unlock()
+	delete(tokenCache, key)
 }
 
 // runPlugin runs the plugin at path once for op: it writes one request of the

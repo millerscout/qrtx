@@ -160,6 +160,7 @@ func TestOIDCHelper(t *testing.T) {
 // token file.
 func oidcRepo(t *testing.T, mode, token, schemes string) (root, dir, tokenFile string) {
 	t.Helper()
+	resetTokenCache(t)
 	root, dir = fakeRepo(t, "")
 	b, file := helperBinding(t, mode, token, nil)
 	b.Scopes = []string{"*"}
@@ -290,6 +291,130 @@ func TestOIDCNoExp(t *testing.T) {
 			}
 		})
 	}
+}
+
+// listOnce opens the tracker afresh (as every command does) and lists once.
+func listOnce(t *testing.T, root string) error {
+	t.Helper()
+	tr, err := OpenTracker(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tr.ListIssues(IssueFilter{})
+	return err
+}
+
+// S3, S4, S5: a token with time left is reused across operations and never written down.
+func TestOIDCReuse(t *testing.T) {
+	long := fakeJWT(map[string]any{"aud": "A", "exp": time.Now().Add(time.Hour).Unix()})
+	t.Run("reused while it has time left", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", long, "api_key bearer")
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		first, _ := os.ReadFile(filepath.Join(dir, "cred-list_issues"))
+		_ = os.Remove(filepath.Join(dir, "cred-list_issues"))
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		second, _ := os.ReadFile(filepath.Join(dir, "cred-list_issues"))
+		if helperRuns(file) != 1 || len(first) == 0 || string(first) != string(second) {
+			t.Fatalf("helper ran %d times; envelopes %q / %q", helperRuns(file), first, second)
+		}
+		// The token is on disk only where the test put it (the helper's token file and the fake plugin's record).
+		cfg := filepath.Dir(os.Getenv("QRTX_OIDC"))
+		for _, top := range []string{root, cfg} {
+			_ = filepath.WalkDir(top, func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() || strings.HasPrefix(p, dir) || p == file {
+					return nil
+				}
+				if b, _ := os.ReadFile(p); strings.Contains(string(b), long) {
+					t.Errorf("token written to %s", p)
+				}
+				return nil
+			})
+		}
+	})
+	t.Run("not reused with under a minute left or no exp", func(t *testing.T) {
+		for name, tok := range map[string]string{
+			"30s left": fakeJWT(map[string]any{"aud": "A", "exp": time.Now().Add(30 * time.Second).Unix()}),
+			"no exp":   fakeJWT(map[string]any{"aud": "A"}),
+		} {
+			root, _, file := oidcRepo(t, "ok", tok, "api_key bearer")
+			for i := 0; i < 2; i++ {
+				if err := listOnce(t, root); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+			if helperRuns(file) != 2 {
+				t.Errorf("%s: helper ran %d times, want 2", name, helperRuns(file))
+			}
+		}
+	})
+	t.Run("another scope mints its own", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", long, "api_key bearer")
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cred-scope"), []byte("other"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if helperRuns(file) != 2 {
+			t.Fatalf("helper ran %d times, want 2 (one per scope)", helperRuns(file))
+		}
+	})
+}
+
+// S6, S15: a replay mints fresh and replaces the reused token; an auth error drops it.
+func TestOIDCReuseRetry(t *testing.T) {
+	long := fakeJWT(map[string]any{"aud": "A", "exp": time.Now().Add(time.Hour).Unix()})
+	t.Run("retry_credential replays with a fresh mint", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", long, "api_key bearer")
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cred-fail"), []byte("1"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if helperRuns(file) != 2 {
+			t.Fatalf("helper ran %d times, want 2 (cached token rejected, then a fresh mint)", helperRuns(file))
+		}
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if helperRuns(file) != 2 {
+			t.Fatalf("helper ran %d times after the replay, want the new token reused", helperRuns(file))
+		}
+	})
+	t.Run("a plain auth error drops the reused token", func(t *testing.T) {
+		root, dir, file := oidcRepo(t, "ok", long, "api_key bearer")
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		flag := filepath.Join(dir, "cred-auth")
+		if err := os.WriteFile(flag, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := listOnce(t, root); err == nil || adapterCode(err) != ErrCodeAuth {
+			t.Fatalf("want an auth error, got %v", err)
+		}
+		_ = os.Remove(flag)
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if helperRuns(file) != 2 {
+			t.Fatalf("helper ran %d times, want 2 (minted again after the refusal)", helperRuns(file))
+		}
+	})
 }
 
 // captureStd runs fn with os.Stdout and os.Stderr redirected and returns what was written.
