@@ -18,7 +18,7 @@ docs:
 
 ## Object-store plugins
 
-`driver: s3` and `driver: gcs` run `qrtx-wiki-s3` and `qrtx-wiki-gcs`, one process per op, found next to `qrtx` and then on PATH. Install one with `qrtx plugin install wiki-s3` (or `wiki-gcs`; see [plugins.md](plugins.md)), or by hand with `go install github.com/millerscout/qrtx/cmd/qrtx-wiki-s3@latest`. Any other name `x` runs `qrtx-wiki-x`, so a third party can serve the contract. Settings go under `docs.wiki.config` (never a secret) and `docs.wiki.timeout`.
+`driver: s3` and `driver: gcs` run `qrtx-wiki-s3` and `qrtx-wiki-gcs`, one process per op, found next to `qrtx` and then on PATH. Install one with `qrtx plugin install wiki-s3` (or `wiki-gcs`; see [plugins.md](plugins.md)), or by hand with `go install github.com/millerscout/qrtx/src/qrtx-wiki-s3@latest`. Any other name `x` runs `qrtx-wiki-x`, so a third party can serve the contract. Settings go under `docs.wiki.config` (never a secret) and `docs.wiki.timeout`.
 
 ```yaml
 docs:

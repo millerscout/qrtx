@@ -13,7 +13,7 @@ Nothing is fetched unless you run `plugin install` or `plugin update`, or turned
 
 ## install
 
-`qrtx plugin install <name>` builds `github.com/millerscout/qrtx/cmd/qrtx-<name>@<qrtx's version>` in a staging directory and moves the binary into the plugin directory, so a failed build never leaves a half-written plugin. Only the first-party plugins above can be installed. Any other plugin is installed by hand (`go install …` or a copy onto `PATH`) and is never touched by these commands.
+`qrtx plugin install <name>` builds `github.com/millerscout/qrtx/src/qrtx-<name>@<qrtx's version>` (for a tag from before the source moved under `src/`, it retries the old `cmd/qrtx-<name>` path) in a staging directory and moves the binary into the plugin directory, so a failed build never leaves a half-written plugin. Only the first-party plugins above can be installed. Any other plugin is installed by hand (`go install …` or a copy onto `PATH`) and is never touched by these commands.
 
 A plugin is installed at the version of the `qrtx` that runs the command, so the two speak the same protocol. That needs a released `qrtx` (`vX.Y.Z`). A `qrtx` built from a checkout reports a development version `go install` cannot fetch, so pass `--version`: `qrtx plugin install wiki-s3 --version latest`. A plugin installed with `--version` is *pinned*: `update` and auto-update leave it alone until you run `install` again without `--version`.
 

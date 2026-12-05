@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 const (

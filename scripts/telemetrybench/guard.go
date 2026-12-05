@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 func userSettings() (string, error) {

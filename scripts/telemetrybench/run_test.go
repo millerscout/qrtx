@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 // taskRun lets the stand-in act on the task: record how it was started, solve
