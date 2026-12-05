@@ -217,3 +217,38 @@ func TestCredentialEnvelopeRetryFlag(t *testing.T) {
 		t.Fatalf("%+v", resp.Error)
 	}
 }
+
+// A host that is bound keeps failing capabilities when its scope or secret is
+// wrong, so setup can still tell a place the credentials do not cover.
+func TestCapabilitiesBoundHostStillChecked(t *testing.T) {
+	var s seen
+	srv := s.server(t)
+	u, _ := url.Parse(srv.URL)
+	w := &web{mem: &mem{}, base: srv.URL}
+	caps := `{"protocol":"sdd.adapter/v1","kind":"tracker","op":"capabilities"}`
+
+	credsFile(t, "hosts:\n  "+u.Host+":\n    token_env: FAKE_UNSET_KEY\n    scopes: [other]\n")
+	if _, resp := serve(t, kit.Tracker(w), caps); resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || !strings.Contains(resp.Error.Message, "not in the scopes") {
+		t.Fatalf("scope outside the binding: %+v", resp.Error)
+	}
+	credsFile(t, "hosts:\n  "+u.Host+":\n    token_env: FAKE_UNSET_KEY\n    scopes: ['*']\n")
+	if _, resp := serve(t, kit.Tracker(w), caps); resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || !strings.Contains(resp.Error.Message, "FAKE_UNSET_KEY") {
+		t.Fatalf("empty secret: %+v", resp.Error)
+	}
+}
+
+// A 401 on the plugin's own bound key, with only a gateway identity in the
+// envelope, must not ask core for a fresh credential: the key is not minted.
+func TestCredentialEnvelopeGatewayOnlyNoRetry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"bad key"}`, http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	t.Setenv("FAKE_BOUND", "fake-bound-key")
+	credsFile(t, "hosts:\n  "+u.Host+":\n    token_env: FAKE_BOUND\n    scopes: ['*']\n")
+	resp := list(t, &web{mem: &mem{}, base: srv.URL}, `,"credential":{"gateway":"fake-gateway"}`)
+	if resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || resp.Error.RetryCredential {
+		t.Fatalf("%+v", resp.Error)
+	}
+}

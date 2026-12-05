@@ -89,7 +89,14 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	var creds Creds
 	switch {
 	case cur.deferCreds:
-		// capabilities makes no request, so it must not need a credential.
+		// capabilities makes no request, so a host with no binding at all must
+		// still answer (core needs its host and auth_schemes first). A bound
+		// host keeps failing as before when its scope or secret is wrong, so
+		// setup can still tell a place its credentials do not cover.
+		var err error
+		if creds, err = Credentials(u.Host, scope); err != nil && !isUnbound(err) {
+			return nil, err
+		}
 	case cur.credential != nil && cur.credential.Token != "":
 		creds.Token = cur.credential.Token
 	default:
@@ -101,7 +108,7 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	if cur.credential != nil {
 		creds.Gateway = cur.credential.Gateway
 	}
-	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil, creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
+	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil && cur.credential.Token != "", creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
 		if req.URL.Scheme != first.Scheme || !strings.EqualFold(req.URL.Host, first.Host) {

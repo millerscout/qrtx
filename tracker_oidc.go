@@ -86,21 +86,14 @@ func runOIDCHelper(argv []string, host, scope string) (string, error) {
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", oidcAuthErr("oidc helper %q for host %s timed out after %s; run `%s` yourself to see why", name, host, helperTimeout, run)
 		}
-		return "", oidcAuthErr("oidc helper %q for host %s failed (%v)%s; sign in with it first, then run `%s` to check", name, host, err, stderrNote(errb.String()), run)
+		// The helper's stderr is not echoed: a helper may print a token there.
+		return "", oidcAuthErr("oidc helper %q for host %s failed (%v); sign in with it first, then run `%s` to see why", name, host, err, run)
 	}
 	tok := strings.TrimSpace(out.String())
 	if tok == "" {
 		return "", oidcAuthErr("oidc helper %q for host %s printed no token; sign in with it first, then run `%s` to check", name, host, run)
 	}
 	return tok, nil
-}
-
-func stderrNote(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	return ": " + truncateRunes(s, 200)
 }
 
 // jwtClaims decodes the claims of a JWT without verifying its signature (the

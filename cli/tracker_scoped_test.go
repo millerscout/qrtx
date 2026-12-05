@@ -149,7 +149,11 @@ func TestTrackerSetupScoped(t *testing.T) {
 	// The trailing slash changes the config and not the place.
 	slashed := []string{"tracker", "setup", "github", "--repo", "o/other", "--api-url", g.url + "/", "--token-command", "printf tok", "--yes"}
 	out, _ = mustRun(t, append(slashed, "--migrate", "keep")...)
-	if !strings.Contains(out, "is the same place") || len(block(t, root).Previous) != 1 {
+	// A plugin that answers capabilities before it resolves a credential
+	// (tracker-credentials-federated) reports the place even with no binding,
+	// so setup proves it is the same place up front instead of treating the
+	// edit as a move and finding that out afterwards.
+	if strings.Contains(out, "treated as a move") || len(block(t, root).Previous) != 1 {
 		t.Fatalf("same place after binding: %+v\n%s", block(t, root).Previous, out)
 	}
 	// S19: another backend takes none of the old backend's settings.

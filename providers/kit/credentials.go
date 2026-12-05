@@ -3,6 +3,7 @@ package kit
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -103,6 +104,18 @@ func authErr(format string, a ...any) error {
 	return &tracker.AdapterError{Code: tracker.ErrCodeAuth, Message: fmt.Sprintf(format, a...)}
 }
 
+// unboundError is the auth error for a host with no binding at all. capabilities
+// tolerates it (core learns host and auth_schemes before any binding, S17) but
+// still fails for a bound host whose scope or secret is wrong, as before.
+type unboundError struct{ *tracker.AdapterError }
+
+func (e *unboundError) Unwrap() error { return e.AdapterError }
+
+func isUnbound(err error) bool {
+	var u *unboundError
+	return errors.As(err, &u)
+}
+
 func scopeAllowed(b Binding, scope string) bool {
 	for _, s := range b.Scopes {
 		if s == "*" || strings.EqualFold(s, scope) {
@@ -128,7 +141,7 @@ func Credentials(hostport, scope string) (Creds, error) {
 	host := strings.ToLower(hostport)
 	b, ok := binds[host]
 	if !ok {
-		return Creds{}, authErr("host %s is not bound in %s; run `qrtx tracker setup` or add hosts.%s there", host, path, host)
+		return Creds{}, &unboundError{authErr("host %s is not bound in %s; run `qrtx tracker setup` or add hosts.%s there", host, path, host).(*tracker.AdapterError)}
 	}
 	if !scopeAllowed(b, scope) {
 		return Creds{}, authErr("%s is not in the scopes bound to host %s in %s", scope, host, path)

@@ -97,8 +97,8 @@ func TestOIDCHelper(t *testing.T) {
 		for _, mode := range []string{"fail", "empty"} {
 			b, _ := helperBinding(t, mode, good, nil)
 			_, err := mintCredential(b, "h", "proj")
-			if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "fake-helper") || strings.Contains(err.Error(), good) {
-				t.Errorf("%s: %v", mode, err)
+			if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "fake-helper") || strings.Contains(err.Error(), good) || strings.Contains(err.Error(), "not signed in") {
+				t.Errorf("%s: %v (helper stderr must not be echoed)", mode, err)
 			}
 		}
 	})
