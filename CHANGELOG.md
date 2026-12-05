@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.8 — 2026-12-05
+
 ### Added
 
 - **C4 diagrams** (change `docs-c4-diagrams`): a hand-written spec can set `kind` to `c4` with a `level` of `context`, `container` or `component`, a list of `elements` (person, system, container, component, with technology, description, `external`, `group` and an optional `boundary`) and `relationships`. It is drawn in the colours of the C4 model: a person with a head and shoulders, grey external elements, dashed frames around the members of a system or container, labelled arrows, and a legend of the types and groups present. It gets one SVG for the wiki and a pan and zoom view on the local page, and `qrtx docs lint` names the file, the diagram and the element or relationship of every error. No Mermaid or draw.io output yet, and boundaries do not nest. See `docs/diagrams.md`.
