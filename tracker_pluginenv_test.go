@@ -200,3 +200,98 @@ func TestPluginEnvWikiCloud(t *testing.T) {
 		}
 	}
 }
+
+// S10, S11, S12: the capabilities call runs with the allowlisted environment
+// even while a token_command binding exists; a plugin that fails it with auth
+// gets one retry with the full environment, and nothing else is retried.
+const capsCountScript = `#!/bin/sh
+cat > /dev/null
+echo "$1" >> "$QRTX_FAKE_LOG/calls"
+env > "$QRTX_FAKE_LOG/env-$1"
+case "$QRTX_FAKE_CAPS" in
+need-env)
+  if [ -z "$FOO_SECRET" ]; then echo '{"error":{"code":"auth","message":"token_command needs the environment"}}'; exit 1; fi ;;
+unavailable)
+  echo '{"error":{"code":"unavailable","message":"down"}}'; exit 1 ;;
+esac
+echo '{"result":{"protocols":["sdd.adapter/v1"],"ops":["capabilities"]}}'
+`
+
+const tokenCmdHosts = twoHosts + "  gh.example.com:\n    token_command: gh auth token\n    scopes: ['*']\n"
+
+func capsRun(t *testing.T, mode, creds string) (calls int, seen map[string]string, err error) {
+	t.Helper()
+	withPluginDir(t, map[string]string{"qrtx-tracker-capsprobe": capsCountScript})
+	envFiles(t, creds, "")
+	ambient(t)
+	log := t.TempDir()
+	t.Setenv("QRTX_FAKE_LOG", log)
+	t.Setenv("QRTX_FAKE_CAPS", mode)
+	e := &execTracker{name: "capsprobe", timeout: 5 * time.Second, stderr: os.Stderr}
+	_, err = e.Capabilities()
+	raw, _ := os.ReadFile(filepath.Join(log, "calls"))
+	calls = len(strings.Fields(string(raw)))
+	env, _ := os.ReadFile(filepath.Join(log, "env-capabilities"))
+	seen = map[string]string{}
+	for _, line := range strings.Split(string(env), "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			seen[k] = v
+		}
+	}
+	return calls, seen, err
+}
+
+func TestCapsNarrowEnv(t *testing.T) {
+	t.Run("a plugin that needs nothing never sees the ambient environment", func(t *testing.T) {
+		calls, seen, err := capsRun(t, "", tokenCmdHosts)
+		if err != nil || calls != 1 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+		for _, k := range []string{"FOO_SECRET", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"} {
+			if _, ok := seen[k]; ok {
+				t.Errorf("%s reached capabilities", k)
+			}
+		}
+		if seen["PATH"] == "" || seen["QRTX_TRACKER_DEADLINE"] == "" {
+			t.Errorf("base variables missing: %v", seen["PATH"])
+		}
+	})
+	t.Run("an auth failure retries once with the full environment", func(t *testing.T) {
+		calls, seen, err := capsRun(t, "need-env", tokenCmdHosts)
+		if err != nil || calls != 2 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+		if _, ok := seen["FOO_SECRET"]; !ok {
+			t.Error("the retry did not get the full environment")
+		}
+	})
+	t.Run("no token_command binding means no retry", func(t *testing.T) {
+		calls, _, err := capsRun(t, "need-env", twoHosts)
+		if err == nil || calls != 1 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+	})
+	t.Run("another failure is not retried", func(t *testing.T) {
+		calls, _, err := capsRun(t, "unavailable", tokenCmdHosts)
+		if err == nil || calls != 1 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+	})
+}
+
+// S13, D7: operations keep the full environment for a token_command host, and
+// for an unknown host while a token_command binding exists; a token_env host is narrowed.
+func TestPluginEnvTokenCommandOps(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript})
+	envFiles(t, tokenCmdHosts, "")
+	ambient(t)
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; !ok {
+		t.Error("token_command host lost the full environment")
+	}
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "")["FOO_SECRET"]; !ok {
+		t.Error("a host-less plugin lost today's full environment")
+	}
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")["FOO_SECRET"]; ok {
+		t.Error("a token_env host got the full environment")
+	}
+}

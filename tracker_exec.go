@@ -149,8 +149,16 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 			return nil, e.fail(op, err)
 		}
 	}
-	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred)
+	// capabilities runs before the host is known and carries no credential, so
+	// it gets the allowlisted environment; a released plugin that resolves a
+	// token_command inside capabilities fails with auth there and gets one
+	// retry with the full environment.
+	narrow := op == OpCapabilities
+	raw, err := runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred, narrow)
 	var ae *AdapterError
+	if narrow && err != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && hasTokenCommandBinding() {
+		raw, err = runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred, false)
+	}
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && ae.RetryCredential {
 		// The service rejected the minted credential (it expired): mint a
 		// fresh one, bypassing and replacing any reused token, and replay
@@ -307,6 +315,13 @@ func dropCredential(key string) {
 // failure is an *AdapterError (a missing code becomes unavailable), never
 // wrapped; deadlineEnv names the variable that carries the plugin's deadline.
 func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential) (json.RawMessage, error) {
+	return runPluginEnv(path, kind, deadlineEnv, op, config, args, timeout, stderr, host, cred, false)
+}
+
+// runPluginEnv is runPlugin with narrow set for a tracker's capabilities call
+// before its host is known: the plugin then gets the allowlisted environment
+// even while a token_command binding exists (see pluginEnviron).
+func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential, narrow bool) (json.RawMessage, error) {
 	var argRaw json.RawMessage
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -332,7 +347,7 @@ func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args 
 		defer rw.Close()
 		cmd.Stderr = rw
 	}
-	cmd.Env = append(pluginEnviron(kind, host), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
+	cmd.Env = append(pluginEnviron(kind, host, narrow), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -521,8 +536,11 @@ func wikiCloudEnv(name string) bool {
 // credentials file leaves the base set; the plugin reports the error itself.
 //
 // A wiki plugin never resolves a tracker credential, so a token_command
-// binding does not widen its environment.
-func pluginEnviron(kind, host string) []string {
+// binding does not widen its environment. narrow is set for a tracker's
+// capabilities call, which runs before the host is known: it skips the
+// token_command rule (the caller retries with the full environment once if a
+// released plugin fails that call with auth).
+func pluginEnviron(kind, host string, narrow bool) []string {
 	wikiKind := kind == wiki.Kind
 	all := os.Environ()
 	allow := map[string]bool{}
@@ -540,7 +558,7 @@ func pluginEnviron(kind, host string) []string {
 				if host != "" && h != host {
 					continue
 				}
-				if b.TokenCommand != "" && !wikiKind {
+				if b.TokenCommand != "" && !wikiKind && !narrow {
 					return all
 				}
 				if b.TokenEnv != "" {
@@ -560,6 +578,25 @@ func pluginEnviron(kind, host string) []string {
 		}
 	}
 	return env
+}
+
+// hasTokenCommandBinding reports whether credentials.yaml binds any host with
+// token_command (an unreadable file counts as none).
+func hasTokenCommandBinding() bool {
+	p, err := kit.CredentialsPath()
+	if err != nil {
+		return false
+	}
+	binds, err := kit.LoadBindings(p)
+	if err != nil {
+		return false
+	}
+	for _, b := range binds {
+		if b.TokenCommand != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // call checks capabilities (once per process) before any other operation.
