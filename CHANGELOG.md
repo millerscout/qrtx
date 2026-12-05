@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Federated tracker credentials** (change `tracker-credentials-federated`, issue #111): a host can be bound in a new `oidc.yaml` (beside `credentials.yaml`, `$QRTX_OIDC`) so qrtx mints a short-lived OIDC token per plugin operation through a helper argv (`qrtx tracker setup ... --oidc-helper gcloud-id-token --audience A`), the GitHub Actions ID-token source or the Google metadata server, keeps it in memory and passes it to the plugin in a new `credential` envelope field. Plugins declare `host`, `cred_scope` and `auth_schemes` in `capabilities` (answered before any credential is resolved); the kit sends a gateway identity in `Proxy-Authorization` beside the tracker key in `Authorization`, and an expired credential is replayed once with a fresh one (`retry_credential`). Plugins released before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. Existing `token_env` and `token_command` bindings are unchanged. See docs/providers.md and docs/tracker-protocol.md.
+
+### Changed
+
+- **Plugins start with an allowlisted environment** (change `tracker-credentials-federated`): tracker and wiki plugins no longer inherit qrtx's whole environment, so ambient CI identity such as `ACTIONS_ID_TOKEN_REQUEST_TOKEN` does not reach them. They get the base set (`PATH`, `HOME`, `XDG_*`, `APPDATA`, proxy and `SSL_CERT_*` variables), `QRTX_*`, the `env_allow` list in `oidc.yaml` and the bound hosts' `token_env` and `email_env` variables; a host bound with `token_command` keeps the full environment. A plugin or fixture that read another variable needs it in `env_allow`.
+
 ## v0.11.4 — 2026-12-04
 
 ### Added

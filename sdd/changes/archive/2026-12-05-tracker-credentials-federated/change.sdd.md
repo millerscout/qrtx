@@ -1,6 +1,6 @@
 ```change
 name: tracker-credentials-federated
-status: planning
+status: complete
 packages: []
 issues: []
 ```
@@ -138,12 +138,12 @@ Rollback: revert the commit and delete `oidc.yaml`; `credentials.yaml` was never
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestPluginEnv|TestOIDCBinding|TestOIDCHelper'` covers S1,S2,S3,S4,S5,S9,S10,S13,S16,S18
-- [ ] V1.6 `go test ./providers/kit -run TestCapabilitiesBeforeCredentials` covers S17
-- [ ] V1.2 `go test ./providers/kit -run 'TestGatewayHeader|TestCredentialEnvelope|TestRedirect'` covers S6,S15
-- [ ] V1.3 `go test . -run 'TestCredentialRetry'` covers S7,S8
-- [ ] V1.4 `go test . -run 'TestOIDCSource'` covers S11,S12
-- [ ] V1.5 `go test ./cli -run 'TestSetupOIDC'` covers S14
+- [x] V1.1 `go test . -run 'TestPluginEnv|TestOIDCBinding|TestOIDCHelper'` covers S1,S2,S3,S4,S5,S9,S10,S13,S16,S18
+- [x] V1.6 `go test ./providers/kit -run TestCapabilitiesBeforeCredentials` covers S17
+- [x] V1.2 `go test ./providers/kit -run 'TestGatewayHeader|TestCredentialEnvelope|TestRedirect'` covers S6,S15
+- [x] V1.3 `go test . -run 'TestCredentialRetry'` covers S7,S8
+- [x] V1.4 `go test . -run 'TestOIDCSource'` covers S11,S12
+- [x] V1.5 `go test ./cli -run 'TestSetupOIDC'` covers S14
 
 ## Constitution
 

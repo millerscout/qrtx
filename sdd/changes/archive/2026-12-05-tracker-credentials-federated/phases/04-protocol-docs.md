@@ -4,5 +4,5 @@
 {: id="phase-04-task-1"}
 - [x] 4.2 Replace the "planned" line in `docs/providers.md` with the `oidc.yaml` binding (and why it is not in `credentials.yaml`), the helper and source forms, the gateway slot, the Kaneo limit (gateway plus Secret Manager key until `kaneo-bearer-oidc`) and the GitHub and Jira limit. verify: `grep -n 'tracker-credentials-federated' docs/providers.md` prints no "planned" text. covers S14
 {: id="phase-04-task-2"}
-- [ ] 4.3 Add a CHANGELOG entry and archive the change on this branch with `/sdd-archive tracker-credentials-federated`. verify: `qrtx change list` no longer lists the slug.
+- [x] 4.3 Add a CHANGELOG entry (`CHANGELOG.md`) and archive the change on this branch with `/sdd-archive tracker-credentials-federated`. verify: `qrtx change list` no longer lists the slug.
 {: id="phase-04-task-3"}
