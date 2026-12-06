@@ -114,6 +114,11 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	if hasFlag(args, "--login-as") && !loginOn {
 		return nil, fmt.Errorf("tracker setup: --login-as needs --login-issuer (it says where the signed-in token goes)")
 	}
+	for _, f := range []string{"--login-exchange-audience", "--login-exchange-resource"} {
+		if hasFlag(args, f) && !loginOn {
+			return nil, fmt.Errorf("tracker setup: %s needs --login-issuer (the exchange belongs to a login host)", f)
+		}
+	}
 	if loginOn && flagValue(args, "--oidc-helper") != "" {
 		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --login-issuer, not both")
 	}

@@ -38,6 +38,17 @@ type LoginBinding struct {
 	As     string   `yaml:"as,omitempty"`
 	Expect Expect   `yaml:"expect,omitempty"`
 	Scopes []string `yaml:"scopes,omitempty"` // repos or projects the credential may serve
+	// Exchange, when set, makes core trade the fresh ID token for a token whose
+	// aud is Exchange.Audience (RFC 8693) and hand that token to the plugin.
+	Exchange *LoginExchange `yaml:"exchange,omitempty"`
+}
+
+// LoginExchange is the RFC 8693 token-exchange target of a login host.
+type LoginExchange struct {
+	// Audience is the aud the exchanged token must carry.
+	Audience string `yaml:"audience"`
+	// Resource is the optional single resource indicator sent with the exchange.
+	Resource string `yaml:"resource,omitempty"`
 }
 
 // LoginFile is the parsed login.yaml.
@@ -60,7 +71,10 @@ func LoginPath() (string, error) {
 var loginHostKeys = map[string]bool{
 	"issuer": true, "client_id": true, "client_secret_env": true, "login_scopes": true,
 	"audience": true, "token": true, "as": true, "expect": true, "scopes": true,
+	"exchange": true,
 }
+
+var loginExchangeKeys = map[string]bool{"audience": true, "resource": true}
 
 // Slot returns the credential slot the minted token fills: bearer or gateway.
 func (b LoginBinding) Slot() string {
@@ -105,9 +119,20 @@ func (b LoginBinding) TokenKind() string {
 	return b.Token
 }
 
-// Mint is the oidc-style view of the binding, for the claim checks.
+// Mint is the oidc-style view of the binding, for the claim checks on the
+// minted token. For an exchange host that is the exchanged token: it must carry
+// the target audience, and expect is judged on the subject ID token instead.
 func (b LoginBinding) Mint() Mint {
+	if b.Exchange != nil {
+		return Mint{Audience: b.Exchange.Audience, Token: "id"}
+	}
 	return Mint{Audience: b.WantAudience(), Token: b.TokenKind(), Expect: b.Expect}
+}
+
+// SubjectMint is the client-id view with expect, for the claim checks on the
+// ID token that an exchange host presents as the subject token.
+func (b LoginBinding) SubjectMint() Mint {
+	return Mint{Audience: b.WantAudience(), Token: "id", Expect: b.Expect}
 }
 
 // IsLoopbackHost reports whether host (no port) is a loopback address or
@@ -153,6 +178,17 @@ func (b LoginBinding) Validate(host string) error {
 	case "", "bearer", "gateway":
 	default:
 		return fmt.Errorf("login binding for %s: as must be bearer or gateway", host)
+	}
+	if b.Exchange != nil {
+		if strings.TrimSpace(b.Exchange.Audience) == "" {
+			return fmt.Errorf("login binding for %s: exchange needs an audience (allowed keys: audience, resource)", host)
+		}
+		if b.Audience != "" {
+			return fmt.Errorf("login binding for %s: exchange cannot be combined with a top-level audience (the target is exchange.audience; allowed keys: audience, resource)", host)
+		}
+		if b.Token == "access" {
+			return fmt.Errorf("login binding for %s: exchange cannot be combined with token: access (the subject is always the ID token; allowed exchange keys: audience, resource)", host)
+		}
 	}
 	if len(b.Scopes) == 0 {
 		return fmt.Errorf("login binding for %s needs at least one scope", host)
@@ -206,6 +242,27 @@ func LoadLogin(path string) (LoginFile, error) {
 			}
 			if loginSecretKeys[k] || secretKeys[k] {
 				return LoginFile{}, fmt.Errorf("%s: host %s has %q: literal secrets are not allowed; use client_secret_env to name an environment variable", path, host, k)
+			}
+			if k == "exchange" {
+				m, ok := v.(map[string]any)
+				if !ok {
+					return LoginFile{}, fmt.Errorf("%s: host %s: exchange must be a map (allowed keys: audience, resource)", path, host)
+				}
+				for ek, ev := range m {
+					if loginSecretKeys[ek] || secretKeys[ek] {
+						return LoginFile{}, fmt.Errorf("%s: host %s: exchange has %q: literal secrets are not allowed (allowed keys: audience, resource)", path, host, ek)
+					}
+					if !loginExchangeKeys[ek] {
+						return LoginFile{}, fmt.Errorf("%s: host %s: exchange has unknown key %q (allowed: audience, resource)", path, host, ek)
+					}
+					if s, ok := ev.(string); !ok || (ek == "audience" && strings.TrimSpace(s) == "") {
+						return LoginFile{}, fmt.Errorf("%s: host %s: exchange.%s must be a non-empty string (allowed keys: audience, resource)", path, host, ek)
+					}
+				}
+				if _, ok := m["audience"]; !ok {
+					return LoginFile{}, fmt.Errorf("%s: host %s: exchange needs an audience (allowed keys: audience, resource)", path, host)
+				}
+				continue
 			}
 			if !loginHostKeys[k] {
 				return LoginFile{}, fmt.Errorf("%s: host %s has unknown key %q", path, host, k)
