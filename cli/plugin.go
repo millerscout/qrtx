@@ -123,29 +123,39 @@ func runPluginCmd(args []string, stdout, stderr io.Writer) error {
 	return fmt.Errorf("qrtx plugin: unknown subcommand %q", args[0])
 }
 
-// MaintainPlugins is called by the qrtx binary's main before a command runs. It
-// prints a one-line notice when an installed plugin is older than qrtx, or with
-// auto-update on starts `qrtx plugin update --quiet` in the background. It never
-// waits, fails or prints anything else. It is not part of Run, so a host that
-// embeds qrtx never starts an update.
-func MaintainPlugins(args []string, stderr io.Writer) {
+// Maintain is called by the qrtx binary's main before a command runs. It
+// prints a one-line notice when a newer qrtx release is known or an installed
+// plugin is older than qrtx, and starts the background checks and updates the
+// auto-update mode asks for (`qrtx self-update ...`, `qrtx plugin update
+// --quiet`). It never waits, fails or prints anything else. It is not part of
+// Run, so a host that embeds qrtx never starts an update. When it starts a
+// background install of qrtx itself it leaves the plugins to that child, which
+// updates them with the new binary.
+func Maintain(args []string, stderr io.Writer) {
 	if skipMaintenance(args) {
 		return
 	}
-	if note := qrtx.AutoUpdatePlugins(time.Now(), spawnPluginUpdate); note != "" {
+	note, installing := qrtx.CoreMaintenance(time.Now(), spawnChild)
+	if note != "" {
+		fmt.Fprintln(stderr, note)
+	}
+	if installing {
+		return
+	}
+	if note := qrtx.AutoUpdatePlugins(time.Now(), func() error { return spawnChild("plugin", "update", "--quiet") }); note != "" {
 		fmt.Fprintln(stderr, note)
 	}
 }
 
 // skipMaintenance is true for the commands that never check plugins: none, the
-// plugin and sync commands, help, hook calls, JSON output, and the background
+// plugin, sync, self-update and auto commands, help, hook calls, JSON output, and the background
 // update child itself.
 func skipMaintenance(args []string) bool {
 	if len(args) == 0 || os.Getenv(pluginChildEnv) != "" {
 		return true
 	}
 	switch args[0] {
-	case "plugin", "sync", "help", "-h", "--help":
+	case "plugin", "sync", "self-update", "auto", "help", "-h", "--help":
 		return true
 	}
 	for _, a := range args {
@@ -157,9 +167,9 @@ func skipMaintenance(args []string) bool {
 	return false
 }
 
-// spawnPluginUpdate starts this qrtx as `plugin update --quiet`, detached, with
-// its output in update.log in the plugin directory.
-func spawnPluginUpdate() error {
+// spawnChild starts this qrtx with args, detached, with its output in
+// update.log in the plugin directory and the child marker set.
+func spawnChild(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -170,7 +180,7 @@ func spawnPluginUpdate() error {
 		return err
 	}
 	defer logf.Close()
-	cmd := exec.Command(exe, "plugin", "update", "--quiet")
+	cmd := exec.Command(exe, args...)
 	cmd.Env = append(os.Environ(), pluginChildEnv+"=1")
 	cmd.Stdout, cmd.Stderr = logf, logf
 	detach(cmd)
