@@ -103,6 +103,7 @@ func TestPluginCommandAuto(t *testing.T) {
 func TestPluginAutoSkipMaintenance(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"plugin", "list"}, {"sync", "begin"}, {"help"}, {"--help"},
+		{"self-update"}, {"self-update", "--check"}, {"auto", "on"}, {"auto", "status"},
 		{"change", "list", "--json"}, {"telemetry", "start", "--hook"}, {"docs", "gen", "-h"},
 	} {
 		if !skipMaintenance(args) {

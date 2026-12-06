@@ -39,7 +39,6 @@ const (
 	pluginLockFile     = "plugins.lock"
 	pluginUpdateLock   = "update.lock"
 
-	pluginBuildLimit   = 15 * time.Minute
 	pluginLockWait     = 30 * time.Second
 	pluginLockStale    = time.Minute
 	pluginUpdateStale  = 30 * time.Minute
@@ -47,6 +46,9 @@ const (
 	// PluginAutoInterval is how long an auto-update attempt holds off the next.
 	PluginAutoInterval = 24 * time.Hour
 )
+
+// pluginBuildLimit bounds one go install; tests shorten it.
+var pluginBuildLimit = 15 * time.Minute
 
 var releaseVersionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
@@ -237,11 +239,12 @@ func lockHeld(path string, stale time.Duration) bool {
 	return err == nil && time.Since(st.ModTime()) <= stale
 }
 
-// clearStaleStaging removes staging directories a killed run left behind.
-func clearStaleStaging(dir string) {
+// clearStaleStaging removes staging directories in dir whose name starts with
+// prefix that a killed run left behind.
+func clearStaleStaging(dir, prefix string) {
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "staging-") {
+		if e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
 			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > pluginStagingStale {
 				os.RemoveAll(filepath.Join(dir, e.Name()))
 			}
@@ -301,7 +304,7 @@ func InstallPlugin(name, version string, w io.Writer) error {
 	if _, err := readPluginManifest(dir); err != nil {
 		return fail("%v (fix or delete it)", err)
 	}
-	clearStaleStaging(dir)
+	clearStaleStaging(dir, "staging-")
 	warnOtherCopies(short, dir, w)
 
 	staging, err := os.MkdirTemp(dir, "staging-")
