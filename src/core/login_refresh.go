@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,6 +59,37 @@ func loginSecretList() []string {
 
 // scrubLoginSecrets replaces every remembered secret in s with [redacted].
 func scrubLoginSecrets(s string) string { return scrubSecrets(s, loginSecretList()...) }
+
+// withoutLoginSecrets drops from env every variable that login.yaml names as a
+// client_secret_env, so core alone reads it even when a plugin is given the
+// full environment (D3).
+func withoutLoginSecrets(env []string) []string {
+	p, err := kit.LoginPath()
+	if err != nil {
+		return env
+	}
+	f, err := kit.LoadLogin(p)
+	if err != nil {
+		return env
+	}
+	secret := map[string]bool{}
+	for _, b := range f.Hosts {
+		if b.ClientSecretEnv != "" {
+			secret[b.ClientSecretEnv] = true
+		}
+	}
+	if len(secret) == 0 {
+		return env
+	}
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if !secret[name] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
 
 // loginAuthErr is an auth error that names the login command.
 func loginAuthErr(host, format string, a ...any) error {

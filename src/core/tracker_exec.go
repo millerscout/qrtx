@@ -656,7 +656,7 @@ func pluginEnviron(kind, host string, narrow bool) []string {
 					continue
 				}
 				if b.TokenCommand != "" && !wikiKind && !narrow {
-					return all
+					return withoutLoginSecrets(all)
 				}
 				if b.TokenEnv != "" {
 					allow[b.TokenEnv] = true
