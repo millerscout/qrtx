@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **No stray `.sdd` folder after a worktree is removed** (change `sync-no-stray-state`): the sync daemon kept using the worktree it was started from, so once that worktree was removed it rebuilt the folder with an empty `.sdd` and exited, stranding the other worktrees' sessions. The state directory is now never created under a root that is not an existing directory (the error names the path), a daemon keeps the state directory it resolved at start, skips live roots that no longer exist, and a failed tick is retried after a tick's sleep. Daemons that are already running keep the old behaviour: run `qrtx sync stop` once after upgrading.
+
 ## v0.11.9 — 2026-12-05
 
 ### Added

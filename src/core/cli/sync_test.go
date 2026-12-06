@@ -297,3 +297,36 @@ func TestSyncInboxProposalsOutsideProject(t *testing.T) {
 		t.Fatalf("marked offered outside a project: %s", out)
 	}
 }
+
+// A repository root that does not exist gets no state and no daemon.
+func TestSyncMissingRoot(t *testing.T) {
+	tmp := t.TempDir()
+	missing := filepath.Join(tmp, "gone", "wt")
+	t.Setenv(qrtx.EnvRepo, missing)
+	untouched := func(what string) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(tmp, "gone")); err == nil {
+			t.Fatalf("%s created %s", what, filepath.Join(tmp, "gone"))
+		}
+	}
+
+	hookJSON, _ := json.Marshal(map[string]string{"session_id": "abc", "cwd": missing, "hook_event_name": "UserPromptSubmit"})
+	withHookStdin(t, string(hookJSON))
+	out, errOut, err := run(t, "sync", "heartbeat", "--hook")
+	if err != nil || strings.Contains(out, "started sync daemon") {
+		t.Fatalf("hook: %q %q %v", out, errOut, err)
+	}
+	untouched("hook heartbeat")
+
+	out, _, err = run(t, "sync", "status")
+	if err != nil || !strings.Contains(out, "sync not enabled here") {
+		t.Fatalf("status: %q %v", out, err)
+	}
+	untouched("status")
+
+	out, errOut, err = run(t, "sync", "heartbeat", "--session", "x")
+	if err != nil || strings.Contains(out, "started sync daemon") || !strings.Contains(errOut, missing) {
+		t.Fatalf("heartbeat: %q %q %v", out, errOut, err)
+	}
+	untouched("heartbeat")
+}

@@ -85,6 +85,9 @@ func appendMove(repoRoot string, r moveRecord) error {
 	if err != nil {
 		return err
 	}
+	if err := requireRepoRoot(repoRoot); err != nil {
+		return err
+	}
 	path := movesPath(repoRoot)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

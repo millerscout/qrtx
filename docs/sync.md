@@ -56,6 +56,8 @@ Without either, the session is named after the worktree and the calling process 
 
 A daemon that was killed is seen as gone at once, and the next heartbeat (outside the debounce window) or claim starts another.
 
+The daemon keeps the state directory it resolved at start, so removing the worktree it was started from does not move its state or end service to the other worktrees. It skips a root that no longer exists as a directory and never creates one, and qrtx creates no `.sdd` folder under a path that is not an existing directory. Daemons started by an older binary keep the old behaviour (they recreate the removed folder): run `qrtx sync stop` once after upgrading, and the next heartbeat starts a new one.
+
 When no lease is live, it flushes the outbox once more and exits. With `CI` set, `--no-daemon` or `QRTX_NO_DAEMON=1`, no daemon is started; everything except the timer-driven parts still works, and expired leases are still treated as expired.
 
 ```yaml
