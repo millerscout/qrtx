@@ -1,6 +1,6 @@
 ```change
 name: local-embeddings
-status: planning
+status: complete
 packages: []
 ```
 
@@ -86,6 +86,7 @@ Rollback: `git revert`; or delete `.qrtx/` or `DROP TABLE vecs`; no other table 
 - `src/core/textrank_bench_test.go:495` (`slotsHits`) is the shape `embedHits` follows; `src/core/testdata/fixtures/rank_bench/rows.jsonl` are the 10 rows.
 - `src/qrtx/main.go:15` installs `NewIndex(root, os.Stderr)`; `src/core` imports `database/sql` only and `go list -deps ./src/core | grep -c modernc.org/sqlite` prints 0 on `origin/main`.
 - First bench run, 2026-12-06, commit `b4bfcfa`: invalid by D3. The server answered 400 for some files (`input (544 tokens) is larger than the max context size (512 tokens)` in its log), which `TestEmbedBench` caught and refused to turn into a verdict. The per-arm counts printed before that check were seen, hash arms included; no hash setting changes in the rerun, only the model arms' byte cut (1500 to 1000, from the 544-token-per-1500-byte ratio in the log). The rerun is the first verdict.
+- Result of this change, 2026-12-06, `QRTX_RANK_BENCH=1 QRTX_EMBED_URL=http://127.0.0.1:18080 go test ./src/core -run 'TestRankBench|TestEmbedBench' -v`, first valid run, on commit `cc3ba9a` (bge-small-en-v1.5 Q8 with the pinned flags and a 1000-byte cut): edited files in the top 3, off 13, hash-replace 11, hash-fuse 13, model-replace 14, model-fuse 11, of 61; first build on the slowest row: hash 60 ms, model 1.27 s. No arm gained 3, so by D3 the verdict is `off`: `embedMode` stays `off`, `embedVerdictRecorded` is `off`, and the binary installs no embedder. The first verdict stands. The ranked-only baseline here has `Related` stubbed to nil, which the binary does not do (D3).
 - `llama-server` build 11669 is installed (`/opt/homebrew/bin/llama-server`); no embedding GGUF is on this machine, and `ollama` is not installed.
 
 ## Assumptions
@@ -108,19 +109,19 @@ Rollback: `git revert`; or delete `.qrtx/` or `DROP TABLE vecs`; no other table 
 ## Tasks
 
 ### Phase embedders and stored vectors
-{: id="phase-01" status="proposed" file="phases/01-vectors.md"}
+{: id="phase-01" status="accepted" file="phases/01-vectors.md"}
 
 ### Phase reach and bench
-{: id="phase-02" status="proposed" file="phases/02-reach-bench.md"}
+{: id="phase-02" status="accepted" file="phases/02-reach-bench.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestHashEmbedder|TestHTTPEmbedder' -v` covers S1,S2
-- [ ] V1.2 `go test ./src/core -run 'TestStoredSemantic' -v` covers S3,S4,S5,S6
-- [ ] V2.1 `go test ./src/core -run 'TestCollectCodeHitsEmbedMode|TestFuse' -v` (includes the `collectCodeHits` list comparison of S9) covers S7,S8,S9,S11
-- [ ] V2.2 `go test ./src/core -run 'Golden' -v` covers S9
-- [ ] V2.3 `QRTX_RANK_BENCH=1 go test ./src/core -run 'TestRankBench|TestEmbedBench' -v` covers S10
-- [ ] V2.4 `go list -deps ./src/core | grep -c modernc.org/sqlite` prints 0
+- [x] V1.1 `go test ./src/core -run 'TestHashEmbedder|TestHTTPEmbedder' -v` covers S1,S2
+- [x] V1.2 `go test ./src/core -run 'TestStoredSemantic' -v` covers S3,S4,S5,S6
+- [x] V2.1 `go test ./src/core -run 'TestCollectCodeHitsEmbedMode|TestFuse' -v` (includes the `collectCodeHits` list comparison of S9) covers S7,S8,S9,S11
+- [x] V2.2 `go test ./src/core -run 'Golden' -v` covers S9
+- [x] V2.3 `QRTX_RANK_BENCH=1 go test ./src/core -run 'TestRankBench|TestEmbedBench' -v` covers S10
+- [x] V2.4 `go list -deps ./src/core | grep -c modernc.org/sqlite` prints 0
 
 ## Constitution
 

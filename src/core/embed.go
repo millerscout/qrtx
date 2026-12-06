@@ -274,20 +274,3 @@ func embedderFromEnv() (Embedder, error) {
 	}
 	return e, nil
 }
-
-// DefaultEmbedder is the embedder the qrtx binary installs for the verdict of
-// local-embeddings: nil while embedMode is off.
-func DefaultEmbedder(stderr io.Writer) Embedder {
-	switch embedMode {
-	case "off", "":
-		return nil
-	}
-	if e, err := embedderFromEnv(); err != nil {
-		if stderr != nil {
-			fmt.Fprintf(stderr, "qrtx: embeddings off: %v\n", err)
-		}
-	} else if e != nil {
-		return e
-	}
-	return nil
-}

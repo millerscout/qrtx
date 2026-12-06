@@ -18,7 +18,7 @@ import (
 // embedVerdictRecorded is the verdict of the first run, set once from it:
 // "off", "hash-replace", "hash-fuse", "model-replace" or "model-fuse". It is
 // empty until the run has been made.
-const embedVerdictRecorded = ""
+const embedVerdictRecorded = "off"
 
 var embedArms = []string{"hash-replace", "hash-fuse", "model-replace", "model-fuse"} // tie-break order
 
