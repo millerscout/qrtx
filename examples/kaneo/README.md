@@ -70,6 +70,25 @@ The local Kaneo above uses an API key. For a shared Kaneo, qrtx can sign in with
   ```
 
   If your Kaneo refuses the token, the error names the host and the `oidc.yaml` binding. Remove the binding to go back to the key.
+- **Bearer, signed in** (same Kaneo requirement): instead of a helper, sign in once with `qrtx tracker login`. Bind the host in `login.yaml` with the placeholders below, then run `qrtx tracker login kaneo.example.com`:
+
+  ```bash
+  qrtx tracker setup kaneo --url https://kaneo.example.com --project <project id> --login-issuer https://idp.example.com --login-client-id qrtx-cli --login-scope offline_access
+  ```
+
+  That writes this `login.yaml` entry (`as: bearer` is the default and is normally omitted):
+
+  ```yaml
+  hosts:
+    kaneo.example.com:
+      issuer: https://idp.example.com
+      client_id: qrtx-cli
+      login_scopes: [offline_access]
+      as: bearer
+      scopes: ["<project id>"]
+  ```
+
+  Stock Kaneo does not accept a token yet, so use the gateway route above until it does. What a Kaneo must accept is listed under "What Kaneo must accept" in [docs/providers.md](../../docs/providers.md#kaneo).
 
 [docs/providers.md](../../docs/providers.md#kaneo) has the full `oidc.yaml` and `credentials.yaml` blocks.
 
