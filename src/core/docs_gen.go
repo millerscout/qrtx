@@ -61,8 +61,13 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	targets := map[string]navTarget{}
 	for _, slug := range slugs { // only pages written in this run can be linked to
 		hs := handBy[slug]
+		pageSpecs := make([]DocSpec, len(hs))
+		for i, h := range hs {
+			pageSpecs[i] = h.Spec
+		}
+		anchors := pageAnchors(pageSpecs)
 		for _, h := range hs {
-			targets[slug+"/"+h.Spec.ID] = navTarget{"spec-" + slug, firstView(h.Spec), h.Spec.Title}
+			targets[slug+"/"+h.Spec.ID] = navTarget{"spec-" + slug, firstView(h.Spec), h.Spec.Title, anchors[h.Spec.ID]}
 		}
 	}
 	var views []llmView
@@ -75,8 +80,9 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	if aerr == nil {
 		specs := append(append([]DocSpec(nil), arch.Overviews...), arch.Specs...)
 		archTargets := map[string]navTarget{}
+		anchors := pageAnchors(specs)
 		for _, s := range specs {
-			archTargets["/"+s.ID] = navTarget{"architecture", firstView(s), s.Title}
+			archTargets["/"+s.ID] = navTarget{"architecture", firstView(s), s.Title, anchors[s.ID]}
 		}
 		if err := out.addViewWith("architecture", "Architecture", specs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}); err != nil {
 			return DocsOutput{}, err

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -257,9 +258,10 @@ func splitArch(pkgs []GoPackage, id string, depth int) archSplit {
 		var out archSplit
 		for i := 0; i*MaxSpecNodes < len(pkgs); i++ {
 			lo, hi := i*MaxSpecNodes, min((i+1)*MaxSpecNodes, len(pkgs))
-			g := archGroup{id: id + "_part" + string(rune('1'+i)), title: "Architecture: " + strings.TrimPrefix(id, "arch_") + " part " + string(rune('1'+i)), pkgs: pkgs[lo:hi]}
+			n := strconv.Itoa(i + 1) // "10" after "9"; a rune would be ':' from the tenth slice
+			g := archGroup{id: id + "_part" + n, title: "Architecture: " + strings.TrimPrefix(id, "arch_") + " part " + n, pkgs: pkgs[lo:hi]}
 			out.groups = append(out.groups, g)
-			out.entries = append(out.entries, archEntry{label: strings.TrimPrefix(id, "arch_") + " part " + string(rune('1'+i)), pkgs: hi - lo, role: archRole(pkgs[lo].Dir), to: g.id})
+			out.entries = append(out.entries, archEntry{label: strings.TrimPrefix(id, "arch_") + " part " + n, pkgs: hi - lo, role: archRole(pkgs[lo].Dir), to: g.id})
 		}
 		return out
 	}

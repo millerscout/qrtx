@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Wiki links, lint and large overviews of drill-down** (change `docs-opens-hardening`): two diagrams of one page with the same title now get their own wiki link (`#payments`, `#payments-1`); `qrtx docs lint` of a file in `sdd/changes/<slug>/diagrams/` resolves each `opens` against the active changes and names the file, diagram and box, skipping a sibling that does not parse; and the tenth and later slices of a directory of 109 packages or more get the id `part10` and not `part:`, which the wiki and `opens` refused.
+
 ## v0.11.10 — 2026-12-06
 
 ### Fixed
