@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.11.16 — 2026-12-06
+
+### Added
+
+- **A pull request checks its changelog fragments** (change `changelog-ci-check`): the `ci` workflow has a `changelog` job that runs `scripts/changelog-collect.sh --check`. A fragment that is empty, has no `### ` heading, holds a `## ` line or has no bullet now fails the pull request with the file named, where it used to stop the release of main. The job writes nothing, and a pull request with no fragment passes. A test fails if the job is removed from `ci.yml`.
+
+- **Login token as a gateway identity** (change `login-gateway`): a `login.yaml` host can set `as: gateway` (or `qrtx tracker setup … --login-as gateway`) so the signed-in token goes in `Proxy-Authorization` while the plugin keeps its own tracker key. Run `qrtx tracker login <host>` after binding.
+
+### Fixed
+
+- **Gateway-only credentials refresh on a 401** (change `login-gateway`): a request refused with 401 while the credential carried only a gateway identity (including an `oidc.yaml` `gateway:` without a bearer) now makes core refresh and replay once. Run `qrtx plugin update` to pick up the kit side.
+
 ## v0.11.15 — 2026-12-06
 
 ### Added
