@@ -21,7 +21,14 @@ project's plan. The other project picks it up with `go get` after the release.
 Exempt: release tags, CHANGELOG entries for a change already archived here, and
 typo-only edits to docs. Say which exemption applies in the commit message.
 
-## Rule 2: archive in the implementing PR
+## Rule 2: plan, code and archive in one PR
+
+A change's plan, its code and its archive land together, on one branch and in
+one pull request. Do not commit, push or open a PR that holds only the plan: a
+plan stays uncommitted (or a local commit that is never pushed) until its code
+is ready, and the first push carries all three. Exempt: a plan whose whole
+change is the plan (a constitution edit, a docs-only change) is its own
+implementation.
 
 A change is archived on the same branch, and in the same pull request, that
 implements it. After `qrtx change finish-apply` exits 0, run `/sdd-archive <slug>`
