@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.11.18 — 2026-12-06
+
+### Added
+
+- **Token exchange for a login host** (change `login-audience-exchange`): a `login.yaml` host can carry `exchange: {audience: A}` (or `qrtx tracker setup … --login-exchange-audience A [--login-exchange-resource R]`) so core trades the fresh ID token for a token of audience `A` through RFC 8693 and hands that token to the plugin (as the bearer, or with `as: gateway`). A failed exchange keeps the login usable. Update core on a machine before writing `exchange` there: an older core refuses a `login.yaml` that holds the key.
+
+### Changed
+
+- **Kaneo bearer route documented** (change `kaneo-bearer-oidc`): `docs/providers.md` now lists what a Kaneo must accept before a verified OIDC token works (the upstream requirement) and shows the signed-in `login.yaml` route for Kaneo beside the helper route. Stock Kaneo still needs the gateway route. No behaviour changes.
+
 ## v0.11.17 — 2026-12-06
 
 ### Added
