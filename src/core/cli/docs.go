@@ -54,6 +54,9 @@ func runDocsLint(args []string, stdout io.Writer) error {
 	problems := qrtx.LintSpec(spec)
 	if abs, aerr := filepath.Abs(args[0]); aerr == nil && qrtx.IsHandSpecPath(abs) {
 		problems = qrtx.LintSpecLimits(spec, qrtx.MaxHandSpecNodes, qrtx.MaxHandSpecFlows)
+		// inside a change's diagrams folder the targets of opens are checked
+		// too, against the diagrams of that change and of the active ones
+		problems = append(problems, qrtx.ResolveFileOpens(abs, spec)...)
 	}
 	for i, p := range problems {
 		problems[i] = args[0] + ": " + p

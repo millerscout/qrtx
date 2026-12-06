@@ -1,8 +1,12 @@
 package qrtx
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
+
+	wikifs "github.com/millerscout/qrtx/src/core/wiki/fs"
 )
 
 func openSpec(id, opens string) DocSpec {
@@ -188,6 +192,89 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 	}
 	if n := strings.Count(md, "**Opens**"); n != 3 {
 		t.Errorf("want 3 lists, got %d", n)
+	}
+	// S1: publish to a file wiki store and check that every link line names a
+	// page the store lists and an anchor that is a heading of that page.
+	store, err := wikifs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PublishDocs(store, out); err != nil {
+		t.Fatal(err)
+	}
+	linkRE := regexp.MustCompile(`\]\((generated/[^)#]+\.md)#([^)]+)\)`)
+	links := 0
+	for _, page := range []string{"generated/spec-shop.md", "generated/spec-billing.md"} {
+		src, err := store.GetPage(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range linkRE.FindAllStringSubmatch(src.Body, -1) {
+			links++
+			target, err := store.GetPage(m[1])
+			if err != nil {
+				t.Errorf("%s links to %s, which the store does not hold: %v", page, m[1], err)
+				continue
+			}
+			if !headingAnchors(target.Body)[m[2]] {
+				t.Errorf("%s links to %s#%s, which is not a heading there", page, m[1], m[2])
+			}
+		}
+	}
+	if links < 3 {
+		t.Errorf("want at least 3 link lines in the store, got %d", links)
+	}
+}
+
+// headingAnchors are the anchors of the headings of a markdown page, numbered
+// as GitHub numbers a heading whose anchor an earlier one took.
+func headingAnchors(md string) map[string]bool {
+	out := map[string]bool{}
+	for _, line := range strings.Split(md, "\n") {
+		if !strings.HasPrefix(line, "#") {
+			continue
+		}
+		base := mdAnchor(strings.TrimSpace(strings.TrimLeft(line, "#")))
+		a := base
+		for n := 1; out[a]; n++ {
+			a = fmt.Sprintf("%s-%d", base, n)
+		}
+		out[a] = true
+	}
+	return out
+}
+
+// S2: two diagrams of one page with the same title each get their own anchor,
+// and a link reaches the diagram it names.
+func TestWikiLinks(t *testing.T) {
+	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
+	p1, p2 := openSpec("p1", ""), openSpec("p2", "")
+	p1.Title, p2.Title = "Payments", "Payments"
+	main := openSpec("main", "p1")
+	main.Nodes[1].Opens = "p2"
+	handChange(t, root, "dup", map[string]string{
+		"a.json": specJSON(t, main),
+		"b.json": specJSON(t, p1),
+		"c.json": specJSON(t, p2),
+	})
+	out, err := GenerateDocs(root, []string{"dup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := out.Pages["generated/spec-dup.md"]
+	for _, want := range []string{
+		"- Gateway opens [Payments](generated/spec-dup.md#payments)\n",
+		"- API opens [Payments](generated/spec-dup.md#payments-1)\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("page lacks %q:\n%s", want, md)
+		}
+	}
+	if n := strings.Count(md, "### Payments\n"); n != 2 {
+		t.Errorf("want 2 headings titled Payments, got %d", n)
+	}
+	if a := headingAnchors(md); !a["payments"] || !a["payments-1"] {
+		t.Errorf("the page lacks the headings the links name: %v", a)
 	}
 }
 
