@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/millerscout/qrtx"
-	"github.com/millerscout/qrtx/telemetry"
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
 // advisorMain is the main model of the advisor run: not every model can

@@ -6,10 +6,10 @@ qrtx is tested in layers. Each catches what the previous one can't.
 |---|---|---|
 | Unit and package tests | Each function and command, with fake trackers and in-process CLI runs | `go test ./...` |
 | Race detector | No data races in the daemon, outbox and lock code | `go test -race ./...` |
-| JSON goldens | The JSON that agents and scripts read (`sync status`, `sync inbox`, `tracker list`, `tracker check`, the `propose-context` backlog, event lines) keeps its shape | `go test ./cli/ -run Golden` |
+| JSON goldens | The JSON that agents and scripts read (`sync status`, `sync inbox`, `tracker list`, `tracker check`, the `propose-context` backlog, event lines) keeps its shape | `go test ./src/core/cli/ -run Golden` |
 | Fuzzing | Merge, marker, ADF and manifest editing survive arbitrary input | `go test -run '^$' -fuzz FuzzMergeIssues -fuzztime 10s .` (see `ci.yml` for all four) |
-| End-to-end (`e2e/`) | The built binaries, driven like Claude Code: hook JSON on stdin, `CLAUDE_ENV_FILE`, real git worktrees, a subproject, real daemons | `go test -tags e2e ./e2e/` |
-| Soak (`e2e/`) | 5 sessions doing random sync work keep the invariants | `QRTX_SOAK=5m go test -tags e2e ./e2e/ -run 'TestSoak$'` |
+| End-to-end (`src/core/e2e/`) | The built binaries, driven like Claude Code: hook JSON on stdin, `CLAUDE_ENV_FILE`, real git worktrees, a subproject, real daemons | `go test -tags e2e ./src/core/e2e/` |
+| Soak (`src/core/e2e/`) | 5 sessions doing random sync work keep the invariants | `QRTX_SOAK=5m go test -tags e2e ./src/core/e2e/ -run 'TestSoak$'` |
 | Nightly real GitHub | `qrtx tracker check --allow-writes` against a scratch repo | the `nightly` workflow (`workflow_dispatch` to run it now) |
 
 CI (`.github/workflows/ci.yml`) runs the unit tests on Ubuntu, macOS and Windows. It also runs the race detector, a 10-second fuzz of each target, and the e2e suite on Ubuntu and macOS. The nightly workflow runs the real-GitHub check and the soak.
@@ -19,7 +19,7 @@ CI (`.github/workflows/ci.yml`) runs the unit tests on Ubuntu, macOS and Windows
 A golden failure means the JSON contract changed. If that is on purpose, regenerate the goldens and review the diff:
 
 ```bash
-QRTX_UPDATE_GOLDEN=1 go test ./cli/ -run Golden
+QRTX_UPDATE_GOLDEN=1 go test ./src/core/cli/ -run Golden
 git diff testdata/golden/
 ```
 
@@ -30,7 +30,7 @@ Times, pids, generated ids and temp paths are replaced with placeholders, and ar
 An e2e scenario for a bug that isn't fixed yet skips with `known bug, fixed by <change>: <what>`. To see it fail, which proves the test catches the bug, run:
 
 ```bash
-QRTX_E2E_KNOWN_BUGS=1 go test -tags e2e ./e2e/ -run <Scenario>
+QRTX_E2E_KNOWN_BUGS=1 go test -tags e2e ./src/core/e2e/ -run <Scenario>
 ```
 
 `knownBug(t, "<change>", "<what>")` marks such a scenario. The change that fixes the bug removes the call, so the scenario then runs on every CI build.

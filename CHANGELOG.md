@@ -2,9 +2,68 @@
 
 ## Unreleased
 
+## v0.11.9 — 2026-12-05
+
 ### Added
 
-- **Core self-update** (change `core-self-update`): `qrtx self-update` installs the latest release over the running binary with `go install`, in the same cgo and tag build mode, and only when the binary sits in the `go install` directory; a failed build or a binary that does not report the new version or start leaves the old one. `qrtx auto notify|on|off|status` sets one mode for qrtx and plugins: by default (`notify`) a command checks the Go module proxy in the background once a day and prints one line when a newer release exists; `on` also installs it and then updates the plugins; `off` stops it, and `QRTX_NO_UPDATE_CHECK=1` stops the check for one environment. See [docs/plugins.md](docs/plugins.md).
+- **Light and dark flow diagrams, and hover** (change `docs-gen-style`): the wiki SVG of a flow now carries a light palette under `prefers-color-scheme: light` and keeps its dark colours as attributes, so a renderer that ignores the style still shows the dark picture; the animation reads its colours from the same custom properties and stays readable on both. On the local page the Light / dark button recolours the diagram with the page, and pointing at a box, or tabbing to it, highlights it and the wires that touch it and dims the rest, without changing the step state. Group and role outlines get a darker variant on the light card. Regenerate with `qrtx docs gen`; the generated architecture, workflow and scenario views are flow diagrams and change too. Sequence and use case diagrams, draw.io and Mermaid are unchanged.
+
+- **Example `docs.llm.command`** (change `docs-llm-example`): `examples/docs-llm/llm.sh` is a shell script that speaks the `docs.llm` protocol, wraps any model command named in `QRTX_LLM_CMD`, and runs in a stub mode (`QRTX_LLM_STUB=1`) with no model so you can check the wiring first. Its README shows the `.sdd.yaml` block and the request and reply shapes, and a test runs it through `docs gen` so it cannot drift.
+
+- **Drill-down between diagrams** (change `docs-diagram-drilldown`): a box of any diagram kind can name another diagram with `opens` (an id, or `<change>/<id>`). On the local page the box opens it on click or Enter, a breadcrumb and a Back button keep the path with each diagram's zoom, and the address names the open diagram; a drag never counts as a click. The wiki lists a link under each diagram, since its SVG holds none. A missing target stops `docs gen` with the file, diagram and box. A spec with no `flows` is now drawn as one picture of its boxes. A split architecture gets an **Architecture overview** with one box per namespace that opens its diagram of packages. See `docs/diagrams.md`.
+
+### Changed
+
+- **Constitution Rule 6** (change `constitution-no-stray-folders`): agents remove the folders they create when their work ends (a worktree folder and any state a hook wrote into it, scratch directories, empty folders), check `git worktree list` and the parent folder before reporting done, and change directory out of a worktree before removing it.
+
+## v0.11.8 — 2026-12-05
+
+### Added
+
+- **C4 diagrams** (change `docs-c4-diagrams`): a hand-written spec can set `kind` to `c4` with a `level` of `context`, `container` or `component`, a list of `elements` (person, system, container, component, with technology, description, `external`, `group` and an optional `boundary`) and `relationships`. It is drawn in the colours of the C4 model: a person with a head and shoulders, grey external elements, dashed frames around the members of a system or container, labelled arrows, and a legend of the types and groups present. It gets one SVG for the wiki and a pan and zoom view on the local page, and `qrtx docs lint` names the file, the diagram and the element or relationship of every error. No Mermaid or draw.io output yet, and boundaries do not nest. See `docs/diagrams.md`.
+
+## v0.11.7 — 2026-12-05
+
+### Changed
+
+- **Source layout** (change `repo-layout-src`): the Go source now lives under `src/`. The core is `src/core` (import path `github.com/millerscout/qrtx/src/core`, was the module root), the binary is `src/qrtx`, each plugin is `src/qrtx-<kind>-<name>` with its provider code in `provider/`, and `src/qrtx-kit` and `src/qrtx-telemetry` are the shared packages. Embedders must change their import path; install with `go install github.com/millerscout/qrtx/src/qrtx@latest` (the old `.../cmd/qrtx` path still works at tags before this one). `qrtx plugin install` falls back to the old `cmd/` path for older tags. The module path and `go.mod` are unchanged.
+
+## v0.11.6 — 2026-12-05
+
+### Fixed
+
+- **Flow diagram layout** (change `docs-gen-flow-layout`): each flow of a diagram is now laid out by its own steps. The nodes it uses sit together in step order (every second row runs right to left) and the others follow dimmed, so wires no longer cross unrelated boxes in a large hand-written spec, and step badges are placed clear of boxes and of each other. A flow that uses at most four nodes in spec order is drawn as before; regenerate with `qrtx docs gen` to pick up the new layout. The draw.io export is unchanged.
+- **Race CI job** (change `gorace-plugin-env`): the plugin environment allowlist now passes `GORACE`, so a race-built test binary acting as the plugin no longer sleeps one second at every exit, which had pushed `go test -race ./...` past its time limit on `main`.
+
+### Added
+
+- **Kaneo with OIDC** (change `kaneo-oidc-sso`): the Kaneo plugin now declares the `bearer` scheme, so a host bound with a `helper` or `source` in `oidc.yaml` sends the minted token as `Authorization: Bearer`, and `qrtx tracker setup kaneo --oidc-helper` no longer fails its check for a missing scheme. A token the service keeps refusing now fails with an `auth` error that names the host and the `oidc.yaml` binding, for every plugin; qrtx never falls back to the static key. A stock Kaneo still accepts only its key, so use the gateway route there; both are described in `docs/providers.md` and `examples/kaneo/README.md`. Run `qrtx plugin update` before adding a `helper` binding.
+
+- **Federated tracker credentials** (change `tracker-credentials-federated`, issue #111): a host can be bound in a new `oidc.yaml` (beside `credentials.yaml`, `$QRTX_OIDC`) so qrtx mints a short-lived OIDC token per plugin operation through a helper argv (`qrtx tracker setup ... --oidc-helper gcloud-id-token --audience A`), the GitHub Actions ID-token source or the Google metadata server, keeps it in memory and passes it to the plugin in a new `credential` envelope field. Plugins declare `host`, `cred_scope` and `auth_schemes` in `capabilities` (answered before any credential is resolved); the kit sends a gateway identity in `Proxy-Authorization` beside the tracker key in `Authorization`, and an expired credential is replayed once with a fresh one (`retry_credential`). Plugins released before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. Existing `token_env` and `token_command` bindings are unchanged. See docs/providers.md and docs/tracker-protocol.md.
+
+### Changed
+
+- **Plugins start with an allowlisted environment** (change `tracker-credentials-federated`): tracker and wiki plugins no longer inherit qrtx's whole environment, so ambient CI identity such as `ACTIONS_ID_TOKEN_REQUEST_TOKEN` does not reach them. They get the base set (`PATH`, `HOME`, `XDG_*`, `APPDATA`, proxy and `SSL_CERT_*` variables), `QRTX_*`, the `env_allow` list in `oidc.yaml` and the bound hosts' `token_env` and `email_env` variables; a host bound with `token_command` keeps the full environment. A plugin or fixture that read another variable needs it in `env_allow`.
+- **Credential hardening** (change `tracker-credentials-hardening`, follow-up to `tracker-credentials-federated`): wiki plugins no longer get the full environment because a tracker host uses `token_command`, and they keep `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` by default so S3 and GCS wikis keep working. A plugin that declares `bearer` or `gateway` but reports no host fails with an auth error naming `qrtx plugin update` instead of silently skipping `oidc.yaml`; an unreported `cred_scope` reads `(none reported)`; a minted token or gateway identity echoed in a plugin error is replaced with `[redacted]`. Docs say that no first-party plugin declares `bearer` and that a plugin must not print a credential.
+- **Credential lifetime and stderr** (change `tracker-credentials-followups`): qrtx refuses a minted JWT whose `exp` has passed, and reuses a token with more than a minute left in memory for the same host and scope within one process, so a sync runs the helper once; a `retry_credential` replay or an `auth` refusal mints again, and nothing is written to disk. A minted token or gateway identity in a plugin's stderr is replaced with `[redacted]` line by line (a line over 1 MiB is withheld). A tracker plugin's `capabilities` call no longer gets the full environment because a host uses `token_command`; a plugin that fails it with `auth` is retried once with the full environment.
+
+## v0.11.5 — 2026-12-05
+
+### Added
+
+- **Sequence and use case diagrams** (change `docs-diagram-kinds`): a hand-written spec can set `kind` to `sequence` or `usecase`. A sequence has lifelines, numbered messages, dashed replies and activation bars, and also gets a Mermaid block; a use case has a system boundary, ovals, actors and labelled include and extend arrows. Both use group colours and a legend, pan and zoom on local pages, and make one SVG each. Flow specs are unchanged. See `docs/diagrams.md`.
+
+## v0.11.4 — 2026-12-04
+
+### Added
+
+- **Hand-written diagrams** (change `docs-gen-hand-specs`): `qrtx docs gen` renders every `sdd/changes/<slug>/diagrams/*.json` to wiki SVGs, a draw.io file, a `spec-<slug>` wiki page and a local page, with limits of 48 nodes and 16 flows and a grid that grows by rows. A node can name a `group`, drawn in its own colour with a legend. Local pages can be panned and zoomed, and `--animate-local` animates their arrows. See `docs/diagrams.md`.
+
+## v0.11.3 — 2026-12-04
+
+### Added
+
+- **Core self-update** (change `core-self-update`): `qrtx self-update` installs the latest release over the running binary with `go install`, in the same cgo and tag build mode, and only when the binary sits in the `go install` directory; a failed build or a binary that does not report the new version or start leaves the old one. `qrtx auto notify|on|off|status` sets one mode for qrtx and plugins: by default (`notify`) a command checks the Go module proxy in the background once a day and prints one line when a newer release exists; `on` also installs it and then updates the plugins; `off` stops it, and `QRTX_NO_UPDATE_CHECK=1` stops the check for one environment. It installs from `src/qrtx` with no fallback, so a binary built before the source moved under `src/` reinstalls once with `go install github.com/millerscout/qrtx/src/qrtx@latest`. See [docs/plugins.md](docs/plugins.md).
 - **Plugin install** (change `plugin-download`): `qrtx plugin install <name>` builds a first-party tracker or wiki plugin with `go install` at the running qrtx's version and puts it in a plugin directory that the lookup searches after the executable's directories and before `PATH`; `plugin list` shows each plugin's version and marks outdated ones, `plugin update` refreshes them, and `plugin auto on` (off by default) refreshes installed plugins in the background at most once a day. Nothing is fetched otherwise: a missing plugin prints `qrtx plugin install <name>`. See [docs/plugins.md](docs/plugins.md).
 - **Optional LLM prose for generated wiki pages** (change `wiki-llm-enrich`): with `docs.llm.command` set in `.sdd.yaml`, `qrtx docs gen` asks that program for prose per generated view and writes it in a separate `<view>-prose` chunk, and the scenario page lists a `Suggested component (LLM)` for scenarios no task maps, only when it names a real package. Replies are cached, a failing command only warns, `docs gen --no-llm` skips it, and the local HTML is unchanged. Off unless configured; see docs/config.md.
 

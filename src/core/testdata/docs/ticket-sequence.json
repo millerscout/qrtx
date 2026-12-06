@@ -1,0 +1,21 @@
+{
+  "id": "buy_tickets",
+  "title": "Buy Tickets",
+  "kind": "sequence",
+  "participants": [
+    {"id": "ticket_machine", "label": "Ticket Vending Machine", "actor": true, "group": "customer_side"},
+    {"id": "box_office", "label": "Box Office", "group": "ticketing"},
+    {"id": "card_service", "label": "Credit Card Service", "group": "payments"}
+  ],
+  "messages": [
+    {"from": "ticket_machine", "to": "box_office", "label": "1: request (count, performance)", "activate": true},
+    {"from": "box_office", "to": "ticket_machine", "label": "1.1: show availability (seat-list)"},
+    {"from": "ticket_machine", "to": "box_office", "label": "2: select (seats)"},
+    {"from": "box_office", "to": "ticket_machine", "label": "2.1: demand payment (cost)"},
+    {"from": "ticket_machine", "to": "box_office", "label": "3: insert card (card number)"},
+    {"from": "box_office", "to": "card_service", "label": "3.1: charge (card number, cost)", "activate": true},
+    {"from": "card_service", "to": "box_office", "label": "3.1.1: authorized", "reply": true},
+    {"from": "box_office", "to": "ticket_machine", "label": "3.1.1.1: print tickets (performance, seats)"},
+    {"from": "box_office", "to": "ticket_machine", "label": "3.1.1.2: eject card"}
+  ]
+}

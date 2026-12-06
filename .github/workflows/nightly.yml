@@ -29,8 +29,8 @@ jobs:
             exit 0
           fi
           bin="$RUNNER_TEMP/bin"; mkdir -p "$bin"
-          go build -o "$bin/qrtx" ./cmd/qrtx
-          go build -o "$bin/qrtx-tracker-github" ./cmd/qrtx-tracker-github
+          go build -o "$bin/qrtx" ./src/qrtx
+          go build -o "$bin/qrtx-tracker-github" ./src/qrtx-tracker-github
           export PATH="$bin:$PATH"
           repo="$RUNNER_TEMP/repo"; mkdir -p "$repo"; cd "$repo"; git init -q
           export QRTX_CREDENTIALS="$RUNNER_TEMP/credentials.yaml"
@@ -46,4 +46,4 @@ jobs:
         with:
           go-version: stable
       - name: 5-minute multi-session soak
-        run: QRTX_SOAK=5m go test -tags e2e ./e2e/ -count=1 -run 'TestSoak$' -v -timeout 15m
+        run: QRTX_SOAK=5m go test -tags e2e ./src/core/e2e/ -count=1 -run 'TestSoak$' -v -timeout 15m

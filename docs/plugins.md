@@ -13,7 +13,7 @@ Nothing is fetched unless you run `plugin install` or `plugin update`, or turned
 
 ## install
 
-`qrtx plugin install <name>` builds `github.com/millerscout/qrtx/cmd/qrtx-<name>@<qrtx's version>` in a staging directory and moves the binary into the plugin directory, so a failed build never leaves a half-written plugin. Only the first-party plugins above can be installed. Any other plugin is installed by hand (`go install …` or a copy onto `PATH`) and is never touched by these commands.
+`qrtx plugin install <name>` builds `github.com/millerscout/qrtx/src/qrtx-<name>@<qrtx's version>` (for a tag from before the source moved under `src/`, it retries the old `cmd/qrtx-<name>` path) in a staging directory and moves the binary into the plugin directory, so a failed build never leaves a half-written plugin. Only the first-party plugins above can be installed. Any other plugin is installed by hand (`go install …` or a copy onto `PATH`) and is never touched by these commands.
 
 A plugin is installed at the version of the `qrtx` that runs the command, so the two speak the same protocol. That needs a released `qrtx` (`vX.Y.Z`). A `qrtx` built from a checkout reports a development version `go install` cannot fetch, so pass `--version`: `qrtx plugin install wiki-s3 --version latest`. A plugin installed with `--version` is *pinned*: `update` and auto-update leave it alone until you run `install` again without `--version`.
 
@@ -39,7 +39,7 @@ qrtx auto status          # core and plugin auto-update
 qrtx auto on|off|notify
 ```
 
-Releases are git tags, so `qrtx self-update` runs `go install github.com/millerscout/qrtx/cmd/qrtx@vX.Y.Z` in a hidden `.qrtx-update-*` directory inside the directory `go install` writes to (`GOBIN`, else the first `GOPATH` entry's `bin`). It keeps this binary's cgo setting and build tags, checks that the new binary reports that version and starts with `help`, and only then replaces the running one. Any failure leaves the old binary and prints the manual line. It needs Go on `PATH`, like plugins.
+Releases are git tags, so `qrtx self-update` runs `go install github.com/millerscout/qrtx/src/qrtx@vX.Y.Z` in a hidden `.qrtx-update-*` directory inside the directory `go install` writes to (`GOBIN`, else the first `GOPATH` entry's `bin`). It keeps this binary's cgo setting and build tags, checks that the new binary reports that version and starts with `help`, and only then replaces the running one. Any failure leaves the old binary and prints the manual line. It needs Go on `PATH`, like plugins.
 
 It only replaces a binary that sits in that directory. A copy elsewhere, a package-manager install or a build from a checkout is refused with the directory and the manual line. A development build is refused too. On Windows the running `qrtx.exe` is renamed to `qrtx.exe.old` first, and the next update removes it. A sync daemon that is running keeps the old binary until it exits; the next one starts the new binary.
 

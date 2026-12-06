@@ -13,7 +13,7 @@ The tool is qrtx. The files, the `.sdd.yaml` config and the `sdd-*` skills keep 
 ## Quick start
 
 ```bash
-go install github.com/millerscout/qrtx/cmd/qrtx@latest
+go install github.com/millerscout/qrtx/src/qrtx@latest
 cd your-project
 qrtx init                    # skills, a starter sdd/constitution.md, the issues merge driver
 ```

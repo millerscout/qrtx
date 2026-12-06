@@ -61,7 +61,7 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 
 | Op | `args` | `result` |
 |---|---|---|
-| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false,"assign":false,"scope":"owner/repo"}` |
+| `capabilities` | `{}` | `{"protocols":["sdd.adapter/v1"],"interfaces":["tracker@v1"],"ops":[…],"link_types":[…],"native_links":false,"parent":false,"assign":false,"scope":"owner/repo","host":"api.example.com","cred_scope":"owner/repo","auth_schemes":["api_key","gateway"]}` |
 | `list_issues` | `{"filter":{"categories":[…],"labels":[…],"assignee":"","text":"","change":"","limit":0,"cursor":""}}` | `{"issues":[…],"cursor":"…"}` |
 | `get_issue` | `{"id":"…"}` | an issue |
 | `create_issue` | `{"title","description","category","labels","sdd":[…],"priority","parent","client_ref","fresh"}` | the issue |
@@ -163,9 +163,33 @@ Bindings name an environment variable or a `token_command`, never a token. `toke
 
 qrtx sets `QRTX_TRACKER_DEADLINE` (RFC 3339) in the plugin's environment: the moment qrtx stops waiting. A plugin should not start a retry it cannot finish by then.
 
+### Plugin environment
+
+A plugin starts with an allowlisted environment, not qrtx's: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, the temp directories, `XDG_*`, `APPDATA`, `LOCALAPPDATA`, locale, proxy and `SSL_CERT_*` variables, `GORACE`, every `QRTX_*` variable, the names in `env_allow` in `oidc.yaml`, and the `token_env` and `email_env` variables of the bindings. Once a plugin has reported its `host` in `capabilities`, only that host's variables are passed; until then every binding's are, because plugins built before this change resolve them before answering `capabilities`. The `capabilities` call is narrowed: it never gets the full environment because of a `token_command` binding, and a plugin that fails it with `auth` while one exists is run once more with the full environment. For every other call to a plugin that reports no `host`, and for a host bound with `token_command`, the full environment is kept, since that command runs inside the plugin. So an ambient CI identity such as `ACTIONS_ID_TOKEN_REQUEST_TOKEN` does not reach a plugin. A wiki plugin never gets the full environment (a `token_command` binding does not widen it) and also gets every `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` variable, because the object-store plugins read their SDK's credential chain. `env_allow` is read from `oidc.yaml`, which may hold only that key. qrtx replaces a minted credential with `[redacted]` in the error message and detail a plugin returns and, line by line, in its stderr when a credential was sent (a line over 1 MiB is withheld, and a run with no credential streams stderr as it is). The exact strings qrtx sent are replaced, not re-encoded forms, so a plugin MUST NOT print a credential. qrtx refuses a minted JWT whose `exp` has passed, and reuses a token with an `exp` more than a minute ahead in memory for the same host and scope within one process; `retry_credential` always mints fresh.
+
+### Auth schemes and the `credential` field
+
+A plugin declares in `capabilities`:
+
+- `host`: the API host, with its port when the URL has one, as `credentials.yaml` keys it;
+- `cred_scope`: the string a binding's `scopes` is checked against (the repo or project, not the `host/project` of `scope`);
+- `auth_schemes`: any of `api_key` (a key the plugin resolves itself), `bearer` (it accepts a short-lived OIDC token from the envelope as the tracker credential) and `gateway` (it sends a gateway identity in `Proxy-Authorization`).
+
+A plugin that declares `auth_schemes` MUST answer `capabilities` with these three fields before it resolves any credential, so a host with no binding at all still gets an answer. A plugin that declares no `auth_schemes`, or that fails `capabilities` with `auth` before reporting any (every plugin released before this field), is `api_key` only: it cannot serve a host bound in `oidc.yaml`, and once it reports its `host` qrtx fails the call with an `auth` error that says to run `qrtx plugin update`, without running the helper. An `api_key`-only plugin that reports no host cannot be tied to an `oidc.yaml` host and runs as before. A plugin that declares `bearer` or `gateway` MUST report its `host`; qrtx fails the call with an `auth` error if it does not.
+
+For a host bound in `oidc.yaml`, qrtx mints the credential itself and sends it on every operation after `capabilities`, in an optional field of the request:
+
+```json
+{"protocol":"sdd.adapter/v1","kind":"tracker","op":"list_issues","config":{…},"args":{…},"credential":{"token":"…","gateway":"…"}}
+```
+
+`token` is the tracker credential and `gateway` the gateway identity; either may be absent. The plugin MUST use `credential.token` instead of resolving one, MUST send `gateway` as `Proxy-Authorization: Bearer …` and the tracker credential in `Authorization`, MUST never store or log either, and MUST not send them to another scheme, host or port. When no `credential` arrives the plugin resolves its own binding as before; plugins that do not know the field ignore it.
+
+When the service answers 401 to a credential from the envelope, the plugin returns `auth` with `"retry_credential": true`. qrtx then mints a fresh credential and replays the operation once; a second failure is returned as it is. A plugin does no refresh of its own.
+
 ## Writing a provider with the kit
 
-Go providers use `github.com/millerscout/qrtx/providers/kit`. It imports only the protocol package `github.com/millerscout/qrtx/tracker` (standard library only), not the rest of qrtx.
+Go providers use `github.com/millerscout/qrtx/src/qrtx-kit`. It imports only the protocol package `github.com/millerscout/qrtx/src/core/tracker` (standard library only), not the rest of qrtx.
 
 ```go
 type Provider struct{ client *kit.Client }
@@ -187,7 +211,7 @@ What the kit provides:
 - **`kit.Client`:** maps HTTP statuses to error codes, retries a failed GET/PUT/PATCH once within the deadline, and refuses cross-host redirects.
 - **`tracker.EncodeMarker`/`DecodeMarker`:** keep `client_ref` and `sdd` links in a description when the backend has no field for them.
 
-Test with `kittest.Run(t, provider, config)` against a fake of the API. It runs the same conformance sequence as `qrtx tracker check --allow-writes`. The GitHub and Jira providers in `providers/` are worked examples, with their API fakes in `providers/*/fakeapi`.
+Test with `kittest.Run(t, provider, config)` against a fake of the API. It runs the same conformance sequence as `qrtx tracker check --allow-writes`. The GitHub and Jira providers in `src/qrtx-tracker-*/provider/` are worked examples, with their API fakes in `src/qrtx-tracker-*/provider/fakeapi`.
 
 ## Checking a plugin
 

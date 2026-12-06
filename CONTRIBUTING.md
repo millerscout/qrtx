@@ -15,7 +15,7 @@ CGO_ENABLED=0 go test ./...   # the pure-Go build must pass too
 
 The full `go test ./...` takes minutes uncached, and CI and the nightly job run it on every push, so locally:
 
-- While working on one change, run only what it touches: `go test ./cli/ -run TestName`.
+- While working on one change, run only what it touches: `go test ./src/core/cli/ -run TestName`.
 - Before committing, run `go test -short ./...`. It skips the slowest tests (daemon, tracker migration, telemetrybench), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
 - Leave the complete `go test ./...` to CI. Never add `-short` to a workflow.
 - A change's Validate lines are re-run by `finish-apply`, so make them targeted `-run` commands, not `go test ./...`.
@@ -35,7 +35,7 @@ A merge releases itself. Add a bullet under `## Unreleased` in `CHANGELOG.md` in
 
 For a minor or major version, open a dating PR that changes `## Unreleased` to `## vX.Y.Z — YYYY-MM-DD` (above the latest tag) and add a fresh `## Unreleased` above it; the cut skips when that heading is missing. When `ci` succeeds on its merge commit, `scripts/release-tag.sh` tags it. A malformed or non-increasing heading fails the workflow run.
 
-If a cut fails (the push was rejected, or `ci` was red) the next `ci` success on main cuts it. If main has already moved on, date the changelog by hand as above, or run `release-tag` with the dating commit's sha (`gh workflow run release-tag.yml -f sha=<sha>`) once `ci` is green on it. The decisions are in `scripts/release-cut.sh` and `scripts/release-tag.sh`, which `go test . -run 'ReleaseCut|ReleaseTag'` exercises. The workflow pushes to main, so main must stay unprotected or allow it.
+If a cut fails (the push was rejected, or `ci` was red) the next `ci` success on main cuts it. If main has already moved on, date the changelog by hand as above, or run `release-tag` with the dating commit's sha (`gh workflow run release-tag.yml -f sha=<sha>`) once `ci` is green on it. The decisions are in `scripts/release-cut.sh` and `scripts/release-tag.sh`, which `go test ./src/core -run 'ReleaseCut|ReleaseTag'` exercises. The workflow pushes to main, so main must stay unprotected or allow it.
 
 ## License
 

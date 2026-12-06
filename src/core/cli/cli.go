@@ -1,0 +1,829 @@
+// Package cli is the command-line front end shared by the qrtx binary and
+// hosts that embed qrtx under their own command name.
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/skills"
+)
+
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|plugin|self-update|auto|init|sync|telemetry [--help]\n"
+
+const (
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
+	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n"
+	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
+		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
+		"       %[1]s constitution list [--pending] [--json]\n" +
+		"       %[1]s constitution accept <id> --answer \"<the user's reply>\"\n" +
+		"       %[1]s constitution reject <id> --why \"<reason>\"\n"
+	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
+		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
+		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
+		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
+		"  jira: --url, --project, --issue-type, --email-env, --token-env|--token-command;\n" +
+		"  planka: --url, --board, --token-env|--token-command;\n" +
+		"  kaneo: --url, --project, --token-env|--token-command; another plugin: --config key=value).\n" +
+		"  When the backend changes and the old one holds issues, it asks to copy, keep or leave\n" +
+		"  them; without a terminal pass --migrate copy|keep|none [--migrate-scope open|all].\n"
+	graphUsage        = "Usage: %s graph\n  Writes the repository's package graph.\n"
+	syncFromCodeUsage = "Usage: %s sync-from-code [--package <path>]... [--drifted-only]\n"
+	verifyASTUsage    = "Usage: %s verify-ast [--package <path>]...\n"
+	mutateUsage       = "Usage: %s mutate --package <path> [--package <path>]...\n"
+)
+
+// subUsage holds each subcommand's usage format (one %s: qrtx.CLIName).
+var subUsage = map[string]string{
+	"verify-ast":     verifyASTUsage,
+	"graph":          graphUsage,
+	"sync-from-code": syncFromCodeUsage,
+	"mutate":         mutateUsage,
+	"change":         changeUsage,
+	"skills":         skillsUsage,
+	"constitution":   constitutionUsage,
+	"domain":         domainUsage,
+	"tracker":        trackerUsage,
+	"init":           initUsage,
+	"sync":           syncUsage,
+	"telemetry":      telemetryUsage,
+	"docs":           docsUsage,
+	"plugin":         pluginUsage,
+	"self-update":    selfUpdateUsage,
+	"auto":           autoUsage,
+}
+
+// helpRequested reports whether args hold -h or --help before a bare "--".
+func helpRequested(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "--":
+			return false
+		case "-h", "--help":
+			return true
+		}
+	}
+	return false
+}
+
+// Run executes one qrtx subcommand: verify-ast, graph, sync-from-code, mutate,
+// change, skills, constitution, tracker, init, sync or telemetry. `-h` or `--help`
+// anywhere before "--" prints the subcommand's usage on stdout and runs
+// nothing. While telemetry is enabled, the command is also recorded locally.
+func Run(args []string, stdout, stderr io.Writer) error {
+	started := time.Now()
+	err := dispatch(args, stdout, stderr)
+	recordCommand(args, started, err != nil)
+	return err
+}
+
+func dispatch(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprintf(stderr, topUsage, qrtx.CLIName)
+		return fmt.Errorf("missing subcommand")
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		fmt.Fprintf(stdout, topUsage, qrtx.CLIName)
+		return nil
+	}
+	if usage, ok := subUsage[args[0]]; ok && helpRequested(args[1:]) {
+		fmt.Fprintf(stdout, usage, qrtx.CLIName)
+		return nil
+	}
+	if args[0] == "change" {
+		return runChange(args[1:], stdout, stderr)
+	}
+	if args[0] == "skills" {
+		return runSkills(args[1:], stdout, stderr)
+	}
+	if args[0] == "constitution" {
+		return runConstitution(args[1:], stdout, stderr)
+	}
+	if args[0] == "domain" {
+		return runDomain(args[1:], stdout, stderr)
+	}
+	if args[0] == "tracker" {
+		return runTracker(args[1:], stdout, stderr)
+	}
+	if args[0] == "docs" {
+		return runDocs(args[1:], stdout, stderr)
+	}
+	if args[0] == "plugin" {
+		return runPluginCmd(args[1:], stdout, stderr)
+	}
+	if args[0] == "self-update" {
+		return runSelfUpdate(args[1:], stdout, stderr)
+	}
+	if args[0] == "auto" {
+		return runAuto(args[1:], stdout, stderr)
+	}
+	if args[0] == "init" {
+		return runInit(args[1:], stdout, stderr)
+	}
+	if args[0] == "sync" {
+		return runSync(args[1:], stdout, stderr)
+	}
+	if args[0] == "telemetry" {
+		return runTelemetry(args[1:], stdout, stderr)
+	}
+	switch args[0] {
+	case "graph":
+		root, err := qrtx.RepoRoot()
+		if err != nil {
+			return err
+		}
+		path, err := qrtx.WriteGraph(root)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "wrote %s\n", path)
+		return nil
+	case "sync-from-code":
+		root, err := qrtx.RepoRoot()
+		if err != nil {
+			return err
+		}
+		var pkgs []string
+		driftedOnly := false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--package":
+				i++
+				if i < len(args) {
+					pkgs = append(pkgs, args[i])
+				}
+			case "--drifted-only":
+				driftedOnly = true
+			}
+		}
+		if driftedOnly {
+			return qrtx.SyncDriftedPackages(root, pkgs)
+		}
+		for _, pkg := range pkgs {
+			if err := qrtx.SyncPackageFromCode(root, pkg); err != nil {
+				return err
+			}
+		}
+		if len(pkgs) == 0 {
+			return qrtx.SyncDriftedPackages(root, nil)
+		}
+		return nil
+	case "verify-ast":
+		root, err := qrtx.RepoRoot()
+		if err != nil {
+			return err
+		}
+		var pkgs []string
+		for i := 1; i < len(args); i++ {
+			if args[i] == "--package" && i+1 < len(args) {
+				pkgs = append(pkgs, args[i+1])
+				i++
+			}
+		}
+		return qrtx.VerifyAST(stdout, root, pkgs)
+	case "mutate":
+		root, err := qrtx.RepoRoot()
+		if err != nil {
+			return err
+		}
+		var pkgs []string
+		for i := 1; i < len(args); i++ {
+			if args[i] == "--package" && i+1 < len(args) {
+				pkgs = append(pkgs, args[i+1])
+				i++
+			}
+		}
+		if len(pkgs) == 0 {
+			return fmt.Errorf("qrtx mutate: pass --package <path> (repeatable)")
+		}
+		for _, pkg := range pkgs {
+			if err := qrtx.MutatePackage(root, pkg); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		fmt.Fprintf(stderr, topUsage, qrtx.CLIName)
+		return fmt.Errorf("unknown subcommand: %s", args[0])
+	}
+}
+
+func runChange(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)
+		return fmt.Errorf("missing change subcommand")
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "new":
+		if len(args) < 2 {
+			return fmt.Errorf("qrtx change new: pass change slug")
+		}
+		if err := qrtx.NewChange(root, args[1]); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "created sdd/changes/%s/\n", strings.TrimSpace(args[1]))
+		return nil
+	case "list":
+		slugs, err := qrtx.ListChanges(root)
+		if err != nil {
+			return err
+		}
+		for _, slug := range slugs {
+			_, _ = fmt.Fprintln(stdout, slug)
+		}
+		return nil
+	case "status":
+		slug := ""
+		for i := 1; i < len(args); i++ {
+			if args[i] == "--change" && i+1 < len(args) {
+				slug = args[i+1]
+				i++
+			}
+		}
+		if slug == "" {
+			slugs, err := qrtx.ListChanges(root)
+			if err != nil {
+				return err
+			}
+			if len(slugs) == 0 {
+				return fmt.Errorf("no active SDD changes")
+			}
+			slug = slugs[0]
+		}
+		sum, err := qrtx.SummarizeChange(root, slug)
+		if err != nil {
+			return err
+		}
+		out := map[string]any{
+			"slug":        sum.Slug,
+			"status":      sum.Status,
+			"tasks_total": sum.TasksTotal,
+			"tasks_done":  sum.TasksDone,
+			"open_phase":  sum.OpenPhase,
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(out)
+	case "verify":
+		slug := ""
+		for i := 1; i < len(args); i++ {
+			if args[i] == "--change" && i+1 < len(args) {
+				slug = args[i+1]
+				i++
+			}
+		}
+		if slug == "" && len(args) >= 2 && args[1] != "--change" {
+			slug = args[1]
+		}
+		if slug == "" {
+			return fmt.Errorf("qrtx change verify: pass --change <slug>")
+		}
+		if err := qrtx.CheckDomains(root); err != nil {
+			return err
+		}
+		if err := qrtx.ValidateChangeManifest(root, slug); err != nil {
+			return err
+		}
+		if w := qrtx.DomainWarning(root, strings.TrimSpace(slug)); w != "" {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+		_, _ = fmt.Fprintf(stdout, "qrtx change verify: OK (%s)\n", strings.TrimSpace(slug))
+		return nil
+	case "score":
+		slug := ""
+		for i := 1; i < len(args); i++ {
+			if args[i] == "--change" && i+1 < len(args) {
+				slug = args[i+1]
+				i++
+			}
+		}
+		if slug == "" {
+			return fmt.Errorf("qrtx change score: pass --change <slug>")
+		}
+		sc, err := qrtx.ScoreChangeManifest(root, slug)
+		if err != nil {
+			return err
+		}
+		out := qrtx.ScoreJSON(sc)
+		enc := json.NewEncoder(stdout)
+		return enc.Encode(out)
+	case "review-packet":
+		slug := ""
+		asJSON := false
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				slug = args[i+1]
+				i++
+			case args[i] == "--json":
+				asJSON = true
+			}
+		}
+		if slug == "" {
+			return fmt.Errorf("qrtx change review-packet: pass --change <slug>")
+		}
+		pkt, err := qrtx.BuildReviewPacket(root, slug)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(stdout).Encode(pkt)
+		}
+		_, _ = fmt.Fprint(stdout, qrtx.FormatReviewPacket(pkt))
+		return nil
+	case "critic-packet":
+		slug := ""
+		asJSON := false
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				slug = args[i+1]
+				i++
+			case args[i] == "--json":
+				asJSON = true
+			}
+		}
+		if slug == "" {
+			return fmt.Errorf("qrtx change critic-packet: pass --change <slug>")
+		}
+		pkt, err := qrtx.BuildCriticPacket(root, slug)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(stdout).Encode(pkt)
+		}
+		_, _ = fmt.Fprint(stdout, qrtx.FormatCriticPacket(pkt))
+		return nil
+	case "lint-active":
+		if err := qrtx.LintActiveChanges(root, stdout); err != nil {
+			return err
+		}
+		return nil
+	case "propose-context":
+		slug := ""
+		jsonOut := false
+		refresh := false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--change":
+				i++
+				if i < len(args) {
+					slug = args[i]
+				}
+			case "--json":
+				jsonOut = true
+			case "--refresh-graph":
+				refresh = true
+			}
+		}
+		if slug == "" {
+			return fmt.Errorf("qrtx change propose-context: pass --change <slug>")
+		}
+		rep, err := qrtx.ProposeContext(root, slug, qrtx.ProposeContextOpts{RefreshGraph: refresh})
+		if err != nil {
+			return err
+		}
+		for _, w := range rep.Warnings {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+		if jsonOut {
+			return qrtx.WriteProposeContextJSON(stdout, rep)
+		}
+		return qrtx.WriteProposeContextHuman(stdout, rep)
+	case "finish-propose":
+		slug := slugFromArgs(args[1:])
+		if slug == "" {
+			return fmt.Errorf("qrtx change finish-propose: pass --change <slug>")
+		}
+		return qrtx.FinishPropose(root, slug, stdout, stderr)
+	case "finish-apply":
+		slug := slugFromArgs(args[1:])
+		if slug == "" {
+			return fmt.Errorf("qrtx change finish-apply: pass --change <slug>")
+		}
+		return qrtx.FinishApply(root, slug, stdout, stderr)
+	case "run-validate":
+		slug := slugFromArgs(args[1:])
+		if slug == "" {
+			return fmt.Errorf("qrtx change run-validate: pass --change <slug>")
+		}
+		return qrtx.RunValidateTasks(root, slug, stdout, stderr)
+	case "archive":
+		slug := ""
+		runValidate := false
+		quickCheck := false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--run-validate":
+				runValidate = true
+			case "--quick-check", "--quick-golden":
+				quickCheck = true
+			case "--change":
+				i++
+				if i < len(args) {
+					slug = args[i]
+				}
+			default:
+				if slug == "" && !strings.HasPrefix(args[i], "--") {
+					slug = args[i]
+				}
+			}
+		}
+		if slug == "" {
+			return fmt.Errorf("qrtx change archive: pass change slug")
+		}
+		if runValidate {
+			if err := qrtx.RunValidateTasks(root, slug, stdout, stderr); err != nil {
+				return err
+			}
+		}
+		if quickCheck {
+			if err := qrtx.RunQuickCheck(root, stdout, stderr); err != nil {
+				return err
+			}
+		}
+		if err := qrtx.CheckDomains(root); err != nil {
+			return err
+		}
+		if w := qrtx.DomainWarning(root, strings.TrimSpace(slug)); w != "" {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+		linked := false
+		if man, err := qrtx.ParseChangeFile(root, strings.TrimSpace(slug)); err == nil {
+			linked = len(man.Issues) > 0
+		}
+		if err := qrtx.ArchiveChange(root, slug); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "archived sdd/changes/%s\n", strings.TrimSpace(slug))
+		publishDocsAfterArchive(root, strings.TrimSpace(slug), stdout, stderr)
+		if linked {
+			t, err := qrtx.OpenTracker(root)
+			if err != nil {
+				fmt.Fprintf(stderr, "warning: tracker: %v; the writes stay queued (%s tracker outbox)\n", err, qrtx.CLIName)
+				return nil
+			}
+			reportDrain(qrtx.DrainOutbox(root, t), stderr)
+		}
+		// This finishes what the queued writes could not: subtasks missing
+		// before the archive. Without mirror: phases it does nothing.
+		qrtx.MirrorAfterChange(root, strings.TrimSpace(slug), stderr)
+		return nil
+	default:
+		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)
+		return fmt.Errorf("unknown change subcommand: %s", args[0])
+	}
+}
+
+func slugFromArgs(args []string) string {
+	slug := ""
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--change" && i+1 < len(args) {
+			return strings.TrimSpace(args[i+1])
+		}
+		if slug == "" && args[i] != "" && !strings.HasPrefix(args[i], "--") {
+			slug = args[i]
+		}
+	}
+	return strings.TrimSpace(slug)
+}
+
+// runSkills lists or installs the bundled agent skills.
+func runSkills(args []string, stdout, stderr io.Writer) error {
+	usage := func() { fmt.Fprintf(stderr, skillsUsage, qrtx.CLIName) }
+	if len(args) == 0 {
+		usage()
+		return fmt.Errorf("missing skills subcommand")
+	}
+	switch args[0] {
+	case "list":
+		for _, name := range skills.Names {
+			_, _ = fmt.Fprintln(stdout, name)
+		}
+		return nil
+	case "install":
+		dir, force, hooks, shared, global := "", false, false, false, false
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--force":
+				force = true
+			case "--hooks":
+				hooks = true
+			case "--shared":
+				shared = true
+			case "--global":
+				global = true
+			case "--dir":
+				i++
+				if i >= len(args) {
+					return fmt.Errorf("skills install: --dir needs a value")
+				}
+				dir = args[i]
+			default:
+				usage()
+				return fmt.Errorf("unknown flag: %s", args[i])
+			}
+		}
+		if global {
+			switch {
+			case !hooks:
+				return fmt.Errorf("skills install: --global installs hooks only; pass --hooks --global")
+			case shared:
+				return fmt.Errorf("skills install: --global and --shared pick different settings files; pass one")
+			case dir != "":
+				return fmt.Errorf("skills install: --global installs hooks only and copies no skills; drop --dir")
+			}
+			return installGlobalHooks(stdout)
+		}
+		if dir == "" {
+			root, err := qrtx.RepoRoot()
+			if err != nil {
+				return err
+			}
+			dir = filepath.Join(root, ".claude", "skills")
+		}
+		results, err := skills.Install(dir, force)
+		for _, r := range results {
+			_, _ = fmt.Fprintf(stdout, "%s %s\n", r.Action, r.Path)
+		}
+		if err != nil || !hooks {
+			return err
+		}
+		root, err := qrtx.RepoRoot()
+		if err != nil {
+			return err
+		}
+		name := "settings.local.json"
+		if shared {
+			name = "settings.json"
+		}
+		path := filepath.Join(root, ".claude", name)
+		changed, err := skills.InstallHooks(path, hookCommand())
+		if err != nil {
+			return err
+		}
+		action := "unchanged"
+		if changed {
+			action = "updated"
+		}
+		_, _ = fmt.Fprintf(stdout, "%s %s (qrtx sync hooks)\n", action, path)
+		if !shared {
+			if added, err := ensureGitignored(root, ".claude/settings.local.json"); err != nil {
+				return err
+			} else if added {
+				_, _ = fmt.Fprintf(stdout, "updated %s (ignores .claude/settings.local.json)\n", filepath.Join(root, ".gitignore"))
+			}
+			_, _ = fmt.Fprintf(stdout, "note: these hooks apply to this clone only; run with --shared to commit them in .claude/settings.json\n")
+		}
+		return nil
+	default:
+		usage()
+		return fmt.Errorf("unknown skills subcommand: %s", args[0])
+	}
+}
+
+// runConstitution shows the project's constitution or scaffolds one.
+func runConstitution(args []string, stdout, stderr io.Writer) error {
+	usage := func() { fmt.Fprintf(stderr, constitutionUsage, qrtx.CLIName) }
+	if len(args) == 0 {
+		usage()
+		return fmt.Errorf("missing constitution subcommand")
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "show":
+		asJSON := len(args) > 1 && args[1] == "--json"
+		docs, err := qrtx.LoadConstitution(root)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			if docs == nil {
+				docs = []qrtx.ConstitutionDoc{}
+			}
+			return json.NewEncoder(stdout).Encode(docs)
+		}
+		if len(docs) == 0 {
+			_, _ = fmt.Fprintf(stdout, "no constitution (add %s or list files under `constitution:` in %s; `%s constitution init` writes a template)\n", qrtx.DefaultConstitutionFile, qrtx.RepoConfigFile, qrtx.CLIName)
+			return nil
+		}
+		for _, d := range docs {
+			_, _ = fmt.Fprintln(stdout, d.Path)
+			for _, r := range d.Rules {
+				_, _ = fmt.Fprintf(stdout, "  - %s\n", r)
+			}
+		}
+		return nil
+	case "init":
+		force := len(args) > 1 && args[1] == "--force"
+		path, err := qrtx.InitConstitution(root, force)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "wrote %s\n", path)
+		return nil
+	case "propose":
+		pos := positionals(args[1:], "--body", "--evidence")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution propose: pass one quoted rule title")
+		}
+		p, err := qrtx.ProposeRule(root, pos[0], flagValue(args, "--body"), flagValue(args, "--evidence"), time.Now())
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "queued %s: %s\n", p.ID, p.Title)
+		return nil
+	case "list":
+		list, err := qrtx.ListProposals(root, hasFlag(args, "--pending"))
+		if err != nil {
+			return err
+		}
+		if hasFlag(args, "--json") {
+			if list == nil {
+				list = []qrtx.ConstitutionProposal{}
+			}
+			return writeJSON(stdout, list)
+		}
+		if len(list) == 0 {
+			_, _ = fmt.Fprintln(stdout, "no proposals")
+			return nil
+		}
+		for _, p := range list {
+			_, _ = fmt.Fprintf(stdout, "%s [%s] %s\n  evidence: %s\n", p.ID, p.Status, p.Title, p.Evidence)
+			if p.Answer != "" {
+				_, _ = fmt.Fprintf(stdout, "  answer: %s\n", p.Answer)
+			}
+			if p.Why != "" {
+				_, _ = fmt.Fprintf(stdout, "  why: %s\n", p.Why)
+			}
+		}
+		return nil
+	case "accept":
+		pos := positionals(args[1:], "--answer")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution accept: pass one proposal id")
+		}
+		res, err := qrtx.AcceptProposal(root, pos[0], flagValue(args, "--answer"), time.Now())
+		if err != nil {
+			return err
+		}
+		if res.Already {
+			_, _ = fmt.Fprintf(stdout, "%s is already accepted\n", res.ID)
+			return nil
+		}
+		_, _ = fmt.Fprintf(stdout, "%s accepted as Rule %d in %s (not committed)\n", res.ID, res.Rule, res.Path)
+		if st, err := os.Stat(filepath.Join(root, "sdd", "changes")); err == nil && st.IsDir() {
+			_, _ = fmt.Fprintln(stdout, "note: this edit must travel in an sdd plan (Rule 1); attach it to a change.")
+		}
+		return nil
+	case "reject":
+		pos := positionals(args[1:], "--why")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution reject: pass one proposal id")
+		}
+		p, err := qrtx.RejectProposal(root, pos[0], flagValue(args, "--why"), time.Now())
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "%s rejected\n", p.ID)
+		return nil
+	default:
+		usage()
+		return fmt.Errorf("unknown constitution subcommand: %s", args[0])
+	}
+}
+
+// installGlobalHooks merges the sync hooks into the user-wide Claude Code
+// settings, and notes project settings files that still run sync hooks of
+// their own.
+func installGlobalHooks(stdout io.Writer) error {
+	cfg, err := claudeConfigDir()
+	if err != nil {
+		return err
+	}
+	command := hookCommand()
+	if command != qrtx.CLIName && isTempBuild(strings.Trim(command, `"`)) {
+		return fmt.Errorf("skills install --global: %s is not on PATH and this binary is a temporary build; install it first (go install github.com/millerscout/qrtx/src/qrtx@latest)", qrtx.CLIName)
+	}
+	path := filepath.Join(cfg, "settings.json")
+	changed, err := skills.InstallHooks(path, command)
+	if err != nil {
+		return err
+	}
+	action := "unchanged"
+	if changed {
+		action = "updated"
+	}
+	_, _ = fmt.Fprintf(stdout, "%s %s (qrtx sync hooks)\n", action, path)
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return nil
+	}
+	for _, name := range []string{"settings.json", "settings.local.json"} {
+		p := filepath.Join(root, ".claude", name)
+		if same(p, path) {
+			continue
+		}
+		if has, err := skills.HasSyncHooks(p); err == nil && has {
+			_, _ = fmt.Fprintf(stdout, "note: %s also runs sync hooks; remove them so each hook runs once\n", p)
+		}
+	}
+	return nil
+}
+
+// claudeConfigDir is where Claude Code keeps user settings:
+// $CLAUDE_CONFIG_DIR, else ~/.claude.
+func claudeConfigDir() (string, error) {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return filepath.Abs(d)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
+// isTempBuild reports whether exe is a throwaway build (go run, go test):
+// under the OS temp dir or a go-build directory.
+func isTempBuild(exe string) bool {
+	if strings.Contains(filepath.ToSlash(exe), "/go-build") {
+		return true
+	}
+	return within(exe, os.TempDir())
+}
+
+func within(path, dir string) bool {
+	p, d := canonical(path), canonical(dir)
+	rel, err := filepath.Rel(d, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func same(a, b string) bool { return canonical(a) == canonical(b) }
+
+func canonical(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	if r, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(r, filepath.Base(p))
+	}
+	return p
+}
+
+// hookCommand is how installed hooks call qrtx: by name when it is on PATH,
+// else by this binary's absolute path.
+func hookCommand() string {
+	if p, err := exec.LookPath(qrtx.CLIName); err == nil && p != "" {
+		return qrtx.CLIName
+	}
+	if exe, err := os.Executable(); err == nil {
+		return fmt.Sprintf("%q", exe)
+	}
+	return qrtx.CLIName
+}
+
+// ensureGitignored appends entry to root/.gitignore unless git already
+// ignores it. It reports whether it changed the file.
+func ensureGitignored(root, entry string) (bool, error) {
+	check := exec.Command("git", "check-ignore", "-q", entry)
+	check.Dir = root
+	if err := check.Run(); err == nil {
+		return false, nil
+	} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
+		return false, nil // not a git repository, or no git
+	}
+	path := filepath.Join(root, ".gitignore")
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		b = append(b, '\n')
+	}
+	b = append(b, entry+"\n"...)
+	return true, os.WriteFile(path, b, 0o644)
+}
