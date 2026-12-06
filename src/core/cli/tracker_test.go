@@ -384,3 +384,42 @@ func TestEnsureGitignored(t *testing.T) {
 		t.Fatalf(".gitignore = %q", b)
 	}
 }
+
+func TestTrackerCardReviewLandCLI(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+
+	// The file backend makes no card unless asked.
+	if out, _, err := run(t, "tracker", "card", "quiet"); err != nil || !strings.Contains(out, "no card") {
+		t.Fatalf("card on the file backend: %q %v", out, err)
+	}
+	if out, _, err := run(t, "tracker", "review", "quiet"); err != nil || !strings.Contains(out, "review_status is not set") {
+		t.Fatalf("review without review_status: %q %v", out, err)
+	}
+	if out, _, err := run(t, "tracker", "land"); err != nil || !strings.Contains(out, "nothing to land") {
+		t.Fatalf("land with nothing archived: %q %v", out, err)
+	}
+	if _, _, err := run(t, "tracker", "card"); err == nil {
+		t.Fatal("card without a slug accepted")
+	}
+	if _, _, err := run(t, "tracker", "land", "a", "b"); err == nil {
+		t.Fatal("land with two slugs accepted")
+	}
+
+	// auto_card on gives the change a card, started and linked.
+	cfg := "tracker:\n  auto_card: true\n"
+	if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, "tracker", "card", "dark-mode", "--title", "Dark mode toggle")
+	if err != nil || !strings.Contains(out, "started for dark-mode") {
+		t.Fatalf("card: %q %v", out, err)
+	}
+	list, _, _ := run(t, "tracker", "list", "--json")
+	if !strings.Contains(list, "Dark mode toggle") || !strings.Contains(list, `"started"`) {
+		t.Fatalf("card not started: %s", list)
+	}
+	if out, _, err := run(t, "tracker", "card", "dark-mode"); err != nil || !strings.Contains(out, "already links") {
+		t.Fatalf("second card: %q %v", out, err)
+	}
+}

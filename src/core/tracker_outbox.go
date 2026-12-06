@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -344,6 +345,80 @@ type outboxUpdateArgs struct {
 type outboxTransitionArgs struct {
 	Category string `json:"category"`
 	Native   string `json:"native,omitempty"`
+	// NoRegress makes the send read the issue first and skip the move when the
+	// card is already past the target, so a delayed write never pulls a
+	// finished card back.
+	NoRegress bool `json:"no_regress,omitempty"`
+	// Hold is a native status name the send must not leave, such as the review
+	// status when a restart would otherwise move the card to In Progress.
+	Hold string `json:"hold,omitempty"`
+	// DropMissing turns a refused target (a column the board lacks) into a
+	// warning and drops the entry, so it does not wait in the outbox.
+	DropMissing bool `json:"drop_missing,omitempty"`
+}
+
+// categoryRank orders categories along a card's life. Canceled ranks with
+// completed: neither is left by an automatic move.
+func categoryRank(c string) int {
+	switch c {
+	case CategoryBacklog:
+		return 0
+	case CategoryUnstarted:
+		return 1
+	case CategoryStarted:
+		return 2
+	}
+	return 3
+}
+
+// sameStatus compares two native status names the way a board does: ignoring
+// case, spaces, hyphens and underscores, so "In Review" and the column slug
+// "in-review" are one status. A board reports the display name while config
+// may hold either.
+func sameStatus(a, b string) bool {
+	norm := func(s string) string {
+		var sb strings.Builder
+		for _, r := range strings.ToLower(s) {
+			if r != ' ' && r != '-' && r != '_' {
+				sb.WriteRune(r)
+			}
+		}
+		return sb.String()
+	}
+	return a != "" && b != "" && norm(a) == norm(b)
+}
+
+// sendTransition sends a queued status change. With NoRegress it first reads
+// the issue and leaves it where it is when it is already at or past the
+// target; with Hold it also leaves a card that sits in that status.
+func sendTransition(impl IssueTracker, e OutboxEntry, a outboxTransitionArgs) error {
+	if a.NoRegress || a.Hold != "" {
+		is, err := impl.GetIssue(e.IssueID)
+		if err != nil {
+			return err
+		}
+		cur := is.Status
+		if a.Hold != "" && sameStatus(cur.Name, a.Hold) {
+			return nil
+		}
+		if a.NoRegress {
+			rank := categoryRank(cur.Category)
+			switch {
+			case rank > categoryRank(a.Category):
+				return nil
+			case rank == 3:
+				// Done or canceled: no automatic move leaves or re-enters them.
+				return nil
+			case rank == categoryRank(a.Category) && a.Native != "" && sameStatus(cur.Name, a.Native):
+				return nil
+			}
+		}
+	}
+	_, err := impl.TransitionIssue(e.IssueID, a.Category, a.Native)
+	if err != nil && a.DropMissing && adapterCode(err) == ErrCodeInvalidTransition {
+		return &dropWarning{msg: fmt.Sprintf("%s %s: the board refused status %q (%v); set tracker.review_status to a status the board has, or unset it", e.Backend, e.IssueID, a.Native, err)}
+	}
+	return err
 }
 
 type outboxCommentArgs struct {
@@ -379,8 +454,7 @@ func sendEntry(t *Tracker, e OutboxEntry) error {
 		if err := json.Unmarshal(e.Args, &a); err != nil {
 			return &AdapterError{Code: ErrCodeInvalid, Message: err.Error()}
 		}
-		_, err := impl.TransitionIssue(e.IssueID, a.Category, a.Native)
-		return err
+		return sendTransition(impl, e, a)
 	case OpComment:
 		caps, err := impl.Capabilities()
 		if err != nil {

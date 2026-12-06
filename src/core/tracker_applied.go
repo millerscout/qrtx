@@ -82,6 +82,7 @@ func appliedConfig(block TrackerConfig) TrackerConfig {
 	c := TrackerConfig{Backend: a.Backend, Config: a.Config, Previous: block.Previous}
 	if backendName(block) == backendName(c) {
 		c.StatusMap, c.Timeout, c.Comments, c.Mirror = block.StatusMap, block.Timeout, block.Comments, block.Mirror
+		c.ReviewStatus, c.AutoCard = block.ReviewStatus, block.AutoCard
 	}
 	return c
 }

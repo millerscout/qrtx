@@ -448,6 +448,12 @@ func (r SwitchReport) Carry(next TrackerConfig) TrackerConfig {
 	if next.Timeout == 0 {
 		next.Timeout = r.block.Timeout
 	}
+	if next.ReviewStatus == "" && r.SamePlace {
+		next.ReviewStatus = r.block.ReviewStatus
+	}
+	if next.AutoCard == nil {
+		next.AutoCard = r.block.AutoCard
+	}
 	if next.StatusMap == nil && r.SamePlace {
 		next.StatusMap = r.block.StatusMap
 	}

@@ -28,8 +28,8 @@ Port 5173 is also Vite's default. To use another, change the published port in `
    |---|---|
    | Backlog tab (`planned`) | backlog (where `qrtx tracker add` puts tasks) |
    | To Do | unstarted |
-   | In Progress, In Review | started (`qrtx tracker start` uses In Progress) |
-   | Done (final) | completed (`qrtx tracker close`) |
+   | In Progress, In Review | started (`qrtx tracker start` uses In Progress; with `tracker.review_status: In Review`, finishing apply moves the card to In Review) |
+   | Done (final) | completed (`qrtx tracker land` after the merge, or `qrtx tracker close`) |
    | Archived | canceled (`qrtx tracker close --canceled`) |
 
    If Kaneo added sample tasks to a new project, delete them first: qrtx lists every task in the project.

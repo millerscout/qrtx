@@ -27,6 +27,12 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 	if len(c.StatusMap) > 0 {
 		block["status_map"] = c.StatusMap
 	}
+	if c.ReviewStatus != "" {
+		block["review_status"] = c.ReviewStatus
+	}
+	if c.AutoCard != nil {
+		block["auto_card"] = *c.AutoCard
+	}
 	if c.Mirror != "" {
 		block["mirror"] = c.Mirror
 	}

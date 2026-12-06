@@ -1,0 +1,314 @@
+package qrtx
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// landWindow bounds how far back `tracker land` with no slug looks for
+// archived changes, so a long history costs no tracker reads.
+const landWindow = 60 * 24 * time.Hour
+
+// linkedByOtherChanges returns the canonical refs that an active change other
+// than slug links. Those cards stay where they are until that change finishes.
+func linkedByOtherChanges(repoRoot string, t *Tracker, slug string) (map[string]bool, error) {
+	others := map[string]bool{}
+	slugs, err := ListChanges(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	for _, other := range slugs {
+		if other == slug {
+			continue
+		}
+		om, err := ParseChangeFile(repoRoot, other)
+		if err != nil {
+			continue
+		}
+		for _, r := range om.Issues {
+			others[t.canonicalRef(r)] = true
+		}
+	}
+	return others, nil
+}
+
+// reviewTransition is the queued move of a card to the review status. It never
+// moves a card back, and a board without that status drops the write with a
+// warning instead of leaving it in the outbox.
+func reviewTransition(t *Tracker) outboxTransitionArgs {
+	return outboxTransitionArgs{Category: CategoryStarted, Native: t.ReviewStatus(), NoRegress: true, DropMissing: true}
+}
+
+// QueueReview queues the move of slug's linked cards to the review status and
+// returns how many writes it queued. It does nothing when tracker.review_status
+// is unset, when the change links no issue, or for a card that another active
+// change still links.
+func QueueReview(repoRoot, slug string) (int, error) {
+	s, _, err := loadTrackerSettings(repoRoot)
+	if err != nil || s.ReviewStatus == "" {
+		return 0, err
+	}
+	man, err := ParseChangeFile(repoRoot, slug)
+	if err != nil || len(man.Issues) == 0 {
+		return 0, err
+	}
+	t, err := OpenTracker(repoRoot)
+	if err != nil {
+		return 0, err
+	}
+	others, err := linkedByOtherChanges(repoRoot, t, slug)
+	if err != nil {
+		return 0, err
+	}
+	var entries []OutboxEntry
+	for _, issue := range man.Issues {
+		r, err := t.ResolveRef(issue)
+		if err != nil {
+			return 0, err
+		}
+		ref := t.Ref(r.Backend, r.Scope, r.ID)
+		if others[ref] {
+			continue
+		}
+		e, err := queueEntry(repoRoot, "review:"+slug+":"+ref+":transition", OpTransitionIssue, r.Backend, t.stampScope(r.Backend, r.Scope), r.ID, reviewTransition(t))
+		if err != nil {
+			return 0, err
+		}
+		entries = append(entries, e)
+	}
+	added, err := appendOutbox(repoRoot, entries)
+	return len(added), err
+}
+
+// ReviewAfterApply moves slug's cards to the review status once finish-apply
+// has passed every gate. It is best effort: a tracker that cannot be reached
+// leaves the write queued and prints a warning, and never fails the apply.
+func ReviewAfterApply(repoRoot, slug string, stderr io.Writer) {
+	n, err := QueueReview(repoRoot, slug)
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: tracker review: %v\n", err)
+		return
+	}
+	if n == 0 {
+		return
+	}
+	t, err := OpenTracker(repoRoot)
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: tracker: %v; the review move stays queued (%s tracker outbox)\n", err, CLIName)
+		return
+	}
+	rep := DrainOutbox(repoRoot, t)
+	for _, w := range rep.Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
+	if rep.Pending > 0 {
+		fmt.Fprintf(stderr, "tracker: %d pending (%s tracker outbox)\n", rep.Pending, CLIName)
+	}
+}
+
+// LandResult reports what `tracker land` queued.
+type LandResult struct {
+	Queued int
+	Refs   []string
+}
+
+// QueueLand queues the move to the final status for the cards of archived
+// changes once their work has merged. With a slug it lands that change; with
+// none it lands every change archived within landWindow whose card still sits
+// in the review status. A card an active change still links is skipped, and
+// the write never moves a card back from a later status.
+func QueueLand(repoRoot, slug string) (LandResult, error) {
+	var res LandResult
+	t, err := OpenTracker(repoRoot)
+	if err != nil {
+		return res, err
+	}
+	if slug == "" && t.ReviewStatus() == "" {
+		return res, nil
+	}
+	dirs, err := archivedChangeDirs(repoRoot, slug)
+	if err != nil {
+		return res, err
+	}
+	others, err := linkedByOtherChanges(repoRoot, t, "")
+	if err != nil {
+		return res, err
+	}
+	seen := map[string]bool{}
+	var entries []OutboxEntry
+	for _, d := range dirs {
+		raw, err := os.ReadFile(filepath.Join(d.path, changeFileName))
+		if err != nil {
+			continue
+		}
+		man, err := ParseChangeMarkdown(string(raw), d.path)
+		if err != nil {
+			continue
+		}
+		for _, issue := range man.Issues {
+			r, err := t.ResolveRef(issue)
+			if err != nil {
+				continue
+			}
+			ref := t.Ref(r.Backend, r.Scope, r.ID)
+			if others[ref] || seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			if slug == "" {
+				// Only cards still waiting in review; skip the rest without a write.
+				impl, err := t.For(r.Backend, r.Scope)
+				if err != nil {
+					continue
+				}
+				is, err := impl.GetIssue(r.ID)
+				if err != nil || !sameStatus(is.Status.Name, t.ReviewStatus()) {
+					continue
+				}
+			}
+			e, err := queueEntry(repoRoot, "land:"+d.slug+":"+ref+":transition", OpTransitionIssue, r.Backend, t.stampScope(r.Backend, r.Scope), r.ID,
+				outboxTransitionArgs{Category: CategoryCompleted, Native: t.Native(CategoryCompleted), NoRegress: true})
+			if err != nil {
+				return res, err
+			}
+			entries = append(entries, e)
+			res.Refs = append(res.Refs, ref)
+		}
+	}
+	added, err := appendOutbox(repoRoot, entries)
+	res.Queued = len(added)
+	return res, err
+}
+
+type archivedChange struct {
+	slug, path string
+}
+
+// archivedChangeDirs lists archive/<date>-<slug> folders: the one named slug,
+// or with an empty slug every folder dated within landWindow.
+func archivedChangeDirs(repoRoot, slug string) ([]archivedChange, error) {
+	root := filepath.Join(changesRoot(repoRoot), archiveDirName)
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []archivedChange
+	for _, ent := range ents {
+		name := ent.Name()
+		if !ent.IsDir() || len(name) < len("2006-01-02-x") {
+			continue
+		}
+		when, err := time.Parse("2006-01-02", name[:10])
+		if err != nil {
+			continue
+		}
+		rest := name[11:]
+		switch {
+		case slug != "":
+			if rest != slug {
+				continue
+			}
+		case time.Since(when) > landWindow:
+			continue
+		}
+		out = append(out, archivedChange{slug: rest, path: filepath.Join(root, name)})
+	}
+	return out, nil
+}
+
+// CardResult reports what EnsureCard did.
+type CardResult struct {
+	// Ref is the card the change is linked to, "" when none was made.
+	Ref string
+	// Skipped says why no card was made, "" when one was.
+	Skipped string
+	Start   StartResult
+}
+
+// humanTitle turns a change slug into a card title.
+func humanTitle(slug string) string {
+	s := strings.ReplaceAll(slug, "-", " ")
+	if s == "" {
+		return slug
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// EnsureCard gives a change that has no card one: it creates the card on the
+// configured tracker, links it under issues: and starts it, so a change begun
+// from a slug shows on the board like one begun from an issue. It makes no
+// card on the file backend unless tracker.auto_card is on, nor for a change
+// that already links an issue. A client_ref fixed by repo and slug keeps a
+// retry from creating a second card. Any tracker failure is returned for the
+// caller to report; the change itself is never blocked.
+func EnsureCard(repoRoot string, t *Tracker, slug, title string) (CardResult, error) {
+	var res CardResult
+	if !ValidChangeSlug(slug) {
+		return res, fmt.Errorf("invalid change slug %q", slug)
+	}
+	if !t.AutoCard() {
+		res.Skipped = "tracker.auto_card is off for this tracker"
+		return res, nil
+	}
+	if man, err := ParseChangeFile(repoRoot, slug); err == nil && len(man.Issues) > 0 {
+		res.Skipped = "the change already links " + man.Issues[0]
+		return res, nil
+	}
+	if strings.TrimSpace(title) == "" {
+		title = humanTitle(slug)
+	}
+	var is Issue
+	existing, _ := t.ListIssues(IssueFilter{Change: slug})
+	var open *Issue
+	for i := range existing {
+		if c := existing[i].Status.Category; c != CategoryCompleted && c != CategoryCanceled {
+			open = &existing[i]
+			break
+		}
+	}
+	switch {
+	case open != nil:
+		is = *open
+	case len(existing) > 0:
+		// A reused slug: starting its finished card again would reopen old work.
+		res.Skipped = "the slug already has a finished card " + t.Ref("", "", existing[0].ID) + "; use a new slug, or `" + CLIName + " tracker start <ref> " + slug + "` to reopen it on purpose"
+		return res, nil
+	default:
+		created, err := t.CreateIssue(CreateIssueInput{
+			Title:       title,
+			Description: "Started from qrtx change `" + slug + "`.",
+			Category:    CategoryUnstarted,
+			Refs:        []SDDRef{{Repo: RepoName(repoRoot), Project: t.Project(), Change: slug}},
+			ClientRef:   NewClientRef(RepoName(repoRoot), slug, "card", ""),
+		})
+		if err != nil {
+			return res, err
+		}
+		RecordCreated(repoRoot, t.Backend, t.Scope(), created)
+		is = created
+	}
+	ref := t.Ref("", "", is.ID)
+	start, err := StartFromIssueWith(repoRoot, t, ref, slug, StartOptions{})
+	res.Ref, res.Start = ref, start
+	return res, err
+}
+
+// LandWarning returns a warning when `tracker land` runs on a branch other than
+// the default one. Landing completes cards, so it belongs after the merge: on
+// the feature branch the PR has not been reviewed yet. A detached HEAD (CI) or
+// a missing default branch gives no warning.
+func LandWarning(repoRoot string) string {
+	cur := gitBranch(repoRoot)
+	def := strings.TrimPrefix(defaultBranchRef(repoRoot), "origin/")
+	if cur == "" || def == "" || cur == def {
+		return ""
+	}
+	return "on branch " + cur + ", not " + def + ": land after the pull request has merged, or the card reaches Done before review"
+}
