@@ -268,8 +268,12 @@ func c4LegendSVG(spec DocSpec, y int) string {
 	for i, it := range c4LegendItems(spec) {
 		x := 20 + (i%svgLegendCols)*240
 		ly := y + 4 + (i/svgLegendCols)*svgLegendRowH
-		fmt.Fprintf(&b, "<g class=\"legend\"><rect x=\"%d\" y=\"%d\" width=\"16\" height=\"16\" rx=\"4\" fill=\"%s\" stroke=\"%s\" stroke-width=\"3\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"13\">%s</text></g>\n",
-			x, ly, it.fill, it.stroke, x+24, ly+13, html.EscapeString(truncRunes(it.label, 28)))
+		cls := "legend"
+		if it.fill == it.stroke {
+			cls = "legend c4l" // an element type: its fill is the C4 colour
+		}
+		fmt.Fprintf(&b, "<g class=\"%s\"><rect x=\"%d\" y=\"%d\" width=\"16\" height=\"16\" rx=\"4\" fill=\"%s\" stroke=\"%s\" stroke-width=\"3\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"13\">%s</text></g>\n",
+			cls, x, ly, it.fill, it.stroke, x+24, ly+13, html.EscapeString(truncRunes(it.label, 28)))
 	}
 	return b.String()
 }
@@ -299,10 +303,13 @@ func renderC4SVG(spec DocSpec, o svgOpts) string {
 	if o.inline {
 		ns = ""
 	}
-	fmt.Fprintf(&b, "<svg%s viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, c4W, h, c4W, h, html.EscapeString(spec.Title))
-	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
-	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", c4W, h)
-	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))
+	fmt.Fprintf(&b, "<svg%s class=\"q-flow\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, c4W, h, c4W, h, html.EscapeString(spec.Title))
+	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path class=\"ar\" d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
+	if !o.inline {
+		b.WriteString(themeStyle())
+	}
+	fmt.Fprintf(&b, "<rect class=\"bg\" width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", c4W, h)
+	fmt.Fprintf(&b, "<text class=\"ti\" x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))
 	for _, id := range l.frames {
 		r := l.frame[id]
 		cls := "boundary"
@@ -319,6 +326,7 @@ func renderC4SVG(spec DocSpec, o svgOpts) string {
 	type label struct {
 		x, y  int
 		lines []string
+		ends  string
 	}
 	var labels []label
 	for _, r := range spec.Relationships {
@@ -344,21 +352,21 @@ func renderC4SVG(spec DocSpec, o svgOpts) string {
 		}
 		sx, sy := c4Edge(a, ax, ay, tx, ty)
 		ex, ey := c4Edge(t, tx, ty, ax, ay)
-		fmt.Fprintf(&b, "<path class=\"relation\" d=\"M%d %dL%d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>\n", sx, sy, ex, ey)
+		fmt.Fprintf(&b, "<path class=\"relation\"%s d=\"M%d %dL%d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>\n", wireEnds(o, r.From, r.To), sx, sy, ex, ey)
 		text := r.Label
 		if r.Technology != "" {
 			text += " [" + r.Technology + "]"
 		}
-		labels = append(labels, label{(sx + ex) / 2, (sy + ey) / 2, c4Wrap(text, c4LabelW, c4LabelMx)})
+		labels = append(labels, label{(sx + ex) / 2, (sy + ey) / 2, c4Wrap(text, c4LabelW, c4LabelMx), wireEnds(o, r.From, r.To)})
 	}
 	// the title of a frame sits on a background, so an arrow never strikes it
 	for _, id := range l.frames {
 		r, e := l.frame[id], byID[id]
 		name := truncRunes(e.Name, min(40, (r.w-24)/8)) // a frame of one member is narrow
 		w := min(max(len([]rune(name))*8, len([]rune(c4Typename(e)))*6)+16, r.w-12)
-		fmt.Fprintf(&b, "<g class=\"frame\"><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"4\" fill=\"#0f172a\"/>", r.x+6, r.y+4, w, c4FrameHd-10)
-		fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"bold\">%s</text>", r.x+12, r.y+20, html.EscapeString(name))
-		fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"sans-serif\" font-size=\"11\">%s</text></g>\n", r.x+12, r.y+36, html.EscapeString(c4Typename(e)))
+		fmt.Fprintf(&b, "<g class=\"frame\"><rect class=\"bg\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"4\" fill=\"#0f172a\"/>", r.x+6, r.y+4, w, c4FrameHd-10)
+		fmt.Fprintf(&b, "<text class=\"ar\" x=\"%d\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"bold\">%s</text>", r.x+12, r.y+20, html.EscapeString(name))
+		fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"sans-serif\" font-size=\"11\">%s</text></g>\n", r.x+12, r.y+36, html.EscapeString(c4Typename(e)))
 	}
 	for _, e := range spec.Elements {
 		r, ok := l.box[e.ID]
@@ -380,7 +388,7 @@ func renderC4SVG(spec DocSpec, o svgOpts) string {
 		}
 		cx := r.cx()
 		off := 0
-		fmt.Fprintf(&b, "<g class=\"%s\"><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>", cls, r.x, r.y, r.w, r.h, fill, stroke, sw)
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>", cls, nodeFocus(o), r.x, r.y, r.w, r.h, fill, stroke, sw)
 		if e.Type == C4Person {
 			off = 24
 			fmt.Fprintf(&b, "<circle class=\"head\" cx=\"%d\" cy=\"%d\" r=\"8\" fill=\"%s\"/><path d=\"M%d %dQ%d %d %d %dQ%d %d %d %dZ\" fill=\"%s\"/>",
@@ -402,9 +410,9 @@ func renderC4SVG(spec DocSpec, o svgOpts) string {
 		w = w*6 + 10
 		h := 14*len(lb.lines) + 4
 		y0 := lb.y - h/2
-		fmt.Fprintf(&b, "<g class=\"rlabel\"><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"3\" fill=\"#0f172a\"/>", lb.x-w/2, y0, w, h)
+		fmt.Fprintf(&b, "<g class=\"rlabel\"%s><rect class=\"bg\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"3\" fill=\"#0f172a\"/>", lb.ends, lb.x-w/2, y0, w, h)
 		for i, ln := range lb.lines {
-			fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"11\" text-anchor=\"middle\">%s</text>", lb.x, y0+13+14*i, html.EscapeString(ln))
+			fmt.Fprintf(&b, "<text class=\"ti\" x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"11\" text-anchor=\"middle\">%s</text>", lb.x, y0+13+14*i, html.EscapeString(ln))
 		}
 		b.WriteString("</g>\n")
 	}

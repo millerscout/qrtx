@@ -103,16 +103,19 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 	if o.inline {
 		ns = ""
 	}
-	fmt.Fprintf(&b, "<svg%s viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, ucW, h, ucW, h, html.EscapeString(spec.Title))
-	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
-	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", ucW, h)
-	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))
+	fmt.Fprintf(&b, "<svg%s class=\"q-flow\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, ucW, h, ucW, h, html.EscapeString(spec.Title))
+	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path class=\"ar\" d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
+	if !o.inline {
+		b.WriteString(themeStyle())
+	}
+	fmt.Fprintf(&b, "<rect class=\"bg\" width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", ucW, h)
+	fmt.Fprintf(&b, "<text class=\"ti\" x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))
 	system := spec.System
 	if system == "" {
 		system = spec.Title
 	}
 	fmt.Fprintf(&b, "<rect class=\"boundary\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"none\" stroke=\"#475569\" stroke-width=\"2\"/>\n", ucBoundX, ucBoundY, ucBoundW, boundBottom-ucBoundY)
-	fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"sans-serif\" font-size=\"15\" font-weight=\"bold\" text-anchor=\"middle\">%s</text>\n", ucBoundX+ucBoundW/2, ucBoundY+26, html.EscapeString(truncRunes(system, 40)))
+	fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"sans-serif\" font-size=\"15\" font-weight=\"bold\" text-anchor=\"middle\">%s</text>\n", ucBoundX+ucBoundW/2, ucBoundY+26, html.EscapeString(truncRunes(system, 40)))
 	// lines first, so ovals and figures cover their ends
 	for _, l := range spec.Links {
 		a, u := actor[l.Actor], oval[l.UseCase]
@@ -121,14 +124,14 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 			sx = a.x - 16
 		}
 		ex, ey := ovalEdge(u.x, u.y, sx, a.y-4)
-		fmt.Fprintf(&b, "<line class=\"link\" x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n", sx, a.y-4, ex, ey)
+		fmt.Fprintf(&b, "<line class=\"link\"%s x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#94a3b8\" stroke-width=\"2\"/>\n", wireEnds(o, l.Actor, l.UseCase), sx, a.y-4, ex, ey)
 	}
 	for _, r := range spec.Relations {
 		f, t := oval[r.From], oval[r.To]
 		sx, sy := ovalEdge(f.x, f.y, t.x, t.y)
 		ex, ey := ovalEdge(t.x, t.y, f.x, f.y)
-		fmt.Fprintf(&b, "<g class=\"relation\"><path d=\"M%d %dL%d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" stroke-dasharray=\"7 5\" marker-end=\"url(#arr)\"/><text x=\"%d\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">&lt;&lt;%s&gt;&gt;</text></g>\n",
-			sx, sy, ex, ey, (sx+ex)/2, (sy+ey)/2-6, r.Type)
+		fmt.Fprintf(&b, "<g class=\"relation\"%s><path d=\"M%d %dL%d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" stroke-dasharray=\"7 5\" marker-end=\"url(#arr)\"/><text class=\"ar\" x=\"%d\" y=\"%d\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">&lt;&lt;%s&gt;&gt;</text></g>\n",
+			wireEnds(o, r.From, r.To), sx, sy, ex, ey, (sx+ex)/2, (sy+ey)/2-6, r.Type)
 	}
 	for _, u := range spec.UseCases {
 		p := oval[u.ID]
@@ -140,8 +143,8 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 		if o.inline {
 			cls = "node n-" + u.ID
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"><ellipse cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><text x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"14\" text-anchor=\"middle\">%s</text></g>\n",
-			cls, p.x, p.y, ucOvalRX, ucOvalRY, colour, p.x, p.y+5, html.EscapeString(truncRunes(u.Label, 22)))
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><ellipse class=\"cd\" cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"14\" text-anchor=\"middle\">%s</text></g>\n",
+			cls, nodeFocus(o), p.x, p.y, ucOvalRX, ucOvalRY, colour, p.x, p.y+5, html.EscapeString(truncRunes(u.Label, 22)))
 	}
 	for _, a := range spec.Actors {
 		p := actor[a.ID]
@@ -153,8 +156,8 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 		if o.inline {
 			cls = "node n-" + a.ID
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"><circle cx=\"%d\" cy=\"%d\" r=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M%d %dL%d %dM%d %dL%d %dM%d %dL%d %dM%d %dL%d %d\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\"/><text x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"middle\">%s</text></g>\n",
-			cls, p.x, p.y-24, colour,
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><circle class=\"cd\" cx=\"%d\" cy=\"%d\" r=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M%d %dL%d %dM%d %dL%d %dM%d %dL%d %dM%d %dL%d %d\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\"/><text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"middle\">%s</text></g>\n",
+			cls, nodeFocus(o), p.x, p.y-24, colour,
 			p.x, p.y-14, p.x, p.y+12, p.x-16, p.y-4, p.x+16, p.y-4, p.x, p.y+12, p.x-12, p.y+34, p.x, p.y+12, p.x+12, p.y+34, colour,
 			p.x, p.y+52, html.EscapeString(truncRunes(a.Label, 22)))
 	}

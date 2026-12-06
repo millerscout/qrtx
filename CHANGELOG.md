@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Light and dark sequence, use case and C4 diagrams, with hover** (change `docs-gen-style-kinds`): the wiki SVG of these three kinds carries a light palette under `prefers-color-scheme: light` and keeps its dark colours as attributes; on the local page the Light / dark button recolours them, and pointing at or tabbing to a node highlights it and the wires that touch it. C4 box fills keep their C4 colours. The page rules for the current step, focus and the Opens hover now reach ovals and stick figures too.
+
 - **File reference graph in the stored index, switched off** (change `file-symbol-graph`): `.qrtx/index.db` now keeps each file's unresolved references beside its definitions (schema version 2; a version-1 index is dropped and rebuilt on the first lookup, and an older `qrtx` that meets version 2 falls back to `TextIndex` with one warning). `StoredIndex.Related` returns the callers and callees of the files a query names, one hop, hub names (defined in more than 3 files) making no edge. It stays off: the pre-registered `rank_bench` rule gave `stop`, because `collectCodeHits` never calls `Related` on the bench rows, so `Related` returns nothing until a later change makes it reachable. `QRTX_RANK_BENCH=1 go test ./src/core -run TestStoredGraphBench` reruns the column.
 
 ### Fixed

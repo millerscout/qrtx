@@ -206,12 +206,9 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		mx, my := badgePoint(sx, sy, cx, cy, ex, ey, boxes, badges)
 		badges = append(badges, [2]int{mx, my})
 		cls := fmt.Sprintf("wire s%d", i+1)
-		base, ends := "", ""
+		base, ends := "", wireEnds(o, st.From, st.To)
 		if !o.inline {
 			base = " class=\"base\""
-		} else {
-			// the local page's hover finds the ends of a wire here
-			ends = fmt.Sprintf(" data-from=\"%s\" data-to=\"%s\"", html.EscapeString(st.From), html.EscapeString(st.To))
 		}
 		fmt.Fprintf(&b, "<g class=\"%s\"%s><path%s d=\"M%d %dQ%d %d %d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>", cls, ends, base, sx, sy, cx, cy, ex, ey)
 		if !o.inline && motion == MotionSequence {
@@ -227,10 +224,9 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		if !on[n.ID] {
 			op = "0.35"
 		}
-		cls, focus := "node", ""
+		cls, focus := "node", nodeFocus(o)
 		if o.inline {
-			// focusable, so the keyboard highlights a node as the pointer does
-			cls, focus = "node n-"+n.ID, " tabindex=\"0\""
+			cls = "node n-" + n.ID
 		}
 		fmt.Fprintf(&b, "<g class=\"%s\" opacity=\"%s\"%s><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/>", cls, op, focus, p.x, p.y, svgBoxW, svgBoxH, col)
 		fmt.Fprintf(&b, "<text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"15\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+36, html.EscapeString(truncRunes(n.Label, svgMaxLbl)))

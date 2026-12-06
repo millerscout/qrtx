@@ -1,6 +1,6 @@
 ```change
 name: docs-gen-style-kinds
-status: planning
+status: complete
 packages: []
 ```
 
@@ -114,28 +114,28 @@ None.
 
 ## Tasks
 
-### Phase 1 Theme the three kinds review
+### Phase 1 Theme the three kinds accepted
 
-- [ ] 1.1 In `src/core/docs_sequence.go`, `src/core/docs_usecase.go` and `src/core/docs_c4.go` put `class="q-flow"` on the root and the theme classes on the elements that carry theme colours, write `themeStyle()` before the motion style for the standalone file only, and pass `themed` true from the sequence renderer, first updating the markup assertions of `TestRenderSVGSequence`, `TestRenderSVGC4` and `TestRenderSVGUseCase` that pin today's classes and colour counts; verify: `go test -run TestRenderSVGSequence ./src/core`, then `go test -run TestRenderSVGC4 ./src/core`; covers S1,S2,S8
-- [ ] 1.2 In `src/core/docs_c4.go` and `src/core/docs_layout.go` mark the C4 legend entries with a class of their own and scope the `.legend rect` card rule to the group legend, so C4 swatches and boxes keep their fill; verify: `go test -run TestRenderSVGC4Boxes ./src/core`; covers S5
-- [ ] 1.3 Extend `TestThemeContrast` in `src/core/docs_layout_test.go` to the frame title, relation label and legend colours the three kinds use, and add `TestKindsTheme` in the new file `src/core/docs_kinds_theme_test.go` for S1, S2, S7 and S8; verify: `go test -run TestKindsTheme ./src/core`, then `go test -run TestThemeContrast ./src/core`; covers S1,S2,S6,S7,S8
-- [ ] 1.4 Add a C4 golden next to the sequence and use case goldens in `TestKindsGolden`, refresh `src/core/testdata/docs/sequence.svg` and `usecase.svg` and add `src/core/testdata/docs/c4.svg` with `UPDATE_GOLDEN=1`, and read the diff for colour, class and sequence keyframe changes only; verify: `go test -run TestKindsGolden ./src/core`; covers S1,S7
+- [x] 1.1 In `src/core/docs_sequence.go`, `src/core/docs_usecase.go` and `src/core/docs_c4.go` put `class="q-flow"` on the root and the theme classes on the elements that carry theme colours, write `themeStyle()` before the motion style for the standalone file only, and pass `themed` true from the sequence renderer, first updating the markup assertions of `TestRenderSVGSequence`, `TestRenderSVGC4` and `TestRenderSVGUseCase` that pin today's classes and colour counts; verify: `go test -run TestRenderSVGSequence ./src/core`, then `go test -run TestRenderSVGC4 ./src/core`; covers S1,S2,S8
+- [x] 1.2 In `src/core/docs_c4.go` and `src/core/docs_layout.go` mark the C4 legend entries with a class of their own and scope the `.legend rect` card rule to the group legend, so C4 swatches and boxes keep their fill; verify: `go test -run TestRenderSVGC4Boxes ./src/core`; covers S5
+- [x] 1.3 Extend `TestThemeContrast` in `src/core/docs_layout_test.go` to the frame title, relation label and legend colours the three kinds use, and add `TestKindsTheme` in the new file `src/core/docs_kinds_theme_test.go` for S1, S2, S7 and S8; verify: `go test -run TestKindsTheme ./src/core`, then `go test -run TestThemeContrast ./src/core`; covers S1,S2,S6,S7,S8
+- [x] 1.4 Add a C4 golden next to the sequence and use case goldens in `TestKindsGolden` (`src/core/docs_kinds_test.go`, whose markup assertions are updated for the new classes), refresh `src/core/testdata/docs/sequence.svg` and `usecase.svg` and add `src/core/testdata/docs/c4.svg` with `UPDATE_GOLDEN=1`, and read the diff for colour, class and sequence keyframe changes only; verify: `go test -run TestKindsGolden ./src/core`; covers S1,S7
 
-### Phase 2 Hover on the local page review
+### Phase 2 Hover on the local page accepted
 
-- [ ] 2.1 In `src/core/docs_sequence.go`, `src/core/docs_usecase.go` and `src/core/docs_c4.go` write `data-from` and `data-to` on messages, links, relations, relationships and C4 relationship labels (`rlabel`), and `tabindex="0"` on nodes, in the inline svg only, through one helper `wireEnds` in `src/core/docs_layout.go` that the flow renderer in `src/core/docs_svg.go` also uses; verify: `go test -run TestHoverKinds ./src/core`; covers S3,S7,S9
-- [ ] 2.2 In `src/core/docs_html.go` make the hover script and `htmlHoverCSS` select on `[data-from]` as well as `.wire`, scope the dimming to the kinds' wires without touching the step classes, add `ellipse` and `circle` to the focus-visible rule, to `svg .node.hot` and to `svg .opens` so ovals and actors show focus, the current step and the Opens hover, and refresh the page golden `src/core/testdata/docs/page.html` with `UPDATE_GOLDEN=1` (held by `TestHTMLPageUnchangedByAnimation`), reading the diff for hover changes only; verify: `go test -run TestHTMLPageUnchangedByAnimation ./src/core`, then `go test -run TestHoverMarkup ./src/core`, then `go test -run TestRenderHTMLKinds ./src/core`; covers S3,S4,S5
-- [ ] 2.3 Add `TestHoverKinds` in `src/core/docs_kinds_theme_test.go` for the markup of each kind (ends on every wire and `rlabel`, every node focusable, the focus, step and Opens rules name `rect`, `ellipse` and `circle`, nothing in the wiki file, a participant with no message, an actor with no link and a frames-only C4 spec all render and pass `wiki.CheckSVG`) and the Opens and step script still present; verify: `go test -run TestHoverKinds ./src/core`; covers S3,S4,S5,S9
-- [ ] 2.4 Update `docs/diagrams.md` (drop "sequence, use case and C4 diagrams stay dark") and `CHANGELOG.md`; verify: `go test -run TestDocsGenKinds ./src/core`; covers S5
-- [ ] 2.5 Open the generated page from a local server in the Browser pane, hover and Tab a sequence participant, a use case oval and a C4 box, press Light / dark, and press Next on the sequence, then load the written sequence, use case and C4 SVG files themselves from the same server with the pane's colour scheme set to light and to dark; verify: manual: the node and its wires light, the rest dims, the step state is unchanged, the colours follow the page, and each standalone file shows the light picture in the light scheme and the dark one in the dark scheme; covers S1,S2,S3,S4
+- [x] 2.1 In `src/core/docs_sequence.go`, `src/core/docs_usecase.go` and `src/core/docs_c4.go` write `data-from` and `data-to` on messages, links, relations, relationships and C4 relationship labels (`rlabel`), and `tabindex="0"` on nodes, in the inline svg only, through one helper `wireEnds` in `src/core/docs_layout.go` that the flow renderer in `src/core/docs_svg.go` also uses; verify: `go test -run TestHoverKinds ./src/core`; covers S3,S7,S9
+- [x] 2.2 In `src/core/docs_html.go` make the hover script and `htmlHoverCSS` select on `[data-from]` as well as `.wire`, scope the dimming to the kinds' wires without touching the step classes, add `ellipse` and `circle` to the focus-visible rule, to `svg .node.hot` and to `svg .opens` so ovals and actors show focus, the current step and the Opens hover, and refresh the page golden `src/core/testdata/docs/page.html` with `UPDATE_GOLDEN=1` (held by `TestHTMLPageUnchangedByAnimation`), reading the diff for hover changes only, and update the hover rule it expects in `TestHoverMarkup` (`src/core/docs_render_test.go`); the person head `circle.head` is left out of those circle rules with `:not(.head)`; verify: `go test -run TestHTMLPageUnchangedByAnimation ./src/core`, then `go test -run TestHoverMarkup ./src/core`, then `go test -run TestRenderHTMLKinds ./src/core`; covers S3,S4,S5
+- [x] 2.3 Add `TestHoverKinds` in `src/core/docs_kinds_theme_test.go` for the markup of each kind (ends on every wire and `rlabel`, every node focusable, the focus, step and Opens rules name `rect`, `ellipse` and `circle`, nothing in the wiki file, a participant with no message, an actor with no link and a frames-only C4 spec all render and pass `wiki.CheckSVG`) and the Opens and step script still present; verify: `go test -run TestHoverKinds ./src/core`; covers S3,S4,S5,S9
+- [x] 2.4 Update `docs/diagrams.md` (drop "sequence, use case and C4 diagrams stay dark") and `CHANGELOG.md`; verify: `go test -run TestDocsGenKinds ./src/core`; covers S5
+- [x] 2.5 Open the generated page from a local server in the Browser pane, hover and Tab a sequence participant, a use case oval and a C4 box, press Light / dark, and press Next on the sequence, then load the written sequence, use case and C4 SVG files themselves from the same server with the pane's colour scheme set to light and to dark; verify: manual: the node and its wires light, the rest dims, the step state is unchanged, the colours follow the page, and each standalone file shows the light picture in the light scheme and the dark one in the dark scheme; covers S1,S2,S3,S4
 {: nodiff}
 
 ## Validate
 
-- [ ] V1.1 `go test -run TestKindsTheme ./src/core` covers S1,S2,S7,S8
-- [ ] V1.2 `go test -run TestThemeContrast ./src/core` covers S6
-- [ ] V1.3 `go test -run TestKindsGolden ./src/core` covers S1,S5
-- [ ] V1.4 `go test -run TestHoverKinds ./src/core` covers S3,S4,S5
+- [x] V1.1 `go test -run TestKindsTheme ./src/core` covers S1,S2,S7,S8
+- [x] V1.2 `go test -run TestThemeContrast ./src/core` covers S6
+- [x] V1.3 `go test -run TestKindsGolden ./src/core` covers S1,S5
+- [x] V1.4 `go test -run TestHoverKinds ./src/core` covers S3,S4,S5
 
 ## Constitution
 

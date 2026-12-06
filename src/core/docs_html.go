@@ -39,8 +39,8 @@ button.on{border-color:var(--acc);color:var(--acc)}
 .ctl{display:flex;gap:8px;margin-bottom:10px}
 svg .cap{display:none}
 svg .wire{opacity:.25}svg .wire.cur{opacity:1;stroke-width:3}svg .wire.done{opacity:.6}
-svg .node.hot rect{stroke-width:4}
-svg .opens{cursor:pointer}svg .opens:hover rect,svg .opens:hover ellipse,svg .opens:focus rect,svg .opens:focus ellipse{stroke:var(--acc);stroke-width:4}svg .opens:focus{outline:2px solid var(--acc);outline-offset:2px}
+svg .node.hot rect,svg .node.hot ellipse,svg .node.hot circle:not(.head){stroke-width:4}
+svg .opens{cursor:pointer}svg .opens:hover rect,svg .opens:hover ellipse,svg .opens:hover circle:not(.head),svg .opens:focus rect,svg .opens:focus ellipse,svg .opens:focus circle:not(.head){stroke:var(--acc);stroke-width:4}svg .opens:focus{outline:2px solid var(--acc);outline-offset:2px}
 .crumbs{display:flex;gap:12px;align-items:center;margin:10px 20px}.crumbs[hidden]{display:none}
 .crumbs ol{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;color:var(--mut)}
 .crumbs li+li::before{content:"›";margin-right:6px}.crumbs li[aria-current]{color:var(--fg);font-weight:600}
@@ -120,9 +120,9 @@ func themeCSS() string {
 // htmlHoverCSS dims every box and wire of a flow diagram except the ones the
 // hover script marks, and gives a focused box a visible outline. The dimming
 // is a class on the svg, so removing it restores whatever the step state shows.
-const htmlHoverCSS = `svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire{opacity:.12}
-svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl{opacity:1}
-svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect{stroke:var(--acc);stroke-width:4}
+const htmlHoverCSS = `svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire,svg.q-flow.hov [data-from]{opacity:.12}
+svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl,svg.q-flow.hov [data-from].hl{opacity:1}
+svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect,svg.q-flow .node:focus-visible ellipse,svg.q-flow .node:focus-visible circle:not(.head){stroke:var(--acc);stroke-width:4}
 `
 
 // htmlHoverScript highlights the box under the pointer, or focused, and the
@@ -133,7 +133,7 @@ const htmlHoverScript = `<script>
 function clear(s){s.classList.remove('hov');s.querySelectorAll('.hl').forEach(function(e){e.classList.remove('hl')})}
 function light(nd){var s=nd.closest('svg.q-flow'),m=nd.getAttribute('class').match(/n-(\S+)/);if(!s||!m)return;clear(s);
 var id=m[1],on={};on[id]=1;
-s.querySelectorAll('.wire').forEach(function(w){var a=w.getAttribute('data-from'),z=w.getAttribute('data-to');if(a===id||z===id){w.classList.add('hl');on[a]=1;on[z]=1}});
+s.querySelectorAll('[data-from]').forEach(function(w){var a=w.getAttribute('data-from'),z=w.getAttribute('data-to');if(a===id||z===id){w.classList.add('hl');on[a]=1;on[z]=1}});
 Object.keys(on).forEach(function(k){var e=s.querySelector('.n-'+k);if(e)e.classList.add('hl')});
 s.classList.add('hov')}
 function node(e){return e.target.closest?e.target.closest('svg.q-flow .node'):null}

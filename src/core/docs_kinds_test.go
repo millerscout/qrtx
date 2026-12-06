@@ -110,11 +110,11 @@ func TestRenderSVGSequence(t *testing.T) {
 	if n := strings.Count(svg, `stroke-dasharray="7 5"`); n != 1 {
 		t.Errorf("want 1 dashed reply, got %d", n)
 	}
-	if n := strings.Count(svg, `class="bar"`); n != 2 {
+	if n := strings.Count(svg, `class="bar cd"`); n != 2 {
 		t.Errorf("want 2 activation bars, got %d", n)
 	}
 	// the Box Office bar runs from message 1 to the last message back to the machine
-	box := regexp.MustCompile(`<rect class="bar" x="(\d+)" y="(\d+)" width="12" height="(\d+)"`).FindAllStringSubmatch(svg, -1)
+	box := regexp.MustCompile(`<rect class="bar cd" x="(\d+)" y="(\d+)" width="12" height="(\d+)"`).FindAllStringSubmatch(svg, -1)
 	if len(box) != 2 || atoi(t, box[0][2]) != seqRowY(0)-10 || atoi(t, box[0][2])+atoi(t, box[0][3]) != seqRowY(8)+10 {
 		t.Errorf("box office bar: %v", box)
 	}
@@ -142,6 +142,7 @@ func TestRenderSVGSequence(t *testing.T) {
 func TestKindsGolden(t *testing.T) {
 	golden(t, "sequence.svg", RenderSequenceSVG(loadFixture(t, "ticket-sequence.json")))
 	golden(t, "usecase.svg", RenderUseCaseSVG(loadFixture(t, "ticket-usecase.json")))
+	golden(t, "c4.svg", RenderC4SVG(loadFixture(t, "c4-container.json")))
 }
 
 func atoi(t *testing.T, s string) int {
@@ -166,7 +167,7 @@ func TestRenderSVGUseCase(t *testing.T) {
 	if n := strings.Count(svg, `class="boundary"`); n != 1 {
 		t.Errorf("want 1 boundary, got %d", n)
 	}
-	ov := regexp.MustCompile(`<ellipse cx="(\d+)" cy="(\d+)"`).FindAllStringSubmatch(svg, -1)
+	ov := regexp.MustCompile(`<ellipse class="cd" cx="(\d+)" cy="(\d+)"`).FindAllStringSubmatch(svg, -1)
 	if len(ov) != 4 {
 		t.Fatalf("want 4 ovals, got %d", len(ov))
 	}
@@ -175,7 +176,7 @@ func TestRenderSVGUseCase(t *testing.T) {
 			t.Errorf("oval at x=%d is not inside the boundary", x)
 		}
 	}
-	fig := regexp.MustCompile(`<g class="node"><circle cx="(\d+)" cy="\d+" r="10"`).FindAllStringSubmatch(svg, -1)
+	fig := regexp.MustCompile(`<g class="node"><circle class="cd" cx="(\d+)" cy="\d+" r="10"`).FindAllStringSubmatch(svg, -1)
 	if len(fig) != 4 {
 		t.Fatalf("want 4 actors, got %d", len(fig))
 	}

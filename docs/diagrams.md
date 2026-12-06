@@ -32,8 +32,9 @@ folder).
   the style shows the dark picture. The animation reads its colours from the same custom
   properties. On the local page the Light / dark button recolours the diagram with the page, and
   pointing at a box, or tabbing to it, highlights it and the wires that touch it. The generated
-  architecture, workflow and scenario views are flow diagrams, so they follow the scheme too;
-  sequence, use case and C4 diagrams stay dark.
+  architecture, workflow and scenario views are flow diagrams, so they follow the scheme too. So do
+  sequence, use case and C4 diagrams; a C4 box keeps its C4 colour in both schemes, and the
+  lifelines of a sequence keep theirs.
 - A node may name a `group` (snake_case, at most 12 per spec): a domain or a service. Each group
   is drawn in its own colour and listed in a legend under the grid, in the SVG, the draw.io file
   and the local page.
