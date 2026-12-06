@@ -351,6 +351,7 @@ tracker:
 
 Rules the moves follow:
 - A move never takes a card backwards. `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.
+- `qrtx tracker check` reports a `review_status` line. Read-only, it passes only when some issue already holds that status and otherwise says "not verified". With `--allow-writes` it moves a throwaway issue there and cancels it, and fails when the board refuses the status.
 - A card that another active change still links stays where it is.
 - A board without the review status drops that write with a warning naming `tracker.review_status`; it never waits in `qrtx tracker outbox`.
 - Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe.

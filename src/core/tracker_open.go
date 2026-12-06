@@ -230,7 +230,12 @@ func CheckTracker(repoRoot, backend string, allowWrites bool) ([]CheckResult, er
 			delay = d
 		}
 	}
-	return tracker.ConformanceWith(impl, allowWrites, delay), nil
+	results := tracker.ConformanceWith(impl, allowWrites, delay)
+	// The review status is only meaningful on the configured, hosted backend.
+	if status := t.ReviewStatus(); status != "" && backend == t.Backend && backend != fileBackendName {
+		results = append(results, checkReviewStatus(impl, status, allowWrites))
+	}
+	return results, nil
 }
 
 // checkRetryDelay is how long `tracker check` waits before retrying a create

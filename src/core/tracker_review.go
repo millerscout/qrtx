@@ -312,3 +312,48 @@ func LandWarning(repoRoot string) string {
 	}
 	return "on branch " + cur + ", not " + def + ": land after the pull request has merged, or the card reaches Done before review"
 }
+
+// checkReviewStatus tests that the board has tracker.review_status. The
+// protocol has no call that lists a board's statuses, so with writes allowed it
+// moves a throwaway issue there and cancels it; a refused move is the failure
+// a real review move would hit. Read-only, it can only look for an issue that
+// already holds the status, and says so when it finds none.
+func checkReviewStatus(impl IssueTracker, status string, allowWrites bool) CheckResult {
+	const op = "review_status"
+	fail := func(err error) CheckResult {
+		return CheckResult{Op: op, Detail: fmt.Sprintf("%q: %v; set tracker.review_status to a status the board has, or unset it", status, err)}
+	}
+	caps, err := impl.Capabilities()
+	if err != nil {
+		return fail(err)
+	}
+	if !allowWrites || !caps.Has(OpCreateIssue) || !caps.Has(OpTransitionIssue) {
+		if caps.Has(OpListIssues) {
+			if list, err := impl.ListIssues(IssueFilter{Limit: 100}); err == nil {
+				for _, is := range list {
+					if sameStatus(is.Status.Name, status) {
+						return CheckResult{Op: op, OK: true, Detail: fmt.Sprintf("%q is held by %s", status, is.ID)}
+					}
+				}
+			}
+		}
+		return CheckResult{Op: op, OK: true, Detail: fmt.Sprintf("%q not verified: no issue holds it; run with --allow-writes to test it", status)}
+	}
+	first, err := impl.CreateIssue(CreateIssueInput{
+		Title:       "qrtx tracker check review_status " + time.Now().UTC().Format(time.RFC3339),
+		Description: "Created by `qrtx tracker check`; safe to delete.",
+		ClientRef:   NewClientRef("sdd-check", "", "review_status", NewNonce()),
+	})
+	if err != nil {
+		return fail(err)
+	}
+	got, err := impl.TransitionIssue(first.ID, CategoryStarted, status)
+	_, _ = impl.TransitionIssue(first.ID, CategoryCanceled, "")
+	switch {
+	case err != nil:
+		return fail(err)
+	case got.Status.Category != CategoryStarted || !sameStatus(got.Status.Name, status):
+		return fail(fmt.Errorf("the board put the issue in %q (%s)", got.Status.Name, got.Status.Category))
+	}
+	return CheckResult{OK: true, Op: op, Detail: fmt.Sprintf("%q reachable", status)}
+}

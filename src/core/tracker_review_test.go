@@ -299,3 +299,65 @@ func TestEnsureCardLeavesFinishedCardAlone(t *testing.T) {
 		t.Fatalf("a finished card was reopened or duplicated: %+v", loadFake().Issues)
 	}
 }
+
+func reviewCheck(t *testing.T, root string, writes bool) CheckResult {
+	t.Helper()
+	t.Setenv("QRTX_CHECK_RETRY_DELAY", "1ms")
+	results, err := CheckTracker(root, "", writes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		if r.Op == "review_status" {
+			return r
+		}
+	}
+	t.Fatalf("no review_status result in %+v", results)
+	return CheckResult{}
+}
+
+func TestCheckReviewStatus(t *testing.T) {
+	t.Run("reachable", func(t *testing.T) {
+		root, _ := reviewRepo(t, IssueStatus{Name: "In Progress", Category: CategoryStarted})
+		if r := reviewCheck(t, root, true); !r.OK || !strings.Contains(r.Detail, "reachable") {
+			t.Fatalf("%+v", r)
+		}
+		// The throwaway issue is canceled, not left open.
+		for _, is := range loadFake().Issues {
+			if strings.Contains(is.Title, "review_status") && is.Status.Category != CategoryCanceled {
+				t.Fatalf("check issue left open: %+v", is)
+			}
+		}
+	})
+	t.Run("board without the status", func(t *testing.T) {
+		root, dir := reviewRepo(t, IssueStatus{Name: "In Progress", Category: CategoryStarted})
+		setFakeMode(t, dir, "badstatus")
+		r := reviewCheck(t, root, true)
+		if r.OK || !strings.Contains(r.Detail, "tracker.review_status") {
+			t.Fatalf("a missing status passed: %+v", r)
+		}
+	})
+	t.Run("read-only", func(t *testing.T) {
+		root, _ := reviewRepo(t, IssueStatus{Name: "In Review", Category: CategoryStarted})
+		if r := reviewCheck(t, root, false); !r.OK || !strings.Contains(r.Detail, "held by F-1") {
+			t.Fatalf("seen status: %+v", r)
+		}
+		root2, _ := reviewRepo(t, IssueStatus{Name: "In Progress", Category: CategoryStarted})
+		if r := reviewCheck(t, root2, false); !r.OK || !strings.Contains(r.Detail, "not verified") {
+			t.Fatalf("unverified status: %+v", r)
+		}
+	})
+	t.Run("unset adds nothing", func(t *testing.T) {
+		root, _ := fakeRepo(t, "")
+		t.Setenv("QRTX_CHECK_RETRY_DELAY", "1ms")
+		results, err := CheckTracker(root, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range results {
+			if r.Op == "review_status" {
+				t.Fatalf("unexpected %+v", r)
+			}
+		}
+	})
+}
