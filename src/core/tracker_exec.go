@@ -346,7 +346,7 @@ func (e *execTracker) mintLoginHost(b kit.LoginBinding, fresh bool) (*AdapterCre
 		}
 		return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("%s is not in the scopes bound to host %s in login.yaml; edit its scopes there, or sign in with `qrtx tracker login %s`", shown, e.host, e.host)}
 	}
-	key := tokenKey(e.host, scope)
+	key := loginTokenKey(e.host, scope, b)
 	if !fresh {
 		if c, ok := cachedCredential(key); ok {
 			c = loginSlotCredential(c, slot)
@@ -379,10 +379,14 @@ func loginSlotCredential(c AdapterCredential, slot string) AdapterCredential {
 // reload a token the service refused. A plain auth error leaves the entry alone.
 func (e *execTracker) dropCachedCredential(rejected bool) {
 	dropCredential(tokenKey(e.host, e.credScope()))
+	lb, ok := loginBinding(e.host)
+	if ok {
+		dropCredential(loginTokenKey(e.host, e.credScope(), lb))
+	}
 	if !rejected {
 		return
 	}
-	if _, ok := loginBinding(e.host); ok {
+	if ok {
 		dropLoginToken(e.host)
 	}
 }
@@ -401,6 +405,17 @@ var (
 )
 
 func tokenKey(host, scope string) string { return host + "\x00" + scope }
+
+// loginTokenKey is tokenKey for a login host; an exchange host adds its target
+// audience, so an edited exchange.audience never reuses a token minted for the
+// old one in a long-lived process.
+func loginTokenKey(host, scope string, b kit.LoginBinding) string {
+	k := tokenKey(host, scope)
+	if b.Exchange != nil {
+		k += "\x00exchange=" + b.Exchange.Audience + "\x00" + b.Exchange.Resource
+	}
+	return k
+}
 
 // cachedCredential returns the reused credential for key while it has more
 // than tokenReuseMargin left. The cache lives in memory only.

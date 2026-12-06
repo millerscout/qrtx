@@ -67,6 +67,41 @@ type fakeIssuer struct {
 	rtSeq         int
 	currentRT     string
 	errDesc       string
+
+	// token exchange (RFC 8693) knobs
+	exchForms  []url.Values
+	exchErr    string        // error code answered to an exchange
+	exchEcho   bool          // the error description echoes the subject token
+	exchOpaque bool          // answer an opaque token
+	exchAud    string        // overrides the aud of the exchanged token
+	exchLife   time.Duration // 0 = an hour; negative = already expired
+	exchSeq    int
+	exchDelay  time.Duration
+}
+
+func (f *fakeIssuer) exchangeCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.exchForms)
+}
+
+// exchanged is the token the issuer answers an exchange with.
+func (f *fakeIssuer) exchanged(aud string) string {
+	if f.exchOpaque {
+		return "opaque-exchanged-token"
+	}
+	if f.exchAud != "" {
+		aud = f.exchAud
+	}
+	life := f.exchLife
+	if life == 0 {
+		life = time.Hour
+	}
+	f.mu.Lock()
+	f.exchSeq++
+	n := f.exchSeq
+	f.mu.Unlock()
+	return testJWT(map[string]any{"iss": f.srv.URL, "aud": aud, "exp": time.Now().Add(life).Unix(), "jti": n})
 }
 
 func newFakeIssuer(t *testing.T) *fakeIssuer {
@@ -203,6 +238,22 @@ func (f *fakeIssuer) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"id_token": f.idToken(""), "access_token": f.accessToken(), "refresh_token": next, "expires_in": 3600})
+	case grantTokenExchange:
+		f.mu.Lock()
+		f.exchForms = append(f.exchForms, form)
+		bad, echo, xd := f.exchErr, f.exchEcho, f.exchDelay
+		f.mu.Unlock()
+		if xd > 0 {
+			time.Sleep(xd)
+		}
+		if bad != "" {
+			if echo {
+				f.errDesc = "bad subject " + form.Get("subject_token") + " secret " + form.Get("client_secret")
+			}
+			fail(bad)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": f.exchanged(form.Get("audience")), "issued_token_type": "urn:ietf:params:oauth:token-type:access_token", "token_type": "Bearer", "expires_in": 3600})
 	default:
 		fail("unsupported_grant_type")
 	}

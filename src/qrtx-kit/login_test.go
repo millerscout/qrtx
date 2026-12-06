@@ -171,3 +171,67 @@ func TestLoginAs(t *testing.T) {
 		t.Fatal("Validate accepted as: x")
 	}
 }
+
+// S3, S4: the exchange block loads strictly and a default host gains no key.
+func TestLoginExchange(t *testing.T) {
+	dir := loginDir(t)
+	lp := filepath.Join(dir, "login.yaml")
+	host := func(extra string) string {
+		return "hosts:\n  kaneo.example.com:\n    issuer: https://idp.example.com\n    client_id: abc\n    scopes: [\"*\"]\n" + extra
+	}
+	writeFile(t, lp, host("    exchange:\n      audience: gw-aud\n      resource: https://gw\n"))
+	f, err := LoadLogin(lp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := f.Hosts["kaneo.example.com"]
+	if b.Exchange == nil || b.Exchange.Audience != "gw-aud" || b.Exchange.Resource != "https://gw" {
+		t.Fatalf("exchange = %+v", b.Exchange)
+	}
+	if m := b.Mint(); m.Audience != "gw-aud" || m.Token != "id" || m.Expect.Email != "" {
+		t.Fatalf("Mint = %+v", m)
+	}
+	if m := b.SubjectMint(); m.Audience != "abc" {
+		t.Fatalf("SubjectMint = %+v", m)
+	}
+	bad := map[string]string{
+		"null":        "    exchange:\n",
+		"string":      "    exchange: gw\n",
+		"list":        "    exchange: [a]\n",
+		"no audience": "    exchange:\n      resource: r\n",
+		"empty":       "    exchange:\n      audience: \"\"\n",
+		"non-string":  "    exchange:\n      audience: 3\n",
+		"unknown":     "    exchange:\n      audience: a\n      actor_token: x\n",
+		"secret":      "    exchange:\n      audience: a\n      client_secret: x\n",
+		"audience":    "    audience: x\n    exchange:\n      audience: a\n",
+		"access":      "    audience: x\n    token: access\n    exchange:\n      audience: a\n",
+	}
+	for name, extra := range bad {
+		writeFile(t, lp, host(extra))
+		_, err := LoadLogin(lp)
+		if err == nil {
+			t.Errorf("%s: loaded", name)
+			continue
+		}
+		for _, want := range []string{lp, "kaneo.example.com", "audience, resource"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: error lacks %q: %v", name, want, err)
+			}
+		}
+	}
+	// token: access without audience-collision case still reports exchange.
+	writeFile(t, lp, host("    token: access\n    exchange:\n      audience: a\n"))
+	if _, err := LoadLogin(lp); err == nil {
+		t.Error("token: access with exchange loaded")
+	}
+
+	// A default host is re-marshalled without an exchange key.
+	os.Remove(lp)
+	if _, err := BindLogin(lp, "kaneo.example.com", LoginBinding{Issuer: "https://idp.example.com", ClientID: "abc", Scopes: []string{"*"}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(lp)
+	if strings.Contains(string(raw), "exchange") {
+		t.Fatalf("default host gained exchange:\n%s", raw)
+	}
+}

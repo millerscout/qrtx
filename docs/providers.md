@@ -239,7 +239,30 @@ hosts:
     scopes: [PROJECT_ID]
 ```
 
-Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; an IAP-style audience is not supported here.
+Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; for another audience (an IAP-style gateway) see the token exchange below.
+
+**Another audience by token exchange (`exchange`).** A gateway that wants a token whose `aud` is its own audience, not the login's `client_id`, can be served by an issuer that implements RFC 8693 token exchange. Add an `exchange` block to the host:
+
+```yaml
+hosts:
+  kaneo.example.com:
+    issuer: https://idp.example.com
+    client_id: qrtx-cli
+    login_scopes: [offline_access]
+    as: gateway
+    exchange:
+      audience: https://gateway.example.com   # required: the aud of the token the gateway gets
+      resource: https://gateway.example.com   # optional, sent as the RFC 8693 resource
+    scopes: [PROJECT_ID]
+```
+
+or `qrtx tracker setup kaneo … --login-issuer … --login-client-id … --login-exchange-audience https://gateway.example.com [--login-exchange-resource R]`. Then `qrtx tracker login kaneo.example.com` signs in and performs the exchange once before storing anything (a failed exchange stores nothing), and `qrtx tracker check` proves it.
+
+Each refresh at the margin is a refresh plus one exchange: core posts the fresh ID token as `subject_token` (type `urn:ietf:params:oauth:token-type:id_token`) with the `audience` to the token endpoint found at login, and uses the answer's `access_token` as the minted token. That token must be a JWT whose `aud` includes the target audience and that has not expired; it is cached in the same keychain entry by its own expiry, and a changed `exchange.audience` never reuses a token minted for the old one. `expect` is checked on the subject ID token, not on the exchanged token, which may not carry `email`. `exchange` cannot be combined with a top-level `audience` or `token: access`, and only `audience` and `resource` are accepted (no `actor_token`, scopes or several audiences).
+
+If the exchange fails (the issuer refuses the audience, does not support RFC 8693, or answers a token that fails the checks), the error says the token exchange for that audience failed, the rotated refresh token stays in the keychain, and the next call works as soon as the binding or the issuer is fixed, with no new `qrtx tracker login`. Only a refusal of the refresh itself means the login was revoked. Logout removes the entry and revokes the refresh token; the exchanged token is not revoked.
+
+Issuer requirements and caveats: the issuer must implement RFC 8693 on its token endpoint and allow this client to exchange an ID token for the audience (Keycloak with token exchange enabled, Okta with a token-exchange policy and Auth0 custom exchange are examples to verify against your own tenant; qrtx was tested against a fake issuer only). Google IAP does not exchange an end-user Google ID token for an IAP audience through RFC 8693, so this does not make a Google login work for IAP. Update core on a machine before writing `exchange` there: an older core refuses the whole `login.yaml`. To roll back, remove the `exchange` block first, then downgrade.
 
 **What is stored where.** This is the one place qrtx keeps a long-lived credential. The refresh token (and, when it fits, the last short-lived token and its expiry) lives only in the operating system's keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), under the service `qrtx-login` and the host. Only core reads it. It is never in a file, an environment, a plugin request, a log, stderr, stdout or the outbox, and qrtx replaces it, and every token it minted, with `[redacted]` in the errors it prints. A plugin receives only the short-lived token, in the `credential` field of each request except `capabilities`. A plugin that returns that token inside a successful result is outside what qrtx scrubs, as with `oidc` bindings.
 
