@@ -6,7 +6,7 @@ packages: []
 
 ## Why
 
-Plugins can already refresh themselves (`plugin auto on`), but the `qrtx` binary that they follow cannot. A user learns about a new release only by chance, then re-runs `go install github.com/millerscout/qrtx/cmd/qrtx@latest`. The plugins go stale the moment qrtx moves on. This change adds `qrtx self-update`, a quiet once-a-day check that tells the user a newer release exists, and a shared opt-in `qrtx auto on` that installs core and plugin updates in the background. Releases are git tags only (`.github/workflows/release-tag.yml`; no goreleaser, no binaries), so the mechanism is `go install github.com/millerscout/qrtx/cmd/qrtx@vX.Y.Z`, the same one plugins use, and it needs a Go toolchain.
+Plugins can already refresh themselves (`plugin auto on`), but the `qrtx` binary that they follow cannot. A user learns about a new release only by chance, then re-runs `go install github.com/millerscout/qrtx/src/qrtx@latest`. The plugins go stale the moment qrtx moves on. This change adds `qrtx self-update`, a quiet once-a-day check that tells the user a newer release exists, and a shared opt-in `qrtx auto on` that installs core and plugin updates in the background. Releases are git tags only (`.github/workflows/release-tag.yml`; no goreleaser, no binaries), so the mechanism is `go install github.com/millerscout/qrtx/src/qrtx@vX.Y.Z`, the same one plugins use, and it needs a Go toolchain.
 
 ## User request
 
@@ -55,7 +55,7 @@ Plugins can already refresh themselves (`plugin auto on`), but the `qrtx` binary
 
 ## Decisions
 
-- D1 Install by `go install github.com/millerscout/qrtx/cmd/qrtx@vX.Y.Z` into a hidden staging directory inside the `go install` directory itself (the child's `GOBIN` points there), then on Unix rename the one file over the running binary, and on Windows rename the running exe aside first (S16), reusing the child environment, build limit, lock and restore code of plugin install. Rejected: staging under the plugin directory, because it can sit on another volume and the final rename would fail with a cross-device error. Rejected: downloading a binary from a release because releases are tags only and nothing builds or signs one; adding that is a different change.
+- D1 Install by `go install github.com/millerscout/qrtx/src/qrtx@vX.Y.Z` into a hidden staging directory inside the `go install` directory itself (the child's `GOBIN` points there), then on Unix rename the one file over the running binary, and on Windows rename the running exe aside first (S16), reusing the child environment, build limit, lock and restore code of plugin install. Rejected: staging under the plugin directory, because it can sit on another volume and the final rename would fail with a cross-device error. Rejected: downloading a binary from a release because releases are tags only and nothing builds or signs one; adding that is a different change.
 - D2 The latest release is `go list -m -f {{.Version}} github.com/millerscout/qrtx@latest` run in a scratch directory with the plugin child environment. Rejected: the GitHub API, because it needs network rules and a token for rate limits and does not follow the user's `GOPROXY`.
 - D3 The check runs only in a detached child (`qrtx self-update --check --quiet`, `QRTX_PLUGIN_CHILD=1`) that writes `core-state.json` with the time and the latest version; the foreground reads that file and never touches the network. Rejected: checking in the foreground, because a slow proxy would delay every command.
 - D4 The default `notify` mode contacts the Go module proxy once a day without a prior opt-in, which is the one departure from the plugin rule that nothing is fetched unless the user asked. It sends nothing about the user or the project (the same call `go install` makes), and `qrtx auto off` or `QRTX_NO_UPDATE_CHECK=1` stops it. Rejected: off by default, because the requester chose notify-only so users learn of releases.
@@ -64,7 +64,7 @@ Plugins can already refresh themselves (`plugin auto on`), but the `qrtx` binary
 - D7 Compare versions as `vX.Y.Z` triples and update only to a higher one; the check never downgrades. Rejected: string compare, because `v0.9.0` would sort above `v0.10.0`.
 - D8 The new binary is verified before the swap by reading its module version with `debug/buildinfo` (as plugin install does) and running it with `help`; any mismatch or failure aborts (S3). Rejected: trusting `go install`'s exit code, because a wrong or broken binary would replace a working one.
 - D9 A running sync daemon is left alone. The replace is a rename, so the daemon keeps its open copy, exits when every session is idle, and the next start uses the new binary. Rejected: stopping or restarting the daemon, because it would drop leases other sessions hold. Windows renames the running exe aside (S16), as that platform allows.
-- D10 The core maintenance is added to `cli.MaintainPlugins` (renamed `Maintain`) and called from `cmd/qrtx/main.go` only, with the plugin skip rules (`skipMaintenance`) extended to `self-update` and `auto`. Rejected: a second hook in main, because two background spawns could race on the same lock.
+- D10 The core maintenance is added to `cli.MaintainPlugins` (renamed `Maintain`) and called from `src/qrtx/main.go` only, with the plugin skip rules (`skipMaintenance`) extended to `self-update` and `auto`. Rejected: a second hook in main, because two background spawns could race on the same lock.
 - D11 `AutoUpdatePlugins`' interval, state-file, `update.lock` and spawn code are generalised to take the state file name and the child's arguments, so core and plugins share them; the plugin behaviour does not change. `clearStaleStaging` takes the directory and prefix so it also sweeps the hidden staging name in the `go install` directory (S17), and `pluginBuildLimit` becomes a package variable that tests set so S3's timeout runs in milliseconds. Core keeps its own `core-state.json` and `self-update.lock`. Rejected: sharing `update.lock`, because the chained `plugin update` of Q8 runs while the core child is alive and would find it held. Rejected: copying the function, because the two would drift.
 
 ## Risks
@@ -74,20 +74,20 @@ Plugins can already refresh themselves (`plugin auto on`), but the `qrtx` binary
 - The daily check phones the Go proxy by default → D4 documents it and gives `auto off` and `QRTX_NO_UPDATE_CHECK`.
 - A build that needs a newer Go toolchain downloads it (`GOTOOLCHAIN=auto`, as for plugins) → the 15 minute limit applies and the failure leaves the old binary (S3).
 
-Deploy: ship in one release; old binaries do not know `auto.json` or `core-state.json` and ignore them, and the first release with this change cannot update itself, so users install it once by hand with `go install`. Sequencing: the open change `repo-layout-src` moves the source under `src/`, so every path named here goes stale if it lands first; land this change first or re-ground its paths after that move.
+Deploy: ship in one release; old binaries do not know `auto.json` or `core-state.json` and ignore them, and the first release with this change cannot update itself, so users install it once by hand with `go install`. Sequencing: the open change `repo-layout-src` moves the source under `src/`, so every path named here goes stale if it lands first; land this change first or re-ground its paths after that move. Update: that move landed first. The code now lives in `src/core` (root files and `cli/` under `src/core/`) and `src/qrtx/main.go`; this plan's file names are those of the old layout, and the install path is `src/qrtx` with no fallback to `cmd/qrtx` (requester's decision), so a binary built before the move reinstalls once by hand.
 
 Rollback: revert the PR; `auto.json`, `core-state.json` and `update.log` are left behind and ignored, and a binary already updated stays a normal install that `go install ...@vX.Y.Z` can move back.
 
 ## Observed
 
-- Releases are tags only: `.github/workflows/release-tag.yml` tags `vX.Y.Z` after ci; there is no goreleaser file, and `README.md` installs with `go install github.com/millerscout/qrtx/cmd/qrtx@latest`.
+- Releases are tags only: `.github/workflows/release-tag.yml` tags `vX.Y.Z` after ci; there is no goreleaser file, and `README.md` installs with `go install github.com/millerscout/qrtx/src/qrtx@latest`.
 - The plugin mechanism to reuse is in `plugin_install.go`: `childEnv` (drops `GOBIN`, `GOWORK`, `GOFLAGS`, `GOTOOLCHAIN`, `GOOS`, `GOARCH`, `GOEXE`, sets `GOBIN`), the staging directory and 15 minute limit in `InstallPlugin`, `readBinVersion` (`debug/buildinfo`), `takePluginLock`, `lockHeld`, `writeJSONAtomic`, `PluginAutoInterval` (24h), `IsReleaseVersion` (`^v[0-9]+\.[0-9]+\.[0-9]+$`) and `AutoUpdatePlugins`.
-- The trigger is `cli.MaintainPlugins(os.Args[1:], os.Stderr)` at `cmd/qrtx/main.go:17`, with `skipMaintenance` in `cli/plugin.go` skipping `plugin`, `sync`, `help`, `--json`, `--hook`, and the child (`QRTX_PLUGIN_CHILD`); `spawnPluginUpdate` starts the detached child with its output in `update.log`.
+- The trigger is `cli.MaintainPlugins(os.Args[1:], os.Stderr)` at `src/qrtx/main.go:17`, with `skipMaintenance` in `cli/plugin.go` skipping `plugin`, `sync`, `help`, `--json`, `--hook`, and the child (`QRTX_PLUGIN_CHILD`); `spawnPluginUpdate` starts the detached child with its output in `update.log`.
 - `qrtx help` exits 0 (`qrtx help >/dev/null; echo $?` printed 0), so it can serve as the start check of D8.
 - `plugin_install.go` removes stale staging with `clearStaleStaging`, which scans only the plugin directory for the `staging-` prefix, and bounds a build with the constant `pluginBuildLimit` (15 minutes), which no test can change.
 - `cli/plugin_test.go` holds `TestPluginAutoSkipMaintenance`, whose should-skip and should-not-skip arguments exercise `skipMaintenance`.
 - The plugin install tests in `plugin_install_test.go` are named `TestPluginInstall...` (for example `TestPluginInstallFailureKeepsOld`), so `-run PluginInstall` selects them.
-- No `update`, `upgrade` or `version` command exists in `cli/` or `cmd/qrtx` (`grep` of those names found only `plugin update`).
+- No `update`, `upgrade` or `version` command exists in `cli/` or `src/qrtx` (`grep` of those names found only `plugin update`).
 - `docs/plugins.md` already documents plugin auto-update; `detach_unix.go` and `detach_windows.go` exist at the top level.
 - `qrtx change propose-context` found no overlapping change; the only open backlog item is `repo-layout-src`, which moves source under `src/`.
 
@@ -113,7 +113,7 @@ None.
 
 ### Phase 1 Core self-update command accepted
 
-- [x] 1.1 Add `self_update.go` with `SelfUpdate(w io.Writer, opts)` and the latest-version lookup (D2), triple compare (D7), `go install` of `cmd/qrtx@vX.Y.Z` into staging with `CGO_ENABLED` and `-tags` read from `debug.ReadBuildInfo` settings (Q2), the verification of D8, the install-directory test of D6 and the swap with restore (Q1, S4, S16 rename-aside); verify: `go test . -run SelfUpdate`; covers S1,S2,S3,S4,S5,S6,S13,S14,S16,S17,S18
+- [x] 1.1 Add `self_update.go` with `SelfUpdate(w io.Writer, opts)` and the latest-version lookup (D2), triple compare (D7), `go install` of `src/qrtx@vX.Y.Z` into staging with `CGO_ENABLED` and `-tags` read from `debug.ReadBuildInfo` settings (Q2), the verification of D8, the install-directory test of D6 and the swap with restore (Q1, S4, S16 rename-aside); verify: `go test . -run SelfUpdate`; covers S1,S2,S3,S4,S5,S6,S13,S14,S16,S17,S18
 - [x] 1.2 In `plugin_install.go` expose the staging, lock and `childEnv` helpers that `SelfUpdate` needs, give `clearStaleStaging` a directory and prefix, and make `pluginBuildLimit` a variable, without changing plugin behaviour; verify: `go test . -run PluginInstall`; covers S3,S14
 - [x] 1.3 Add `cli/self_update.go` with the command `qrtx self-update [--check] [--quiet]`, register it in `subUsage`, `dispatch` and `topUsage` in `cli/cli.go`; verify: `go test ./cli -run SelfUpdate`; covers S1,S2,S6,S13
 
@@ -121,7 +121,7 @@ None.
 
 - [x] 2.1 Add to `self_update.go` the mode in `auto.json` (`notify` default, `on`, `off`), `core-state.json` (time, latest, `updatable`), and `CoreMaintenance(now, spawn)` that returns the notice of S9, applies the 24 hour throttle and `self-update.lock` of S8, honours `QRTX_NO_UPDATE_CHECK`, and spawns the check child (S7) or, in `on` mode, the install child (S12); tests in `self_update_auto_test.go`; verify: `go test . -run SelfUpdate`; covers S7,S8,S9,S11,S12,S13
 - [x] 2.2 Add `cli/auto.go` with the command `qrtx auto notify|on|off|status`, setting the mode and the `plugins.json` flag as D5, and show both in `status`; verify: `go test ./cli -run Auto`; covers S10,S11
-- [x] 2.3 Rename `MaintainPlugins` to `Maintain` in `cli/plugin.go`, generalise `spawnPluginUpdate` for the core child (D11), extend `skipMaintenance` (S15) and the should-skip cases of `TestPluginAutoSkipMaintenance` with `self-update` and `auto`, update `cmd/qrtx/main.go`, and make an install child run `plugin update --quiet` with the new binary after success (Q8); verify: `go test ./cli -run Maintain`; covers S12,S15
+- [x] 2.3 Rename `MaintainPlugins` to `Maintain` in `cli/plugin.go`, generalise `spawnPluginUpdate` for the core child (D11), extend `skipMaintenance` (S15) and the should-skip cases of `TestPluginAutoSkipMaintenance` with `self-update` and `auto`, update `src/qrtx/main.go`, and make an install child run `plugin update --quiet` with the new binary after success (Q8); verify: `go test ./cli -run Maintain`; covers S12,S15
 - [x] 2.4 Add the Unreleased bullet to `CHANGELOG.md`, and describe `self-update`, `auto`, the default check and `QRTX_NO_UPDATE_CHECK` in `docs/plugins.md` (retitled for updating) and `README.md`; verify: `go test ./cli -run Help`; covers S10
 
 ## Validate
