@@ -27,9 +27,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Linux runs every Go and cgo combination. macOS runs one (current Go
+        # with cgo), because a Go-version or cgo difference is not an OS one
+        # and macOS minutes cost about ten times Linux ones.
+        os: [ubuntu-latest]
         go: ["1.24.x", "stable"]
         cgo: ["0", "1"]
+        include:
+          - os: macos-latest
+            go: stable
+            cgo: "1"
         # Windows is off while Windows releases are deferred (sdd change
         # disable-windows-ci). Restore it before a Windows release by adding:
         #   include:
@@ -60,7 +67,10 @@ jobs:
         env:
           QRTX_REPO: examples/tic-tac-toe
 
+  # race and fuzz are the slowest and the least likely to fail on a given
+  # change, so they run on pushes to main, not on every pull request.
   race:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +84,7 @@ jobs:
           GORACE: atexit_sleep_ms=0
 
   fuzz:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
