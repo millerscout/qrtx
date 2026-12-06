@@ -18,7 +18,7 @@ cd your-project
 qrtx init                    # skills, a starter sdd/constitution.md, the issues merge driver
 ```
 
-`qrtx init` is safe to re-run. Add `--tracker github --repo owner/name --token-command "gh auth token"` (or `--tracker jira …`) to connect a tracker as well. See [docs/providers.md](docs/providers.md).
+`qrtx init` is safe to re-run. Add `--tracker github --repo owner/name --token-command "gh auth token"` (or `--tracker jira …`) to connect a tracker as well. For a board that follows a change from To Do through In Progress and In Review to Done, use Kaneo: see [Kaneo](docs/providers.md#kaneo) and its [board flow](docs/providers.md#board-flow-to-do--in-progress--in-review--done). The default stays the `file` backend, which needs no server.
 
 Then, in Claude Code (or any agent that reads `.claude/skills`):
 
