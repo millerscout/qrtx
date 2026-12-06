@@ -122,7 +122,7 @@ func dot(a, b []float32) float32 {
 // ---- local server embedder ------------------------------------------------
 
 const (
-	httpMaxBytes = 1500
+	httpMaxBytes = 1000
 	httpTimeout  = 30 * time.Second
 	httpProbe    = "qrtx embedding probe"
 )
