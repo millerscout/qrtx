@@ -23,8 +23,8 @@ import (
 // StoredIndex is a CodeIndex that keeps what TextIndex re-reads on every call
 // in a SQLite file under Root/.qrtx, and refreshes it by file stat and hash.
 // It returns the hits TextIndex returns. When the file cannot be used it
-// falls back to TextIndex and says so once on stderr. Related and Semantic
-// return nothing.
+// falls back to TextIndex and says so once on stderr. Related returns nothing
+// unless the graph is on, and Semantic returns nothing until SetEmbedder.
 type StoredIndex struct {
 	Root string
 
@@ -38,6 +38,10 @@ type StoredIndex struct {
 	broken      bool // a failure that fallback covers; do not retry in this process
 	lastRefresh time.Time
 	warned      bool
+
+	embedder    Embedder // installed by SetEmbedder; nil means Semantic returns nothing
+	embedWarned bool
+	vecDB       *sql.DB // the handle on which the vecs table is known to exist
 
 	// Counters for tests and the measurement in the change notes.
 	indexedReads int // files read to (re)index
@@ -64,9 +68,6 @@ func NewIndex(root string, stderr io.Writer) *StoredIndex {
 		refreshEvery: storedRefreshEvery,
 	}
 }
-
-// Semantic returns nothing; embeddings are a later change.
-func (*StoredIndex) Semantic(string, string, int) []CodeHit { return nil }
 
 // Symbols returns the definitions of name, one per file, in walk order.
 func (ix *StoredIndex) Symbols(project, name string, limit int) []CodeHit {
@@ -421,7 +422,7 @@ func (ix *StoredIndex) ensureSchema(db *sql.DB) error {
 	// Version 0 is dropped too: an older qrtx created its tables with a
 	// multi-statement Exec that was not one transaction, so an interrupted
 	// setup can leave tables of an older shape behind a version of 0.
-	for _, t := range []string{"refs", "defs", "terms", "files", "meta"} {
+	for _, t := range []string{"vecs", "refs", "defs", "terms", "files", "meta"} {
 		if _, err := tx.Exec(`DROP TABLE IF EXISTS ` + t); err != nil {
 			return err
 		}

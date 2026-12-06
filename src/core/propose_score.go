@@ -3,6 +3,7 @@ package qrtx
 import (
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -492,15 +493,96 @@ func collectCodeHits(band, project, request string) []CodeHit {
 		if len(hits) < 3 {
 			add(queryRelatedHits(project, q, 3-len(hits)))
 		}
-		if len(hits) < 3 {
+		// With embedMode on, the lookup runs once, from the ranked step below.
+		if len(hits) < 3 && embedMode == "off" {
 			add(queryEmbeddingHits(project, q, 3-len(hits)))
 		}
 	}
 	// All 3 are asked for, so a file already listed does not leave a slot empty.
 	if len(hits) < 3 {
-		add(queryRankedHits(project, request, 3))
+		if embedMode == "fuse" {
+			add(fuseHits(queryRankedHits(project, request, fuseAsk), queryEmbeddingHits(project, request, fuseAsk)))
+		} else {
+			add(queryRankedHits(project, request, 3))
+		}
 	}
+	hits = withEmbedding(project, request, hits)
 	return withNeighbours(project, hits)
+}
+
+// embedMode says how embedding hits join the list: "off", "replace" (fill the
+// empty slots, else replace the third hit) or "fuse" (rank fusion with the
+// ranked hits). The bench verdict of local-embeddings sets it.
+var embedMode = "off"
+
+// fuseAsk is how many hits each list gives the fusion.
+const fuseAsk = 10
+
+// fuseHits merges two best-first lists by reciprocal-rank fusion (k = 60). A
+// hit in both outranks one in one; ties keep the first list's order. With an
+// empty second list the first comes back as it was.
+func fuseHits(a, b []CodeHit) []CodeHit {
+	type entry struct {
+		hit   CodeHit
+		score float64
+		order int
+	}
+	by := map[string]*entry{}
+	var all []*entry
+	for _, list := range [][]CodeHit{a, b} {
+		rank := 0
+		for _, h := range list {
+			if h.Path == "" {
+				continue
+			}
+			rank++
+			e := by[h.Path]
+			if e == nil {
+				e = &entry{hit: h, order: len(all)}
+				by[h.Path] = e
+				all = append(all, e)
+			}
+			e.score += 1 / float64(60+rank)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].score > all[j].score })
+	out := make([]CodeHit, len(all))
+	for i, e := range all {
+		out[i] = e.hit
+	}
+	return out
+}
+
+// withEmbedding applies embedMode "replace" to the list the ranked step ended
+// with: it fills empty slots with embedding hits, and when the list is full it
+// puts the best embedding hit that is not listed in place of the third.
+func withEmbedding(project, request string, hits []CodeHit) []CodeHit {
+	if embedMode != "replace" || strings.TrimSpace(request) == "" {
+		return hits
+	}
+	listed := map[string]bool{}
+	for _, h := range hits {
+		listed[h.Path] = true
+	}
+	var fresh []CodeHit
+	for _, h := range queryEmbeddingHits(project, request, 6) {
+		if h.Path != "" && !listed[h.Path] {
+			listed[h.Path] = true
+			fresh = append(fresh, h)
+		}
+	}
+	switch {
+	case len(hits) < 3:
+		for _, h := range fresh {
+			if len(hits) == 3 {
+				break
+			}
+			hits = append(hits, h)
+		}
+	case len(hits) == 3 && len(fresh) > 0:
+		hits[2] = fresh[0]
+	}
+	return hits
 }
 
 // graphSlots says how graph neighbours of the listed hits take slots: "off",
