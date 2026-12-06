@@ -175,7 +175,7 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth {
 		// Do not keep serving a credential the service refused, and say which
 		// binding made it: the service's own message knows nothing of oidc.yaml.
-		e.dropCachedCredential()
+		e.dropCachedCredential(ae.RetryCredential)
 		ae.Message += rejectedHint(cred, ae, e.host)
 	}
 	if err != nil {
@@ -349,10 +349,14 @@ func (e *execTracker) mintLoginHost(b kit.LoginBinding, fresh bool) (*AdapterCre
 }
 
 // dropCachedCredential forgets the reused credential of this host and scope,
-// and for a login host the cached token in its keychain entry too, so a later
-// process does not reload a token the service refused.
-func (e *execTracker) dropCachedCredential() {
+// and, when the service rejected the credential itself (rejected), for a login
+// host the cached token in its keychain entry too, so a later process does not
+// reload a token the service refused. A plain auth error leaves the entry alone.
+func (e *execTracker) dropCachedCredential(rejected bool) {
 	dropCredential(tokenKey(e.host, e.credScope()))
+	if !rejected {
+		return
+	}
 	if _, ok := loginBinding(e.host); ok {
 		dropLoginToken(e.host)
 	}
@@ -674,7 +678,7 @@ func pluginEnviron(kind, host string, narrow bool) []string {
 			env = append(env, kv)
 		}
 	}
-	return env
+	return withoutLoginSecrets(env)
 }
 
 // hasTokenCommandBinding reports whether credentials.yaml binds any host with

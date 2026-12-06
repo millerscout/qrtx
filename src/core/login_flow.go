@@ -373,7 +373,15 @@ func (l *loopbackListener) handle(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "qrtx: sign-in received. You can close this tab and return to the terminal.")
 }
 
-func (l *loopbackListener) Close() { _ = l.srv.Close() }
+// Close stops the listener at once and lets the answer to the browser finish
+// (up to two seconds) before connections are cut.
+func (l *loopbackListener) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := l.srv.Shutdown(ctx); err != nil {
+		_ = l.srv.Close()
+	}
+}
 
 // clientSecret reads the secret a binding names, from core's own environment.
 func clientSecret(b kit.LoginBinding) (string, error) {
@@ -524,27 +532,33 @@ func RunLogin(host string, b kit.LoginBinding, stdout io.Writer) error {
 // one is advertised. A host with nothing stored is not an error.
 func RunLogout(host string, b *kit.LoginBinding, stdout io.Writer) error {
 	host = strings.ToLower(host)
-	e, err := vaultGet(host)
-	if errors.Is(err, errNoEntry) {
-		fmt.Fprintf(stdout, "nothing stored for %s\n", host)
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("reading the keychain failed: %v", err)
-	}
-	revoked := ""
-	if e.RevocationEndpoint != "" {
-		if rerr := revokeLogin(e, b); rerr != nil {
-			revoked = fmt.Sprintf(" (the issuer's revocation failed: %s)", scrubSecrets(rerr.Error(), e.RefreshToken, e.Token))
-		} else {
-			revoked = " and revoked it at the issuer"
+	// Under login.lock, so a refresh in flight cannot write a rotated token back after logout.
+	return withLoginLock(host, func() error {
+		e, err := vaultGet(host)
+		if errors.Is(err, errNoEntry) {
+			// An undecodable entry reads as missing; delete it anyway (idempotent).
+			_ = vaultDelete(host)
+			fmt.Fprintf(stdout, "nothing stored for %s\n", host)
+			return nil
 		}
-	}
-	if err := vaultDelete(host); err != nil {
-		return fmt.Errorf("removing the keychain entry failed: %v", err)
-	}
-	fmt.Fprintf(stdout, "logged out of %s: removed the stored login%s\n", host, revoked)
-	return nil
+		if err != nil {
+			return fmt.Errorf("reading the keychain failed: %v", err)
+		}
+		rememberLoginSecrets(e.RefreshToken, e.Token)
+		revoked := ""
+		if e.RevocationEndpoint != "" {
+			if rerr := revokeLogin(e, b); rerr != nil {
+				revoked = fmt.Sprintf(" (the issuer's revocation failed: %s)", scrubSecrets(rerr.Error(), e.RefreshToken, e.Token))
+			} else {
+				revoked = " and revoked it at the issuer"
+			}
+		}
+		if err := vaultDelete(host); err != nil {
+			return fmt.Errorf("removing the keychain entry failed: %v", err)
+		}
+		fmt.Fprintf(stdout, "logged out of %s: removed the stored login%s\n", host, revoked)
+		return nil
+	})
 }
 
 // revokeLogin posts the refresh token to the revocation endpoint (RFC 7009).

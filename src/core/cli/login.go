@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/millerscout/qrtx/src/core"
@@ -68,7 +69,9 @@ func trackerLogout(args []string, stdout io.Writer) error {
 	}
 	b, _, ok, err := loginBindingFor(host)
 	if err != nil {
-		return err
+		// An unreadable login.yaml must not keep a refresh token in the keychain:
+		// log out without the binding (revocation then sends no client secret).
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 	}
 	var bp *kit.LoginBinding
 	if ok {
