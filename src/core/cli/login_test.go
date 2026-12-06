@@ -273,6 +273,16 @@ func TestSetupLoginAs(t *testing.T) {
 		}
 		return out, err
 	}
+	creds := filepath.Join(dir, "credentials.yaml")
+	if _, err := kit.BindHost(creds, "kaneo.example.com", kit.Binding{TokenEnv: "KANEO_KEY", Scopes: []string{"p1"}}); err != nil {
+		t.Fatal(err)
+	}
+	credsBefore, _ := os.ReadFile(creds)
+	defer func() {
+		if after, _ := os.ReadFile(creds); string(after) != string(credsBefore) {
+			t.Errorf("credentials.yaml changed:\n%s", after)
+		}
+	}()
 	asOf := func() string {
 		f, err := kit.LoadLogin(lp)
 		if err != nil {

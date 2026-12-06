@@ -257,3 +257,19 @@ func TestRetryCredentialGateway(t *testing.T) {
 		t.Fatalf("static key only: %+v", resp.Error)
 	}
 }
+
+// S11: a gateway identity with no tracker key bound fails before any request,
+// and the failure does not ask for a refresh.
+func TestGatewayWithoutKeyNoRequest(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Error(w, "no", http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	credsFile(t, "hosts: {}\n")
+	resp := list(t, &web{mem: &mem{}, base: srv.URL}, `,"credential":{"gateway":"fake-gateway"}`)
+	if resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || resp.Error.RetryCredential || hits != 0 {
+		t.Fatalf("hits=%d %+v", hits, resp.Error)
+	}
+}

@@ -399,6 +399,9 @@ func TestLoginGatewayMint(t *testing.T) {
 		if iss.refreshCount() != 1 {
 			t.Fatalf("%d refreshes, want 1", iss.refreshCount())
 		}
+		if len(iss.storeSawToken) != 1 || iss.storeSawToken[0] {
+			t.Fatalf("the rejected token was still in the keychain at the refresh: %v", iss.storeSawToken)
+		}
 	})
 	t.Run("a plugin without gateway is refused before the keychain", func(t *testing.T) {
 		root, dir, iss, store := loginRepo(t, "api_key bearer")
@@ -474,4 +477,18 @@ func TestRejectedHintGateway(t *testing.T) {
 			t.Error("a non-401 got a hint")
 		}
 	})
+}
+
+// S9: a plugin that echoes a gateway-slot token has it replaced.
+func TestLoginGatewayEchoRedacted(t *testing.T) {
+	root, dir, iss, _ := loginRepo(t, "api_key gateway")
+	rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway" })
+	seed := seedLogin(t, iss, "rt-0", time.Hour)
+	if err := os.WriteFile(filepath.Join(dir, "echo-cred"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := listOnce(t, root)
+	if err == nil || strings.Contains(err.Error(), seed.Token) || !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("%v", err)
+	}
 }
