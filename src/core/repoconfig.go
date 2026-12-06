@@ -57,6 +57,13 @@ type TrackerConfig struct {
 	Config map[string]any `yaml:"config"`
 	// StatusMap names the exact native status per category.
 	StatusMap map[string]string `yaml:"status_map"`
+	// ReviewStatus names the native status a card holds between apply and
+	// merge (for example "In Review"). Empty keeps the old flow, where archive
+	// completes the card.
+	ReviewStatus string `yaml:"review_status,omitempty"`
+	// AutoCard, when false, stops /sdd-propose from creating a card for a
+	// change that has none. Unset means on for hosted trackers.
+	AutoCard *bool `yaml:"auto_card,omitempty"`
 	// Mirror is the granularity of issues qrtx creates: change (default) or
 	// phases, which adds a subtask per roadmap phase.
 	Mirror string `yaml:"mirror"`

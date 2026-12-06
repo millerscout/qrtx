@@ -14,6 +14,10 @@ type trackerSettings struct {
 	Mirror    string
 	Timeout   int
 	Previous  []PreviousTracker
+	// ReviewStatus is the native status between apply and merge; "" is off.
+	ReviewStatus string
+	// AutoCard is whether propose creates a card for a change with none.
+	AutoCard bool
 }
 
 // validateTrackerConfig checks the tracker block when a command resolves a
@@ -27,9 +31,17 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 		Mirror:    strings.TrimSpace(c.Mirror),
 		Timeout:   c.Timeout,
 		Previous:  c.Previous,
+
+		ReviewStatus: strings.TrimSpace(c.ReviewStatus),
 	}
 	if s.Backend == "" {
 		s.Backend = fileBackendName
+	}
+	// Cards are created on hosted trackers only; the file backend is the repo's
+	// own backlog and gets none unless asked.
+	s.AutoCard = s.Backend != fileBackendName
+	if c.AutoCard != nil {
+		s.AutoCard = *c.AutoCard
 	}
 	if err := checkBackendName(s.Backend); err != nil {
 		return s, fmt.Errorf("%s tracker.backend: %w", RepoConfigFile, err)

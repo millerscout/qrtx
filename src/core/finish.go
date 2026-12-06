@@ -147,6 +147,7 @@ func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 		return err
 	}
 	MirrorAfterChange(repoRoot, slug, stderr)
+	ReviewAfterApply(repoRoot, slug, stderr)
 	return nil
 }
 
