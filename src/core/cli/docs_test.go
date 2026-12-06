@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -341,6 +342,112 @@ func TestDocsStatus(t *testing.T) {
 		}
 	}
 }
+
+// treeSnapshot lists every file under root with its size and time.
+func treeSnapshot(t *testing.T, root string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		b.WriteString(p + " " + fi.ModTime().String() + " " + string(rune(fi.Size()%90+33)) + "\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// S1, S4, S5, S8: --graph prints the call graph after the status, also when
+// docs gen never ran, writes nothing and prints the same twice; a flag it does
+// not know is refused.
+func TestDocsStatusGraph(t *testing.T) {
+	root := docsFixture(t)
+	if err := os.WriteFile(filepath.Join(root, "svc/svc.go"), []byte("package svc\n\nfunc F() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd/app/main.go"), []byte("package main\n\nimport \"example.com/m/svc\"\n\nfunc main() { svc.F() }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := mustRun(t, "docs", "status")
+	snap := treeSnapshot(t, root)
+	out, _ := mustRun(t, "docs", "status", "--graph")
+	if !strings.HasPrefix(out, plain) {
+		t.Errorf("--graph changes the status lines:\n%s", out)
+	}
+	if !strings.Contains(out, "never") {
+		t.Errorf("S8: status lacks the never-generated line:\n%s", out)
+	}
+	for _, want := range []string{"call graph (syntactic): 1 edge between 2 packages", "flowchart LR", "cmd_app --> svc"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if again, _ := mustRun(t, "docs", "status", "--graph"); again != out {
+		t.Error("S5: the output differs between runs")
+	}
+	if after := treeSnapshot(t, root); after != snap {
+		t.Errorf("S4: --graph wrote a file:\n%s\n%s", snap, after)
+	}
+	var o, e bytes.Buffer
+	if err := Run([]string{"docs", "status", "--nope"}, &o, &e); err == nil {
+		t.Error("an unknown flag must be refused")
+	}
+}
+
+// S2: `docs status` without a flag prints the same lines as before the
+// `--graph` flag existed, before and after the first `docs gen`. Times, page
+// versions and the wiki folder are replaced, the rest is compared line for line.
+func TestDocsStatusExact(t *testing.T) {
+	docsFixture(t)
+	norm := func(s string) string {
+		for _, re := range []struct{ re, to string }{
+			{`last generated: 20\S+`, `last generated: T`},
+			{`version \S+`, `version V`},
+			{`wiki \S+: (\d+) generated`, `wiki W: $1 generated`},
+			{`ran \S+ \(`, `ran T (`},
+			{`due \S+`, `due T`},
+		} {
+			s = regexp.MustCompile(re.re).ReplaceAllString(s, re.to)
+		}
+		return s
+	}
+	before, _ := mustRun(t, "docs", "status")
+	if got, want := norm(before), docsStatusBefore; got != want {
+		t.Errorf("status before gen changed:\n%s\nwant:\n%s", got, want)
+	}
+	mustRun(t, "docs", "gen")
+	after, _ := mustRun(t, "docs", "status")
+	if got, want := norm(after), docsStatusAfter; got != want {
+		t.Errorf("status after gen changed:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+const docsStatusBefore = `docs status
+  wiki mode: direct
+  last generated: never (run ` + "`qrtx docs gen`" + `)
+  wiki W: 0 generated page(s)
+  queued publishes: none
+`
+
+const docsStatusAfter = `docs status
+  wiki mode: direct
+  last generated: T
+  Go packages with a contract: 1 of 2
+  scenarios with no mapped component: 0 of 0
+  call graph: type-checked finder last ran T (ok)
+  call graph: next type-checked run: due T
+  wiki W: 2 generated page(s)
+    generated/architecture.md  version V
+    generated/workflow.md  version V
+  queued publishes: none
+`
 
 func TestDocsFeaturesCLI(t *testing.T) {
 	root := docsFixture(t)

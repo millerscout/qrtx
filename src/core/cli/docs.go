@@ -12,7 +12,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] | features [--change <slug>] [--check] | publish --retry | status\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
@@ -173,8 +173,13 @@ func runDocsPublish(args []string, stdout io.Writer) error {
 }
 
 func runDocsStatus(args []string, stdout io.Writer) error {
-	if len(args) != 0 {
-		return fmt.Errorf("docs status: takes no arguments")
+	graph := false
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && args[0] == "--graph":
+		graph = true
+	default:
+		return fmt.Errorf("docs status: takes no arguments except --graph")
 	}
 	root, err := qrtx.RepoRoot()
 	if err != nil {
@@ -240,6 +245,14 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		for _, e := range ticks {
 			fmt.Fprintf(stdout, "    %s\n", e.Slug)
 		}
+	}
+	if graph {
+		// the syntactic scan only parses; it is read-only and needs no docs state
+		pkgs, err := qrtx.ScanGoPackages(root)
+		if err != nil {
+			return fmt.Errorf("docs status --graph: %w", err)
+		}
+		fmt.Fprint(stdout, qrtx.CallGraphMermaid(pkgs, "syntactic"))
 	}
 	return nil
 }
