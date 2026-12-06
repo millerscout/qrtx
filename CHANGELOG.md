@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.15 — 2026-12-06
+
 ### Added
 
 - **Local embeddings for `Semantic`, measured and left off** (change `local-embeddings`): `StoredIndex.Semantic` now answers from vectors kept in a `vecs` table of `.qrtx/index.db` (no schema version change) when an `Embedder` is installed with `SetEmbedder` (the `qrtx` binary installs none): a built-in hashed embedder or a client for a loopback OpenAI-compatible server, which only the bench builds (it reads `QRTX_EMBED_URL`, `QRTX_EMBED_MODEL`, `QRTX_EMBED_MAX`). `collectCodeHits` can use it in the ranked step (`embedMode` `replace` or `fuse`). The `rank_bench` rule gave `off`: edited files in the top 3 were off 13, hash-replace 11, hash-fuse 13, model-replace 14 (bge-small-en-v1.5 Q8), model-fuse 11, of 61, and none reached the +3 margin. `embedMode` stays `off`, the `qrtx` binary installs no embedder, and nothing changes for a user.
