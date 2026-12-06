@@ -1,0 +1,272 @@
+package kit
+
+import (
+	"bytes"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// LoginBinding is one host's entry in login.yaml: how `qrtx tracker login`
+// signs a person in at an OIDC issuer, and which token core then mints from
+// the stored refresh token. It names an environment variable for a client
+// secret, never the secret, and holds no token.
+type LoginBinding struct {
+	Issuer string `yaml:"issuer"`
+	// ClientID is the public client id; it is also the default audience.
+	ClientID string `yaml:"client_id"`
+	// ClientSecretEnv names an environment variable core reads at the token
+	// exchange, for an IdP that insists on a secret even with PKCE.
+	ClientSecretEnv string `yaml:"client_secret_env,omitempty"`
+	// LoginScopes are the OAuth scopes asked for at sign-in (openid is added).
+	LoginScopes []string `yaml:"login_scopes,omitempty"`
+	// Audience must appear in the minted token's aud; default ClientID.
+	Audience string `yaml:"audience,omitempty"`
+	// Token is the kind handed to the plugin: id (default) or access. An access
+	// token is accepted only when it is a JWT, and then Audience is required.
+	Token  string   `yaml:"token,omitempty"`
+	Expect Expect   `yaml:"expect,omitempty"`
+	Scopes []string `yaml:"scopes,omitempty"` // repos or projects the credential may serve
+}
+
+// LoginFile is the parsed login.yaml.
+type LoginFile struct {
+	Hosts map[string]LoginBinding
+}
+
+// LoginPath is $QRTX_LOGIN, else login.yaml beside the credentials file.
+func LoginPath() (string, error) {
+	if p := strings.TrimSpace(os.Getenv("QRTX_LOGIN")); p != "" {
+		return p, nil
+	}
+	cp, err := CredentialsPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(cp), "login.yaml"), nil
+}
+
+var loginHostKeys = map[string]bool{
+	"issuer": true, "client_id": true, "client_secret_env": true, "login_scopes": true,
+	"audience": true, "token": true, "expect": true, "scopes": true,
+}
+
+// loginSecretKeys are refused in a login binding. The shared secretKeys has no
+// client_secret, so login keeps its own list.
+var loginSecretKeys = map[string]bool{
+	"client_secret": true, "token_secret": true, "password": true, "refresh_token": true,
+	"api_key": true, "api_token": true, "secret": true, "access_token": true, "id_token": true,
+}
+
+var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ScopeAllowed reports whether scope (a repo or project) is in the binding's scopes.
+func (b LoginBinding) ScopeAllowed(scope string) bool {
+	for _, s := range b.Scopes {
+		if s == "*" || strings.EqualFold(s, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// WantAudience is the audience the minted token must carry.
+func (b LoginBinding) WantAudience() string {
+	if b.Audience != "" {
+		return b.Audience
+	}
+	return b.ClientID
+}
+
+// TokenKind is id unless the binding says access.
+func (b LoginBinding) TokenKind() string {
+	if b.Token == "" {
+		return "id"
+	}
+	return b.Token
+}
+
+// Mint is the oidc-style view of the binding, for the claim checks.
+func (b LoginBinding) Mint() Mint {
+	return Mint{Audience: b.WantAudience(), Token: b.TokenKind(), Expect: b.Expect}
+}
+
+// IsLoopbackHost reports whether host (no port) is a loopback address or
+// "localhost".
+func IsLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+// Validate checks one binding as LoadLogin does, for callers that build one.
+func (b LoginBinding) Validate(host string) error {
+	if b.Issuer == "" || b.ClientID == "" {
+		return fmt.Errorf("login binding for %s needs issuer and client_id", host)
+	}
+	u, err := url.Parse(b.Issuer)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("login binding for %s: issuer %q is not a URL", host, b.Issuer)
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && IsLoopbackHost(u.Hostname())) {
+		return fmt.Errorf("login binding for %s: issuer %q must be https", host, b.Issuer)
+	}
+	if b.ClientSecretEnv != "" {
+		if !envNameRE.MatchString(b.ClientSecretEnv) {
+			return fmt.Errorf("login binding for %s: client_secret_env must be an environment variable name, not a secret", host)
+		}
+		if strings.HasPrefix(strings.ToUpper(b.ClientSecretEnv), "QRTX_") {
+			return fmt.Errorf("login binding for %s: client_secret_env must not start with QRTX_ (that prefix reaches plugins)", host)
+		}
+	}
+	switch b.Token {
+	case "", "id":
+	case "access":
+		if b.Audience == "" {
+			return fmt.Errorf("login binding for %s: token: access needs an audience (an access token usually carries the API's audience, not the client_id)", host)
+		}
+	default:
+		return fmt.Errorf("login binding for %s: token must be id or access", host)
+	}
+	if len(b.Scopes) == 0 {
+		return fmt.Errorf("login binding for %s needs at least one scope", host)
+	}
+	return nil
+}
+
+// LoadLogin reads login.yaml. A missing file is empty. A literal secret, an
+// unknown key, an incomplete binding, or a host that oidc.yaml also binds is
+// an error naming the file and host.
+func LoadLogin(path string) (LoginFile, error) {
+	out := LoginFile{Hosts: map[string]LoginBinding{}}
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	var top map[string]any
+	if err := yaml.Unmarshal(raw, &top); err != nil {
+		return out, fmt.Errorf("%s: %v", path, err)
+	}
+	for k := range top {
+		if k != "hosts" {
+			if loginSecretKeys[k] || secretKeys[k] {
+				return out, fmt.Errorf("%s: has %q: literal secrets are not allowed", path, k)
+			}
+			return out, fmt.Errorf("%s: unknown key %q", path, k)
+		}
+	}
+	var doc struct {
+		Hosts map[string]map[string]any `yaml:"hosts"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return out, fmt.Errorf("%s: %v", path, err)
+	}
+	for host, fields := range doc.Hosts {
+		for k, v := range fields {
+			if k == "token" {
+				if s, ok := v.(string); !ok || (s != "id" && s != "access") {
+					return LoginFile{}, fmt.Errorf("%s: host %s has a literal token; token must be id or access", path, host)
+				}
+				continue
+			}
+			if loginSecretKeys[k] || secretKeys[k] {
+				return LoginFile{}, fmt.Errorf("%s: host %s has %q: literal secrets are not allowed; use client_secret_env to name an environment variable", path, host, k)
+			}
+			if !loginHostKeys[k] {
+				return LoginFile{}, fmt.Errorf("%s: host %s has unknown key %q", path, host, k)
+			}
+		}
+		b, _ := yaml.Marshal(fields)
+		var bind LoginBinding
+		if err := yaml.Unmarshal(b, &bind); err != nil {
+			return LoginFile{}, fmt.Errorf("%s: host %s: %v", path, host, err)
+		}
+		if err := bind.Validate(host); err != nil {
+			return LoginFile{}, fmt.Errorf("%s: %s", path, err)
+		}
+		out.Hosts[strings.ToLower(host)] = bind
+	}
+	if len(out.Hosts) > 0 {
+		if err := checkLoginOIDCOverlap(path, out); err != nil {
+			return LoginFile{}, err
+		}
+	}
+	return out, nil
+}
+
+// checkLoginOIDCOverlap refuses a host bound in both files. An oidc.yaml that
+// cannot be read is not this file's error: the mint path reports it first.
+func checkLoginOIDCOverlap(loginPath string, f LoginFile) error {
+	op, err := OIDCPath()
+	if err != nil {
+		return nil
+	}
+	o, err := LoadOIDC(op)
+	if err != nil {
+		return nil
+	}
+	for h := range f.Hosts {
+		if _, ok := o.Hosts[h]; ok {
+			return fmt.Errorf("host %s is bound in both %s and %s; keep one", h, loginPath, op)
+		}
+	}
+	return nil
+}
+
+// BindLogin adds or replaces host's binding in the login.yaml at path. It
+// returns changed=false and leaves the file untouched when nothing changes. It
+// never reads or writes oidc.yaml beyond checking for the same host.
+func BindLogin(path, host string, b LoginBinding) (bool, error) {
+	host = strings.ToLower(host)
+	if err := b.Validate(host); err != nil {
+		return false, err
+	}
+	f, err := LoadLogin(path)
+	if err != nil {
+		return false, err
+	}
+	if have, ok := f.Hosts[host]; ok {
+		a, _ := yaml.Marshal(have)
+		c, _ := yaml.Marshal(b)
+		if bytes.Equal(a, c) {
+			return false, nil
+		}
+	}
+	f.Hosts[host] = b
+	if err := checkLoginOIDCOverlap(path, f); err != nil {
+		return false, err
+	}
+	hosts := make([]string, 0, len(f.Hosts))
+	for h := range f.Hosts {
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+	var buf bytes.Buffer
+	buf.WriteString("# qrtx login bindings: how `qrtx tracker login <host>` signs in, never a token or secret.\n# The refresh token lives only in the OS keychain; see docs/providers.md.\nhosts:\n")
+	for _, h := range hosts {
+		one, _ := yaml.Marshal(map[string]LoginBinding{h: f.Hosts[h]})
+		for _, line := range strings.Split(strings.TrimRight(string(one), "\n"), "\n") {
+			buf.WriteString("  " + line + "\n")
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return false, err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return false, err
+	}
+	return true, os.Rename(tmp, path)
+}

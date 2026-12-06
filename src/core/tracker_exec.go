@@ -129,7 +129,9 @@ type TrackerCallError struct {
 }
 
 func (e *TrackerCallError) Error() string {
-	return fmt.Sprintf("tracker %s %s: %v", e.Backend, e.Op, e.Err)
+	// Every login secret this process has seen is scrubbed here, so no error that
+	// reaches stdout, e.fail's callers or an outbox LastError can carry one.
+	return scrubLoginSecrets(fmt.Sprintf("tracker %s %s: %v", e.Backend, e.Op, e.Err))
 }
 
 func (e *TrackerCallError) Unwrap() error { return e.Err }
@@ -173,7 +175,7 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth {
 		// Do not keep serving a credential the service refused, and say which
 		// binding made it: the service's own message knows nothing of oidc.yaml.
-		e.dropCachedCredential()
+		e.dropCachedCredential(ae.RetryCredential)
 		ae.Message += rejectedHint(cred, ae, e.host)
 	}
 	if err != nil {
@@ -191,6 +193,9 @@ func rejectedHint(cred *AdapterCredential, ae *AdapterError, host string) string
 	if cred == nil || cred.Token == "" || !ae.RetryCredential {
 		return ""
 	}
+	if _, ok := loginBinding(host); ok {
+		return fmt.Sprintf("; the credential for %s was minted from your login (login.yaml) and the service refused it: check the audience, or sign in again with `qrtx tracker login %s`", host, host)
+	}
 	p, err := kit.OIDCPath()
 	if err != nil {
 		return ""
@@ -202,14 +207,36 @@ func rejectedHint(cred *AdapterCredential, ae *AdapterError, host string) string
 // oidc.yaml binds any host: a released plugin resolves credentials before it
 // answers capabilities, so it cannot say whether it supports an oidc host.
 func oidcHint() string {
-	p, err := kit.OIDCPath()
+	var files []string
+	if p, err := kit.OIDCPath(); err == nil {
+		if f, err := kit.LoadOIDC(p); err == nil && len(f.Hosts) > 0 {
+			files = append(files, "oidc.yaml")
+		}
+	}
+	if p, err := kit.LoginPath(); err == nil {
+		if f, err := kit.LoadLogin(p); err == nil && len(f.Hosts) > 0 {
+			files = append(files, "login.yaml")
+		}
+	}
+	if len(files) == 0 {
+		return ""
+	}
+	return "; if this host is bound in " + strings.Join(files, " or ") + ", the plugin may predate OIDC support: run `qrtx plugin update`"
+}
+
+// loginBinding returns host's binding in login.yaml. An unreadable or missing
+// file has none.
+func loginBinding(host string) (kit.LoginBinding, bool) {
+	p, err := kit.LoginPath()
 	if err != nil {
-		return ""
+		return kit.LoginBinding{}, false
 	}
-	if f, err := kit.LoadOIDC(p); err != nil || len(f.Hosts) == 0 {
-		return ""
+	f, err := kit.LoadLogin(p)
+	if err != nil {
+		return kit.LoginBinding{}, false
 	}
-	return "; if this host is bound in oidc.yaml, the plugin may predate OIDC support: run `qrtx plugin update`"
+	b, ok := f.Hosts[strings.ToLower(host)]
+	return b, ok
 }
 
 // mint mints the credential for the host the plugin reported when oidc.yaml
@@ -228,17 +255,27 @@ func (e *execTracker) mint(fresh bool) (*AdapterCredential, error) {
 	if err != nil {
 		return nil, &AdapterError{Code: ErrCodeAuth, Message: err.Error()}
 	}
+	// login.yaml is read after oidc.yaml, so an oidc.yaml error aborts first (D10).
+	var lf kit.LoginFile
+	if lp, lerr := kit.LoginPath(); lerr == nil {
+		if lf, err = kit.LoadLogin(lp); err != nil {
+			return nil, &AdapterError{Code: ErrCodeAuth, Message: err.Error()}
+		}
+	}
 	if e.host == "" {
 		// A plugin that declares bearer or gateway promised to report its
-		// host; without it core cannot tell which oidc binding applies.
-		// An api_key-only plugin cannot be tied to an oidc host and goes on.
-		if len(f.Hosts) > 0 && (containsString(e.caps.AuthSchemes, "bearer") || containsString(e.caps.AuthSchemes, "gateway")) {
-			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("plugin %s declares auth_schemes %v but reported no host in capabilities, so no oidc.yaml binding can apply; run `qrtx plugin update`", e.bin(), e.caps.AuthSchemes)}
+		// host; without it core cannot tell which oidc or login binding applies.
+		// An api_key-only plugin cannot be tied to a bound host and goes on.
+		if len(f.Hosts)+len(lf.Hosts) > 0 && (containsString(e.caps.AuthSchemes, "bearer") || containsString(e.caps.AuthSchemes, "gateway")) {
+			return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("plugin %s declares auth_schemes %v but reported no host in capabilities, so no oidc.yaml or login.yaml binding can apply; run `qrtx plugin update`", e.bin(), e.caps.AuthSchemes)}
 		}
 		return nil, nil
 	}
 	b, ok := f.Hosts[e.host]
 	if !ok {
+		if lb, isLogin := lf.Hosts[e.host]; isLogin {
+			return e.mintLoginHost(lb, fresh)
+		}
 		return nil, nil
 	}
 	need := []string{}
@@ -280,8 +317,50 @@ func (e *execTracker) credScope() string {
 	return e.caps.Scope
 }
 
-// dropCachedCredential forgets the reused credential of this host and scope.
-func (e *execTracker) dropCachedCredential() { dropCredential(tokenKey(e.host, e.credScope())) }
+// mintLoginHost mints the credential of a host bound in login.yaml through the
+// same bearer envelope path as an oidc binding: the plugin must declare
+// bearer, the scope must be allowed, and the token is reused in memory.
+// fresh forces a refresh. Core never opens a browser here (Q2).
+func (e *execTracker) mintLoginHost(b kit.LoginBinding, fresh bool) (*AdapterCredential, error) {
+	if !containsString(e.caps.AuthSchemes, "bearer") {
+		return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("host %s is bound in login.yaml, but plugin %s does not declare the \"bearer\" auth scheme (it declares %v); run `qrtx plugin update`", e.host, e.bin(), e.caps.AuthSchemes)}
+	}
+	scope := e.credScope()
+	if !b.ScopeAllowed(scope) {
+		shown := scope
+		if shown == "" {
+			shown = "(none reported)"
+		}
+		return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("%s is not in the scopes bound to host %s in login.yaml; edit its scopes there, or sign in with `qrtx tracker login %s`", shown, e.host, e.host)}
+	}
+	key := tokenKey(e.host, scope)
+	if !fresh {
+		if c, ok := cachedCredential(key); ok {
+			return &c, nil
+		}
+	}
+	c, exp, err := mintLogin(e.host, b, fresh)
+	if err != nil {
+		dropCredential(key)
+		return nil, err
+	}
+	storeCredential(key, c, exp)
+	return &c, nil
+}
+
+// dropCachedCredential forgets the reused credential of this host and scope,
+// and, when the service rejected the credential itself (rejected), for a login
+// host the cached token in its keychain entry too, so a later process does not
+// reload a token the service refused. A plain auth error leaves the entry alone.
+func (e *execTracker) dropCachedCredential(rejected bool) {
+	dropCredential(tokenKey(e.host, e.credScope()))
+	if !rejected {
+		return
+	}
+	if _, ok := loginBinding(e.host); ok {
+		dropLoginToken(e.host)
+	}
+}
 
 // tokenReuseMargin is how much life a cached token must have left to be reused.
 const tokenReuseMargin = 60 * time.Second
@@ -361,7 +440,7 @@ func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, ar
 	cmd.Stderr = stderr
 	if cred != nil && (cred.Token != "" || cred.Gateway != "") {
 		// A credentialed run: scrub the minted strings from the plugin's stderr.
-		rw := newRedactWriter(stderr, cred.Token, cred.Gateway)
+		rw := newRedactWriter(stderr, append(loginSecretList(), cred.Token, cred.Gateway)...)
 		defer rw.Close()
 		cmd.Stderr = rw
 	}
@@ -405,6 +484,7 @@ func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, ar
 // plugin that echoes them in an error does not put them in qrtx's output.
 // The plugin's stderr is scrubbed by redactWriter.
 func redactCredential(s string, cred *AdapterCredential) string {
+	s = scrubLoginSecrets(s)
 	if cred == nil {
 		return s
 	}
@@ -580,7 +660,7 @@ func pluginEnviron(kind, host string, narrow bool) []string {
 					continue
 				}
 				if b.TokenCommand != "" && !wikiKind && !narrow {
-					return all
+					return withoutLoginSecrets(all)
 				}
 				if b.TokenEnv != "" {
 					allow[b.TokenEnv] = true
@@ -598,7 +678,7 @@ func pluginEnviron(kind, host string, narrow bool) []string {
 			env = append(env, kv)
 		}
 	}
-	return env
+	return withoutLoginSecrets(env)
 }
 
 // hasTokenCommandBinding reports whether credentials.yaml binds any host with
