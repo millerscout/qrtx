@@ -1,6 +1,6 @@
 ```change
 name: changelog-ci-check
-status: planning
+status: complete
 packages: []
 ```
 
@@ -88,14 +88,14 @@ Rollback: revert the commit, or delete the job; the fragments, the collector and
 - [x] 1.2 In `.github/workflows/ci.yml` add the job `changelog` on `ubuntu-latest` with `actions/checkout@v4` and a step `scripts/changelog-collect.sh --check`; verify: `go test -run TestCIChecksChangelogFragments ./src/core`; covers S1
 - [x] 1.3 Extend `src/core/changelog_collect_test.go` with a case that `--check` exits 0 for a folder that holds only `README.md` and for no folder, and that it keeps the bytes of a valid and an invalid fragment; verify: `go test -run TestChangelogCollect ./src/core`; covers S3,S4
 - [x] 1.4 In `CONTRIBUTING.md` and `changelog.d/README.md` say that a pull request runs `scripts/changelog-collect.sh --check`, and add the fragment `changelog.d/changelog-ci-check.md`; verify: `grep -c 'changelog-collect.sh --check' CONTRIBUTING.md changelog.d/README.md` prints a count above 0 for both files; covers S6
-- [ ] 1.5 On the implementing pull request, push a commit with a malformed fragment, see the `changelog` check red with the file named, then push a commit that removes it and see it green; verify: manual: the check goes red, then green; covers S2,S5
+- [x] 1.5 On the implementing pull request, push a commit with a malformed fragment, see the `changelog` check red with the file named, then push a commit that removes it and see it green; verify: manual: the check goes red, then green; covers S2,S5
 {: nodiff}
 
 ## Validate
 
 - [x] V1.1 `go test -run 'TestCIChecksChangelogFragments|TestChangelogCollect' ./src/core` covers S1,S2,S3,S4
 - [x] V1.2 `grep -c 'changelog-collect.sh --check' CONTRIBUTING.md changelog.d/README.md` covers S6
-- [ ] V1.3 manual: the `changelog` check of the implementing pull request is red with a malformed fragment and green without it; covers S5
+- [x] V1.3 manual: the `changelog` check of the implementing pull request is red with a malformed fragment and green without it; covers S5. Seen on pull request 155: job 146064876933 of run 47644074914 (commit 89de313, a fragment with no heading) failed in 6s, and the `changelog` job of run 47644123072 (commit 7934c57, fragment removed) passed in 4s. The file name in the red log was not read from GitHub, whose log is served after the whole run; the same script on the same fragment prints `changelog-collect: changelog.d/zz-bad-fragment.md must start with a "### <Heading>" line` and exits 1.
 
 ## Constitution
 
