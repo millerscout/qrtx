@@ -82,19 +82,19 @@ Rollback: revert the commit, or delete the job; the fragments, the collector and
 
 ## Tasks
 
-### Phase 1 A changelog job in ci review
+### Phase 1 A changelog job in ci accepted
 
-- [ ] 1.1 In the new file `src/core/ci_changelog_test.go` add `TestCIChecksChangelogFragments`, which reads `.github/workflows/ci.yml` through `testroot.Dir` and fails unless a job `changelog` has a checkout step and a step with `scripts/changelog-collect.sh --check`, and has no `needs` or `if`; verify: `go test -run TestCIChecksChangelogFragments ./src/core` fails before 1.2 and passes after; covers S1
-- [ ] 1.2 In `.github/workflows/ci.yml` add the job `changelog` on `ubuntu-latest` with `actions/checkout@v4` and a step `scripts/changelog-collect.sh --check`; verify: `go test -run TestCIChecksChangelogFragments ./src/core`; covers S1
-- [ ] 1.3 Extend `src/core/changelog_collect_test.go` with a case that `--check` exits 0 for a folder that holds only `README.md` and for no folder, and that it keeps the bytes of a valid and an invalid fragment; verify: `go test -run TestChangelogCollect ./src/core`; covers S3,S4
-- [ ] 1.4 In `CONTRIBUTING.md` and `changelog.d/README.md` say that a pull request runs `scripts/changelog-collect.sh --check`, and add the fragment `changelog.d/changelog-ci-check.md`; verify: `grep -c 'changelog-collect.sh --check' CONTRIBUTING.md changelog.d/README.md` prints a count above 0 for both files; covers S6
+- [x] 1.1 In the new file `src/core/ci_changelog_test.go` add `TestCIChecksChangelogFragments`, which reads `.github/workflows/ci.yml` through `testroot.Dir` and fails unless a job `changelog` has a checkout step and a step with `scripts/changelog-collect.sh --check`, and has no `needs` or `if`; verify: `go test -run TestCIChecksChangelogFragments ./src/core` fails before 1.2 and passes after; covers S1
+- [x] 1.2 In `.github/workflows/ci.yml` add the job `changelog` on `ubuntu-latest` with `actions/checkout@v4` and a step `scripts/changelog-collect.sh --check`; verify: `go test -run TestCIChecksChangelogFragments ./src/core`; covers S1
+- [x] 1.3 Extend `src/core/changelog_collect_test.go` with a case that `--check` exits 0 for a folder that holds only `README.md` and for no folder, and that it keeps the bytes of a valid and an invalid fragment; verify: `go test -run TestChangelogCollect ./src/core`; covers S3,S4
+- [x] 1.4 In `CONTRIBUTING.md` and `changelog.d/README.md` say that a pull request runs `scripts/changelog-collect.sh --check`, and add the fragment `changelog.d/changelog-ci-check.md`; verify: `grep -c 'changelog-collect.sh --check' CONTRIBUTING.md changelog.d/README.md` prints a count above 0 for both files; covers S6
 - [ ] 1.5 On the implementing pull request, push a commit with a malformed fragment, see the `changelog` check red with the file named, then push a commit that removes it and see it green; verify: manual: the check goes red, then green; covers S2,S5
 {: nodiff}
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestCIChecksChangelogFragments|TestChangelogCollect' ./src/core` covers S1,S2,S3,S4
-- [ ] V1.2 `grep -c 'changelog-collect.sh --check' CONTRIBUTING.md changelog.d/README.md` covers S6
+- [x] V1.1 `go test -run 'TestCIChecksChangelogFragments|TestChangelogCollect' ./src/core` covers S1,S2,S3,S4
+- [x] V1.2 `grep -c 'changelog-collect.sh --check' CONTRIBUTING.md changelog.d/README.md` covers S6
 - [ ] V1.3 manual: the `changelog` check of the implementing pull request is red with a malformed fragment and green without it; covers S5
 
 ## Constitution
@@ -108,4 +108,5 @@ Rollback: revert the commit, or delete the job; the fragments, the collector and
 
 ## Review
 
-- None: a second reader checked every claim against `ci.yml`, `release-tag.yml`, `scripts/changelog-collect.sh`, `changelog_collect_test.go`, `CONTRIBUTING.md` and `changelog.d/README.md` and found no conflict; the packet had no hints. Facts it confirmed: `--check` exits before writing, `release-tag` needs `conclusion == 'success'`, no job is named `changelog`, and a `paths-ignore` skip needs every changed path under `sdd/`.
+- R1 Q4,Q5 built: the critic found the test accepted `continue-on-error` or a step `if`, which would leave a red `changelog` without a red `ci` → the test fails on both, and on a check that runs before the checkout.
+- None otherwise: a second reader checked every claim against `ci.yml`, `release-tag.yml`, `scripts/changelog-collect.sh`, `changelog_collect_test.go`, `CONTRIBUTING.md` and `changelog.d/README.md` and found no conflict; the packet had no hints. Facts it confirmed: `--check` exits before writing, `release-tag` needs `conclusion == 'success'`, no job is named `changelog`, and a `paths-ignore` skip needs every changed path under `sdd/`.

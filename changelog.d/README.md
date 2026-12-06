@@ -22,7 +22,9 @@ Changed, Fixed, Removed and then the others, entries of one heading in file-name
 dates it as the next version, and deletes the fragments in the release commit. This file is
 never collected.
 
-To check a fragment before you push, run `scripts/changelog-collect.sh --check`. A fragment
+The `changelog` job of `ci` runs `scripts/changelog-collect.sh --check` on every pull request, so a
+bad fragment fails there, with its file name, instead of stopping the release. To check a fragment
+before you push, run the same command yourself. A fragment
 that is empty, does not start with a `### ` heading that has text, holds a `## ` line, or has no
 bullet stops the release and names the file. Entries are not deduplicated.
 

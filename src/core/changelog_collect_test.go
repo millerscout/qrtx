@@ -127,6 +127,35 @@ func TestChangelogCollectBadFragment(t *testing.T) {
 	}
 }
 
+// S3, S4: --check passes when the folder holds only README.md or does not
+// exist, and it leaves every fragment and the changelog as they were, whether
+// the fragments are valid or not.
+func TestChangelogCheckPassesWithoutFragments(t *testing.T) {
+	dir := collectDir(t, collectBase, map[string]string{"README.md": "# Fragments\n\nno heading, no bullet\n"})
+	if out, err := runCollect(t, dir, "--check"); err != nil {
+		t.Errorf("README.md only: %v\n%s", err, out)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "changelog.d")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runCollect(t, dir, "--check"); err != nil {
+		t.Errorf("no changelog.d: %v\n%s", err, out)
+	}
+	frags := map[string]string{"a.md": "### Added\n\n- one\n", "b.md": "- no heading\n"}
+	dir = collectDir(t, collectBase, frags)
+	if _, err := runCollect(t, dir, "--check"); err == nil {
+		t.Error("an invalid fragment passed")
+	}
+	for name, body := range frags {
+		if got := readFile(t, filepath.Join(dir, "changelog.d", name)); got != body {
+			t.Errorf("%s changed: %q", name, got)
+		}
+	}
+	if readFile(t, filepath.Join(dir, "CHANGELOG.md")) != collectBase {
+		t.Error("the changelog changed")
+	}
+}
+
 // S13, and the no-fragment case: CRLF is kept, a run is repeatable, and a
 // folder with no fragment leaves the changelog byte for byte.
 func TestChangelogCollectLineEndingsAndNoFragment(t *testing.T) {
