@@ -2,6 +2,8 @@
 
 qrtx keeps the project backlog in an issue tracker (see [tracker-protocol.md](tracker-protocol.md)). With no configuration it uses the built-in `file` backend, `sdd/issues.jsonl`. To use a hosted tracker, install its plugin and run `qrtx tracker setup`.
 
+**Recommended board: Kaneo.** It is the one provider where qrtx moves a card through the whole life of a change (To Do, In Progress, In Review, Done; see [the board flow](#board-flow-to-do--in-progress--in-review--done)), and `examples/kaneo/` runs it locally with Docker Compose. The `file` backend stays the default because it needs no server, URL, project or API key; `qrtx init` never picks a hosted tracker for you.
+
 | Provider | Install | Status |
 |---|---|---|
 | `file` | built into `qrtx` | first-party |
