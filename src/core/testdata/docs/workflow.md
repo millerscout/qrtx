@@ -94,3 +94,108 @@ flowchart LR
 ```
 
 [Edit in draw.io](assets/generated/workflow.drawio)
+
+
+**Opens**
+
+- /sdd-propose opens [Propose: the commands](generated/workflow.md#propose-the-commands)
+- /sdd-apply opens [Apply: the commands](generated/workflow.md#apply-the-commands)
+- /sdd-archive opens [Archive: the commands](generated/workflow.md#archive-the-commands)
+
+### Propose: the commands
+
+| Node | Role | Source |
+|---|---|---|
+| /sdd-propose | orch | `src/core/skills/sdd-propose/SKILL.md` |
+| qrtx change new | compute | `src/core/change.go` |
+| qrtx change propose-context | compute | `src/core/propose_context.go` |
+| qrtx change review-packet | compute | `src/core/review.go` |
+| qrtx change finish-propose | compute | `src/core/finish.go` |
+
+**Propose a change**
+
+1. /sdd-propose → qrtx change new: scaffolds the plan
+2. qrtx change new → qrtx change propose-context: reads overlap and past promises
+3. qrtx change propose-context → qrtx change review-packet: plan written, a second reader checks it
+4. qrtx change review-packet → qrtx change finish-propose: findings applied; exits 0 when coherent
+
+![Propose a change](assets/generated/propose_steps__propose.svg)
+
+```mermaid
+flowchart LR
+  skill["/sdd-propose"]
+  new["qrtx change new"]
+  context["qrtx change propose-context"]
+  review["qrtx change review-packet"]
+  finish["qrtx change finish-propose"]
+  skill -->|1 scaffolds the plan| new
+  new -->|2 reads overlap and past promises| context
+  context -->|3 plan written, a second reader checks it| review
+  review -->|4 findings applied; exits 0 when coherent| finish
+```
+
+[Edit in draw.io](assets/generated/propose_steps.drawio)
+
+### Apply: the commands
+
+| Node | Role | Source |
+|---|---|---|
+| /sdd-apply | orch | `src/core/skills/sdd-apply/SKILL.md` |
+| qrtx sync claim | compute | `src/core/sync.go` |
+| qrtx change status | compute | `src/core/change.go` |
+| qrtx change critic-packet | compute | `src/core/critic.go` |
+| qrtx change finish-apply | compute | `src/core/finish.go` |
+
+**Apply the accepted phases**
+
+1. /sdd-apply → qrtx sync claim: takes the task
+2. qrtx sync claim → qrtx change status: finds the open phase
+3. qrtx change status → qrtx change critic-packet: implements; a large diff gets an independent reader
+4. qrtx change critic-packet → qrtx change finish-apply: findings fixed; exits 0 when done
+
+![Apply the accepted phases](assets/generated/apply_steps__apply.svg)
+
+```mermaid
+flowchart LR
+  skill["/sdd-apply"]
+  claim["qrtx sync claim"]
+  status["qrtx change status"]
+  critic["qrtx change critic-packet"]
+  finish["qrtx change finish-apply"]
+  skill -->|1 takes the task| claim
+  claim -->|2 finds the open phase| status
+  status -->|3 implements; a large diff gets an independent reader| critic
+  critic -->|4 findings fixed; exits 0 when done| finish
+```
+
+[Edit in draw.io](assets/generated/apply_steps.drawio)
+
+### Archive: the commands
+
+| Node | Role | Source |
+|---|---|---|
+| /sdd-archive | orch | `src/core/skills/sdd-archive/SKILL.md` |
+| qrtx change status | compute | `src/core/change.go` |
+| qrtx change archive | compute | `src/core/change.go` |
+| qrtx sync claim --release | compute | `src/core/sync.go` |
+
+**Archive a finished change**
+
+1. /sdd-archive → qrtx change status: confirms the change is complete
+2. qrtx change status → qrtx change archive: runs the Validate lines, moves it, writes the contracts
+3. qrtx change archive → qrtx sync claim --release: releases the claims
+
+![Archive a finished change](assets/generated/archive_steps__archive.svg)
+
+```mermaid
+flowchart LR
+  skill["/sdd-archive"]
+  status["qrtx change status"]
+  archive["qrtx change archive"]
+  release["qrtx sync claim --release"]
+  skill -->|1 confirms the change is complete| status
+  status -->|2 runs the Validate lines, moves it, writes the contracts| archive
+  archive -->|3 releases the claims| release
+```
+
+[Edit in draw.io](assets/generated/archive_steps.drawio)

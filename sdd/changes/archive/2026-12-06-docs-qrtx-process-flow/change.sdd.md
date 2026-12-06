@@ -1,6 +1,6 @@
 ```change
 name: docs-qrtx-process-flow
-status: planning
+status: complete
 packages: []
 ```
 
@@ -24,7 +24,7 @@ The user wants a flowchart of a target process and has not got the steps, and su
 - Q1 `WorkflowSpec` SHALL set `opens` on the propose, apply and archive nodes, naming three new generated diagrams of the same page: `propose_steps`, `apply_steps` and `archive_steps`.
 - Q2 The workflow page SHALL be built with navigation targets for those diagrams, as the architecture page is, so the local page opens them and the wiki lists them.
 - Q3 Each inner diagram SHALL have at most 12 nodes and draw the commands of that step in order, each box showing the command and the file or skill it comes from.
-- Q4 A test SHALL check that each `qrtx change ...` and `qrtx sync ...` command the inner diagrams name appears in `changeUsage` or `syncUsage`; the other commands (`constitution`, `tracker`, `verify-ast`) SHALL be named in the test as unchecked.
+- Q4 A test SHALL check that each `qrtx change ...` and `qrtx sync ...` command the inner diagrams name, and each `--flag` in its label, appears in `changeUsage` or `syncUsage`; any other `qrtx` command SHALL be listed in the test's `uncheckedCommands` or the test fails. None is listed today, because no diagram names one.
 - Q5 `docs/diagrams.md` SHALL describe how to draw a process: one `diagrams/*.json` per diagram, `opens` between them, and which fields to change; `docs lint` of such a file SHALL be shown accepting the form.
 - Q6 The output SHALL be byte-identical across runs, and the flows already on the page SHALL keep their bytes.
 
@@ -34,11 +34,11 @@ The user wants a flowchart of a target process and has not got the steps, and su
 - S2 (Q2) WHEN the local page of the workflow is open and the `/sdd-propose` box is clicked THEN the propose diagram is shown, and Back returns to the workflow.
 - S3 (Q2) WHEN the wiki page is written THEN under the workflow diagram there is one line per opening box, `- /sdd-propose opens [..](generated/workflow.md#..)`, and its anchor is a heading of the page.
 - S4 (Q3) WHEN `LintSpec` runs on each inner diagram THEN it passes under 12 nodes and 6 flows.
-- S5 (Q4) WHEN the test reads the commands of the inner diagrams THEN each `qrtx change` and `qrtx sync` command is in the usage string, and the commands it cannot read are listed by name.
+- S5 (Q4) WHEN the test reads the commands of the inner diagrams THEN each `qrtx change` and `qrtx sync` command and each `--flag` in a label is in the usage string, and a command it cannot read that is not in `uncheckedCommands` fails the test.
 - S6 (Q5) WHEN a reader follows the "Drawing a process" section with a two-file skeleton THEN `qrtx docs lint` accepts both files and `qrtx docs gen --change <slug>` writes a page whose first box opens the second diagram.
 - S7 (Q6) WHEN `docs gen` runs twice THEN the workflow page and its assets are identical, and the existing flows' Mermaid and SVG bytes equal the golden before this change.
 - S8 (Q1) WHEN an `opens` of `WorkflowSpecs` names a diagram that is not in it THEN `TestWorkflowDrilldown` fails, because generated specs never go through `ResolveOpens` and a wrong target would otherwise give a box with no link and no error.
-- S9 (Q2) WHEN the workflow page is generated THEN its local page `workflow.html` holds `data-opens` on the three boxes, and the workflow asset count asserted in `src/core/docs_render_test.go` equals the old count plus the inner diagrams' assets.
+- S9 (Q2) WHEN the workflow page is generated THEN its local page `workflow.html` holds `data-opens` on the three boxes, and the assets `generated/propose_steps__propose.svg`, `apply_steps__apply.svg` and `archive_steps__archive.svg` exist.
 
 ## Decisions
 
@@ -93,21 +93,21 @@ Rollback: n/a (revert the commit and run `docs gen`).
 
 ## Tasks
 
-### Phase 1 Deeper workflow page review
+### Phase 1 Deeper workflow page accepted
 
-- [ ] 1.1 In `src/core/docs_workflow.go` add `WorkflowSpecs` with the workflow and the `propose_steps`, `apply_steps` and `archive_steps` diagrams, and set `opens` on the three nodes; add `TestWorkflowDrilldown`, which asserts every `opens` of `WorkflowSpecs` names a diagram of it, and extend `TestWorkflowSources` to the inner specs; verify: `go test -run TestWorkflowDrilldown ./src/core`; covers S1,S4,S8
-- [ ] 1.2 In `src/core/docs_gen.go` build the workflow page from `WorkflowSpecs` with the `targets` field of `viewLimits` keyed `"/"+id` as `archTargets` is, and keep the prose view on `WorkflowSpec()` alone so the model is not sent the inner diagrams; verify: `go test -run TestDocsGen ./src/core`; covers S2,S3,S7
-- [ ] 1.3 Regenerate `src/core/testdata/docs/workflow.md` with `UPDATE_GOLDEN=1 go test -run TestDocsGen ./src/core`, review the diff and check that the existing flows are unchanged, update the workflow asset count in `src/core/docs_render_test.go`, and assert `data-opens` in the `workflow.html` entry; verify: `go test -run TestDocsGen ./src/core`; covers S7,S9
-- [ ] 1.4 In the new file `src/core/cli/lifecycle_test.go` add `TestWorkflowCommands`, which reads `qrtx.WorkflowSpecs`, checks each `qrtx change` and `qrtx sync` command against `changeUsage` and `syncUsage`, and lists the unchecked commands by name; verify: `go test -run TestWorkflowCommands ./src/core/cli`; covers S5
-- [ ] 1.5 Serve `docs/generated/workflow.html`, click `/sdd-propose`, then Back; verify: manual: the propose diagram opens and Back restores the workflow; covers S2
+- [x] 1.1 In `src/core/docs_workflow.go` add `WorkflowSpecs` with the workflow and the `propose_steps`, `apply_steps` and `archive_steps` diagrams, and set `opens` on the three nodes; in the new file `src/core/docs_workflow_test.go` add `TestWorkflowDrilldown`, which asserts every `opens` of `WorkflowSpecs` names a diagram of it, that the specs lint and that their sources exist; verify: `go test -run TestWorkflowDrilldown ./src/core`; covers S1,S4,S8
+- [x] 1.2 In `src/core/docs_gen.go` build the workflow page from `WorkflowSpecs` with the `targets` field of `viewLimits` keyed `"/"+id` as `archTargets` is, and keep the prose view on `WorkflowSpec()` alone so the model is not sent the inner diagrams; verify: `go test -run TestDocsGen ./src/core`; covers S2,S3,S7
+- [x] 1.3 Regenerate `src/core/testdata/docs/workflow.md` with `UPDATE_GOLDEN=1 go test -run TestDocsGen ./src/core`, review the diff and check that the existing flows are unchanged, make `TestMotionDefaultsByView` in `src/core/docs_render_test.go` match architecture assets by `generated/arch_` so that `archive_steps__archive.svg` is not read as one, and in `TestDocsGenWorkflowPage` (in `src/core/docs_workflow_test.go`) assert `data-opens` in the workflow local page and the inner assets; verify: `go test -run 'TestDocsGen' ./src/core`; covers S7,S9
+- [x] 1.4 In the new file `src/core/cli/lifecycle_test.go` add `TestWorkflowCommands`, which reads `qrtx.WorkflowSpecs`, checks each `qrtx change` and `qrtx sync` command against `changeUsage` and `syncUsage`, and lists the unchecked commands by name; verify: `go test -run TestWorkflowCommands ./src/core/cli`; covers S5
+- [x] 1.5 Serve `docs/generated/workflow.html`, click `/sdd-propose`, then Back; verify: manual: the propose diagram opens and Back restores the workflow; covers S2
 {: nodiff}
-- [ ] 1.6 In `docs/diagrams.md` add the section "Drawing a process" with the workflow page as the example and a two-file skeleton, run that skeleton through `docs lint` and `docs gen --change`, and add the entry to `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S6
+- [x] 1.6 In `docs/diagrams.md` add the section "Drawing a process" with the workflow page as the example and a two-file skeleton, run that skeleton through `docs lint` and `docs gen --change`, and add the entry as the fragment `changelog.d/docs-qrtx-process-flow.md`; verify: `go test -run TestDocsGen ./src/core`; covers S6
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestWorkflowDrilldown|TestWorkflowSources|TestDocsGen|TestHTMLPageUnchangedByAnimation' ./src/core` covers S1,S3,S4,S7,S8,S9
-- [ ] V1.2 `go test -run TestWorkflowCommands ./src/core/cli` covers S5
-- [ ] V1.3 manual: follow "Drawing a process" with a two-file skeleton; `qrtx docs lint` accepts both and `qrtx docs gen --change <slug>` opens the second from the first; covers S6
+- [x] V1.1 `go test -run 'TestWorkflowDrilldown|TestWorkflowSources|TestDocsGen|TestHTMLPageUnchangedByAnimation' ./src/core` covers S1,S3,S4,S7,S8,S9
+- [x] V1.2 `go test -run TestWorkflowCommands ./src/core/cli` covers S5
+- [x] V1.3 manual: follow "Drawing a process" with a two-file skeleton; `qrtx docs lint` accepts both and `qrtx docs gen --change <slug>` opens the second from the first; covers S6
 
 ## Constitution
 
@@ -129,3 +129,5 @@ Rollback: n/a (revert the commit and run `docs gen`).
 - R7 task 1.3,S7 `page.html` is the golden of an unrelated spec page, not the workflow's local page → dropped from 1.3, and S9 asserts `data-opens` in `workflow.html` instead.
 - R8 Q1,S8 generated specs never go through `ResolveOpens`, so a wrong target is silent → `TestWorkflowDrilldown` asserts each target exists.
 - R9 Observed the workflow has four flows, not three, and `TestWorkflowSources` and a workflow asset count in `src/core/docs_render_test.go` depend on the spec → Observed and tasks 1.1 and 1.3 name them.
+- R11 Q4,S5 the critic found the archive box `qrtx sync claim` hid `--release` → the box reads `qrtx sync claim --release`, Q4 and S5 now say the test checks flags too and that `uncheckedCommands` is empty because no diagram names another command. The prose view keeps `WorkflowSpec()` alone on purpose (task 1.2).
+- R10 task 1.3,S9 built: the inner assets are prefixed (`propose_steps__propose.svg`), so the workflow asset count needed no change, but `TestMotionDefaultsByView` matched `generated/arch` and read `archive_steps__archive.svg` as an architecture asset (the short suite found it) → it matches `generated/arch_` now; and `TestWorkflowSources` already covers `WorkflowSpec` only → the new `TestWorkflowDrilldown` checks the sources of every spec and S9 names the assets.

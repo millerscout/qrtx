@@ -11,12 +11,12 @@ func WorkflowSpec() DocSpec {
 		Title: "Change workflow",
 		Nodes: []DocNode{
 			{ID: "planner", Label: "Planner", Role: "user"},
-			{ID: "propose", Label: "/sdd-propose", Role: "orch", Source: "src/core/skills/sdd-propose/SKILL.md"},
+			{ID: "propose", Label: "/sdd-propose", Role: "orch", Source: "src/core/skills/sdd-propose/SKILL.md", Opens: "propose_steps"},
 			{ID: "context", Label: "propose-context", Role: "compute", Source: "src/core/propose_context.go"},
 			{ID: "plan", Label: "change.sdd.md", Role: "compute", Source: "src/core/change.go"},
-			{ID: "apply", Label: "/sdd-apply", Role: "orch", Source: "src/core/skills/sdd-apply/SKILL.md"},
+			{ID: "apply", Label: "/sdd-apply", Role: "orch", Source: "src/core/skills/sdd-apply/SKILL.md", Opens: "apply_steps"},
 			{ID: "finish", Label: "finish-apply", Role: "compute", Source: "src/core/finish.go"},
-			{ID: "archive", Label: "/sdd-archive", Role: "orch", Source: "src/core/skills/sdd-archive/SKILL.md"},
+			{ID: "archive", Label: "/sdd-archive", Role: "orch", Source: "src/core/skills/sdd-archive/SKILL.md", Opens: "archive_steps"},
 			{ID: "contracts", Label: "contract.sdd.md", Role: "vector", Source: "src/core/living.go"},
 			{ID: "tracker", Label: "Issue tracker", Role: "ext", Source: "src/core/tracker_lifecycle.go"},
 			{ID: "sync", Label: "Sync daemon", Role: "seed", Source: "src/core/sync_daemon.go"},
@@ -46,4 +46,63 @@ func WorkflowSpec() DocSpec {
 			}},
 		},
 	}
+}
+
+// WorkflowSpecs is the workflow diagram and the three diagrams its skill boxes
+// open: the commands each step runs, in order. A test checks that every
+// `qrtx change` and `qrtx sync` command they name is in the usage of the CLI.
+func WorkflowSpecs() []DocSpec {
+	cmd := func(id, label, src string) DocNode {
+		return DocNode{ID: id, Label: label, Role: "compute", Source: src}
+	}
+	skill := func(id, label, name string) DocNode {
+		return DocNode{ID: id, Label: label, Role: "orch", Source: "src/core/skills/" + name + "/SKILL.md"}
+	}
+	propose := DocSpec{
+		ID: "propose_steps", Title: "Propose: the commands",
+		Nodes: []DocNode{
+			skill("skill", "/sdd-propose", "sdd-propose"),
+			cmd("new", "qrtx change new", "src/core/change.go"),
+			cmd("context", "qrtx change propose-context", "src/core/propose_context.go"),
+			cmd("review", "qrtx change review-packet", "src/core/review.go"),
+			cmd("finish", "qrtx change finish-propose", "src/core/finish.go"),
+		},
+		Flows: []DocFlow{{ID: "propose", Title: "Propose a change", Steps: []DocStep{
+			{From: "skill", To: "new", Label: "scaffolds the plan"},
+			{From: "new", To: "context", Label: "reads overlap and past promises"},
+			{From: "context", To: "review", Label: "plan written, a second reader checks it"},
+			{From: "review", To: "finish", Label: "findings applied; exits 0 when coherent"},
+		}}},
+	}
+	apply := DocSpec{
+		ID: "apply_steps", Title: "Apply: the commands",
+		Nodes: []DocNode{
+			skill("skill", "/sdd-apply", "sdd-apply"),
+			cmd("claim", "qrtx sync claim", "src/core/sync.go"),
+			cmd("status", "qrtx change status", "src/core/change.go"),
+			cmd("critic", "qrtx change critic-packet", "src/core/critic.go"),
+			cmd("finish", "qrtx change finish-apply", "src/core/finish.go"),
+		},
+		Flows: []DocFlow{{ID: "apply", Title: "Apply the accepted phases", Steps: []DocStep{
+			{From: "skill", To: "claim", Label: "takes the task"},
+			{From: "claim", To: "status", Label: "finds the open phase"},
+			{From: "status", To: "critic", Label: "implements; a large diff gets an independent reader"},
+			{From: "critic", To: "finish", Label: "findings fixed; exits 0 when done"},
+		}}},
+	}
+	archive := DocSpec{
+		ID: "archive_steps", Title: "Archive: the commands",
+		Nodes: []DocNode{
+			skill("skill", "/sdd-archive", "sdd-archive"),
+			cmd("status", "qrtx change status", "src/core/change.go"),
+			cmd("archive", "qrtx change archive", "src/core/change.go"),
+			cmd("release", "qrtx sync claim --release", "src/core/sync.go"),
+		},
+		Flows: []DocFlow{{ID: "archive", Title: "Archive a finished change", Steps: []DocStep{
+			{From: "skill", To: "status", Label: "confirms the change is complete"},
+			{From: "status", To: "archive", Label: "runs the Validate lines, moves it, writes the contracts"},
+			{From: "archive", To: "release", Label: "releases the claims"},
+		}}},
+	}
+	return []DocSpec{WorkflowSpec(), propose, apply, archive}
 }

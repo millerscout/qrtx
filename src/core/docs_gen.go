@@ -90,7 +90,13 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
 		views = append(views, llmView{page: "generated/architecture.md", name: "architecture", specs: arch.Specs})
 	}
-	if err := out.addView("workflow", "Change workflow", []DocSpec{WorkflowSpec()}); err != nil {
+	wfSpecs := WorkflowSpecs()
+	wfTargets := map[string]navTarget{}
+	wfAnchors := pageAnchors(wfSpecs)
+	for _, s := range wfSpecs {
+		wfTargets["/"+s.ID] = navTarget{"workflow", firstView(s), s.Title, wfAnchors[s.ID]}
+	}
+	if err := out.addViewWith("workflow", "Change workflow", wfSpecs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: wfTargets}); err != nil {
 		return DocsOutput{}, err
 	}
 	views = append(views, llmView{page: "generated/workflow.md", name: "workflow", specs: []DocSpec{WorkflowSpec()}})
