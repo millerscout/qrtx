@@ -32,7 +32,7 @@ Port 5173 is also Vite's default. To use another, change the published port in `
    | Done (final) | completed (`qrtx tracker land` after the merge, or `qrtx tracker close`) |
    | Archived | canceled (`qrtx tracker close --canceled`) |
 
-   If Kaneo added sample tasks to a new project, delete them first: qrtx lists every task in the project.
+   If Kaneo added sample tasks to a new project, archive them first (move each to Archived, or run `qrtx tracker close <ref> --canceled`) rather than deleting them: archiving can be undone, and `qrtx tracker list` hides archived tasks. Otherwise qrtx lists every active task in the project.
 
    Copying issues from another tracker needs a `to-do` column and exactly one final column. To use other columns, add `tracker.config.columns` after setup (see `docs/providers.md`).
 
