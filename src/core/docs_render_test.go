@@ -279,7 +279,7 @@ func TestMotionDefaultsByView(t *testing.T) {
 		}
 		svg := string(b)
 		switch {
-		case strings.HasPrefix(p, "generated/arch"):
+		case strings.HasPrefix(p, "generated/arch_"): // not archive_steps__…, a workflow diagram
 			arch++
 			if !strings.Contains(svg, "@keyframes dash") {
 				t.Errorf("%s: architecture should use flowing dashes", p)

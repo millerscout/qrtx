@@ -135,6 +135,55 @@ and the lines after the block say how many edges were left out and how many pack
 are called by none. The first line counts the edges and packages drawn. Paste the block into the wiki or any Mermaid viewer. It writes nothing.
 `docs status` without the flag prints what it always did.
 
+## Drawing a process
+
+The **Change workflow** page of `qrtx docs gen` is a worked example: the lifecycle of a change in
+one diagram, where `/sdd-propose`, `/sdd-apply` and `/sdd-archive` open a diagram of their own
+that lists the commands the skill runs, in order (`Propose: the commands`, `Apply: the commands`,
+`Archive: the commands`). Click a skill box on `docs/generated/workflow.html`, then **Back**. In the
+wiki the same links are the list under the diagram, for example
+`- /sdd-propose opens [Propose: the commands](generated/workflow.md#propose-the-commands)`. The
+commands the diagrams name are checked against the usage of `qrtx change` and `qrtx sync`, so a
+renamed command fails a test instead of staying in the picture.
+
+To draw a process of your own, keep one spec per file and let the overview open the detail. The
+first file is `sdd/changes/<slug>/diagrams/release.json`:
+
+```json
+{
+  "id": "release",
+  "title": "Release",
+  "nodes": [
+    {"id": "dev", "label": "Developer", "role": "user"},
+    {"id": "build", "label": "Build", "role": "orch", "source": ".github/workflows/ci.yml", "opens": "build_steps"}
+  ],
+  "flows": [
+    {"id": "ship", "title": "Ship", "steps": [{"from": "dev", "to": "build", "label": "pushes a tag"}]}
+  ]
+}
+```
+
+The second is `sdd/changes/<slug>/diagrams/build_steps.json`:
+
+```json
+{
+  "id": "build_steps",
+  "title": "Build: the steps",
+  "nodes": [
+    {"id": "test", "label": "Run tests", "role": "compute"},
+    {"id": "pack", "label": "Package", "role": "compute"}
+  ],
+  "flows": [
+    {"id": "build", "title": "Build", "steps": [{"from": "test", "to": "pack", "label": "on green"}]}
+  ]
+}
+```
+
+`qrtx docs lint` on each file prints `spec release: OK (2 nodes, 1 flows)` and
+`spec build_steps: OK (2 nodes, 1 flows)`. Then run `qrtx docs gen --change <slug>`; a wrong `opens` stops `docs gen` before it writes anything. Name
+the overview's boxes after what the reader does, and keep the inner diagram to the commands or
+steps of that one box.
+
 ## Local pages
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the
