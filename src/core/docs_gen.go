@@ -78,7 +78,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	}
 	out.Arch, out.ArchErr = arch, aerr
 	if aerr == nil {
-		specs := append(append([]DocSpec(nil), arch.Overviews...), arch.Specs...)
+		specs := append(append(append([]DocSpec(nil), arch.Overviews...), arch.Specs...), arch.Code...)
 		archTargets := map[string]navTarget{}
 		anchors := pageAnchors(specs)
 		for _, s := range specs {

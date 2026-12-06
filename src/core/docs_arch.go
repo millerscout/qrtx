@@ -35,7 +35,11 @@ type ArchView struct {
 	// Overviews are the diagrams of namespaces, one box per namespace, each
 	// opening the diagram that holds its packages. Empty when the whole
 	// architecture fits in one diagram.
-	Overviews    []DocSpec
+	Overviews []DocSpec
+	// Code is the diagram of the files of a package, one for each of the
+	// packages with the most importers; a package box of Specs opens its one.
+	// It is kept apart from Specs, which the prose step reads.
+	Code         []DocSpec
 	Packages     int
 	WithContract int
 	// DroppedFlows counts import chains left out of a diagram by the 6-flow limit.
@@ -98,11 +102,15 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 		out = append(out, GoPackage{Dir: dir})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
+	var scanWarns []string
 	for i := range out {
 		p := &out[i]
-		imps, err := goImportsInPackage(filepath.Join(repoRoot, filepath.FromSlash(p.Dir)))
+		imps, iw, err := goImportsLenient(filepath.Join(repoRoot, filepath.FromSlash(p.Dir)))
 		if err != nil {
 			return nil, nil, err
+		}
+		for _, w := range iw { // a file that does not parse costs only its own imports
+			scanWarns = append(scanWarns, p.Dir+"/"+w)
 		}
 		seen := map[string]bool{}
 		for _, imp := range imps {
@@ -135,7 +143,7 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 	for i := range out {
 		out[i].Calls = edges[out[i].Dir]
 	}
-	return out, warns, nil
+	return out, append(scanWarns, warns...), nil
 }
 
 // isEntryDir reports whether dir is a binary's main package: src/qrtx or a
@@ -177,6 +185,9 @@ func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
 	}
 	v, err := archViewOf(pkgs, finder.Name)
 	v.Warnings = warns
+	if err == nil {
+		addCodeSpecs(repoRoot, pkgs, &v)
+	}
 	return v, err
 }
 
@@ -355,6 +366,12 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 	for _, p := range pkgs {
 		in[p.Dir] = p
 	}
+	// two directories that differ only by - _ . or case share docNodeID; the
+	// later one in path order gets a numeric suffix, so the ids stay unique
+	ids, takenIDs := map[string]string{}, map[string]bool{}
+	for _, p := range pkgs {
+		ids[p.Dir] = uniqueID(docNodeID(p.Dir), takenIDs)
+	}
 	for _, p := range pkgs {
 		for _, t := range p.Imports {
 			if _, ok := in[t]; ok {
@@ -372,7 +389,7 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 		if p.Dir == "." {
 			label = "(root)"
 		}
-		spec.Nodes = append(spec.Nodes, DocNode{ID: docNodeID(p.Dir), Label: label, Role: archRole(p.Dir), Source: src})
+		spec.Nodes = append(spec.Nodes, DocNode{ID: ids[p.Dir], Label: label, Role: archRole(p.Dir), Source: src})
 	}
 	var entries []string
 	for _, p := range pkgs {
@@ -405,13 +422,13 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 			dropped++
 			continue
 		}
-		f := DocFlow{ID: docNodeID(e), Title: title}
+		f := DocFlow{ID: ids[e], Title: title}
 		for i := 1; i < len(chain); i++ {
 			l := label
 			if calls {
 				l = "calls " + in[chain[i-1]].Calls[chain[i]]
 			}
-			f.Steps = append(f.Steps, DocStep{From: docNodeID(chain[i-1]), To: docNodeID(chain[i]), Label: l})
+			f.Steps = append(f.Steps, DocStep{From: ids[chain[i-1]], To: ids[chain[i]], Label: l})
 		}
 		spec.Flows = append(spec.Flows, f)
 	}

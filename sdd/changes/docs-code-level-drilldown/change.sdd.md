@@ -1,6 +1,6 @@
 ```change
 name: docs-code-level-drilldown
-status: planning
+status: complete
 packages: []
 ```
 
@@ -76,6 +76,7 @@ Rollback: n/a (generated files only; revert the commit and run `docs gen`).
 - Golden files are refreshed with the environment variable `UPDATE_GOLDEN=1`, read in `src/core/docs_render_test.go`.
 - Existing tests and docs the tasks use: `TestDocsGen` in `src/core/docs_gen_test.go`, `docs/diagrams.md` and `CHANGELOG.md`.
 - Names this change adds, not yet in the repository: `codeSpec`, `ArchView.Code`, `TestScanGoPackages`, `TestCodeSpec`.
+- Measured in task 1.4 with `qrtx docs gen --no-llm` on this repository (31 packages, so 31 code diagrams, none cut by the 60 limit): `docs/generated/architecture.html` 138154 bytes, the wiki page `architecture.md` 21975 bytes, 117 assets in the wiki folder of which 31 are `code_*.svg`. No baseline before the change was measured, and no wiki size limit was reached.
 
 ## Assumptions
 
@@ -97,18 +98,18 @@ Rollback: n/a (generated files only; revert the commit and run `docs gen`).
 
 ## Tasks
 
-### Phase 1 Files of a package review
+### Phase 1 Files of a package accepted
 
-- [ ] 1.1 In `src/core/docs_arch.go` add a function that reads the non-test files of one package with exported declaration counts, and make a package whose import block does not parse a warning that leaves that package out of the code diagrams instead of failing the scan; verify: `go test -run TestScanGoPackages ./src/core`; covers S1,S5,S7
-- [ ] 1.2 In `src/core/docs_arch.go` add `codeSpec` that turns a package into a flow-less spec of at most 12 boxes, the last one counting the files beyond 11, with unique ids; verify: `go test -run TestCodeSpec ./src/core`; covers S1,S3,S4,S8,S10
-- [ ] 1.3 In `src/core/docs_arch.go` and `src/core/docs_gen.go` count importers, write `ArchView.Code` for the 60 most imported packages, add it to the page and to `archTargets` but not to `Specs` or `llmView`, and set `opens` on those package boxes; verify: `go test -run TestDocsGen ./src/core`; covers S2,S5,S6,S9
-- [ ] 1.4 Regenerate the golden `src/core/testdata/docs/arch-small.md` with `UPDATE_GOLDEN=1 go test -run TestDocsGen ./src/core`, review its diff, and record the size of the architecture page and of the local page for this repository in Observed; verify: `go test -run TestDocsGen ./src/core`; covers S4
-- [ ] 1.5 Update `docs/diagrams.md` and `CHANGELOG.md`; verify: `go test -run TestDocsGen ./src/core`; covers S4
+- [x] 1.1 In `src/core/docs_code.go` add a function that reads the non-test files of one package with exported declaration counts, with `src/core/docs_code_test.go` and `src/core/docs_code_scan_test.go`, and in `src/core/docs_arch.go` make a file whose import block does not parse a warning that costs only that file's imports instead of failing the scan, and give the architecture boxes unique ids; verify: `go test -run 'TestScan|TestCodeSpecIDsDoNotClash' ./src/core`; covers S1,S5,S7
+- [x] 1.2 In `src/core/docs_code.go` add `codeSpec` that turns a package into a flow-less spec of at most 12 boxes, the last one counting the files beyond 11, with unique ids; verify: `go test -run TestCodeSpec ./src/core`; covers S1,S3,S4,S8,S10
+- [x] 1.3 In `src/core/docs_code.go`, `src/core/docs_arch.go` and `src/core/docs_gen.go` count importers, write `ArchView.Code` for the 60 most imported packages, add it to the page and to `archTargets` but not to `Specs` or `llmView`, and set `opens` on those package boxes; verify: `go test -run TestDocsGen ./src/core`; covers S2,S5,S6,S9
+- [x] 1.4 Regenerate the golden `src/core/testdata/docs/arch-small.md` with `UPDATE_GOLDEN=1 go test -run TestDocsGen ./src/core`, review its diff, and record the size of the architecture page and of the local page for this repository in Observed; verify: `go test -run TestDocsGen ./src/core`; covers S4
+- [x] 1.5 Update `docs/diagrams.md` and add the fragment `changelog.d/docs-code-level-drilldown.md`; verify: `go test -run TestDocsGen ./src/core`; covers S4
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestScanGoPackages|TestCodeSpec|TestDocsGen' ./src/core` covers S1,S3,S4,S5,S6,S7,S8,S9,S10
-- [ ] V1.2 manual: serve `docs/generated/architecture.html`, click a package box, then Back; covers S2
+- [x] V1.1 `go test -run 'TestScan|TestCode|TestDocsGen' ./src/core` covers S1,S3,S4,S5,S6,S7,S8,S9,S10
+- [x] V1.2 manual: serve `docs/generated/architecture.html`, click a package box, then Back; covers S2
 
 ## Constitution
 
@@ -132,3 +133,6 @@ Rollback: n/a (generated files only; revert the commit and run `docs gen`).
 - R9 Q6,GoPackage "most imported" needs an inbound count and `GoPackage` holds only outgoing imports → Q6 and task 1.3 count importers over the repository.
 - R10 Q7,docNodeID directories or files differing by `-`, `_` or `.` share an id and overwrite each other's asset → D8, S8 and S10.
 - R11 A4 the old acceptance line for "no Go files" was vacuous because there is then no architecture → replaced by the small-architecture golden line.
+- R12 S8,Q7 (found by the critic when building) the architecture boxes of `src/core-cli` and `src/core_cli` still shared one id and `docs gen` aborted on the duplicate node id, a fault of main that S8 promises away → `archSpec` gives its boxes and flows unique ids with the same numeric-suffix pass, and `TestCodeSpecIDsDoNotClash` now runs lint and `GenerateDocs`.
+- R13 S5,Q5 a file with a broken import block dropped the imports of its whole package, losing wires and importer counts → imports are read per file with `goImportsLenient`, and only the broken file is named in a warning.
+- R14 S6,Q6 the 60 were picked before the files were read, so an unreadable package took a slot → the ranking is read until 60 diagrams are written, and unreadable packages are warned about and take none.

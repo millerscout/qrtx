@@ -116,7 +116,14 @@ When the generated architecture has more packages than fit in one diagram, `docs
 the diagram that holds those packages; small directories that share a diagram share a target; a
 directory split further has an overview of its own, and one cut into slices has one box per
 slice. An overview has at most 12 boxes, with an overview of overviews above when there are more.
-Package boxes open nothing yet. An architecture that fits in one diagram is unchanged.
+A package box of the architecture opens the **code diagram** of that package: one box per
+non-test Go file, labelled `(n) file.go` where `n` counts the exported top-level names the file
+declares (functions, methods, types, constants and variables), with no wires between the boxes.
+A package of more than 12 files shows 11 file boxes and a twelfth `N more files`. `docs gen`
+draws these for the 60 packages that most packages import (ties by path) and says how many it
+left out; the boxes of the others open nothing. A file whose package clause does not parse is
+left out with a warning naming it, and a package with no readable file gets no diagram. The code
+diagrams are on the architecture page and in its wiki list, and are not sent to the prose step.
 
 ## The call graph of the repository
 
