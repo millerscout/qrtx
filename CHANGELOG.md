@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.11.14 — 2026-12-06
+
+### Added
+
+- **The change workflow page drills down into the commands** (change `docs-qrtx-process-flow`): on the generated **Change workflow** diagram, `/sdd-propose`, `/sdd-apply` and `/sdd-archive` open a diagram each (`Propose: the commands`, `Apply: the commands`, `Archive: the commands`) listing the `qrtx` commands the skill runs, in order, each box pointing at its source file. The wiki lists the links under the diagram. A test checks every `qrtx change` and `qrtx sync` command these diagrams name against the CLI usage. `docs/diagrams.md` gains a "Drawing a process" section with a two-file skeleton for a process of your own. Regenerate with `qrtx docs gen`.
+
+- **`qrtx tracker login` and `logout`** (change `tracker-login-pkce`): sign in to a tracker host through your company's SSO when no helper exists for it. Bind the host in the new `login.yaml` (`qrtx tracker setup <backend> ... --login-issuer <url> --login-client-id <id>`), then run `qrtx tracker login <host>`. It works with any OIDC issuer (authorization code with PKCE on a loopback listener); the refresh token stays only in the OS keychain, read only by core, and plugins get only a short-lived token. Only `login` opens a browser; check, sync and hooks refresh silently or fail with an `auth` error naming `qrtx tracker login <host>`. `logout` removes the entry and revokes it at the issuer. Google, a locked keychain read from a daemon and issuers that pin the redirect port are unverified (see `docs/providers.md`).
+
+### Changed
+
+- **Snippet compression for `code_hits` closed** (change `code-hits-compression`): `propose-context` prints each hit as path, line and source with no snippet (`code_hits` is 62 of 959 bytes of its JSON), so there is nothing to compress and a new snippet could only add tokens. No behaviour changes. The reasoning and the condition that reopens it are in `docs/embedding.md` and the archived plan `sdd/changes/archive/2026-12-06-code-hits-compression`.
+
 ## v0.11.13 — 2026-12-06
 
 ### Added

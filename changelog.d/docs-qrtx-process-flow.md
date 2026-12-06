@@ -1,3 +1,0 @@
-### Added
-
-- **The change workflow page drills down into the commands** (change `docs-qrtx-process-flow`): on the generated **Change workflow** diagram, `/sdd-propose`, `/sdd-apply` and `/sdd-archive` open a diagram each (`Propose: the commands`, `Apply: the commands`, `Archive: the commands`) listing the `qrtx` commands the skill runs, in order, each box pointing at its source file. The wiki lists the links under the diagram. A test checks every `qrtx change` and `qrtx sync` command these diagrams name against the CLI usage. `docs/diagrams.md` gains a "Drawing a process" section with a two-file skeleton for a process of your own. Regenerate with `qrtx docs gen`.
