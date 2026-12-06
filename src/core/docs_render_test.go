@@ -138,7 +138,7 @@ func TestHoverMarkup(t *testing.T) {
 			t.Errorf("the wiki svg must not carry %s", bad)
 		}
 	}
-	for _, want := range []string{"svg.q-flow.hov .node{opacity:.3}", "svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl{opacity:1}", ":focus-visible rect"} {
+	for _, want := range []string{"svg.q-flow.hov .node{opacity:.3}", "svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl,svg.q-flow.hov [data-from].hl{opacity:1}", ":focus-visible rect"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks the hover rule %q", want)
 		}

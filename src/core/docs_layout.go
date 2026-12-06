@@ -168,13 +168,14 @@ func themeRules() string {
 	b.WriteString(rule(".nl", "fill", "text"))
 	b.WriteString(rule(".ns", "fill", "src"))
 	b.WriteString(rule(".ar", "fill", "wire"))
-	b.WriteString(rule(".wire>path:first-of-type", "stroke", "wire"))
+	b.WriteString(rule(".wire>path:first-of-type, svg.q-flow .relation>path:first-of-type, svg.q-flow path.relation", "stroke", "wire"))
 	b.WriteString(rule(".glow", "stroke", "glow"))
 	b.WriteString(rule(".bd", "fill", "badge"))
 	b.WriteString(rule(".bd", "stroke", "wire"))
 	b.WriteString(rule(".bt", "fill", "badgetext"))
 	b.WriteString(rule(".cap", "fill", "cap"))
-	b.WriteString(rule(".legend rect", "fill", "card"))
+	// a C4 element-type swatch (class c4l) keeps its C4 fill
+	b.WriteString(rule(".legend:not(.c4l) rect", "fill", "card"))
 	b.WriteString(rule(".legend text", "fill", "title"))
 	for i, s := range svgStrokes {
 		fmt.Fprintf(&b, "svg.q-flow [stroke=\"%s\"]{stroke:var(--q-s%d,%s)}\n", s.dark, i, s.dark)
@@ -187,6 +188,24 @@ func themeRules() string {
 // prefers-color-scheme, and the rules that use them.
 func themeStyle() string {
 	return "<style>\n:root{" + themeVars(false) + "}\n@media (prefers-color-scheme: light){:root{" + themeVars(true) + "}}\n" + themeRules() + "</style>\n"
+}
+
+// wireEnds names the two ends of a wire for the local page's hover, which finds
+// the wires that touch a node by data-from and data-to. The wiki svg has none.
+func wireEnds(o svgOpts, from, to string) string {
+	if !o.inline {
+		return ""
+	}
+	return fmt.Sprintf(" data-from=\"%s\" data-to=\"%s\"", html.EscapeString(from), html.EscapeString(to))
+}
+
+// nodeFocus makes an inline node focusable, so the keyboard highlights it as
+// the pointer does. The wiki svg has no tabindex.
+func nodeFocus(o svgOpts) string {
+	if !o.inline {
+		return ""
+	}
+	return " tabindex=\"0\""
 }
 
 // specGroups lists the groups of a spec in order of first appearance.

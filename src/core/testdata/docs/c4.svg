@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="q-flow" viewBox="0 0 1150 774" width="1150" height="774" role="img" aria-label="qrtx: containers">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker></defs>
+<style>
+:root{--q-bg:#0f172a;--q-title:#e2e8f0;--q-card:#1e293b;--q-text:#f1f5f9;--q-src:#94a3b8;--q-wire:#cbd5e1;--q-badge:#1e293b;--q-badgetext:#e2e8f0;--q-cap:#cbd5e1;--q-capdim:#94a3b8;--q-caplit:#ffffff;--q-dim:#cbd5e1;--q-lit:#2dd4bf;--q-glow:#fde047;--q-s0:#f472b6;--q-s1:#34d399;--q-s2:#60a5fa;--q-s3:#fbbf24;--q-s4:#a78bfa;--q-s5:#fb923c;--q-s6:#22d3ee;--q-s7:#f87171;--q-s8:#a3e635;--q-s9:#e879f9;--q-s10:#2dd4bf;--q-s11:#facc15;--q-s12:#38bdf8;--q-s13:#94a3b8;}
+@media (prefers-color-scheme: light){:root{--q-bg:#f8fafc;--q-title:#0f172a;--q-card:#ffffff;--q-text:#0f172a;--q-src:#475569;--q-wire:#475569;--q-badge:#e2e8f0;--q-badgetext:#0f172a;--q-cap:#334155;--q-capdim:#475569;--q-caplit:#0f172a;--q-dim:#64748b;--q-lit:#0f766e;--q-glow:#b45309;--q-s0:#db2777;--q-s1:#059669;--q-s2:#2563eb;--q-s3:#b45309;--q-s4:#7c3aed;--q-s5:#c2410c;--q-s6:#0e7490;--q-s7:#dc2626;--q-s8:#4d7c0f;--q-s9:#a21caf;--q-s10:#0f766e;--q-s11:#a16207;--q-s12:#0369a1;--q-s13:#64748b;}}
+svg.q-flow .bg{fill:var(--q-bg,#0f172a)}
+svg.q-flow .ti{fill:var(--q-title,#e2e8f0)}
+svg.q-flow .cd{fill:var(--q-card,#1e293b)}
+svg.q-flow .nl{fill:var(--q-text,#f1f5f9)}
+svg.q-flow .ns{fill:var(--q-src,#94a3b8)}
+svg.q-flow .ar{fill:var(--q-wire,#cbd5e1)}
+svg.q-flow .wire>path:first-of-type, svg.q-flow .relation>path:first-of-type, svg.q-flow path.relation{stroke:var(--q-wire,#cbd5e1)}
+svg.q-flow .glow{stroke:var(--q-glow,#fde047)}
+svg.q-flow .bd{fill:var(--q-badge,#1e293b)}
+svg.q-flow .bd{stroke:var(--q-wire,#cbd5e1)}
+svg.q-flow .bt{fill:var(--q-badgetext,#e2e8f0)}
+svg.q-flow .cap{fill:var(--q-cap,#cbd5e1)}
+svg.q-flow .legend:not(.c4l) rect{fill:var(--q-card,#1e293b)}
+svg.q-flow .legend text{fill:var(--q-title,#e2e8f0)}
+svg.q-flow [stroke="#f472b6"]{stroke:var(--q-s0,#f472b6)}
+svg.q-flow [stroke="#34d399"]{stroke:var(--q-s1,#34d399)}
+svg.q-flow [stroke="#60a5fa"]{stroke:var(--q-s2,#60a5fa)}
+svg.q-flow [stroke="#fbbf24"]{stroke:var(--q-s3,#fbbf24)}
+svg.q-flow [stroke="#a78bfa"]{stroke:var(--q-s4,#a78bfa)}
+svg.q-flow [stroke="#fb923c"]{stroke:var(--q-s5,#fb923c)}
+svg.q-flow [stroke="#22d3ee"]{stroke:var(--q-s6,#22d3ee)}
+svg.q-flow [stroke="#f87171"]{stroke:var(--q-s7,#f87171)}
+svg.q-flow [stroke="#a3e635"]{stroke:var(--q-s8,#a3e635)}
+svg.q-flow [stroke="#e879f9"]{stroke:var(--q-s9,#e879f9)}
+svg.q-flow [stroke="#2dd4bf"]{stroke:var(--q-s10,#2dd4bf)}
+svg.q-flow [stroke="#facc15"]{stroke:var(--q-s11,#facc15)}
+svg.q-flow [stroke="#38bdf8"]{stroke:var(--q-s12,#38bdf8)}
+svg.q-flow [stroke="#94a3b8"]{stroke:var(--q-s13,#94a3b8)}
+</style>
+<rect class="bg" width="1150" height="774" fill="#0f172a"/>
+<text class="ti" x="20" y="28" fill="#e2e8f0" font-family="sans-serif" font-size="18" font-weight="bold">qrtx: containers</text>
+<rect class="boundary" x="29" y="270" width="802" height="200" rx="10" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="8 6"/>
+<path class="relation" d="M140 200L140 314" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/>
+<path class="relation" d="M235 384L335 384" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/>
+<path class="relation" d="M525 384L625 384" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/>
+<path class="relation" d="M625 421L235 573" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/>
+<path class="relation" d="M631 454L519 540" fill="none" stroke="#cbd5e1" stroke-width="2" marker-end="url(#arr)"/>
+<g class="frame"><rect class="bg" x="35" y="274" width="142" height="34" rx="4" fill="#0f172a"/><text class="ar" x="41" y="290" fill="#cbd5e1" font-family="sans-serif" font-size="14" font-weight="bold">qrtx</text><text class="ns" x="41" y="306" fill="#94a3b8" font-family="sans-serif" font-size="11">[Software System: Go]</text></g>
+<g class="node c4box"><rect x="45" y="60" width="190" height="140" rx="8" fill="#08427b" stroke="#08427b" stroke-width="2"/><circle class="head" cx="140" cy="74" r="8" fill="#ffffff"/><path d="M120 98Q120 85 140 85Q160 85 160 98Z" fill="#ffffff"/><text x="140" y="114" fill="#ffffff" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">Developer</text><text x="140" y="134" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">[Person]</text><text x="140" y="156" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">Runs qrtx in a repository.</text></g>
+<g class="node c4box"><rect x="45" y="314" width="190" height="140" rx="8" fill="#438dd5" stroke="#f472b6" stroke-width="5"/><text x="140" y="344" fill="#ffffff" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">qrtx binary</text><text x="140" y="364" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">[Container: Go]</text><text x="140" y="386" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">The command line: change,</text><text x="140" y="402" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">docs, tracker and plugin</text><text x="140" y="418" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">commands.</text></g>
+<g class="node c4box"><rect x="335" y="314" width="190" height="140" rx="8" fill="#438dd5" stroke="#f472b6" stroke-width="5"/><text x="430" y="344" fill="#ffffff" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">Core library</text><text x="430" y="364" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">[Container: Go]</text><text x="430" y="386" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">Changes, specs, diagrams,</text><text x="430" y="402" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">the call graph and the</text><text x="430" y="418" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">code index.</text></g>
+<g class="node c4box"><rect x="625" y="314" width="190" height="140" rx="8" fill="#438dd5" stroke="#34d399" stroke-width="5"/><text x="720" y="344" fill="#ffffff" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">Plugins</text><text x="720" y="364" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">[Container: Go]</text><text x="720" y="386" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">One program each for the</text><text x="720" y="402" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">trackers and the wiki</text><text x="720" y="418" fill="#ffffff" font-family="sans-serif" font-size="11" text-anchor="middle">stores.</text></g>
+<g class="node c4box"><rect x="45" y="540" width="190" height="140" rx="8" fill="#999999" stroke="#999999" stroke-width="2"/><text x="140" y="570" fill="#0f172a" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">Issue tracker</text><text x="140" y="590" fill="#0f172a" font-family="sans-serif" font-size="11" text-anchor="middle">[Software System]</text><text x="140" y="612" fill="#0f172a" font-family="sans-serif" font-size="11" text-anchor="middle">GitHub, Jira, Planka or</text><text x="140" y="628" fill="#0f172a" font-family="sans-serif" font-size="11" text-anchor="middle">Kaneo.</text></g>
+<g class="node c4box"><rect x="335" y="540" width="190" height="140" rx="8" fill="#999999" stroke="#999999" stroke-width="2"/><text x="430" y="570" fill="#0f172a" font-family="sans-serif" font-size="15" font-weight="bold" text-anchor="middle">Wiki</text><text x="430" y="590" fill="#0f172a" font-family="sans-serif" font-size="11" text-anchor="middle">[Software System]</text><text x="430" y="612" fill="#0f172a" font-family="sans-serif" font-size="11" text-anchor="middle">Holds the generated pages</text><text x="430" y="628" fill="#0f172a" font-family="sans-serif" font-size="11" text-anchor="middle">and diagrams.</text></g>
+<g class="rlabel"><rect class="bg" x="96" y="241" width="88" height="32" rx="3" fill="#0f172a"/><text class="ti" x="140" y="254" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">Runs commands</text><text class="ti" x="140" y="268" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">[CLI]</text></g>
+<g class="rlabel"><rect class="bg" x="265" y="375" width="40" height="18" rx="3" fill="#0f172a"/><text class="ti" x="285" y="388" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">Calls</text></g>
+<g class="rlabel"><rect class="bg" x="537" y="361" width="76" height="46" rx="3" fill="#0f172a"/><text class="ti" x="575" y="374" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">Starts, one</text><text class="ti" x="575" y="388" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">call each</text><text class="ti" x="575" y="402" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">[JSON]</text></g>
+<g class="rlabel"><rect class="bg" x="386" y="474" width="88" height="46" rx="3" fill="#0f172a"/><text class="ti" x="430" y="487" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">Reads and</text><text class="ti" x="430" y="501" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">writes issues</text><text class="ti" x="430" y="515" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">[HTTPS]</text></g>
+<g class="rlabel"><rect class="bg" x="534" y="481" width="82" height="32" rx="3" fill="#0f172a"/><text class="ti" x="575" y="494" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">Writes pages</text><text class="ti" x="575" y="508" fill="#e2e8f0" font-family="sans-serif" font-size="11" text-anchor="middle">[HTTPS]</text></g>
+<g class="legend c4l"><rect x="20" y="714" width="16" height="16" rx="4" fill="#08427b" stroke="#08427b" stroke-width="3"/><text x="44" y="727" fill="#e2e8f0" font-family="sans-serif" font-size="13">Person</text></g>
+<g class="legend c4l"><rect x="260" y="714" width="16" height="16" rx="4" fill="#999999" stroke="#999999" stroke-width="3"/><text x="284" y="727" fill="#e2e8f0" font-family="sans-serif" font-size="13">External</text></g>
+<g class="legend c4l"><rect x="500" y="714" width="16" height="16" rx="4" fill="#438dd5" stroke="#438dd5" stroke-width="3"/><text x="524" y="727" fill="#e2e8f0" font-family="sans-serif" font-size="13">Container</text></g>
+<g class="legend"><rect x="740" y="714" width="16" height="16" rx="4" fill="#1e293b" stroke="#f472b6" stroke-width="3"/><text x="764" y="727" fill="#e2e8f0" font-family="sans-serif" font-size="13">core</text></g>
+<g class="legend"><rect x="20" y="742" width="16" height="16" rx="4" fill="#1e293b" stroke="#34d399" stroke-width="3"/><text x="44" y="755" fill="#e2e8f0" font-family="sans-serif" font-size="13">plugins</text></g>
+</svg>

@@ -151,7 +151,7 @@ func TestRenderSVGC4(t *testing.T) {
 	}
 	// S7: the legend names the three types present and nothing else
 	var legend []string
-	for _, m := range regexp.MustCompile(`<g class="legend">.*?>([^<]*)</text></g>`).FindAllStringSubmatch(svg, -1) {
+	for _, m := range regexp.MustCompile(`<g class="legend[^"]*">.*?>([^<]*)</text></g>`).FindAllStringSubmatch(svg, -1) {
 		legend = append(legend, m[1])
 	}
 	if got := strings.Join(legend, ","); got != "Person,Software System,External" {

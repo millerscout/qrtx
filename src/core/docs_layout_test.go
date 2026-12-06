@@ -239,7 +239,7 @@ func TestThemeContrast(t *testing.T) {
 		t.Fatalf("no theme token %q", name)
 		return ""
 	}
-	text := [][2]string{{"title", "bg"}, {"text", "card"}, {"src", "card"}, {"cap", "bg"}, {"capdim", "bg"}, {"caplit", "bg"}, {"badgetext", "badge"}}
+	text := [][2]string{{"title", "bg"}, {"text", "card"}, {"src", "card"}, {"cap", "bg"}, {"capdim", "bg"}, {"caplit", "bg"}, {"badgetext", "badge"}, {"wire", "bg"}, {"src", "bg"}, {"title", "card"}}
 	stroke := [][2]string{{"wire", "bg"}, {"dim", "bg"}, {"lit", "bg"}, {"glow", "bg"}}
 	for _, light := range []bool{false, true} {
 		scheme := map[bool]string{false: "dark", true: "light"}[light]
@@ -283,7 +283,7 @@ func TestThemeStyle(t *testing.T) {
 	if !strings.Contains(svg, "@media (prefers-color-scheme: light){:root{") {
 		t.Error("no light scheme block")
 	}
-	for _, sel := range []string{".bg", ".ti", ".cd", ".nl", ".ns", ".ar", ".glow", ".bd", ".bt", ".cap", ".legend rect", ".legend text", ".wire>path:first-of-type"} {
+	for _, sel := range []string{".bg", ".ti", ".cd", ".nl", ".ns", ".ar", ".glow", ".bd", ".bt", ".cap", ".legend:not(.c4l) rect", ".legend text", ".wire>path:first-of-type, svg.q-flow .relation>path:first-of-type, svg.q-flow path.relation"} {
 		if !strings.Contains(svg, "svg.q-flow "+sel+"{") {
 			t.Errorf("no theme rule for %s", sel)
 		}

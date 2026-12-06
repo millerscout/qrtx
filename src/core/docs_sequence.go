@@ -93,17 +93,18 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 	if o.inline {
 		ns = ""
 	}
-	fmt.Fprintf(&b, "<svg%s viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, seqWidth(len(spec.Participants)), h, seqWidth(len(spec.Participants)), h, html.EscapeString(spec.Title))
-	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
+	fmt.Fprintf(&b, "<svg%s class=\"q-flow\" viewBox=\"0 0 %d %d\" width=\"%d\" height=\"%d\" role=\"img\" aria-label=\"%s\">\n", ns, seqWidth(len(spec.Participants)), h, seqWidth(len(spec.Participants)), h, html.EscapeString(spec.Title))
+	b.WriteString("<defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path class=\"ar\" d=\"M0 0L10 5L0 10z\" fill=\"#cbd5e1\"/></marker></defs>\n")
 	motion := MotionSequence
 	if len(spec.Messages) > motionSeqMaxSteps {
 		motion = MotionFlow
 	}
 	if !o.inline {
-		b.WriteString(motionStyle(motion, len(spec.Messages), false))
+		b.WriteString(themeStyle())
+		b.WriteString(motionStyle(motion, len(spec.Messages), true))
 	}
-	fmt.Fprintf(&b, "<rect width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", seqWidth(len(spec.Participants)), h)
-	fmt.Fprintf(&b, "<text x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))
+	fmt.Fprintf(&b, "<rect class=\"bg\" width=\"%d\" height=\"%d\" fill=\"#0f172a\"/>\n", seqWidth(len(spec.Participants)), h)
+	fmt.Fprintf(&b, "<text class=\"ti\" x=\"20\" y=\"28\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"18\" font-weight=\"bold\">%s</text>\n", html.EscapeString(truncRunes(spec.Title, 70)))
 	// lifelines, then activation bars, so messages are drawn over both
 	for _, p := range spec.Participants {
 		x := idx[p.ID]
@@ -112,7 +113,7 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 	for _, br := range bars {
 		x := seqCol(br.col, n)
 		y1, y2 := seqRowY(br.from)-10, seqRowY(br.to)+10
-		fmt.Fprintf(&b, "<rect class=\"bar\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"#1e293b\" stroke=\"#38bdf8\" stroke-width=\"2\"/>\n", x-seqBarHalf, y1, 2*seqBarHalf, y2-y1)
+		fmt.Fprintf(&b, "<rect class=\"bar cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"#1e293b\" stroke=\"#38bdf8\" stroke-width=\"2\"/>\n", x-seqBarHalf, y1, 2*seqBarHalf, y2-y1)
 	}
 	for i, m := range spec.Messages {
 		y := seqRowY(i)
@@ -152,7 +153,7 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 			lx, ly = (x1+x2)/2, y-8
 			nx, ny = x1+dir*18, y
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"><path%s d=\"%s\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\"%s marker-end=\"url(#arr)\"/>", cls, base, d, dash)
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><path%s d=\"%s\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\"%s marker-end=\"url(#arr)\"/>", cls, wireEnds(o, m.From, m.To), base, d, dash)
 		if !o.inline && motion == MotionSequence && m.From != m.To {
 			fmt.Fprintf(&b, "<path class=\"glow\" d=\"%s\" pathLength=\"100\" fill=\"none\" stroke=\"%s\" stroke-width=\"4\" stroke-dasharray=\"10 200\" stroke-dashoffset=\"10\"/>", d, motionGlow)
 		}
@@ -168,9 +169,9 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 			}
 		}
 		if m.Label != "" {
-			fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"%s\">%s</text>", lx, ly, anchor, html.EscapeString(truncRunes(m.Label, lblMax)))
+			fmt.Fprintf(&b, "<text class=\"ti\" x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"%s\">%s</text>", lx, ly, anchor, html.EscapeString(truncRunes(m.Label, lblMax)))
 		}
-		fmt.Fprintf(&b, "<circle cx=\"%d\" cy=\"%d\" r=\"10\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"11\" text-anchor=\"middle\">%d</text></g>\n", nx, ny, nx, ny+4, i+1)
+		fmt.Fprintf(&b, "<circle class=\"bd\" cx=\"%d\" cy=\"%d\" r=\"10\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text class=\"bt\" x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"11\" text-anchor=\"middle\">%d</text></g>\n", nx, ny, nx, ny+4, i+1)
 	}
 	// heads last, so a label never hides behind a line
 	for i, p := range spec.Participants {
@@ -180,14 +181,14 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 		if o.inline {
 			cls = "node n-" + p.ID
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\">", cls)
+		fmt.Fprintf(&b, "<g class=\"%s\"%s>", cls, nodeFocus(o))
 		if p.Actor {
-			fmt.Fprintf(&b, "<circle cx=\"%d\" cy=\"%d\" r=\"9\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M%d %dL%d %dM%d %dL%d %dM%d %dL%d %dM%d %dL%d %d\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\"/>",
+			fmt.Fprintf(&b, "<circle class=\"cd\" cx=\"%d\" cy=\"%d\" r=\"9\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M%d %dL%d %dM%d %dL%d %dM%d %dL%d %dM%d %dL%d %d\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\"/>",
 				x, seqHeadY+9, colour, x, seqHeadY+18, x, seqHeadY+34, x-13, seqHeadY+25, x+13, seqHeadY+25, x, seqHeadY+34, x-10, seqHeadY+48, x, seqHeadY+34, x+10, seqHeadY+48, colour)
-			fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"middle\">%s</text>", x, seqLifeTop-4, html.EscapeString(truncRunes(p.Label, 24)))
+			fmt.Fprintf(&b, "<text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"middle\">%s</text>", x, seqLifeTop-4, html.EscapeString(truncRunes(p.Label, 24)))
 		} else {
-			fmt.Fprintf(&b, "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/>", x-seqHeadW/2, seqHeadY+20, seqHeadW, seqHeadH, colour)
-			fmt.Fprintf(&b, "<text x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"14\" text-anchor=\"middle\">%s</text>", x, seqHeadY+48, html.EscapeString(truncRunes(p.Label, 22)))
+			fmt.Fprintf(&b, "<rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/>", x-seqHeadW/2, seqHeadY+20, seqHeadW, seqHeadH, colour)
+			fmt.Fprintf(&b, "<text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"14\" text-anchor=\"middle\">%s</text>", x, seqHeadY+48, html.EscapeString(truncRunes(p.Label, 22)))
 		}
 		b.WriteString("</g>\n")
 	}

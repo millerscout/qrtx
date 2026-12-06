@@ -9,13 +9,13 @@ svg.q-flow .cd{fill:var(--q-card,#1e293b)}
 svg.q-flow .nl{fill:var(--q-text,#f1f5f9)}
 svg.q-flow .ns{fill:var(--q-src,#94a3b8)}
 svg.q-flow .ar{fill:var(--q-wire,#cbd5e1)}
-svg.q-flow .wire>path:first-of-type{stroke:var(--q-wire,#cbd5e1)}
+svg.q-flow .wire>path:first-of-type, svg.q-flow .relation>path:first-of-type, svg.q-flow path.relation{stroke:var(--q-wire,#cbd5e1)}
 svg.q-flow .glow{stroke:var(--q-glow,#fde047)}
 svg.q-flow .bd{fill:var(--q-badge,#1e293b)}
 svg.q-flow .bd{stroke:var(--q-wire,#cbd5e1)}
 svg.q-flow .bt{fill:var(--q-badgetext,#e2e8f0)}
 svg.q-flow .cap{fill:var(--q-cap,#cbd5e1)}
-svg.q-flow .legend rect{fill:var(--q-card,#1e293b)}
+svg.q-flow .legend:not(.c4l) rect{fill:var(--q-card,#1e293b)}
 svg.q-flow .legend text{fill:var(--q-title,#e2e8f0)}
 svg.q-flow [stroke="#f472b6"]{stroke:var(--q-s0,#f472b6)}
 svg.q-flow [stroke="#34d399"]{stroke:var(--q-s1,#34d399)}
