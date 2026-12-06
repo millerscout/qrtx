@@ -45,7 +45,7 @@ type StoredIndex struct {
 }
 
 const (
-	storedSchemaVersion = 1
+	storedSchemaVersion = 2
 	storedBusyMS        = 2000
 	storedRefreshEvery  = 2 * time.Second
 )
@@ -64,9 +64,6 @@ func NewIndex(root string, stderr io.Writer) *StoredIndex {
 		refreshEvery: storedRefreshEvery,
 	}
 }
-
-// Related returns nothing; the graph is a later change.
-func (*StoredIndex) Related(string, string, int) []CodeHit { return nil }
 
 // Semantic returns nothing; embeddings are a later change.
 func (*StoredIndex) Semantic(string, string, int) []CodeHit { return nil }
@@ -176,6 +173,36 @@ func (ix *StoredIndex) queryRanked(terms []string, limit int) ([]CodeHit, error)
 	if db == nil {
 		return nil, errStoredUnavailable
 	}
+	// Take a few more than limit so a file deleted since the last refresh can
+	// be dropped without leaving the answer short.
+	docs, err := rankedDocs(db, terms, limit+rankSlack)
+	if err != nil {
+		return nil, err
+	}
+	wanted := map[string]bool{}
+	for _, t := range terms {
+		wanted[t] = true
+	}
+	var hits []CodeHit
+	for _, d := range docs {
+		if len(hits) == limit {
+			break
+		}
+		// The line depends on the request, so only returned files are re-read.
+		ix.lineReads++
+		doc, ok := readRankDoc(ix.Root, d.path, wanted)
+		if !ok {
+			continue
+		}
+		hits = append(hits, CodeHit{Path: d.path, Line: doc.line})
+	}
+	return hits, nil
+}
+
+// rankedDocs scores the stored files against the terms with the ranker's own
+// selection and returns the best `want`, reading no file. It returns nothing when
+// the repository is over the ranked-search limits.
+func rankedDocs(db *sql.DB, terms []string, want int) ([]rankDoc, error) {
 	var count int
 	var size int64
 	if err := db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(size), 0) FROM files WHERE rank_ok = 1`).Scan(&count, &size); err != nil {
@@ -231,26 +258,7 @@ func (ix *StoredIndex) queryRanked(terms []string, limit int) ([]CodeHit, error)
 	for _, d := range docs {
 		all = append(all, *d)
 	}
-	// Take a few more than limit so a file deleted since the last refresh can
-	// be dropped without leaving the answer short.
-	wanted := map[string]bool{}
-	for _, t := range terms {
-		wanted[t] = true
-	}
-	var hits []CodeHit
-	for _, d := range rankSelect(terms, all, holders, total, limit+rankSlack) {
-		if len(hits) == limit {
-			break
-		}
-		// The line depends on the request, so only returned files are re-read.
-		ix.lineReads++
-		doc, ok := readRankDoc(ix.Root, d.path, wanted)
-		if !ok {
-			continue
-		}
-		hits = append(hits, CodeHit{Path: d.path, Line: doc.line})
-	}
-	return hits, nil
+	return rankSelect(terms, all, holders, total, want), nil
 }
 
 // rankSlack is how many extra candidates are read so a deleted file leaves no gap.
@@ -393,20 +401,52 @@ func (ix *StoredIndex) ensureSchema(db *sql.DB) error {
 	if version == storedSchemaVersion {
 		return nil
 	}
-	_, err := db.Exec(`
+	// The index is a cache. An older version is dropped and rebuilt rather than
+	// migrated, inside one write transaction so two processes upgrading at once
+	// take turns (the second sees the current version and stops).
+	tx, err := db.Begin() // _txlock=immediate
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version == storedSchemaVersion {
+		return nil
+	}
+	if version > storedSchemaVersion {
+		return fmt.Errorf("schema version %d is newer than this qrtx understands", version)
+	}
+	// Version 0 is dropped too: an older qrtx created its tables with a
+	// multi-statement Exec that was not one transaction, so an interrupted
+	// setup can leave tables of an older shape behind a version of 0.
+	for _, t := range []string{"refs", "defs", "terms", "files", "meta"} {
+		if _, err := tx.Exec(`DROP TABLE IF EXISTS ` + t); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS files (
 	path TEXT PRIMARY KEY, seq INTEGER NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL,
 	hash TEXT NOT NULL, rank_ok INTEGER NOT NULL, sym_ok INTEGER NOT NULL,
-	ranked INTEGER NOT NULL, length INTEGER NOT NULL) WITHOUT ROWID;
+	ranked INTEGER NOT NULL, length INTEGER NOT NULL, gen INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS terms (path TEXT NOT NULL, term TEXT NOT NULL, n INTEGER NOT NULL,
 	PRIMARY KEY (term, path)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS defs (path TEXT NOT NULL, ident TEXT NOT NULL, line INTEGER NOT NULL,
 	PRIMARY KEY (ident, path)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS refs (path TEXT NOT NULL, ident TEXT NOT NULL, scope TEXT NOT NULL, line INTEGER NOT NULL,
+	PRIMARY KEY (ident, path, scope)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS terms_path ON terms (path);
 CREATE INDEX IF NOT EXISTS defs_path ON defs (path);
-PRAGMA user_version = 1;`)
-	return err
+CREATE INDEX IF NOT EXISTS refs_path ON refs (path);`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, storedSchemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ---- refresh --------------------------------------------------------------
@@ -555,6 +595,8 @@ func (ix *StoredIndex) refresh() error {
 		hash     string
 		defs     map[string]int
 		terms    map[string]int
+		refs     map[refKey]int
+		gen      bool
 		length   int
 		statOnly bool
 		seqOnly  bool
@@ -590,6 +632,10 @@ func (ix *StoredIndex) refresh() error {
 		if want {
 			c.terms, c.length = storedTerms(e.path, b)
 		}
+		c.gen = isGeneratedSource(b)
+		if !c.gen && langFamily(e.path) != "" {
+			c.refs = extractRefs(e.path, b)
+		}
 		changes = append(changes, c)
 	}
 	var gone []string
@@ -608,7 +654,7 @@ func (ix *StoredIndex) refresh() error {
 	}
 	defer tx.Rollback()
 	if resetAll {
-		for _, q := range []string{`DELETE FROM terms`, `DELETE FROM defs`, `DELETE FROM files`} {
+		for _, q := range []string{`DELETE FROM terms`, `DELETE FROM defs`, `DELETE FROM refs`, `DELETE FROM files`} {
 			if _, err := tx.Exec(q); err != nil {
 				return err
 			}
@@ -630,6 +676,11 @@ func (ix *StoredIndex) refresh() error {
 			return err
 		}
 	}
+	refStmt, err := tx.Prepare(`INSERT INTO refs (path, ident, scope, line) VALUES (?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer refStmt.Close()
 	for _, c := range changes {
 		e := c.e
 		switch {
@@ -646,9 +697,14 @@ func (ix *StoredIndex) refresh() error {
 				return err
 			}
 			ranked := e.rank && !over
-			if _, err := tx.Exec(`INSERT INTO files (path, seq, size, mtime, hash, rank_ok, sym_ok, ranked, length) VALUES (?,?,?,?,?,?,?,?,?)`,
-				e.path, e.seq, e.size, e.mtime, c.hash, b2i(e.rank), b2i(e.sym), b2i(ranked), c.length); err != nil {
+			if _, err := tx.Exec(`INSERT INTO files (path, seq, size, mtime, hash, rank_ok, sym_ok, ranked, length, gen) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+				e.path, e.seq, e.size, e.mtime, c.hash, b2i(e.rank), b2i(e.sym), b2i(ranked), c.length, b2i(c.gen)); err != nil {
 				return err
+			}
+			for k, line := range c.refs {
+				if _, err := refStmt.Exec(e.path, k.ident, k.scope, line); err != nil {
+					return err
+				}
 			}
 			for ident, line := range c.defs {
 				if _, err := tx.Exec(`INSERT INTO defs (path, ident, line) VALUES (?,?,?)`, e.path, ident, line); err != nil {
@@ -713,7 +769,7 @@ func hasRanked(rows map[string]storedRow) bool {
 }
 
 func dropFile(tx *sql.Tx, path string) error {
-	for _, q := range []string{`DELETE FROM terms WHERE path = ?`, `DELETE FROM defs WHERE path = ?`, `DELETE FROM files WHERE path = ?`} {
+	for _, q := range []string{`DELETE FROM terms WHERE path = ?`, `DELETE FROM defs WHERE path = ?`, `DELETE FROM refs WHERE path = ?`, `DELETE FROM files WHERE path = ?`} {
 		if _, err := tx.Exec(q, path); err != nil {
 			return err
 		}

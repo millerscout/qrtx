@@ -471,7 +471,7 @@ func TestStoredIndexParityRankBench(t *testing.T) {
 	var rowsFound, ranked, control int
 	for _, row := range rows {
 		dir := t.TempDir()
-		if err := unpackCommit(".", row.Base, dir); err != nil {
+		if err := unpackCommit("../..", row.Base, dir); err != nil {
 			t.Fatalf("row %s: %v", row.Name, err)
 		}
 		ix := newTestIndex(dir)
