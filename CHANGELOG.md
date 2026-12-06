@@ -2,11 +2,23 @@
 
 ## Unreleased
 
+## v0.11.11 — 2026-12-06
+
 ### Added
 
 - **File reference graph in the stored index, switched off** (change `file-symbol-graph`): `.qrtx/index.db` now keeps each file's unresolved references beside its definitions (schema version 2; a version-1 index is dropped and rebuilt on the first lookup, and an older `qrtx` that meets version 2 falls back to `TextIndex` with one warning). `StoredIndex.Related` returns the callers and callees of the files a query names, one hop, hub names (defined in more than 3 files) making no edge. It stays off: the pre-registered `rank_bench` rule gave `stop`, because `collectCodeHits` never calls `Related` on the bench rows, so `Related` returns nothing until a later change makes it reachable. `QRTX_RANK_BENCH=1 go test ./src/core -run TestStoredGraphBench` reruns the column.
 
 - **Graph neighbours of ranked hits, switched off** (change `graph-reachable-from-propose`): `StoredIndex.Neighbours(project, seeds, exclude, limit)` answers the callers and callees of given files through the new optional `NeighbourIndex` interface, and `collectCodeHits` can use it to fill empty slots (`fill`) or replace the third hit (`replace`) through `graphSlots`. It stays `off`: the pre-registered rule gave `off` (edited files in the top 3 of 61: off 13, fill 13, replace 12; `replace` lost one on a row). `QRTX_RANK_BENCH=1 go test ./src/core -run TestGraphSlotsBench` reruns the column. Behaviour is unchanged.
+
+- **Light and dark sequence, use case and C4 diagrams, with hover** (change `docs-gen-style-kinds`): the wiki SVG of these three kinds carries a light palette under `prefers-color-scheme: light` and keeps its dark colours as attributes; on the local page the Light / dark button recolours them, and pointing at or tabbing to a node highlights it and the wires that touch it. C4 box fills keep their C4 colours. The page rules for the current step, focus and the Opens hover now reach ovals and stick figures too.
+
+- **`docs status --graph`** (change `docs-status-callgraph`): prints a Mermaid flowchart of the packages that call each other, after the usual status lines, with no docs state and no write. At most 60 edges are drawn, the ones into the most imported packages first, and the output says how many edges and how many packages without calls were left out. `docs status` without the flag is unchanged.
+
+### Changed
+
+- **Changelog entries are fragment files** (change `changelog-fragments`): a pull request adds `changelog.d/<slug>.md`, starting with a `### Added`, `### Changed` or `### Fixed` heading, instead of editing `CHANGELOG.md`, so two open pull requests no longer conflict on `## Unreleased`. When a merge releases, `scripts/release-cut.sh` runs the new `scripts/changelog-collect.sh`, which folds the fragments and any bullets already under `## Unreleased` into one section per heading and deletes the fragments in the release commit; a bad fragment stops the cut, `--dry-run` included, and names the file. A hand-dated release runs the collector first. Bullets written under `## Unreleased` still release. `finish-apply` no longer asks for a task that names a file under `changelog.d/`. See `changelog.d/README.md`.
+
+- **Rule 4 covers mass edits and renames** (change `edit-tool-mass-edits`): `sdd/constitution.md` and the `sdd-apply` skill now name a proper tool for each job: the Edit tool with `replace_all` for many occurrences in one file, `git mv` for renames, `gopls rename` or `gofmt -r` for a symbol across files, and an exact-pattern `sed` only as its own command with the diff read afterwards.
 
 ### Fixed
 
