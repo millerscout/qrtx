@@ -457,3 +457,124 @@ func TestGraphVerdict(t *testing.T) {
 		}
 	}
 }
+
+// The measurement of graph-reachable-from-propose: on the tree at each row's
+// base commit, the edited files in the top 3 of collectCodeHits with graphSlots
+// off (ranked only, Related stubbed to nil), fill and replace. The rule is
+// fixed in the plan (D3, D9) and is not tuned here.
+
+// slotsVerdict applies D3: a variant is go when it finds at least 2 more
+// edited files than off over all rows and no row finds fewer; both go: the
+// larger total, a tie to fill; neither: off.
+func slotsVerdict(off, fill, replace []int) string {
+	good := func(v []int) (bool, int) {
+		gain := 0
+		for i := range v {
+			if v[i] < off[i] {
+				return false, 0
+			}
+			gain += v[i] - off[i]
+		}
+		return gain >= 2, gain
+	}
+	fOK, fGain := good(fill)
+	rOK, rGain := good(replace)
+	switch {
+	case fOK && rOK && rGain > fGain:
+		return "replace"
+	case fOK:
+		return "fill"
+	case rOK:
+		return "replace"
+	}
+	return "off"
+}
+
+// slotsHits is collectCodeHits with a stored index on dir and graphSlots set
+// to slots for the call.
+func slotsHits(t *testing.T, ix *StoredIndex, band, request, slots string) []CodeHit {
+	t.Helper()
+	index, related, symbol, embedding, ranked, old := codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits, graphSlots
+	defer func() {
+		codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits, graphSlots = index, related, symbol, embedding, ranked, old
+	}()
+	codeIndex, graphSlots = ix, slots
+	querySymbolHits, queryEmbeddingHits, queryRankedHits = indexSymbolHits, indexEmbeddingHits, indexRankedHits
+	queryRelatedHits = func(_, _ string, _ int) []CodeHit { return nil }
+	return collectCodeHits(band, "graph-bench", request)
+}
+
+func TestSlotsVerdict(t *testing.T) {
+	for _, c := range []struct {
+		off, fill, replace []int
+		want               string
+	}{
+		{[]int{1, 1, 0}, []int{1, 1, 0}, []int{1, 1, 0}, "off"},
+		{[]int{1, 1, 0}, []int{2, 2, 0}, []int{1, 1, 0}, "fill"},
+		{[]int{1, 1, 0}, []int{1, 1, 0}, []int{2, 1, 1}, "replace"},
+		{[]int{1, 1, 0}, []int{2, 2, 0}, []int{2, 2, 1}, "replace"},
+		{[]int{1, 1, 0}, []int{2, 2, 0}, []int{2, 2, 0}, "fill"},
+		{[]int{1, 1, 0}, []int{1, 1, 0}, []int{3, 0, 1}, "off"},
+	} {
+		if got := slotsVerdict(c.off, c.fill, c.replace); got != c.want {
+			t.Errorf("slotsVerdict(%v, %v, %v)=%s want %s", c.off, c.fill, c.replace, got, c.want)
+		}
+	}
+}
+
+// TestGraphSlotsBench runs the slots column on this repository's history.
+func TestGraphSlotsBench(t *testing.T) {
+	if os.Getenv("QRTX_RANK_BENCH") != "1" {
+		t.Skip("set QRTX_RANK_BENCH=1 to run the slots measurement (needs a full clone)")
+	}
+	rows, err := readRankRows(rankBenchRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != rankBenchRowsLen {
+		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
+	}
+	var off, fill, replace []int
+	var edited int
+	for _, row := range rows {
+		dir := t.TempDir()
+		if err := unpackCommit("../..", row.Base, dir); err != nil {
+			t.Fatalf("row %s: %v", row.Name, err)
+		}
+		want := map[string]bool{}
+		for _, p := range row.Edited {
+			want[p] = true
+		}
+		ix := NewIndex(dir, io.Discard)
+		ix.refreshEvery = 0
+		ix.Symbols("", "SlotsBenchWarmUp", 1) // builds the index
+		band := proposeBand(row.Request, 0, false)
+		count := func(slots string) (int, []CodeHit) {
+			hits := slotsHits(t, ix, band, row.Request, slots)
+			n := 0
+			for _, h := range hits {
+				if want[h.Path] {
+					n++
+				}
+			}
+			return n, hits
+		}
+		o, oh := count("off")
+		f, fh := count("fill")
+		r, rh := count("replace")
+		t.Logf("row %s band %s edited %d: off %d, fill %d, replace %d", row.Name, band, len(row.Edited), o, f, r)
+		t.Logf("  off     %s", describeHits(oh))
+		t.Logf("  fill    %s", describeHits(fh))
+		t.Logf("  replace %s", describeHits(rh))
+		off, fill, replace = append(off, o), append(fill, f), append(replace, r)
+		edited += len(row.Edited)
+	}
+	sum := func(xs []int) (n int) {
+		for _, x := range xs {
+			n += x
+		}
+		return n
+	}
+	t.Logf("totals: edited files in the top %d: off %d, fill %d, replace %d, of %d edited", rankBenchTop, sum(off), sum(fill), sum(replace), edited)
+	t.Logf("verdict: %s", slotsVerdict(off, fill, replace))
+}

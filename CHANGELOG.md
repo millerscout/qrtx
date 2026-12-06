@@ -6,6 +6,8 @@
 
 - **File reference graph in the stored index, switched off** (change `file-symbol-graph`): `.qrtx/index.db` now keeps each file's unresolved references beside its definitions (schema version 2; a version-1 index is dropped and rebuilt on the first lookup, and an older `qrtx` that meets version 2 falls back to `TextIndex` with one warning). `StoredIndex.Related` returns the callers and callees of the files a query names, one hop, hub names (defined in more than 3 files) making no edge. It stays off: the pre-registered `rank_bench` rule gave `stop`, because `collectCodeHits` never calls `Related` on the bench rows, so `Related` returns nothing until a later change makes it reachable. `QRTX_RANK_BENCH=1 go test ./src/core -run TestStoredGraphBench` reruns the column.
 
+- **Graph neighbours of ranked hits, switched off** (change `graph-reachable-from-propose`): `StoredIndex.Neighbours(project, seeds, exclude, limit)` answers the callers and callees of given files through the new optional `NeighbourIndex` interface, and `collectCodeHits` can use it to fill empty slots (`fill`) or replace the third hit (`replace`) through `graphSlots`. It stays `off`: the pre-registered rule gave `off` (edited files in the top 3 of 61: off 13, fill 13, replace 12; `replace` lost one on a row). `QRTX_RANK_BENCH=1 go test ./src/core -run TestGraphSlotsBench` reruns the column. Behaviour is unchanged.
+
 ### Fixed
 
 - **`rank_bench` rows unpack from the repository root** (change `file-symbol-graph`): after the move to `src/`, `git archive` run inside `src/core` archived nothing for a commit from before the move, so `TestRankBench` and `TestStoredIndexParityRankBench` saw empty trees; they now archive from the root.
