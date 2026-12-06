@@ -1,0 +1,106 @@
+```change
+name: docs-mermaid-animation
+status: planning
+packages: []
+```
+
+## Why
+
+`docs gen --animate-local` makes the arrows run on the local page. The Mermaid flowchart that the wiki page holds under each flow is static, so the wiki reader sees a still graph while the local reader sees the data move. Mermaid 11 can animate an edge when it has an id and an `animate` property; the wiki can show the same motion without a second picture.
+
+## User request
+
+"Mermaid arrow animation" from the list of next steps; asked "Wiki too" when the plan asked where it should run, so the local page and the wiki both move.
+
+## Acceptance
+
+- With the animation flag on, the Mermaid flowchart of a flow in the wiki page animates its edges.
+- With the flag off, the Mermaid text is byte-identical to today, and the existing goldens do not change.
+- Without the flag, the flowchart renders on any Mermaid version, as today; the flag is documented as needing Mermaid 11 or later.
+- The local page keeps its own animation and its reduced-motion rule.
+
+## Requirements
+
+- Q1 `RenderFlowMermaid` SHALL give each edge an id and an `animate` property when the animation is requested, and SHALL otherwise write today's text.
+- Q2 `docs gen --animate-local` SHALL stay local; a new `--animate-wiki` SHALL turn the Mermaid animation on.
+- Q3 `docs gen --animate-wiki` SHALL print a warning that the animation needs Mermaid 11 or later, and the text without the flag SHALL stay valid for any version.
+- Q4 Sequence diagrams and other kinds SHALL be unchanged, since their Mermaid syntax has no edge animation.
+- Q5 The flag SHALL be remembered nowhere: `docs gen` without it SHALL rewrite the pages without animation.
+
+## Scenarios
+
+- S1 (Q1) WHEN `docs gen --animate-wiki` runs on a flow of three steps THEN the Mermaid block has `e1@-->` style edge ids for each step and an `e1@{ animate: true }` line for each.
+- S2 (Q1) WHEN `docs gen` runs without the flag THEN the Mermaid block is the same bytes as in the existing golden.
+- S3 (Q2) WHEN `docs gen --animate-local` runs THEN the Mermaid block has no animation lines and the local page animates.
+- S4 (Q3) WHEN `docs gen --animate-wiki` runs THEN its output has the Mermaid 11 warning, and every Mermaid line of the block matches the edge-id grammar of the tests with one edge per step.
+- S5 (Q4) WHEN a sequence spec is generated with `--animate-wiki` THEN its Mermaid block is unchanged.
+- S6 (Q5) WHEN `docs gen --animate-wiki` runs and then `docs gen` runs THEN the second run's wiki page has no animation lines.
+
+## Decisions
+
+- D1 The animation uses Mermaid's own edge `animate` property. Rejected: an animated SVG next to the Mermaid block because the wiki already holds a static SVG, and a second picture would double the page.
+- D2 The animation is a separate flag, `--animate-wiki`, off by default. Rejected: reusing `--animate-local` because a moving graph in the wiki is a choice for the publisher, and a reader of the wiki cannot ask for reduced motion.
+- D3 The first task is a spike that records which Mermaid version the wiki renders; if it is older than 11 the implementation stops and asks, because the flag would break the graph. Rejected: promising the motion before knowing the renderer.
+- D4 The tests check the edge-id lines by a pattern for the Mermaid 11 grammar, with no Node dependency. Rejected: a pinned `mermaid` package in the tests because the repository is Go only and a bad line breaks the whole graph, so the pattern and the spike's real render check it.
+
+## Risks
+
+- The wiki renderer stops drawing the graph on an unknown line → D3 checks the version first, S4 warns, and the flag is off by default.
+
+Deploy: n/a (generated text; a flag).
+
+Rollback: n/a (do not pass the flag; revert the commit).
+
+## Observed
+
+- `src/core/docs_mermaid.go` `RenderFlowMermaid` writes `flowchart LR`, one node line per used node and `from -->|label| to` per step, with no edge ids.
+- `src/core/docs_gen.go` writes the Mermaid block under each flow image, and `docs/diagrams.md` says `--animate-local` makes the arrows run on the local page.
+- `src/core/cli/docs.go` usage lists `--animate-local` and no wiki flag.
+- Existing tests and docs the tasks use: `TestHTMLPageUnchangedByAnimation` in `src/core/docs_render_test.go`, `docs/diagrams.md` and `CHANGELOG.md`.
+- Names this change adds, not yet in the repository: `TestRenderFlowMermaid`, `TestDocsAnimateWiki`.
+
+## Assumptions
+
+- The wiki is rendered by Mermaid 11 or later; D3 depends on it, the spike of task 1.1 checks it, and the implementation stops if it is false.
+
+## Non-goals
+
+- Animating sequence diagrams.
+- Choosing the animation speed per flow.
+
+## Deferred
+
+- None.
+
+## Tasks
+
+### Phase 1 Mermaid edge animation review
+
+- [ ] 1.1 Find the Mermaid version the wiki renders and write it in the Observed section; verify: the version and where it came from are written in the manifest; covers S4
+{: nodiff}
+- [ ] 1.2 In `src/core/docs_mermaid.go` add edge ids and the `animate` lines behind an option; verify: `go test -run TestRenderFlowMermaid ./src/core`; covers S1,S2,S5
+- [ ] 1.3 In `src/core/cli/docs.go` and `src/core/docs_gen.go` add `--animate-wiki` and pass it to the Mermaid blocks; verify: `go test -run TestDocsAnimateWiki ./src/core/cli`; covers S3,S4,S6
+- [ ] 1.4 Update `docs/diagrams.md` and `CHANGELOG.md`; verify: `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S3
+
+## Validate
+
+- [ ] V1.1 `go test -run 'TestRenderFlowMermaid|TestDocsGen' ./src/core` covers S1,S2,S4,S5
+- [ ] V1.2 `go test -run TestDocsAnimateWiki ./src/core/cli` covers S3,S4,S6
+
+## Constitution
+
+- C1 Rule 1 → this plan is under `sdd/changes/docs-mermaid-animation`.
+- C2 Rule 2 → the implementing PR archives the change.
+- C3 Rule 3 → Validate names the tests of this change.
+- C4 Rule 4 → the Edit tool, nothing chained with a test or commit.
+- C5 Rule 5 → the short suite runs in the background.
+- C6 Rule 6 → the change adds no folder.
+
+## Review
+
+- R1 A3,Q3 the first draft said an old renderer ignores the animation lines, while an old Mermaid fails on `e1@-->` → A3 and Q3 now say only the unflagged text is valid everywhere and the flag warns.
+- R2 D4,K2 D4 named a pinned Mermaid package and the risk made it conditional on Node → D4 uses a pattern test and the spike's real render, no Node.
+- R3 Q2,S3 `--animate-local` could be read to animate the wiki too → S3 proves it leaves the Mermaid block alone.
+- R4 S4,tasks 1.2,1.3 nothing tested the Mermaid 11 warning → task 1.3 and V1.2 now cover S4 through `TestDocsAnimateWiki`.
+- R5 M1,D3 the assumption said the plan did not rely on Mermaid 11 while D3 stops without it → the assumption now says D3 depends on it.
+- R6 S2,task 1.4 S2 is about Mermaid bytes, not the local page test → S2 moved to task 1.2's `TestRenderFlowMermaid`, and task 1.4 covers S3.
