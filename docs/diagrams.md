@@ -118,6 +118,16 @@ directory split further has an overview of its own, and one cut into slices has 
 slice. An overview has at most 12 boxes, with an overview of overviews above when there are more.
 Package boxes open nothing yet. An architecture that fits in one diagram is unchanged.
 
+## The call graph of the repository
+
+`qrtx docs status --graph` prints the status as before, then a Mermaid flowchart of the whole
+repository: one edge for each package that calls another, found by the syntactic finder (it only
+parses, so it is quick and needs no docs state; a repository where `docs gen` never ran gets it
+too). The edges into the packages that most packages import come first; at most 60 are drawn,
+and the lines after the block say how many edges were left out and how many packages call and
+are called by none. The first line counts the edges and packages drawn. Paste the block into the wiki or any Mermaid viewer. It writes nothing.
+`docs status` without the flag prints what it always did.
+
 ## Local pages
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the

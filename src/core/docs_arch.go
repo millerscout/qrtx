@@ -439,3 +439,112 @@ func importChain(dir string, in map[string]GoPackage) []string {
 		cur = next
 	}
 }
+
+// mermaidKeywords are the words a flowchart node id must not be.
+var mermaidKeywords = map[string]bool{"end": true, "graph": true, "subgraph": true, "flowchart": true, "class": true, "classdef": true, "style": true, "click": true, "default": true, "linkstyle": true, "direction": true}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// MaxCallGraphEdges is how many edges `docs status --graph` draws.
+const MaxCallGraphEdges = 60
+
+// CallGraphMermaid draws the calls between the in-repo packages as Mermaid text
+// for `docs status --graph`. An edge is a package that calls another
+// (GoPackage.Calls). At most MaxCallGraphEdges edges are drawn, those into the
+// packages with the most importers first, then by path; the lines after the
+// block say how many edges were left out and how many packages call and are
+// called by none. It writes nothing and its output depends only on pkgs.
+func CallGraphMermaid(pkgs []GoPackage, finder string) string {
+	if len(pkgs) == 0 {
+		return "call graph: no packages\n"
+	}
+	in := map[string]bool{}
+	for _, p := range pkgs {
+		in[p.Dir] = true
+	}
+	importers := map[string]int{}
+	for _, p := range pkgs {
+		for _, t := range p.Imports {
+			if in[t] && t != p.Dir {
+				importers[t]++
+			}
+		}
+	}
+	type edge struct{ from, to string }
+	var edges []edge
+	linked := map[string]bool{}
+	for _, p := range pkgs {
+		for to := range p.Calls {
+			if in[to] && to != p.Dir {
+				edges = append(edges, edge{p.Dir, to})
+				linked[p.Dir], linked[to] = true, true
+			}
+		}
+	}
+	sort.Slice(edges, func(i, j int) bool {
+		a, b := edges[i], edges[j]
+		switch {
+		case importers[a.to] != importers[b.to]:
+			return importers[a.to] > importers[b.to]
+		case a.from != b.from:
+			return a.from < b.from
+		}
+		return a.to < b.to
+	})
+	total := len(edges)
+	if len(edges) > MaxCallGraphEdges {
+		edges = edges[:MaxCallGraphEdges]
+	}
+	// node ids come from docNodeID; two directories that normalise alike get a
+	// number, in sorted order, so the same tree always gives the same ids
+	var dirs []string
+	shown := map[string]bool{}
+	for _, e := range edges {
+		shown[e.from], shown[e.to] = true, true
+	}
+	for d := range shown {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+	ids, taken := map[string]string{}, map[string]bool{}
+	for _, d := range dirs {
+		id := docNodeID(d)
+		if mermaidKeywords[id] { // reserved or special in a Mermaid flowchart
+			id += "_"
+		}
+		base := id
+		for n := 2; taken[id]; n++ {
+			id = base + "_" + strconv.Itoa(n)
+		}
+		taken[id], ids[d] = true, id
+	}
+	var b strings.Builder
+	// the header counts what is drawn; the line after the block counts the rest
+	fmt.Fprintf(&b, "call graph (%s): %s between %s\n", finder, plural(len(edges), "edge", "edges"), plural(len(dirs), "package", "packages"))
+	if len(edges) > 0 {
+		b.WriteString("```mermaid\nflowchart LR\n")
+		for _, d := range dirs {
+			label := d
+			if d == "." {
+				label = "(root)"
+			}
+			fmt.Fprintf(&b, "  %s[\"%s\"]\n", ids[d], mermaidText(label))
+		}
+		for _, e := range edges {
+			fmt.Fprintf(&b, "  %s --> %s\n", ids[e.from], ids[e.to])
+		}
+		b.WriteString("```\n")
+	}
+	if left := total - len(edges); left > 0 {
+		fmt.Fprintf(&b, "%s left out\n", plural(left, "edge", "edges"))
+	}
+	if none := len(pkgs) - len(linked); none > 0 {
+		fmt.Fprintf(&b, "%s without calls\n", plural(none, "package", "packages"))
+	}
+	return b.String()
+}

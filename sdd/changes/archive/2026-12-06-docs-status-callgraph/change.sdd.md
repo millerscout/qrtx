@@ -1,6 +1,6 @@
 ```change
 name: docs-status-callgraph
-status: planning
+status: complete
 packages: []
 ```
 
@@ -70,7 +70,7 @@ Rollback: n/a (nothing persists).
 
 ## Assumptions
 
-- The syntactic scan runs in a few seconds at most on this repository; this is unmeasured, and task 1.2 times it with `time` and records the result in Observed before the flag is kept.
+- The syntactic scan runs in a few seconds at most on this repository; measured in task 1.2: `qrtx docs status --graph` took 0.72 s in total on this repository, so the flag is kept.
 
 ## Non-goals
 
@@ -83,17 +83,17 @@ Rollback: n/a (nothing persists).
 
 ## Tasks
 
-### Phase 1 The graph flag review
+### Phase 1 The graph flag accepted
 
-- [ ] 1.0 In `src/core/cli/docs_test.go` add `TestDocsStatusExact`, which records today's whole status output of a fixed repository and compares it line for line, before any flag exists; verify: `go test -run TestDocsStatusExact ./src/core/cli`; covers S2
-- [ ] 1.1 In `src/core/docs_arch.go` add `CallGraphMermaid` that renders the edges of `[]GoPackage` limited to 60 by importers of the callee, then path; verify: `go test -run TestCallGraphMermaid ./src/core`; covers S1,S3,S5,S6,S7
-- [ ] 1.2 In `src/core/cli/docs.go` accept `--graph` in `runDocsStatus` and print the graph after the status, also when no docs state exists, and time the scan; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S4,S8
-- [ ] 1.3 Update the usage line, `docs/diagrams.md` and `CHANGELOG.md`; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S2
+- [x] 1.0 In `src/core/cli/docs_test.go` add `TestDocsStatusExact`, which records today's whole status output of a fixed repository and compares it line for line, before any flag exists; verify: `go test -run TestDocsStatusExact ./src/core/cli`; covers S2
+- [x] 1.1 In `src/core/docs_arch.go` add `CallGraphMermaid` that renders the edges of `[]GoPackage` limited to 60 by importers of the callee, then path, with its tests in `src/core/docs_callgraph_mermaid_test.go`; verify: `go test -run TestCallGraphMermaid ./src/core`; covers S1,S3,S5,S6,S7
+- [x] 1.2 In `src/core/cli/docs.go` accept `--graph` in `runDocsStatus` and print the graph after the status, also when no docs state exists, and time the scan; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S4,S8
+- [x] 1.3 Update the usage line, `docs/diagrams.md` and add the fragment `changelog.d/docs-status-callgraph.md`; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S2
 
 ## Validate
 
-- [ ] V1.1 `go test -run TestCallGraphMermaid ./src/core` covers S1,S3,S5,S6,S7
-- [ ] V1.2 `go test -run 'TestDocsStatus|TestDocsStatusExact' ./src/core/cli` covers S2,S4,S8
+- [x] V1.1 `go test -run TestCallGraphMermaid ./src/core` covers S1,S3,S5,S6,S7
+- [x] V1.2 `go test -run 'TestDocsStatus|TestDocsStatusExact' ./src/core/cli` covers S2,S4,S8
 
 ## Constitution
 
