@@ -19,6 +19,13 @@ type RankedIndex interface {
 	Ranked(project, request string, limit int) []CodeHit
 }
 
+// NeighbourIndex is an optional part of a CodeIndex: the files that call or
+// are called by the seed files, best first, never a seed or an excluded file.
+// It may change in any v0 release.
+type NeighbourIndex interface {
+	Neighbours(project string, seeds, exclude []string, limit int) []CodeHit
+}
+
 // ContextProvider supplies project health for propose preflight. Without
 // one, the report has no issues summary and no known fixes.
 type ContextProvider interface {

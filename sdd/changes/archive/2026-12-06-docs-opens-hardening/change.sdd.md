@@ -1,6 +1,6 @@
 ```change
 name: docs-opens-hardening
-status: planning
+status: complete
 packages: []
 ```
 
@@ -87,22 +87,22 @@ Rollback: n/a (nothing persists).
 
 ## Tasks
 
-### Phase 1 Links and lint review
+### Phase 1 Links and lint accepted
 
-- [ ] 1.1 In `src/core/docs_links.go` and `src/core/docs_gen.go` count the headings of a page, store the numbered anchor in `navTarget`, and write it in `wikiLinks`; first confirm in `RenderSpecMarkdown` which heading a diagram gets; verify: `go test -run TestWikiLinks ./src/core`; covers S2
-- [ ] 1.2 In `src/core/docs_links_test.go` extend `TestDocsGenOpensWikiLinks` so it writes the pages to `src/core/wiki/fs` and checks that every link line names a page the store lists and an anchor that is a heading of that page; verify: `go test -run TestDocsGenOpensWikiLinks ./src/core`; covers S1
-- [ ] 1.3 In `src/core/cli/docs.go` and `src/core/docs_links.go` make `docs lint` of a `diagrams/` file find the repository root, load the other specs leniently and resolve its `opens`; verify: `go test -run TestDocsLintOpens ./src/core/cli`; covers S3,S4,S8
+- [x] 1.1 In `src/core/docs_links.go` and `src/core/docs_gen.go` count the headings of a page, store the numbered anchor in `navTarget`, and write it in `wikiLinks`; first confirm in `RenderSpecMarkdown` which heading a diagram gets; verify: `go test -run TestWikiLinks ./src/core`; covers S2
+- [x] 1.2 In `src/core/docs_links_test.go` extend `TestDocsGenOpensWikiLinks` so it writes the pages to `src/core/wiki/fs` and checks that every link line names a page the store lists and an anchor that is a heading of that page; verify: `go test -run TestDocsGenOpensWikiLinks ./src/core`; covers S1
+- [x] 1.3 In `src/core/cli/docs.go` and `src/core/docs_links.go` make `docs lint` of a `diagrams/` file find the repository root, load the other specs leniently and resolve its `opens`; verify: `go test -run TestDocsLintOpens ./src/core/cli`; covers S3,S4,S8
 
-### Phase 2 Overview shapes review
+### Phase 2 Overview shapes accepted
 
-- [ ] 2.1 In `src/core/docs_overview_test.go` extend `TestDocsGenOverviewShapes` with a 150-directory, a nested and a 120-package architecture, assert the box limit and that every `opens` resolves; verify: `go test -run TestDocsGenOverviewShapes ./src/core`; covers S5,S6
-- [ ] 2.2 In `src/core/docs_arch.go` build slice names from a counter that yields a valid id; verify: `go test -run TestDocsGenOverviewShapes ./src/core`; covers S9
-- [ ] 2.3 Update `docs/diagrams.md` and `CHANGELOG.md`; verify: `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S7
+- [x] 2.1 In `src/core/docs_overview_test.go` extend `TestDocsGenOverviewShapes` with a 150-directory, a nested and a 120-package architecture, assert the box limit and that every `opens` resolves; verify: `go test -run TestDocsGenOverviewShapes ./src/core`; covers S5,S6
+- [x] 2.2 In `src/core/docs_arch.go` build slice names from a counter that yields a valid id; verify: `go test -run TestDocsGenOverviewShapes ./src/core`; covers S9
+- [x] 2.3 Update `docs/diagrams.md` and `CHANGELOG.md`; verify: `go test -run TestHTMLPageUnchangedByAnimation ./src/core`; covers S7
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestWikiLinks|TestDocsGenOpensWikiLinks|TestDocsGenOverviewShapes|TestHTMLPageUnchangedByAnimation' ./src/core` covers S1,S2,S5,S6,S7,S9
-- [ ] V1.2 `go test -run 'TestDocsLintOpens|TestDocsLintCLIHandSpec' ./src/core/cli` covers S3,S4,S8
+- [x] V1.1 `go test -run 'TestWikiLinks|TestDocsGenOpensWikiLinks|TestDocsGenOverviewShapes|TestHTMLPageUnchangedByAnimation' ./src/core` covers S1,S2,S5,S6,S7,S9
+- [x] V1.2 `go test -run 'TestDocsLintOpens|TestDocsLintCLIHandSpec' ./src/core/cli` covers S3,S4,S8
 
 ## Constitution
 

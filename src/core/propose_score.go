@@ -500,5 +500,34 @@ func collectCodeHits(band, project, request string) []CodeHit {
 	if len(hits) < 3 {
 		add(queryRankedHits(project, request, 3))
 	}
+	return withNeighbours(project, hits)
+}
+
+// graphSlots says how graph neighbours of the listed hits take slots: "off",
+// "fill" (only empty slots) or "replace" (the third hit). The bench verdict of
+// graph-reachable-from-propose sets it.
+var graphSlots = "off"
+
+// withNeighbours applies graphSlots to the list the ranked step ended with.
+func withNeighbours(project string, hits []CodeHit) []CodeHit {
+	if graphSlots == "off" || len(hits) == 0 || codeIndex == nil {
+		return hits
+	}
+	ni, ok := codeIndex.(NeighbourIndex)
+	if !ok {
+		return hits
+	}
+	paths := make([]string, len(hits))
+	for i, h := range hits {
+		paths[i] = h.Path
+	}
+	switch {
+	case graphSlots == "fill" && len(hits) < 3:
+		hits = append(hits, withSource(ni.Neighbours(project, paths, paths, 3-len(hits)), sourceGraph)...)
+	case graphSlots == "replace" && len(hits) == 3:
+		if n := withSource(ni.Neighbours(project, paths[:2], paths, 1), sourceGraph); len(n) == 1 {
+			hits[2] = n[0]
+		}
+	}
 	return hits
 }

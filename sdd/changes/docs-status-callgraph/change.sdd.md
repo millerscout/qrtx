@@ -88,7 +88,7 @@ Rollback: n/a (nothing persists).
 - [x] 1.0 In `src/core/cli/docs_test.go` add `TestDocsStatusExact`, which records today's whole status output of a fixed repository and compares it line for line, before any flag exists; verify: `go test -run TestDocsStatusExact ./src/core/cli`; covers S2
 - [x] 1.1 In `src/core/docs_arch.go` add `CallGraphMermaid` that renders the edges of `[]GoPackage` limited to 60 by importers of the callee, then path, with its tests in `src/core/docs_callgraph_mermaid_test.go`; verify: `go test -run TestCallGraphMermaid ./src/core`; covers S1,S3,S5,S6,S7
 - [x] 1.2 In `src/core/cli/docs.go` accept `--graph` in `runDocsStatus` and print the graph after the status, also when no docs state exists, and time the scan; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S4,S8
-- [x] 1.3 Update the usage line, `docs/diagrams.md` and `CHANGELOG.md`; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S2
+- [x] 1.3 Update the usage line, `docs/diagrams.md` and add the fragment `changelog.d/docs-status-callgraph.md`; verify: `go test -run TestDocsStatus ./src/core/cli`; covers S2
 
 ## Validate
 

@@ -211,7 +211,9 @@ func TestRankBench(t *testing.T) {
 	}
 	var rowsFound, ranked, today, control, edited int
 	for _, row := range rows {
-		res, err := runRankRow(t, ".", t.TempDir(), row)
+		// The repository root: git archive run inside src/core archives only that
+		// directory, which an old commit before the move does not have.
+		res, err := runRankRow(t, "../..", t.TempDir(), row)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,4 +315,266 @@ func TestRankRow(t *testing.T) {
 	if _, err := runRankRow(t, repo, t.TempDir(), missing); err == nil || !strings.Contains(err.Error(), "row demo") || !strings.Contains(err.Error(), "later.go") {
 		t.Fatalf("missing file: %v", err)
 	}
+}
+
+// The measurement of the file-symbol-graph change: on the tree at each row's
+// base commit, how many edited files are in the top 3 of collectCodeHits with
+// a stored index whose Related is off, on (one hop) and on with two hops.
+// The rule is fixed in the plan (D7) and is not tuned here.
+
+type graphRowResult struct {
+	band          string
+	off, on, hops rankTop
+	build         time.Duration
+	dbBytes       int64
+}
+
+// graphVerdict applies D7: go when the edited files found with the graph on
+// exceed those found without it by at least graphBenchMargin over all rows and
+// no row finds fewer.
+func graphVerdict(on, off []int) string {
+	const graphBenchMargin = 2
+	gain := 0
+	for i := range on {
+		if on[i] < off[i] {
+			return "stop"
+		}
+		gain += on[i] - off[i]
+	}
+	if gain >= graphBenchMargin {
+		return "go"
+	}
+	return "stop"
+}
+
+// graphHits is collectCodeHits with a stored index on dir; mode is "off"
+// (Related returns nothing), "on" (one hop) or "two" (two hops). It restores
+// the lookup globals before it returns.
+func graphHits(t *testing.T, ix *StoredIndex, band, request, mode string) []CodeHit {
+	t.Helper()
+	index, related, symbol, embedding, ranked := codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits
+	defer func() {
+		codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits = index, related, symbol, embedding, ranked
+	}()
+	codeIndex = ix
+	querySymbolHits, queryEmbeddingHits, queryRankedHits = indexSymbolHits, indexEmbeddingHits, indexRankedHits
+	queryRelatedHits = func(_, query string, limit int) []CodeHit {
+		switch mode {
+		case "on":
+			return withSource(ix.relatedGraph(query, limit, 1), sourceGraph)
+		case "two":
+			return withSource(ix.relatedGraph(query, limit, 2), sourceGraph)
+		}
+		return nil
+	}
+	return collectCodeHits(band, "graph-bench", request)
+}
+
+func runGraphRow(t *testing.T, repo, dir string, row rankRow) (graphRowResult, error) {
+	var res graphRowResult
+	if err := unpackCommit(repo, row.Base, dir); err != nil {
+		return res, fmt.Errorf("row %s: %w", row.Name, err)
+	}
+	edited := map[string]bool{}
+	for _, path := range row.Edited {
+		edited[path] = true
+	}
+	ix := NewIndex(dir, io.Discard)
+	ix.refreshEvery = 0
+	start := time.Now()
+	ix.Symbols("", "GraphBenchWarmUp", 1) // builds the index
+	res.build = time.Since(start)
+	if fi, err := os.Stat(ix.file()); err == nil {
+		res.dbBytes = fi.Size()
+	}
+	res.band = proposeBand(row.Request, 0, false)
+	measure := func(mode string) rankTop {
+		start := time.Now()
+		top := rankTop{hits: graphHits(t, ix, res.band, row.Request, mode)}
+		top.took = time.Since(start)
+		for _, h := range top.hits {
+			if edited[h.Path] {
+				top.found++
+			}
+		}
+		return top
+	}
+	res.off, res.on, res.hops = measure("off"), measure("on"), measure("two")
+	return res, nil
+}
+
+// TestStoredGraphBench runs the graph column on this repository's history.
+func TestStoredGraphBench(t *testing.T) {
+	if os.Getenv("QRTX_RANK_BENCH") != "1" {
+		t.Skip("set QRTX_RANK_BENCH=1 to run the graph measurement (needs a full clone)")
+	}
+	rows, err := readRankRows(rankBenchRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != rankBenchRowsLen {
+		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
+	}
+	var on, off, two []int
+	var edited int
+	for _, row := range rows {
+		res, err := runGraphRow(t, "../..", t.TempDir(), row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("row %s band %s edited %d; index build %s, %d bytes", row.Name, res.band, len(row.Edited), res.build.Round(time.Millisecond), res.dbBytes)
+		for _, r := range []struct {
+			name string
+			top  rankTop
+		}{{"off", res.off}, {"on", res.on}, {"two-hop", res.hops}} {
+			t.Logf("  %-7s found %d in %s: %s", r.name, r.top.found, r.top.took.Round(time.Millisecond), describeHits(r.top.hits))
+		}
+		off, on, two = append(off, res.off.found), append(on, res.on.found), append(two, res.hops.found)
+		edited += len(row.Edited)
+	}
+	sum := func(xs []int) (n int) {
+		for _, x := range xs {
+			n += x
+		}
+		return n
+	}
+	t.Logf("totals: edited files in the top %d: off %d, on %d, two-hop %d, of %d edited", rankBenchTop, sum(off), sum(on), sum(two), edited)
+	t.Logf("verdict: %s", graphVerdict(on, off))
+}
+
+func TestGraphVerdict(t *testing.T) {
+	for _, c := range []struct {
+		on, off []int
+		want    string
+	}{
+		{[]int{1, 2, 1}, []int{1, 1, 0}, "go"},
+		{[]int{1, 1, 1}, []int{1, 1, 0}, "stop"},
+		{[]int{3, 0, 2}, []int{1, 1, 0}, "stop"},
+		{[]int{0, 0}, []int{0, 0}, "stop"},
+	} {
+		if got := graphVerdict(c.on, c.off); got != c.want {
+			t.Errorf("graphVerdict(%v, %v)=%s want %s", c.on, c.off, got, c.want)
+		}
+	}
+}
+
+// The measurement of graph-reachable-from-propose: on the tree at each row's
+// base commit, the edited files in the top 3 of collectCodeHits with graphSlots
+// off (ranked only, Related stubbed to nil), fill and replace. The rule is
+// fixed in the plan (D3, D9) and is not tuned here.
+
+// slotsVerdict applies D3: a variant is go when it finds at least 2 more
+// edited files than off over all rows and no row finds fewer; both go: the
+// larger total, a tie to fill; neither: off.
+func slotsVerdict(off, fill, replace []int) string {
+	good := func(v []int) (bool, int) {
+		gain := 0
+		for i := range v {
+			if v[i] < off[i] {
+				return false, 0
+			}
+			gain += v[i] - off[i]
+		}
+		return gain >= 2, gain
+	}
+	fOK, fGain := good(fill)
+	rOK, rGain := good(replace)
+	switch {
+	case fOK && rOK && rGain > fGain:
+		return "replace"
+	case fOK:
+		return "fill"
+	case rOK:
+		return "replace"
+	}
+	return "off"
+}
+
+// slotsHits is collectCodeHits with a stored index on dir and graphSlots set
+// to slots for the call.
+func slotsHits(t *testing.T, ix *StoredIndex, band, request, slots string) []CodeHit {
+	t.Helper()
+	index, related, symbol, embedding, ranked, old := codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits, graphSlots
+	defer func() {
+		codeIndex, queryRelatedHits, querySymbolHits, queryEmbeddingHits, queryRankedHits, graphSlots = index, related, symbol, embedding, ranked, old
+	}()
+	codeIndex, graphSlots = ix, slots
+	querySymbolHits, queryEmbeddingHits, queryRankedHits = indexSymbolHits, indexEmbeddingHits, indexRankedHits
+	queryRelatedHits = func(_, _ string, _ int) []CodeHit { return nil }
+	return collectCodeHits(band, "graph-bench", request)
+}
+
+func TestSlotsVerdict(t *testing.T) {
+	for _, c := range []struct {
+		off, fill, replace []int
+		want               string
+	}{
+		{[]int{1, 1, 0}, []int{1, 1, 0}, []int{1, 1, 0}, "off"},
+		{[]int{1, 1, 0}, []int{2, 2, 0}, []int{1, 1, 0}, "fill"},
+		{[]int{1, 1, 0}, []int{1, 1, 0}, []int{2, 1, 1}, "replace"},
+		{[]int{1, 1, 0}, []int{2, 2, 0}, []int{2, 2, 1}, "replace"},
+		{[]int{1, 1, 0}, []int{2, 2, 0}, []int{2, 2, 0}, "fill"},
+		{[]int{1, 1, 0}, []int{1, 1, 0}, []int{3, 0, 1}, "off"},
+	} {
+		if got := slotsVerdict(c.off, c.fill, c.replace); got != c.want {
+			t.Errorf("slotsVerdict(%v, %v, %v)=%s want %s", c.off, c.fill, c.replace, got, c.want)
+		}
+	}
+}
+
+// TestGraphSlotsBench runs the slots column on this repository's history.
+func TestGraphSlotsBench(t *testing.T) {
+	if os.Getenv("QRTX_RANK_BENCH") != "1" {
+		t.Skip("set QRTX_RANK_BENCH=1 to run the slots measurement (needs a full clone)")
+	}
+	rows, err := readRankRows(rankBenchRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != rankBenchRowsLen {
+		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
+	}
+	var off, fill, replace []int
+	var edited int
+	for _, row := range rows {
+		dir := t.TempDir()
+		if err := unpackCommit("../..", row.Base, dir); err != nil {
+			t.Fatalf("row %s: %v", row.Name, err)
+		}
+		want := map[string]bool{}
+		for _, p := range row.Edited {
+			want[p] = true
+		}
+		ix := NewIndex(dir, io.Discard)
+		ix.refreshEvery = 0
+		ix.Symbols("", "SlotsBenchWarmUp", 1) // builds the index
+		band := proposeBand(row.Request, 0, false)
+		count := func(slots string) (int, []CodeHit) {
+			hits := slotsHits(t, ix, band, row.Request, slots)
+			n := 0
+			for _, h := range hits {
+				if want[h.Path] {
+					n++
+				}
+			}
+			return n, hits
+		}
+		o, oh := count("off")
+		f, fh := count("fill")
+		r, rh := count("replace")
+		t.Logf("row %s band %s edited %d: off %d, fill %d, replace %d", row.Name, band, len(row.Edited), o, f, r)
+		t.Logf("  off     %s", describeHits(oh))
+		t.Logf("  fill    %s", describeHits(fh))
+		t.Logf("  replace %s", describeHits(rh))
+		off, fill, replace = append(off, o), append(fill, f), append(replace, r)
+		edited += len(row.Edited)
+	}
+	sum := func(xs []int) (n int) {
+		for _, x := range xs {
+			n += x
+		}
+		return n
+	}
+	t.Logf("totals: edited files in the top %d: off %d, fill %d, replace %d, of %d edited", rankBenchTop, sum(off), sum(fill), sum(replace), edited)
+	t.Logf("verdict: %s", slotsVerdict(off, fill, replace))
 }
