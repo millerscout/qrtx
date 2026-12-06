@@ -1,0 +1,6 @@
+# Phase embedders and stored vectors
+
+- [x] 1.1 Write the tests first in `src/core/embed_test.go` and `src/core/storedsemantic_test.go`: `hashEmbedder` (S1), `httpEmbedder` against an `httptest` loopback server and a refused non-loopback URL (S2), and `StoredIndex.Semantic` with a counting fake `Embedder` for caching, edit, delete, generated file, embedder id change, no embedder, over limit and embedder error (S3 to S6). verify: `go test ./src/core -run 'TestHashEmbedder|TestHTTPEmbedder|TestStoredSemantic' -v` fails for the right reason before 1.2 covers S1,S2,S3,S4,S5,S6
+- [x] 1.2 Add `src/core/embed.go`: the `Embedder` interface, `hashEmbedder` (D2) and `httpEmbedder` with the loopback check, timeout and length checks (D10), and `embedderFromEnv`. verify: `go test ./src/core -run 'TestHashEmbedder|TestHTTPEmbedder' -v` covers S1,S2
+- [x] 1.3 Add `SetEmbedder` and a real `Semantic` to `src/core/storedindex.go` (or `src/core/storedsemantic.go`): the lazily created `vecs` table, build of missing and stale vectors, cosine query, line lookup, and the `vecs` entry in the `ensureSchema` drop list (D5, D6). Remove the "embeddings are a later change" comment. verify: `go test ./src/core -run 'TestStoredSemantic' -v` covers S3,S4,S5,S6
+- [x] 1.4 Run `go vet ./src/core` and `go list -deps ./src/core | grep -c modernc.org/sqlite`. verify: the count is 0 covers S4
