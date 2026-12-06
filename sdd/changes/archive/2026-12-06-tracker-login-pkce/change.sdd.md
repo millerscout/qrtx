@@ -1,6 +1,6 @@
 ```change
 name: tracker-login-pkce
-status: planning
+status: complete
 packages: []
 ```
 
@@ -187,5 +187,5 @@ Rollback: run `qrtx tracker logout <host>` for each logged-in host first (it rem
 - R29 apply, critic F1 F3 F4 F7 logout ran without `login.lock`, was blocked by an unreadable `login.yaml`, left a corrupt entry, and closing the listener could cut the browser's answer → fixed: logout runs under `login.lock`, a `login.yaml` error only warns, a corrupt entry is deleted, and the listener shuts down gracefully (2 seconds).
 - R30 apply, critic F5 F6 a plain plugin `auth` error rewrote the keychain entry, and `client_secret_env` could reach a plugin through the allowlist or the full-environment case → fixed: the keychain token is dropped only on a `retry_credential` rejection, and `withoutLoginSecrets` filters both environment paths.
 - R31 apply, critic F2 a remembered keychain timeout is never cleared in a long-lived process → set aside: D14 decides it on purpose (at most one hung call, a restart clears it).
-- R32 apply, task 1.7 and new API: the changelog entry is the fragment `changelog.d/tracker-login-pkce.md`; core gained `RunLogin`, `RunLogout`, `SetLoginHooks`, `ErrLoginNoEntry` and `ErrLoginKeychainUnavailable` as the test seam for the CLI package. S10 is proven with two goroutines holding separate lock descriptors, not two OS processes.
+- R32 apply, task 1.7 and new API → not a conflict, recorded: the changelog entry is the fragment `changelog.d/tracker-login-pkce.md`; core gained `RunLogin`, `RunLogout`, `SetLoginHooks`, `ErrLoginNoEntry` and `ErrLoginKeychainUnavailable` as the test seam for the CLI package. S10 is proven with two goroutines holding separate lock descriptors, not two OS processes.
 - R21 hint `XDG_CONFIG_HOME` (`plugin_install.go`, `tracker_identity.go`, `telemetry/store.go`) → not a conflict because those use other subdirectories of the same base; `login.yaml` sits beside `credentials.yaml`.
