@@ -68,7 +68,7 @@ svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect,svg.q-flow .no
 </head>
 <body>
 <header><h1>Page</h1><button id="theme" type="button">Light / dark</button></header>
-<nav class="crumbs" id="crumbs" aria-label="Diagrams opened" hidden><button type="button" id="back" disabled>← Back</button><ol id="trail"></ol></nav>
+<nav class="crumbs" id="crumbs" aria-label="Diagrams opened" hidden><button type="button" id="back" disabled>← Back</button><button type="button" id="up" disabled title="Open the diagram that opens this one (Alt+↑)">↑ Up</button><ol id="trail"></ol></nav>
 <h2>T</h2>
 <div class="tabs"><button type="button" class="tab" data-view="v-t-f">F</button><button type="button" class="tab" data-view="v-t-g">G &lt;&amp;&gt;</button></div>
 <section class="view" id="v-t-f" data-steps="2" data-title="T · F"><div class="stage">
@@ -104,7 +104,11 @@ function show(id){document.querySelectorAll('.view').forEach(function(v){v.class
 document.querySelectorAll('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.view===id)});
 if(!(id in st))st[id]=0;paint(id);var vp=document.getElementById(id).querySelector('.vp');if(vp&&!vp._z)fit(vp)}
 var crumbs=[];
-function trail(){var t=document.getElementById('trail');t.textContent='';crumbs.forEach(function(c,i){var li=document.createElement('li'),v=document.getElementById(c.id);li.textContent=v?v.dataset.title:c.id;if(i===crumbs.length-1)li.setAttribute('aria-current','page');t.appendChild(li)});document.getElementById('back').disabled=crumbs.length<2}
+function trail(){var t=document.getElementById('trail');t.textContent='';crumbs.forEach(function(c,i){var li=document.createElement('li'),v=document.getElementById(c.id);li.textContent=v?v.dataset.title:c.id;if(i===crumbs.length-1)li.setAttribute('aria-current','page');t.appendChild(li)});document.getElementById('back').disabled=crumbs.length<2;document.getElementById('up').disabled=!upOf(crumbs[crumbs.length-1].id)}
+var par={};
+document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var t=m[k];if(t.indexOf('.html#')<0&&t!==v.id&&!(t in par))par[t]=v.id})});
+function upOf(id){if(par[id])return par[id];var s=id.split('-')[1],f=s&&document.querySelector('.view[id^="v-'+s+'-"]');return f&&f.id!==id&&par[f.id]||''}
+function up(){if(!crumbs.length)return;var p=upOf(crumbs[crumbs.length-1].id);if(!p)return;if(crumbs.length>1&&crumbs[crumbs.length-2].id===p)back();else go(p)}
 function land(id){show(id);history.replaceState(null,'','#'+id);trail()}
 function go(h){if(h.indexOf('.html#')>0){location.href=h;return}
 var cur=crumbs[crumbs.length-1];cur.z=Object.assign({},zs(document.getElementById(cur.id).querySelector('.vp')));
@@ -133,6 +137,7 @@ v.querySelector('.pos').textContent=k+' / '+n}
 document.addEventListener('click',function(e){var t=e.target;
 if(t.classList.contains('tab')){crumbs=[{id:t.dataset.view}];land(t.dataset.view)}
 if(t.id==='back')back();
+if(t.id==='up')up();
 var v=t.closest&&t.closest('.view');
 if(t.classList.contains('next')&&v){st[v.id]=Math.min(+v.dataset.steps,st[v.id]+1);paint(v.id)}
 if(t.classList.contains('prev')&&v){st[v.id]=Math.max(0,st[v.id]-1);paint(v.id)}
@@ -145,7 +150,7 @@ if(t.classList.contains('z100')){var z=zs(vp);zoomAt(vp,1/z.k,c[0],c[1])}}
 if(t.id==='theme')document.documentElement.classList.toggle('light')});
 document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var e=v.querySelector('.n-'+k);if(!e)return;
 e.classList.add('opens');e.setAttribute('tabindex','0');e.setAttribute('role','link');e.dataset.go=m[k];var tv=document.getElementById(m[k].split('#').pop());e.setAttribute('aria-label','Open '+(tv?tv.dataset.title:m[k]))})});
-document.addEventListener('keydown',function(e){var t=e.target;if(e.key==='Enter'&&t.classList&&t.classList.contains('opens'))go(t.dataset.go)});
+document.addEventListener('keydown',function(e){var t=e.target;if(e.altKey&&e.key==='ArrowUp'){e.preventDefault();up();return}if(e.key==='Enter'&&t.classList&&t.classList.contains('opens'))go(t.dataset.go)});
 window.addEventListener('hashchange',function(){var id=location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')&&(!crumbs.length||crumbs[crumbs.length-1].id!==id)){crumbs=[{id:id}];show(id);trail()}});
 if(document.querySelector('[data-opens]'))document.getElementById('crumbs').hidden=false;
 var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.querySelector('.view');

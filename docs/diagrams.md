@@ -141,3 +141,9 @@ The pages under `docs/generated/` can be panned and zoomed: drag with the left b
 wheel to zoom toward the cursor, double click to fit, or use the `+`, `−`, `Fit` and `100%`
 buttons. They stay still by default. `qrtx docs gen --animate-local` makes the arrows run;
 nothing moves for a reader who has asked for reduced motion.
+
+On a page where boxes open other diagrams, the bar at the top has `← Back` (the diagrams you
+opened in this visit) and `↑ Up`, which goes to the diagram that opens the one you are on, even
+when you arrived from a link or the address bar and have no trail. Up is disabled at the top.
+`Alt+↑` does the same. A diagram opened from boxes on several diagrams has the first one in the
+page as its parent; a diagram opened only from another page has none.
