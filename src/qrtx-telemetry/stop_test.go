@@ -176,3 +176,38 @@ func TestStopWaitsOutClosingListener(t *testing.T) {
 		t.Fatalf("receiver %s after Stop returned", got)
 	}
 }
+
+// S6: Serve does not return while Shutdown is still waiting for a request that
+// is in flight, so the process cannot exit under it.
+func TestServeWaitsForShutdown(t *testing.T) {
+	old := shutdownGrace
+	shutdownGrace = 600 * time.Millisecond
+	t.Cleanup(func() { shutdownGrace = old })
+	dir, port, done := serveStore(t)
+	conn, err := net.Dial("tcp", address(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// A request whose header never ends stays in flight until the grace is over.
+	if _, err := conn.Write([]byte("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if stopped, err := Stop(dir); err != nil || !stopped {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("Serve returned (%v) while a request was still in flight", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve did not return after the grace")
+	}
+}
