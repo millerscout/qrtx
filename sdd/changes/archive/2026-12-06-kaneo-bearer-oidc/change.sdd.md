@@ -1,6 +1,6 @@
 ```change
 name: kaneo-bearer-oidc
-status: planning
+status: complete
 packages: []
 ```
 
@@ -88,15 +88,15 @@ Rollback: n/a (documentation only; revert the commit).
 
 ## Tasks
 
-- [ ] 1.1 In `docs/providers.md` (Kaneo section) add the "What Kaneo must accept" contract block, a `login.yaml` host with `as: bearer` example beside the helper route, and the statement that no released Kaneo is known to accept a token, keeping the sentence "The Kaneo plugin declares `api_key`, `bearer` and `gateway`" (line 183 may be reworded around it, e.g. "stock Kaneo does not accept a token yet", and its pointer "upstream item `kaneo-bearer-oidc`" becomes "an upstream Kaneo change (verified by `kaneo-bearer-oidc-verify`)"; the contract text states the login audience clause of S1); the `login.yaml` block writes `as: bearer` explicitly with a comment "(the default; written out here for clarity)"; in `examples/kaneo/README.md` section 5 add the signed-in route and a link to the contract; add `changelog.d/kaneo-bearer-oidc.md`. verify: `grep -n 'What Kaneo must accept' docs/providers.md`, `grep -c 'as: bearer' docs/providers.md examples/kaneo/README.md`, `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'`; covers S1,S2,S3,S6
+- [x] 1.1 In `docs/providers.md` (Kaneo section) add the "What Kaneo must accept" contract block, a `login.yaml` host with `as: bearer` example beside the helper route, and the statement that no released Kaneo is known to accept a token, keeping the sentence "The Kaneo plugin declares `api_key`, `bearer` and `gateway`" (line 183 may be reworded around it, e.g. "stock Kaneo does not accept a token yet", and its pointer "upstream item `kaneo-bearer-oidc`" becomes "an upstream Kaneo change (verified by `kaneo-bearer-oidc-verify`)"; the contract text states the login audience clause of S1); the `login.yaml` block writes `as: bearer` explicitly with a comment "(the default; written out here for clarity)"; in `examples/kaneo/README.md` section 5 add the signed-in route and a link to the contract; add `changelog.d/kaneo-bearer-oidc.md`. verify: `grep -n 'What Kaneo must accept' docs/providers.md`, `grep -c 'as: bearer' docs/providers.md examples/kaneo/README.md`, `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'`; covers S1,S2,S3,S6
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'` covers S3
-- [ ] V1.2 `go test ./src/qrtx-tracker-kaneo/provider -run 'TestKaneoMintedToken|TestKaneoRejectedToken|TestKaneoGatewayHeaders'` covers S4,S5
-- [ ] V1.3 `go test ./src/core -run 'TestOIDCRejectedAfterReplay|TestLoginMintRetry'` covers S4
-- [ ] V1.4 manual: `grep -n 'What Kaneo must accept' docs/providers.md`; read the new blocks: only `kaneo.example.com`, `idp.example.com`, `<project id>`, `<audience>` placeholders, covers S1,S2
-- [ ] V1.5 manual: `grep -n -i 'accepts\|supports' docs/providers.md examples/kaneo/README.md` and check each OIDC hit in the Kaneo text against S6, covers S6
+- [x] V1.1 `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'` covers S3
+- [x] V1.2 `go test ./src/qrtx-tracker-kaneo/provider -run 'TestKaneoMintedToken|TestKaneoRejectedToken|TestKaneoGatewayHeaders'` covers S4,S5
+- [x] V1.3 `go test ./src/core -run 'TestOIDCRejectedAfterReplay|TestLoginMintRetry'` covers S4
+- [x] V1.4 manual: `grep -n 'What Kaneo must accept' docs/providers.md`; read the new blocks: only `kaneo.example.com`, `idp.example.com`, `<project id>`, `<audience>` placeholders, covers S1,S2
+- [x] V1.5 manual: `grep -n -i 'accepts\|supports' docs/providers.md examples/kaneo/README.md` and check each OIDC hit in the Kaneo text against S6, covers S6
 
 ## Constitution
 

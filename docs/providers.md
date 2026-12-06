@@ -180,7 +180,7 @@ hosts:
 - **Refresh:** a token is minted per plugin operation and kept in memory. If the service answers 401, qrtx mints once more and replays the operation once.
 - **Gateway:** a `gateway:` block (same fields as above) mints a gateway identity that the kit sends as `Proxy-Authorization: Bearer …`, beside the tracker's own key in `Authorization`; with only `gateway:` set the key still comes from `credentials.yaml`.
 - **Plugin support:** the plugin must declare `auth_schemes` (`bearer` for a token, `gateway` for a gateway identity). Plugins from before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. The Kaneo plugin declares `api_key`, `bearer` and `gateway`; the GitHub, Jira and Planka plugins declare `api_key` and `gateway`, because those services accept no OIDC token. They get OIDC through a `gateway:` block (an identity-aware proxy in front), with their own key still in `credentials.yaml`. A plugin that declares `bearer` or `gateway` must report its `host`; one that does not is refused with a message to run `qrtx plugin update`.
-- **Kaneo:** the plugin declares `api_key`, `bearer` and `gateway`, so there are two routes. A stock Kaneo accepts only its own API key (upstream item `kaneo-bearer-oidc`), so today only the first works against it.
+- **Kaneo:** the plugin declares `api_key`, `bearer` and `gateway`, so there are two routes. A stock Kaneo accepts only its own API key and does not accept a token yet (it needs an upstream Kaneo change, verified later by `kaneo-bearer-oidc-verify`), so today only the first works against it.
   - *Gateway.* Put Kaneo behind an OIDC-aware proxy, keep the key in `token_command` (for example from Secret Manager) and bind the proxy identity in `oidc.yaml` under `gateway:`. The key goes in `Authorization`, the identity in `Proxy-Authorization`:
 
     ```yaml
@@ -201,6 +201,26 @@ hosts:
     ```
 
   - *Bearer.* For a Kaneo that accepts a verified OIDC token, bind the host with `helper` (or `source`) instead and leave it out of `credentials.yaml`. The minted token is sent as `Authorization: Bearer`, with the same header the key uses. `qrtx tracker setup kaneo --url https://kaneo.example.com --project "<project id>" --oidc-helper gcloud-id-token --audience "<audience>"` writes the binding. A Kaneo that refuses the token fails with an `auth` error naming the host and the `oidc.yaml` binding; qrtx never falls back to the key. Remove the binding (or switch to the gateway route) to go back.
+  - *Bearer, signed in.* The same token can come from a login instead of a helper: bind the host in `login.yaml` (see [Login: sign in through your company's SSO](#login-sign-in-through-your-companys-sso-qrtx-tracker-login) below) and leave it out of `credentials.yaml` and `oidc.yaml`. The minted token goes in `Authorization: Bearer`, exactly as with a helper. Again, only for a Kaneo that accepts a verified token:
+
+    ```yaml
+    # login.yaml
+    hosts:
+      kaneo.example.com:
+        issuer: https://idp.example.com
+        client_id: qrtx-cli
+        login_scopes: [offline_access]
+        as: bearer                             # the default; written out here for clarity
+        scopes: ["<project id>"]
+    ```
+
+  - *What Kaneo must accept.* This is the upstream requirement for the bearer routes; qrtx does not implement it, and no released Kaneo is known to meet it. A Kaneo that does must:
+    - read a signed OIDC ID token (a JWT) in `Authorization: Bearer`, and tell it apart from an API key sent in the same header;
+    - verify the signature against the issuer's published keys, and check `iss`, `aud` and `exp`;
+    - map `email` (or `sub`) to exactly one Kaneo user, and record the request as that user (the per-person audit trail);
+    - keep `x-api-key` and key bearers working as they do now.
+
+    For the signed-in route, `aud` is the login's `client_id` or its configured `audience`; any other audience depends on `login-audience-exchange`.
 - **GitHub and Jira:** their REST APIs accept neither token, so they stay on `token_env` or `token_command`.
 - **Redirects:** a redirect to another scheme, host or port is refused, so credentials never follow one.
 - **Plain http:** allowed only for a loopback host (tests).
