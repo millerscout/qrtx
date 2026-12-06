@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
 func archPkgs(dirs ...string) []GoPackage {
@@ -185,6 +187,94 @@ func TestDocsGenOverviewLongNameKeepsCount(t *testing.T) {
 			if !strings.Contains(svg, ">("+strings.SplitN(n.Label[1:], ")", 2)[0]+") ") {
 				t.Errorf("%s: the count of %q is not drawn", s.ID, n.Label)
 			}
+		}
+	}
+}
+
+// checkIDs verifies that every diagram id and every opens of an architecture
+// view is a form the wiki and the lint accept, and that every box opens a
+// diagram of the view.
+func checkIDs(t *testing.T, v ArchView) {
+	t.Helper()
+	have := map[string]bool{}
+	specs := append(append([]DocSpec(nil), v.Overviews...), v.Specs...)
+	for _, s := range specs {
+		have[s.ID] = true
+		if !specIDRE.MatchString(s.ID) {
+			t.Errorf("diagram id %q is not snake_case", s.ID)
+		}
+		if _, err := wiki.CleanPath("generated/" + s.ID + "__f.svg"); err != nil {
+			t.Errorf("diagram id %q is not a valid wiki path: %v", s.ID, err)
+		}
+	}
+	for _, s := range v.Overviews {
+		for _, n := range s.Nodes {
+			if !opensRE.MatchString(n.Opens) || !have[n.Opens] {
+				t.Errorf("%s: box %s opens %q: not a valid id of this view", s.ID, n.ID, n.Opens)
+			}
+		}
+	}
+}
+
+// S5, S6, S9: 150 top-level directories, three levels of nesting and a
+// directory of 120 packages keep every overview at 12 boxes or fewer, and every
+// id and target valid, including the tenth slice and later.
+func TestDocsGenOverviewShapesLarge(t *testing.T) {
+	var wide []string
+	for i := 1; i <= 150; i++ {
+		wide = append(wide, fmt.Sprintf("t%03d/x", i))
+	}
+	w, err := archViewOf(archPkgs(wide...), "syntactic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkOverviews(t, w)
+	checkIDs(t, w)
+	if w.Overviews[0].ID != "ov__top" || len(w.Overviews[0].Nodes) > MaxSpecNodes {
+		t.Errorf("S5: top overview %s has %d boxes", w.Overviews[0].ID, len(w.Overviews[0].Nodes))
+	}
+
+	var nested []string
+	for i := 1; i <= 40; i++ {
+		nested = append(nested, fmt.Sprintf("a/b/c%02d/x", i))
+	}
+	nested = append(nested, "other/x")
+	n, err := archViewOf(archPkgs(nested...), "syntactic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := checkOverviews(t, n)
+	checkIDs(t, n)
+	// S6: from the top a click path reaches a diagram that holds packages
+	cur := n.Overviews[0]
+	for depth := 0; cur.Nodes[0].Opens != "" && depth < 10; depth++ {
+		next, ok := all[cur.Nodes[0].Opens]
+		if !ok {
+			t.Fatalf("S6: %s: first box opens %q, which does not exist", cur.ID, cur.Nodes[0].Opens)
+		}
+		cur = next
+	}
+	if len(cur.Nodes) == 0 || cur.Nodes[0].Source == "" {
+		t.Errorf("S6: the click path ends in %s, which is not a diagram of packages", cur.ID)
+	}
+
+	var big []string
+	for i := 1; i <= 120; i++ {
+		big = append(big, fmt.Sprintf("only/x%03d", i))
+	}
+	b, err := archViewOf(archPkgs(big...), "syntactic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkOverviews(t, b)
+	checkIDs(t, b)
+	ids := map[string]bool{}
+	for _, s := range append(append([]DocSpec(nil), b.Overviews...), b.Specs...) {
+		ids[s.ID] = true
+	}
+	for _, want := range []string{"arch_part9", "arch_part10"} {
+		if !ids[want] {
+			t.Errorf("S9: no diagram %s among %v", want, ids)
 		}
 	}
 }

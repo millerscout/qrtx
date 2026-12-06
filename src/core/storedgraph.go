@@ -205,25 +205,10 @@ func (ix *StoredIndex) queryGraph(query string, limit, hops int) ([]CodeHit, err
 	if db == nil {
 		return nil, errStoredUnavailable
 	}
-	g := &graphQuery{db: db, module: goModulePath(ix.Root), eligible: map[string]bool{}}
-	rows, err := db.Query(`SELECT path FROM files WHERE rank_ok = 1 AND gen = 0`)
+	g, err := ix.newGraphQuery(db)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		g.eligible[p] = true
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-
 	seeds, err := g.seeds(query)
 	if err != nil || len(seeds) == 0 {
 		return nil, err
@@ -261,6 +246,83 @@ func (ix *StoredIndex) queryGraph(query string, limit, hops int) ([]CodeHit, err
 			break
 		}
 		// A file deleted since the last refresh is dropped, not returned.
+		if _, err := os.Lstat(filepath.Join(ix.Root, filepath.FromSlash(n.path))); err != nil {
+			continue
+		}
+		hits = append(hits, CodeHit{Path: n.path, Line: n.line})
+	}
+	return hits, nil
+}
+
+// newGraphQuery loads the files a hit may be: ranked-eligible and not generated.
+func (ix *StoredIndex) newGraphQuery(db *sql.DB) (*graphQuery, error) {
+	g := &graphQuery{db: db, module: goModulePath(ix.Root), eligible: map[string]bool{}}
+	rows, err := db.Query(`SELECT path FROM files WHERE rank_ok = 1 AND gen = 0`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		g.eligible[p] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// Neighbours returns the callers and callees of the seed files, best first,
+// skipping the seeds and the files in exclude. No file content is read.
+func (ix *StoredIndex) Neighbours(_ string, seeds, exclude []string, limit int) []CodeHit {
+	if ix.Root == "" || limit <= 0 || len(seeds) == 0 {
+		return nil
+	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for attempt := 0; ; attempt++ {
+		hits, err := ix.queryNeighbours(seeds, exclude, limit)
+		if err == nil {
+			return hits
+		}
+		if attempt == 0 && ix.recover(err) {
+			continue
+		}
+		ix.fail(err)
+		return nil
+	}
+}
+
+func (ix *StoredIndex) queryNeighbours(seeds, exclude []string, limit int) ([]CodeHit, error) {
+	db := ix.ready()
+	if db == nil {
+		return nil, errStoredUnavailable
+	}
+	g, err := ix.newGraphQuery(db)
+	if err != nil {
+		return nil, err
+	}
+	skip := map[string]bool{}
+	for _, p := range seeds {
+		skip[p] = true
+	}
+	for _, p := range exclude {
+		skip[p] = true
+	}
+	found, err := g.neighbours(seeds, skip)
+	if err != nil {
+		return nil, err
+	}
+	var hits []CodeHit
+	for _, n := range sortNeighbours(found) {
+		if len(hits) == limit {
+			break
+		}
 		if _, err := os.Lstat(filepath.Join(ix.Root, filepath.FromSlash(n.path))); err != nil {
 			continue
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -475,3 +476,109 @@ func TestPathBesideURL(t *testing.T) {
 		t.Error("task grounding of a URL changed")
 	}
 }
+
+// stubNeighbours is a CodeIndex with a Ranked and a Neighbours lookup.
+type stubNeighbours struct {
+	ranked []CodeHit
+	next   map[string][]CodeHit // seed path -> neighbours, best first
+}
+
+func (stubNeighbours) Related(_, _ string, _ int) []CodeHit  { return nil }
+func (stubNeighbours) Symbols(_, _ string, _ int) []CodeHit  { return nil }
+func (stubNeighbours) Semantic(_, _ string, _ int) []CodeHit { return nil }
+func (s stubNeighbours) Ranked(_, _ string, limit int) []CodeHit {
+	if limit < len(s.ranked) {
+		return s.ranked[:limit]
+	}
+	return s.ranked
+}
+func (s stubNeighbours) Neighbours(_ string, seeds, exclude []string, limit int) []CodeHit {
+	skip := map[string]bool{}
+	for _, p := range seeds {
+		skip[p] = true
+	}
+	for _, p := range exclude {
+		skip[p] = true
+	}
+	var out []CodeHit
+	for _, seed := range seeds {
+		for _, h := range s.next[seed] {
+			if !skip[h.Path] && len(out) < limit {
+				skip[h.Path] = true
+				out = append(out, h)
+			}
+		}
+	}
+	return out
+}
+
+func graphSlotsHits(t *testing.T, ci CodeIndex, slots string) []CodeHit {
+	t.Helper()
+	oldIndex, oldSlots := codeIndex, graphSlots
+	defer func() { codeIndex, graphSlots = oldIndex, oldSlots }()
+	codeIndex, graphSlots = ci, slots
+	return collectCodeHits("simple", "p", "request text")
+}
+
+func hitPaths(hs []CodeHit) []string {
+	var out []string
+	for _, h := range hs {
+		out = append(out, h.Path)
+	}
+	return out
+}
+
+func TestCollectCodeHitsGraphSlots(t *testing.T) {
+	r := func(ps ...string) []CodeHit {
+		var out []CodeHit
+		for _, p := range ps {
+			out = append(out, CodeHit{Path: p, Line: 1})
+		}
+		return out
+	}
+	eq := func(t *testing.T, got []CodeHit, want ...string) {
+		t.Helper()
+		if g := hitPaths(got); !reflect.DeepEqual(g, want) {
+			t.Fatalf("got %v want %v", g, want)
+		}
+	}
+	// S1: fill adds a graph hit into an empty slot.
+	ci := stubNeighbours{ranked: r("a.go", "b.go"), next: map[string][]CodeHit{"a.go": r("c.go")}}
+	got := graphSlotsHits(t, ci, "fill")
+	eq(t, got, "a.go", "b.go", "c.go")
+	if got[2].Source != sourceGraph {
+		t.Fatalf("source %q", got[2].Source)
+	}
+	// S2: fill with 3 ranked hits changes nothing.
+	ci = stubNeighbours{ranked: r("a.go", "b.go", "d.go"), next: map[string][]CodeHit{"a.go": r("c.go")}}
+	eq(t, graphSlotsHits(t, ci, "fill"), "a.go", "b.go", "d.go")
+	// S3: replace puts the best neighbour of hits 1 and 2 in place of hit 3.
+	ci = stubNeighbours{ranked: r("a.go", "b.go", "d.go"), next: map[string][]CodeHit{"b.go": r("c.go")}}
+	got = graphSlotsHits(t, ci, "replace")
+	eq(t, got, "a.go", "b.go", "c.go")
+	if got[2].Source != sourceGraph {
+		t.Fatalf("source %q", got[2].Source)
+	}
+	// S3: hit 3's own neighbours do not justify replacing it.
+	ci = stubNeighbours{ranked: r("a.go", "b.go", "d.go"), next: map[string][]CodeHit{"d.go": r("c.go")}}
+	eq(t, graphSlotsHits(t, ci, "replace"), "a.go", "b.go", "d.go")
+	// S4: only listed neighbours, or fewer than 3 hits: unchanged.
+	ci = stubNeighbours{ranked: r("a.go", "b.go", "d.go"), next: map[string][]CodeHit{"a.go": r("b.go", "d.go")}}
+	eq(t, graphSlotsHits(t, ci, "replace"), "a.go", "b.go", "d.go")
+	ci = stubNeighbours{ranked: r("a.go", "b.go"), next: map[string][]CodeHit{"a.go": r("c.go")}}
+	eq(t, graphSlotsHits(t, ci, "replace"), "a.go", "b.go")
+	// S6: off is today's result.
+	eq(t, graphSlotsHits(t, ci, "off"), "a.go", "b.go")
+	// S7: an index without Neighbours adds nothing.
+	eq(t, graphSlotsHits(t, rankedOnly{r("a.go", "b.go")}, "fill"), "a.go", "b.go")
+	// No seeds, no neighbours.
+	eq(t, graphSlotsHits(t, stubNeighbours{next: map[string][]CodeHit{"a.go": r("c.go")}}, "fill"))
+}
+
+// rankedOnly has Ranked but not Neighbours.
+type rankedOnly struct{ hits []CodeHit }
+
+func (rankedOnly) Related(_, _ string, _ int) []CodeHit  { return nil }
+func (rankedOnly) Symbols(_, _ string, _ int) []CodeHit  { return nil }
+func (rankedOnly) Semantic(_, _ string, _ int) []CodeHit { return nil }
+func (r rankedOnly) Ranked(_, _ string, _ int) []CodeHit { return r.hits }

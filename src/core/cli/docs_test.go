@@ -513,3 +513,64 @@ func TestDocsGenNoLLMFlag(t *testing.T) {
 		t.Error("usage does not name --no-llm")
 	}
 }
+
+// docs lint of a file in sdd/changes/<slug>/diagrams/ resolves its opens
+// against the diagrams of that change and of the active ones; a sibling that
+// does not parse is skipped; a file elsewhere keeps checking the form only.
+func TestDocsLintOpens(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) string {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	spec := func(id, opens string) string {
+		o := ""
+		if opens != "" {
+			o = `,"opens":"` + opens + `"`
+		}
+		return `{"id":"` + id + `","title":"T","nodes":[{"id":"gateway","label":"G","role":"orch"` + o + `},{"id":"api","label":"A","role":"orch"}],"flows":[{"id":"f","title":"F","steps":[{"from":"gateway","to":"api"}]}]}`
+	}
+	run := func(path string) (string, error) {
+		var out, errb bytes.Buffer
+		err := Run([]string{"docs", "lint", path}, &out, &errb)
+		return out.String(), err
+	}
+	ghost := write("sdd/changes/shop/diagrams/a.json", spec("main", "ghost"))
+	out, err := run(ghost)
+	want := ghost + `: diagram "main": node "gateway" opens "ghost", which does not exist`
+	if err == nil || !strings.Contains(out, want) {
+		t.Fatalf("S3: want %q, got %q %v", want, out, err)
+	}
+	elsewhere := write("loose/diagrams/a.json", spec("main", "ghost"))
+	if out, err := run(elsewhere); err != nil {
+		t.Fatalf("S4: a file outside a change must keep checking the form only: %q %v", out, err)
+	}
+	// a sibling of the same change and a diagram of another change resolve
+	write("sdd/changes/shop/diagrams/b.json", spec("payments", ""))
+	write("sdd/changes/billing/diagrams/c.json", spec("ledger", ""))
+	write("sdd/changes/billing/change.sdd.md", "```change\nname: billing\nstatus: planning\npackages: []\n```\n")
+	good := write("sdd/changes/shop/diagrams/d.json", spec("home", "payments"))
+	if out, err := run(good); err != nil {
+		t.Fatalf("a sibling target must resolve: %q %v", out, err)
+	}
+	other := write("sdd/changes/shop/diagrams/e.json", spec("home2", "billing/ledger"))
+	if out, err := run(other); err != nil {
+		t.Fatalf("a target in another change must resolve: %q %v", out, err)
+	}
+	// S8: a sibling that does not parse is not reported and does not hide ids
+	write("sdd/changes/shop/diagrams/z.json", "{not json")
+	if out, err := run(good); err != nil || strings.Contains(out, "z.json") {
+		t.Fatalf("S8: a broken sibling must be skipped: %q %v", out, err)
+	}
+	// an archived copy of a change resolves against its own folder
+	archived := write("sdd/changes/archive/2026-01-01-old/diagrams/f.json", spec("main", "ghost"))
+	if out, err := run(archived); err == nil || !strings.Contains(out, `opens "ghost", which does not exist`) {
+		t.Fatalf("an archived file must resolve its opens: %q %v", out, err)
+	}
+}

@@ -93,9 +93,11 @@ others name as their `boundary`) is not a box and cannot open anything.
 {"id": "web", "label": "Web", "role": "user", "opens": "payments"}
 ```
 
-- `qrtx docs lint <file>` checks the form of the value. `docs gen` checks every target against
-  the diagrams of all active changes, not only the ones you name, and stops before writing
-  anything with `a.json: diagram "main": node "gateway" opens "ghost", which does not exist`.
+- `qrtx docs lint <file>` checks the form of the value. For a file inside
+  `sdd/changes/<slug>/diagrams/` it also checks every target against the diagrams of that change
+  and of the active ones, skipping a sibling file that does not parse. `docs gen` checks every
+  target the same way, not only for the changes you name, and stops before writing anything with
+  `a.json: diagram "main": node "gateway" opens "ghost", which does not exist`.
 - On the local page a box that opens something has a pointer cursor and a focus outline. Click
   it, or focus it with Tab and press Enter, to show that diagram, fitted to the viewport. A drag
   that moves more than four pixels pans and never opens. A breadcrumb shows the diagrams you
@@ -105,7 +107,9 @@ others name as their `boundary`) is not a box and cannot open anything.
 - A spec with no `flows` is drawn as one picture of its boxes with no steps, so it can be a
   target.
 - The wiki holds plain SVG, which cannot carry a link. Under each diagram it lists one line per
-  box that opens another: `- Gateway opens [Payments](generated/spec-shop.md#payments)`.
+  box that opens another: `- Gateway opens [Payments](generated/spec-shop.md#payments)`. When
+  two diagrams of one page share a title, the second link takes the numbered anchor a repeated
+  heading gets (`#payments-1`).
 
 When the generated architecture has more packages than fit in one diagram, `docs gen` adds an
 **Architecture overview** with one box per top-level directory and its package count. A box opens

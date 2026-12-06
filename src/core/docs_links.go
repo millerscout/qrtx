@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -87,23 +89,93 @@ func ResolveOpens(byChange map[string][]HandSpec) []string {
 	var out []string
 	for _, slug := range slugs {
 		for _, h := range byChange[slug] {
-			for _, r := range specOpens(h.Spec) {
-				if !opensRE.MatchString(r.target) {
-					continue // reported by lint
-				}
-				target, id := slug, r.target
-				if i := strings.IndexByte(r.target, '/'); i >= 0 {
-					target, id = r.target[:i], r.target[i+1:]
-				}
-				if _, ok := ids[target]; !ok {
-					out = append(out, fmt.Sprintf("%s: diagram %q: %s %q opens %q, but there is no change %q", h.File, h.Spec.ID, r.what, r.id, r.target, target))
-				} else if !ids[target][id] {
-					out = append(out, fmt.Sprintf("%s: diagram %q: %s %q opens %q, which does not exist", h.File, h.Spec.ID, r.what, r.id, r.target))
-				}
+			for _, p := range unresolvedOpens(ids, slug, h.Spec) {
+				out = append(out, h.File+": "+p)
 			}
 		}
 	}
 	return out
+}
+
+// unresolvedOpens lists the boxes of s, a diagram of change slug, whose opens
+// names no diagram in ids (the diagram ids of every change). A problem names
+// the diagram and the box, and not the file, which the caller knows.
+func unresolvedOpens(ids map[string]map[string]bool, slug string, s DocSpec) []string {
+	var out []string
+	for _, r := range specOpens(s) {
+		if !opensRE.MatchString(r.target) {
+			continue // reported by lint
+		}
+		target, id := slug, r.target
+		if i := strings.IndexByte(r.target, '/'); i >= 0 {
+			target, id = r.target[:i], r.target[i+1:]
+		}
+		if _, ok := ids[target]; !ok {
+			out = append(out, fmt.Sprintf("diagram %q: %s %q opens %q, but there is no change %q", s.ID, r.what, r.id, r.target, target))
+		} else if !ids[target][id] {
+			out = append(out, fmt.Sprintf("diagram %q: %s %q opens %q, which does not exist", s.ID, r.what, r.id, r.target))
+		}
+	}
+	return out
+}
+
+// ResolveFileOpens checks the opens of one spec file inside
+// sdd/changes/<slug>/diagrams/ (or an archived copy of a change) against the
+// diagrams of that change and of every active change, as `docs gen` does. A
+// sibling file that does not parse is skipped, so its error is never reported
+// here. It returns nothing for a file outside a change's diagrams folder, where
+// there is no repository to resolve against. Each problem names the diagram and
+// the box; the caller adds the file.
+func ResolveFileOpens(path string, spec DocSpec) []string {
+	diagrams := filepath.Dir(path)
+	changeDirPath := filepath.Dir(diagrams)
+	if filepath.Base(diagrams) != handSpecDir {
+		return nil
+	}
+	parent := filepath.Dir(changeDirPath)
+	archived := filepath.Base(parent) == archiveDirName
+	if archived {
+		parent = filepath.Dir(parent)
+	}
+	suffix := string(filepath.Separator) + filepath.FromSlash(changesDirName)
+	if !strings.HasSuffix(parent, suffix) {
+		return nil
+	}
+	repoRoot := strings.TrimSuffix(parent, suffix)
+	slug := filepath.Base(changeDirPath)
+	if archived {
+		slug = archivedNameRE.ReplaceAllString(slug, "")
+	}
+	ids := map[string]map[string]bool{}
+	names, _ := ListChanges(repoRoot)
+	for _, name := range append(names, slug) {
+		if _, done := ids[name]; !done {
+			ids[name] = looseSpecIDs(changeDirPath, repoRoot, name, slug)
+		}
+	}
+	ids[slug][spec.ID] = true
+	return unresolvedOpens(ids, slug, spec)
+}
+
+// looseSpecIDs is the ids of the diagrams of a change that parse; a file that
+// does not parse is left out and not reported.
+func looseSpecIDs(ownDir, repoRoot, name, own string) map[string]bool {
+	dir := changeDir(repoRoot, name)
+	if name == own {
+		dir = ownDir
+	}
+	ids := map[string]bool{}
+	files, _ := filepath.Glob(filepath.Join(dir, handSpecDir, "*.json"))
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if s, err := ParseSpec(raw); err == nil {
+			ids[s.ID] = true
+		}
+	}
+	return ids
 }
 
 // loadAllHandSpecs loads the hand-written specs of the named changes and of
@@ -158,6 +230,28 @@ func dedupe(in []string) []string {
 // navTarget is a hand-written diagram that a box can open.
 type navTarget struct {
 	page, view, title string // page is the page name without extension
+	// anchor is the fragment of the heading of the diagram on its wiki page,
+	// numbered when an earlier heading of the page has the same one; "" falls
+	// back to the anchor of the title.
+	anchor string
+}
+
+// pageAnchors gives each spec of one page the anchor its heading gets: the
+// anchor of its title, then -1, -2 and so on for a heading whose anchor is
+// already taken by an earlier one, as GitHub-style markdown numbers repeats.
+func pageAnchors(specs []DocSpec) map[string]string {
+	used := map[string]bool{}
+	out := make(map[string]string, len(specs))
+	for _, s := range specs {
+		base := mdAnchor(s.Title)
+		a := base
+		for n := 1; used[a]; n++ {
+			a = fmt.Sprintf("%s-%d", base, n)
+		}
+		used[a] = true
+		out[s.ID] = a
+	}
+	return out
 }
 
 // htmlNav says where the opens of a box lead. A target on the page being
@@ -244,7 +338,11 @@ func (n *htmlNav) wikiLinks(s DocSpec) string {
 		if !ok {
 			continue
 		}
-		fmt.Fprintf(&b, "- %s opens [%s](generated/%s.md#%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), t.page, mdAnchor(t.title))
+		anchor := t.anchor
+		if anchor == "" {
+			anchor = mdAnchor(t.title)
+		}
+		fmt.Fprintf(&b, "- %s opens [%s](generated/%s.md#%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), t.page, anchor)
 	}
 	if b.Len() == 0 {
 		return ""
