@@ -1,6 +1,6 @@
 ```change
 name: file-symbol-graph
-status: planning
+status: complete
 packages: []
 ```
 
@@ -22,7 +22,7 @@ Add native code retrieval to qrtx, shipped in dependency order, each as its own 
 
 ## Requirements
 
-- Q1 `StoredIndex.Related` SHALL return the callers and callees of the seed files, where the seeds are the files that define a word of the query and the 3 files whose stored terms score highest for the query's words, with one hop by default; it SHALL take only the query words `collectCodeHits` passes, never the request text.
+- Q1 `StoredIndex.Related` SHALL return the callers and callees of the seed files, where the seeds are the files that define a word of the query, or, only when no file defines one, the 3 files whose stored terms score highest for the query's words, with one hop by default; it SHALL take only the query words `collectCodeHits` passes, never the request text.
 - Q2 The graph SHALL be stored as per-file unresolved references joined with the stored definitions at query time, so refreshing one file replaces only that file's rows.
 - Q3 An identifier defined in more than 3 files SHALL make no edge, an edge SHALL weigh less the more files define its identifier, and 2-hop expansion SHALL exist only as an opt-in used by tests and the bench.
 - Q4 Every lookup other than `Related` SHALL return what it returned before this change, and package `qrtx` SHALL import no SQLite driver.
@@ -52,7 +52,7 @@ Add native code retrieval to qrtx, shipped in dependency order, each as its own 
 - D3 The edge is a reference, and import edges are left to a later change. Rejected: import-only edges, because the research found no benchmark for them and a Go import is a package, not a file.
 - D4 One hop by default; 2-hop is internal and measured. Rejected: 2-hop by default, because RepoGraph's own data has the 2-hop graph at about 54.5 nodes against 11.6 for 1-hop, and `collectCodeHits` takes three hits.
 - D5 An identifier defined in more than 3 files makes no edge, and the weight of an edge is 1 divided by the number of files that define the identifier. Rejected: PageRank personalised on the seeds, because it needs a graph walk per lookup and no benchmark here shows it beats the simple damping; a later change can add it.
-- D6 Seeds are the files that define a word of the query plus the 3 files with the highest stored term score for the query's words, computed from stored counts without reading any file (the seed needs no line). Rejected: the top 3 of `Ranked` on the request, because `Related` receives only the joined query words (`propose_score.go:493`) and its ranked line would re-read files on every lookup; widening the `CodeIndex.Related` signature, because Aurora's `sddadapters.CodeIndex` must keep compiling; and embedding seeds, which belong to change 3.
+- D6 Seeds are the files that define a word of the query; only when no file defines one, they are the 3 files with the highest stored term score for the query's words, computed from stored counts without reading any file (the seed needs no line). Changed during apply, with the requester's choice: the first wording took both kinds together, and a caller that mentions the word then scored into the top 3, became a seed and was excluded from the results as a seed. Rejected: both seed kinds together, for that reason; defining files only, because a query with no defining word would then never reach the graph; the top 3 of `Ranked` on the request, because `Related` receives only the joined query words (`propose_score.go:493`) and its ranked line would re-read files on every lookup; widening the `CodeIndex.Related` signature, because Aurora's `sddadapters.CodeIndex` must keep compiling; and embedding seeds, which belong to change 3.
 - D7 The graph column's rule, fixed before the first run: `go` when the files edited in the top 3 of `collectCodeHits` with `Related` on exceed those with it off by at least 2 over the 10 rows and no row finds fewer edited files than without; otherwise `stop`. A `stop` sets the constant `graphRelated` to false, so `Related` returns nil, while the bench calls the internal `relatedGraph`, which ignores the constant; the verdict is recorded in Observed. Rows where symbol hits already fill the three slots show no difference, which is a weakness of the sample, not of the rule. Rejected: shipping `Related` on without a gate, because the Aurora-side routing change cost 46.6% more and was removed.
 - D8 The graph rides on the existing rebuild: the schema version becomes 2 and `rankerSignature` already includes it, so version-1 rows are dropped and re-read once. Rejected: an in-place migration, because the index is a cache that rebuilds in about 220 ms on 136 files.
 - D9 `collectCodeHits` keeps its order (symbols, related, embedding, ranked) and the bench measures that order. Rejected: moving `Related` after `Ranked`, because a graph that cannot win a slot over ranked text would then never show in the bench, and the order is what Aurora's index already sees.
@@ -80,6 +80,10 @@ Rollback: revert the change; `.qrtx/` is a cache, so deleting it rebuilds a vers
 - `src/core/docs_callgraph.go:34` builds a Go call graph with `go/parser`, with no build, and says it misses calls through methods; `moduleDirOf(module, imp)` at `src/core/docs_callgraph.go:40` maps an in-module import path to a directory, so the refresh needs the module path from `go.mod`, which the stored index does not read today.
 - `GraphHitCount` (`src/core/propose_score.go:98`) has no caller outside tests, so enabling `Related` changes no production count.
 - `src/core/testdata/fixtures/rank_bench/rows.jsonl` has the 10 rows; `src/core/textrank_bench_test.go` runs them behind `QRTX_RANK_BENCH=1` and `todayHits` swaps the lookup globals for a stored index.
+- Graph bench, run once on 2026-12-06 after tests 1.1 to 1.3 were green and the design was committed (`src/core/textrank_bench_test.go`, `TestStoredGraphBench`): edited files in the top 3 of `collectCodeHits`, off 13, on 13, two-hop 13, of 61 edited; no row differed. Verdict by D7: `stop`, so `graphRelated` stays false and `Related` returns nothing. The first verdict stands.
+- Why the bench saw nothing, found by a throwaway diagnostic after the verdict (not a re-run, and not committed): `collectCodeHits` (`src/core/propose_score.go:466`) takes query tokens only when the band is not `simple`, and the bench's `context` rows have no identifier tokens (`queryTokens` returned 0 for all five), so `Related` is never called on any of the 10 rows. Called directly with the tokens, `relatedGraph` returned 3 hits on 3 of the 5 `simple` rows and nothing on the rest. So `stop` says the lookup is unreachable from this pipeline for these rows, not that its hits are bad; the pipeline would have to call it differently (a separate change).
+- Cost, from the bench trees (about 130 files each): the first lookup built the index in 83 to 171 ms and the database was 1.1 to 1.3 MB after the build, with the version-2 `refs` table. The change-1 figure was 218 ms and 1.5 MB on this repository's 136 files, a different tree and machine load, so the two are not a like-for-like comparison.
+- Critic (a haiku reviewer given only the critic packet) found three things after the bench; two were bugs and are fixed with tests that failed first, and the bench was not re-run: F1, a generated file's definitions counted as definers, so they halved an edge's weight or made a name a hub (`definers` now joins `files` with `gen = 0`); F2, a version-0 file with leftover older tables kept a `files` table without the `gen` column (`ensureSchema` now drops the five tables whenever the version is not the current one). F3, for languages other than Go the references are every word of three or more characters, comments and strings included: kept, because stripping them needs a parser per language, and stated in `docs/embedding.md`.
 - Research, 2026-12-05, from search-result extracts, not full papers: RepoGraph (arXiv 2410.14684) raised file-level accuracy from 62.3 to 69.0 (AutoCodeRover) and from 61.7 to 67.3 (SWE-agent) with line-level reference edges and stops at 2 hops; LocAgent (2503.09089) and CoSIL (2503.22424) use import, call and inheritance edges with LLM-chosen traversal; no source compares import-only edges with BM25; `go/types` needs a buildable module; stack-graphs was archived in September 2025.
 
 ## Assumptions
@@ -98,6 +102,7 @@ Rollback: revert the change; `.qrtx/` is a cache, so deleting it rebuilds a vers
 - `local-embeddings`
 - `code-hit-compression`
 - Import edges, if the D7 verdict is `go` and a later bench row shows a miss they would fix.
+- `graph-reachable-from-propose`: let `collectCodeHits` reach `Related` on `simple` and `context` rows (for example query the graph with the ranked files as seeds after `Ranked`), then re-run this graph column. The D7 verdict above does not cover that.
 
 ## Tasks
 
@@ -106,10 +111,10 @@ Rollback: revert the change; `.qrtx/` is a cache, so deleting it rebuilds a vers
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestStoredGraph' -v` covers S1,S2,S3,S4,S5,S6,S7,S8,S9
-- [ ] V1.2 `go test ./src/core -run 'TestStoredIndex' -v` covers S10,S11,S12
-- [ ] V1.3 `go list -deps ./src/core | grep -c modernc.org/sqlite` prints 0 covers S10
-- [ ] V1.4 `QRTX_RANK_BENCH=1 go test ./src/core -run 'TestRankBench|TestStoredGraphBench' -v` prints the verdict of D7 covers S13
+- [x] V1.1 `go test ./src/core -run 'TestStoredGraph' -v` covers S1,S2,S3,S4,S5,S6,S7,S8,S9
+- [x] V1.2 `go test ./src/core -run 'TestStoredIndex' -v` covers S10,S11,S12
+- [x] V1.3 `go list -deps ./src/core | grep -c modernc.org/sqlite` prints 0 covers S10
+- [x] V1.4 `QRTX_RANK_BENCH=1 go test ./src/core -run 'TestRankBench|TestStoredGraphBench' -v` prints the verdict of D7 covers S13
 
 ## Constitution
 

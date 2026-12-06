@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- **File reference graph in the stored index, switched off** (change `file-symbol-graph`): `.qrtx/index.db` now keeps each file's unresolved references beside its definitions (schema version 2; a version-1 index is dropped and rebuilt on the first lookup, and an older `qrtx` that meets version 2 falls back to `TextIndex` with one warning). `StoredIndex.Related` returns the callers and callees of the files a query names, one hop, hub names (defined in more than 3 files) making no edge. It stays off: the pre-registered `rank_bench` rule gave `stop`, because `collectCodeHits` never calls `Related` on the bench rows, so `Related` returns nothing until a later change makes it reachable. `QRTX_RANK_BENCH=1 go test ./src/core -run TestStoredGraphBench` reruns the column.
+
+### Fixed
+
+- **`rank_bench` rows unpack from the repository root** (change `file-symbol-graph`): after the move to `src/`, `git archive` run inside `src/core` archived nothing for a commit from before the move, so `TestRankBench` and `TestStoredIndexParityRankBench` saw empty trees; they now archive from the root.
+
+## v0.11.10 — 2026-12-06
+
 ### Fixed
 
 - **No stray `.sdd` folder after a worktree is removed** (change `sync-no-stray-state`): the sync daemon kept using the worktree it was started from, so once that worktree was removed it rebuilt the folder with an empty `.sdd` and exited, stranding the other worktrees' sessions. The state directory is now never created under a root that is not an existing directory (the error names the path), a daemon keeps the state directory it resolved at start, skips live roots that no longer exist, and a failed tick is retried after a tick's sleep. Daemons that are already running keep the old behaviour: run `qrtx sync stop` once after upgrading.
