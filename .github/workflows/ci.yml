@@ -67,6 +67,16 @@ jobs:
         env:
           QRTX_REPO: examples/tic-tac-toe
 
+  # A fragment the collector rejects would stop the release of main, so a pull
+  # request finds it first. It stays a job of ci: release-tag waits for ci only
+  # (change changelog-ci-check). It reads fragments and writes nothing.
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: changelog fragments are valid
+        run: scripts/changelog-collect.sh --check
+
   # race and fuzz are the slowest and the least likely to fail on a given
   # change, so they run on pushes to main, not on every pull request.
   race:
