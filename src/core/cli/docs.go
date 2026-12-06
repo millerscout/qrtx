@@ -12,7 +12,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
+const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] [--animate-wiki] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one.\n"
 
@@ -74,6 +74,7 @@ func runDocsLint(args []string, stdout io.Writer) error {
 func runDocsGen(args []string, stdout io.Writer) error {
 	var slugs []string
 	callgraph := ""
+	animateWiki := false
 	var opts []qrtx.DocsOption
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -93,6 +94,9 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			opts = append(opts, qrtx.WithoutLLM())
 		case "--animate-local":
 			opts = append(opts, qrtx.WithAnimateLocal())
+		case "--animate-wiki":
+			opts = append(opts, qrtx.WithAnimateWiki())
+			animateWiki = true
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
@@ -149,6 +153,9 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	}
 	for _, w := range out.LLMWarnings {
 		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
+	}
+	if animateWiki {
+		fmt.Fprintln(stdout, "docs: warning: --animate-wiki animates the Mermaid edges of the wiki pages, which was checked on Mermaid 11.4 (older 11.x is untested, and Mermaid 10 does not draw them)")
 	}
 	if out.ArchErr != nil {
 		return fmt.Errorf("docs gen: architecture view: %w", out.ArchErr)
