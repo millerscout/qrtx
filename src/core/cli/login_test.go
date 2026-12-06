@@ -296,6 +296,9 @@ func TestSetupLoginAs(t *testing.T) {
 	if _, err := os.Stat(lp); err == nil {
 		t.Fatal("login.yaml written after an invalid --login-as")
 	}
+	if _, _, err := run(t, "tracker", "setup", "kaneo", "--url", "https://kaneo.example.com", "--project", "p1", "--token-env", "KANEO_KEY", "--login-as", "gateway", "--yes"); err == nil || !strings.Contains(err.Error(), "--login-issuer") {
+		t.Fatalf("--login-as without --login-issuer: %v", err)
+	}
 	if _, err := setup("--login-as", "bearer"); err != nil {
 		t.Fatal(err)
 	}

@@ -111,6 +111,9 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	// login) instead of a static credential; loginOn narrows it to login.yaml.
 	loginOn := flagValue(args, "--login-issuer") != ""
 	oidcOn := flagValue(args, "--oidc-helper") != "" || loginOn
+	if hasFlag(args, "--login-as") && !loginOn {
+		return nil, fmt.Errorf("tracker setup: --login-as needs --login-issuer (it says where the signed-in token goes)")
+	}
 	if loginOn && flagValue(args, "--oidc-helper") != "" {
 		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --login-issuer, not both")
 	}
