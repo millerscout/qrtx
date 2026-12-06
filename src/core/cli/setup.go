@@ -80,7 +80,8 @@ type setupPlan struct {
 	cfg         map[string]any
 	host, scope string
 	bind        kit.Binding
-	oidc        *kit.OIDCBinding // set by --oidc-helper: bound in oidc.yaml, not credentials.yaml
+	oidc        *kit.OIDCBinding  // set by --oidc-helper: bound in oidc.yaml, not credentials.yaml
+	login       *kit.LoginBinding // set by --login-issuer: bound in login.yaml, not credentials.yaml
 	noBind      bool
 	root        string
 	rep         qrtx.SwitchReport
@@ -106,9 +107,20 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.backend = pos[0]
 	}
 	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command")}
-	oidcOn := flagValue(args, "--oidc-helper") != ""
+	// oidcOn means a short-lived-token binding (oidc.yaml helper or login.yaml
+	// login) instead of a static credential; loginOn narrows it to login.yaml.
+	loginOn := flagValue(args, "--login-issuer") != ""
+	oidcOn := flagValue(args, "--oidc-helper") != "" || loginOn
+	if loginOn && flagValue(args, "--oidc-helper") != "" {
+		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --login-issuer, not both")
+	}
 	if oidcOn && (p.bind.TokenEnv != "" || p.bind.TokenCommand != "") {
-		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --token-env/--token-command, not both")
+		return nil, fmt.Errorf("tracker setup: choose --oidc-helper, --login-issuer or --token-env/--token-command, not several")
+	}
+	for _, f := range []string{"--login-client-secret", "--client-secret", "--login-refresh-token", "--login-token"} {
+		if hasFlag(args, f) {
+			return nil, fmt.Errorf("tracker setup: %s is refused: qrtx never stores a secret or token in a file; name an environment variable with --login-client-secret-env", f)
+		}
 	}
 	timeout := 0
 	switch p.backend {
@@ -225,11 +237,19 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		if p.noBind {
 			return nil, fmt.Errorf("tracker setup: --oidc-helper needs a backend that binds a host (github, jira, planka or kaneo)")
 		}
-		b, err := oidcFromFlags(args, p.scope, stdout)
-		if err != nil {
-			return nil, err
+		if loginOn {
+			lb, err := loginFromFlags(args, p.scope, stdout)
+			if err != nil {
+				return nil, err
+			}
+			p.login = &lb
+		} else {
+			b, err := oidcFromFlags(args, p.scope, stdout)
+			if err != nil {
+				return nil, err
+			}
+			p.oidc = &b
 		}
-		p.oidc = &b
 	}
 	have, err := qrtx.LoadRepoConfig(root)
 	if err != nil {
@@ -432,6 +452,9 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 		bindFn := bindCredentials
 		if p.oidc != nil {
 			bindFn = bindOIDC
+		}
+		if p.login != nil {
+			bindFn = bindLogin
 		}
 		st, declined, err := bindFn(p, args, stdout)
 		if err != nil {

@@ -203,6 +203,46 @@ hosts:
 - **Redirects:** a redirect to another scheme, host or port is refused, so credentials never follow one.
 - **Plain http:** allowed only for a loopback host (tests).
 
+### Login: sign in through your company's SSO (`qrtx tracker login`)
+
+When your SSO has no helper (Okta, Entra, Keycloak, Auth0, a self-hosted OIDC issuer), `qrtx tracker login <host>` signs you in once through the browser, and qrtx then mints short-lived tokens from that login. It works with any OIDC issuer that publishes discovery (`/.well-known/openid-configuration`).
+
+```yaml
+# login.yaml, beside credentials.yaml ($QRTX_LOGIN)
+hosts:
+  kaneo.example.com:
+    issuer: https://idp.example.com        # required; discovery must name this exact issuer
+    client_id: qrtx-cli                    # required; a public client registered at the issuer
+    login_scopes: [offline_access]         # asked at sign-in, besides openid; most issuers need offline_access to return a refresh token
+    # client_secret_env: IDP_CLIENT_SECRET # only for an issuer that insists on a secret; names an environment variable
+    # audience: api://tracker              # default: client_id
+    # token: id                            # id (default) | access
+    # expect: { email: me@example.com }
+    scopes: [PROJECT_ID]
+```
+
+`qrtx tracker setup kaneo --url https://kaneo.example.com --project "<project id>" --login-issuer https://idp.example.com --login-client-id qrtx-cli --login-scope offline_access` writes the binding after asking (`--yes` to skip), then `qrtx tracker login kaneo.example.com` signs in and `qrtx tracker logout kaneo.example.com` signs out. Both work outside a repository. A host is bound in `login.yaml` **or** `oidc.yaml`, not both: loading fails naming both files. `login.yaml` is a separate file for the same reason `oidc.yaml` is: a core that predates it simply ignores it.
+
+**What is stored where.** This is the one place qrtx keeps a long-lived credential. The refresh token (and, when it fits, the last short-lived token and its expiry) lives only in the operating system's keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), under the service `qrtx-login` and the host. Only core reads it. It is never in a file, an environment, a plugin request, a log, stderr, stdout or the outbox, and qrtx replaces it, and every token it minted, with `[redacted]` in the errors it prints. A plugin receives only the short-lived token, in the `credential` field of each request except `capabilities`. A plugin that returns that token inside a successful result is outside what qrtx scrubs, as with `oidc` bindings.
+
+**Who opens a browser.** Only `qrtx tracker login` opens a browser or a listener. `check`, `sync`, the daemon, hooks, the outbox drain and plugins never do. When the login is gone (revoked, expired, logged out) they fail with an `auth` error that says to run `qrtx tracker login <host>`, and queued writes stay in the outbox. A refresh the issuer answers with `invalid_grant` deletes the stored entry, so later calls fail at once without contacting the issuer.
+
+**The flow.** Authorization code with PKCE (S256) on a listener bound to `127.0.0.1` on a random port, which takes one callback and closes. qrtx checks `state` and, in the returned ID token, `nonce`, `iss`, `aud` and `exp` before it stores anything. It does not verify the ID token's signature: the token comes straight from the token endpoint over TLS. If no browser can be launched, qrtx prints the authorization URL and keeps waiting (five minutes). Discovery is HTTPS only (plain http only for a loopback issuer), the discovered `issuer` must equal the configured one, and every endpoint must be HTTPS. Every HTTP request is bounded to 15 seconds and every keychain call to 5 seconds; a keychain that does not answer fails the call with the login hint, and the process then skips the keychain for that host instead of piling up hung calls.
+
+**Register this redirect.** Register `http://127.0.0.1` as a loopback redirect for the client; per RFC 8252 section 7.3 the issuer must then accept any port. An issuer that pins the redirect port exactly is not supported.
+
+**Tokens.** The minted token is the ID token by default, checked against `audience` (default `client_id`). `token: access` is accepted only when the issuer returns a JWT access token, because an opaque one cannot be checked against the audience; set `audience` to what that token carries. Refreshing runs under `login.lock` beside `login.yaml`, waiting at most 40 seconds, and re-reads the keychain after taking it, so two processes never present the same rotated-out refresh token. When the token the service refuses is rejected, qrtx drops the cached token (in memory and in the keychain entry, keeping the refresh token), refreshes once and replays once.
+
+**Headless machines.** Login needs a keychain. On a machine without one (headless Linux with no Secret Service session) `login` refuses before it opens anything and points to a `helper` or `source` binding in `oidc.yaml`. Nothing is written to disk as a fallback.
+
+**Not verified.** No real issuer or keychain was available to test against; the tests use a loopback fake issuer and a fake keychain. In particular:
+- *Google.* Its token endpoint may demand a `client_secret` for a desktop client even with PKCE (reports, no official statement). `client_secret_env` is there for that, and a Google login is unverified, with no promise.
+- *A locked keychain from a daemon.* Whether a locked macOS keychain or a missing Secret Service session makes the call fail, prompt or block is unverified; qrtx bounds the call and fails with the login hint.
+- *Issuers that pin the redirect port.* See above.
+- Behaviour on Windows and macOS is built (`CGO_ENABLED=0` cross-compiles) but not run.
+
+**Rolling back.** Run `qrtx tracker logout <host>` for each logged-in host before you go back to an earlier qrtx: it removes the keychain entry and revokes the token at the issuer when the issuer advertises a revocation endpoint. `login.yaml` is harmless without the code, but refresh tokens left in the keychain are used by nothing.
+
 ## GitHub
 
 ```yaml
