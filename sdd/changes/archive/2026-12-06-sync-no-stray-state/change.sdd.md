@@ -1,6 +1,6 @@
 ```change
 name: sync-no-stray-state
-status: planning
+status: complete
 packages: []
 ```
 
@@ -94,18 +94,18 @@ Rollback: n/a (revert the commit; no state format changes)
 
 ## Tasks
 
-- [ ] 1.1 In `src/core/tracker_state.go` make `ensureTrackerStateDir` return a wrapped `errRepoRootMissing` naming the path when `repoRoot` is not an existing directory, before any `MkdirAll`. verify: `go test ./src/core -run TestEnsureStateDirMissingRoot` covers S1,S2
-- [ ] 1.2 In `src/core/sync.go` add `withSyncDir(dir, now, wait, fn)` that `withSync` calls after resolving `dir`, and in `src/core/sync_daemon.go` make the daemon ticks (lines 143, 171, 192) use it with the `dir` resolved at start. verify: `go test ./src/core -run TestDaemonSurvivesStartRootRemoval` covers S3,S11
-- [ ] 1.3 In `runRoots` and the exit branch's drain of `known` skip a root that is not an existing directory; at the top of the tick return nil when the pinned `dir` is gone; on a tick error sleep one tick and skip the exit branch. verify: `go test ./src/core -run 'TestDaemonSkipsMissingRoot|TestDaemonExitsWhenStateDirGone'` covers S4,S5,S12
-- [ ] 1.3b Guard `appendMove` in `src/core/tracker_migrate.go` with the root-exists check. verify: `go test ./src/core -run TestAppendMoveMissingRoot` covers S13
-- [ ] 1.4 Check the CLI: hook heartbeat stays quiet, `status` reports not enabled, non-hook heartbeat fails with the path. verify: `go test ./src/core/cli -run TestSyncMissingRoot` covers S6,S7,S8
-- [ ] 1.5 Add first-use tests with and without git. verify: `go test ./src/core -run TestSyncStateFirstUse` covers S9,S10
-- [ ] 1.6 CHANGELOG entry under Unreleased, and a `docs/` note that old daemons need `qrtx sync stop` once. verify: `grep -n 'sync-no-stray-state' CHANGELOG.md`
+- [x] 1.1 In `src/core/tracker_state.go` make `ensureTrackerStateDir` return a wrapped `errRepoRootMissing` naming the path when `repoRoot` is not an existing directory, before any `MkdirAll` (tests in `src/core/sync_nostray_test.go`). verify: `go test ./src/core -run TestEnsureStateDirMissingRoot` covers S1,S2
+- [x] 1.2 In `src/core/sync.go` add `withSyncDir(dir, now, wait, fn)` that `withSync` calls after resolving `dir`, and in `src/core/sync_daemon.go` make the daemon ticks (lines 143, 171, 192) use it with the `dir` resolved at start. verify: `go test ./src/core -run TestDaemonSurvivesStartRootRemoval` covers S3,S11
+- [x] 1.3 In `runRoots` and the exit branch's drain of `known` skip a root that is not an existing directory; at the top of the tick return nil when the pinned `dir` is gone; on a tick error sleep one tick and skip the exit branch. verify: `go test ./src/core -run 'TestDaemonSkipsMissingRoot|TestDaemonExitsWhenStateDirGone'` covers S4,S5,S12
+- [x] 1.3b Guard `appendMove` in `src/core/tracker_migrate.go` with the root-exists check. verify: `go test ./src/core -run TestAppendMoveMissingRoot` covers S13
+- [x] 1.4 Check the CLI: hook heartbeat stays quiet, `status` reports not enabled, non-hook heartbeat fails with the path (test in `src/core/cli/sync_test.go`). verify: `go test ./src/core/cli -run TestSyncMissingRoot` covers S6,S7,S8
+- [x] 1.5 Add first-use tests with and without git. verify: `go test ./src/core -run TestSyncStateFirstUse` covers S9,S10
+- [x] 1.6 CHANGELOG entry under Unreleased, and a `docs/` note that old daemons need `qrtx sync stop` once in `CHANGELOG.md` and `docs/sync.md`. verify: `grep -n 'sync-no-stray-state' CHANGELOG.md`
 
 ## Validate
 
-- [ ] V1.1 go test ./src/core -run 'TestEnsureStateDirMissingRoot|TestDaemonSurvivesStartRootRemoval|TestDaemonSkipsMissingRoot|TestDaemonExitsWhenStateDirGone|TestAppendMoveMissingRoot|TestSyncStateFirstUse' covers S1,S2,S3,S4,S5,S9,S10,S11,S12,S13
-- [ ] V1.2 go test ./src/core/cli -run TestSyncMissingRoot covers S6,S7,S8
+- [x] V1.1 go test ./src/core -run 'TestEnsureStateDirMissingRoot|TestDaemonSurvivesStartRootRemoval|TestDaemonSkipsMissingRoot|TestDaemonExitsWhenStateDirGone|TestAppendMoveMissingRoot|TestSyncStateFirstUse' covers S1,S2,S3,S4,S5,S9,S10,S11,S12,S13
+- [x] V1.2 go test ./src/core/cli -run TestSyncMissingRoot covers S6,S7,S8
 
 ## Constitution
 
@@ -129,4 +129,5 @@ Rollback: n/a (revert the commit; no state format changes)
 - R9 D6 `hookSilent` uses `IsProject`, which also accepts the constitution or `.sdd.yaml` → D6 wording corrected; a missing root holds none.
 - R10 hint all-callers (D1, 11 call sites) and `withSync` (9) → not a conflict because every call reaches the guard before any write; `withStateLock` goes through it too; the exceptions are R6 and R7.
 - R11 hint uncited-callers (D1) → not a conflict because each caller is stateless per call; the swallowed error is R8.
+- R13 D5 (apply) a tick error while a stop is requested would spin if it skipped the exit branch, because `sleepUnlessStopped` returns at once on a stop file → the tick error skips the exit branch only when no stop is requested; the exit branch's own failure is logged and followed by a plain one-tick sleep. When a stop is requested and that check fails, the daemon exits anyway (critic F1), so `qrtx sync stop` works on an unreadable state. Critic F2 (`WriteDocsHTML` creates generated docs under a missing root) is set aside: it writes generated pages, not state, and is outside the plan's files.
 - R12 hint uncited-writer (`QRTX_SESSION`), D7, RB → not a conflict because the plan changes no session-variable behaviour and `BeginSession` writes no export line when the heartbeat fails.

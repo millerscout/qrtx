@@ -217,6 +217,13 @@ func withSync(repoRoot string, now time.Time, wait time.Duration, create bool, f
 	if err != nil {
 		return err
 	}
+	return withSyncDir(repoRoot, dir, now, wait, fn)
+}
+
+// withSyncDir is withSync on an already resolved state directory. The daemon
+// pins the directory it resolved at start, so its ticks never depend on
+// whether its starting worktree still exists.
+func withSyncDir(repoRoot, dir string, now time.Time, wait time.Duration, fn func(tx *syncTx) error) error {
 	unlock, err := lockWithin(filepath.Join(dir, syncLockName+".lock"), wait)
 	if err != nil {
 		return err

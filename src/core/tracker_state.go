@@ -3,6 +3,8 @@ package qrtx
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,11 +30,29 @@ func trackerStateDir(repoRoot string) (dir string, inGit bool) {
 	return filepath.Join(repoRoot, ".sdd"), false
 }
 
+// errRepoRootMissing is returned when a state directory is asked for under a
+// root that is not an existing directory.
+var errRepoRootMissing = errors.New("repository root does not exist")
+
+// requireRepoRoot returns errRepoRootMissing, naming the path, unless
+// repoRoot is an existing directory.
+func requireRepoRoot(repoRoot string) error {
+	if fi, err := os.Stat(repoRoot); err != nil || !fi.IsDir() {
+		return fmt.Errorf("%w: %s", errRepoRootMissing, repoRoot)
+	}
+	return nil
+}
+
 // ensureTrackerStateDir creates the state directory on first use. Outside
 // git it also writes a .gitignore so the folder is never committed.
 func ensureTrackerStateDir(repoRoot string) (string, error) {
+	if err := requireRepoRoot(repoRoot); err != nil {
+		return "", err
+	}
 	dir, inGit := trackerStateDir(repoRoot)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// os.Mkdir, not MkdirAll: a root removed after the check must fail
+	// here instead of being rebuilt with its parents.
+	if err := os.Mkdir(dir, 0o755); err != nil && !os.IsExist(err) {
 		return "", err
 	}
 	if !inGit {

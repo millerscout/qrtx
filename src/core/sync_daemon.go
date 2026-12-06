@@ -140,7 +140,7 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 	_ = os.WriteFile(filepath.Join(dir, daemonInfoFile), info, 0o644)
 	set := loadSyncSettings(repoRoot)
 	logf("started (tick %s, interval %s)", set.Tick, set.Interval)
-	_ = withSync(repoRoot, time.Now(), 0, true, func(tx *syncTx) error { return trimEventsLocked(tx.dir, tx.now) })
+	_ = withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error { return trimEventsLocked(tx.dir, tx.now) })
 
 	var busy int32
 	stopRequested := func() bool {
@@ -154,6 +154,9 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 			if stopRequested() {
 				return
 			}
+			if !rootExists(r) {
+				continue
+			}
 			drainRoot(r, logf)
 			for _, w := range daemonRootWork {
 				if stopRequested() {
@@ -165,15 +168,24 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 	}
 	var known []string
 	for {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			logf("exiting: state directory %s is gone", dir)
+			return nil
+		}
 		refreshLock(lockPath)
 		stop := stopRequested()
 		var roots []string
-		err := withSync(repoRoot, time.Now(), 0, true, func(tx *syncTx) error {
+		err := withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error {
 			roots = liveRoots(tx)
 			return nil
 		})
 		if err != nil {
+			// Not an exit decision: retry after one tick's sleep.
 			logf("tick: %v", err)
+			if !stop { // a stop request must reach the exit branch
+				sleepUnlessStopped(dir, set.Tick)
+				continue
+			}
 		}
 		if len(roots) > 0 {
 			known = roots
@@ -186,10 +198,13 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 				time.Sleep(50 * time.Millisecond)
 			}
 			for _, r := range known {
+				if !rootExists(r) {
+					continue
+				}
 				drainRoot(r, logf)
 			}
 			exit := false
-			_ = withSync(repoRoot, time.Now(), 0, true, func(tx *syncTx) error {
+			exitErr := withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error {
 				if !stop && len(liveRoots(tx)) > 0 {
 					return nil // a heartbeat arrived meanwhile: keep serving
 				}
@@ -207,6 +222,23 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 					logf("exiting: no live sessions")
 				}
 				return nil
+			}
+			if exitErr != nil && stop {
+				// A stop request must end the daemon even when the state is
+				// unreadable.
+				logf("exit check: %v", exitErr)
+				_ = os.Remove(filepath.Join(dir, daemonInfoFile))
+				_ = os.Remove(filepath.Join(dir, daemonStopFile))
+				unlock()
+				released = true
+				logf("exiting: stop requested")
+				return nil
+			}
+			if exitErr != nil {
+				// A plain sleep: sleepUnlessStopped returns at once while a
+				// stop file exists, which would spin on a failing state.
+				logf("exit check: %v", exitErr)
+				time.Sleep(set.Tick)
 			}
 			continue
 		}
@@ -233,6 +265,13 @@ func sleepUnlessStopped(dir string, d time.Duration) {
 		}
 		time.Sleep(step)
 	}
+}
+
+// rootExists reports whether a live root is still a directory; a removed
+// worktree is skipped, never recreated.
+func rootExists(root string) bool {
+	fi, err := os.Stat(root)
+	return err == nil && fi.IsDir()
 }
 
 func liveRoots(tx *syncTx) []string {
