@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -453,6 +453,68 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 				where = " (worktree " + a.Worktree + ")"
 			}
 			fmt.Fprintf(stderr, "warning: %s is also linked to active change %s%s\n", res.Ref, a.Slug, where)
+		}
+		return nil
+	case "card":
+		slug := firstPositional(args[1:], "--title")
+		if slug == "" {
+			return fmt.Errorf("tracker card: pass <slug>")
+		}
+		pos := []string{slug}
+		res, err := qrtx.EnsureCard(root, t, pos[0], flagValue(args, "--title"))
+		// A tracker that fails never blocks the change: report and carry on.
+		if err != nil {
+			fmt.Fprintf(stderr, "warning: no card for %s: %v\n", pos[0], err)
+			fmt.Fprintf(stdout, "no card; carry on with `%s change new %s` and run `%s tracker card %s` later\n", qrtx.CLIName, pos[0], qrtx.CLIName, pos[0])
+			return nil
+		}
+		if res.Ref == "" {
+			fmt.Fprintf(stdout, "no card: %s\n", res.Skipped)
+			return nil
+		}
+		for _, w := range res.Start.Warnings {
+			fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+		fmt.Fprintf(stdout, "card %s started for %s\n", res.Ref, pos[0])
+		return nil
+	case "review":
+		pos := positionals(args[1:])
+		if len(pos) != 1 {
+			return fmt.Errorf("tracker review: pass <slug>")
+		}
+		if t.ReviewStatus() == "" {
+			fmt.Fprintf(stdout, "tracker.review_status is not set; nothing to move\n")
+			return nil
+		}
+		n, err := qrtx.QueueReview(root, pos[0])
+		if err != nil {
+			return err
+		}
+		drain()
+		fmt.Fprintf(stdout, "queued %d move(s) to %s\n", n, t.ReviewStatus())
+		return nil
+	case "land":
+		pos := positionals(args[1:])
+		if len(pos) > 1 {
+			return fmt.Errorf("tracker land: pass at most one <slug>")
+		}
+		slug := ""
+		if len(pos) == 1 {
+			slug = pos[0]
+		}
+		if w := qrtx.LandWarning(root); w != "" {
+			fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+		res, err := qrtx.QueueLand(root, slug)
+		if err != nil {
+			return err
+		}
+		drain()
+		for _, ref := range res.Refs {
+			fmt.Fprintf(stdout, "landed %s\n", ref)
+		}
+		if len(res.Refs) == 0 {
+			fmt.Fprintf(stdout, "nothing to land\n")
 		}
 		return nil
 	case "assign", "unassign":

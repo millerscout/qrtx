@@ -152,6 +152,16 @@ func TestTransitions(t *testing.T) {
 	if got := fake.Task(id).Status; got != "in-review" {
 		t.Fatalf("native: %s", got)
 	}
+	// A review status written as the column slug lands on the same column, and the
+	// card reads back with the column name qrtx compares against.
+	must(t)(p.TransitionIssue(id, "unstarted", ""))
+	must(t)(p.TransitionIssue(id, "started", "in-review"))
+	if got := fake.Task(id).Status; got != "in-review" {
+		t.Fatalf("native slug: %s", got)
+	}
+	if got := must(t)(p.GetIssue(id)).Status; got.Name != "In Review" || got.Category != "started" {
+		t.Fatalf("read back: %+v", got)
+	}
 	refused := func(extra, category string) {
 		t.Helper()
 		q := bind(t, fake, extra)

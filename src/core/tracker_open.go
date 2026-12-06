@@ -139,6 +139,13 @@ func (t *Tracker) For(backend, scope string) (IssueTracker, error) {
 // Native returns the status_map entry for category, or "".
 func (t *Tracker) Native(category string) string { return t.settings.StatusMap[category] }
 
+// ReviewStatus returns the native status for a change awaiting merge, or ""
+// when the review stage is off.
+func (t *Tracker) ReviewStatus() string { return t.settings.ReviewStatus }
+
+// AutoCard reports whether propose creates a card for a change with none.
+func (t *Tracker) AutoCard() bool { return t.settings.AutoCard }
+
 // Comments returns the archive comment mode: summary, minimal or off.
 func (t *Tracker) Comments() string { return t.settings.Comments }
 

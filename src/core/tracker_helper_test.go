@@ -283,6 +283,10 @@ func fakeTrackerMain() int {
 		if i < 0 {
 			return fakeReply(nil, ErrCodeNotFound)
 		}
+		// "badstatus" is a board that has no column for the requested status.
+		if mode == "badstatus" && str("native") != "" {
+			return fakeReply(nil, ErrCodeInvalidTransition)
+		}
 		s.Issues[i].Status = IssueStatus{Name: str("native"), Category: str("category")}
 		saveFake(s)
 		return fakeReply(s.Issues[i], "")

@@ -331,6 +331,32 @@ hosts:
 
 A column keeps its slug when renamed. A rerun of setup for the same url and project keeps `columns`.
 
+### Board flow: To Do → In Progress → In Review → Done
+
+| Step | Who moves the card | Board status |
+|---|---|---|
+| `/sdd-propose <slug>` | `qrtx tracker card <slug>` creates the card, links it and starts it | To Do, then In Progress |
+| `/sdd-propose <issue ref>` | `qrtx tracker start <ref> <slug>` | In Progress |
+| `finish-apply` passes | `tracker.review_status` | In Review |
+| `/sdd-archive` | with `review_status` set, archive keeps the card in In Review; without it, archive completes the card | In Review (or Done) |
+| PR merged | `qrtx tracker land` (CI) or `qrtx tracker close <ref>` | Done |
+
+Turn the review stage on in `.sdd.yaml` (a status the board has; `qrtx tracker setup` keeps it):
+
+```yaml
+tracker:
+  review_status: In Review             # optional; unset keeps "archive completes the card"
+  auto_card: true                      # optional; false stops propose from creating cards (default: on for hosted trackers)
+```
+
+Rules the moves follow:
+- A move never takes a card backwards. `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.
+- A card that another active change still links stays where it is.
+- A board without the review status drops that write with a warning naming `tracker.review_status`; it never waits in `qrtx tracker outbox`.
+- Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe.
+- Unset `review_status` and set `auto_card: false` to return to the earlier behaviour.
+- Projects that already have the skills installed keep their local copies (`qrtx init` skips edited skills); the moves above are made by the CLI, so old skill text still works. Re-run `qrtx init` to refresh the wording.
+
 How each operation works:
 - **Auth:** an API key, sent as `Authorization: Bearer`. A 401 or 403 names the key, and a 403 the missing permission. A task of another project is `not_found`.
 - **Relations:** `blocks` links are Kaneo `blocks` relations (the blocked task shows "blocked by") and `relates` links are `related` relations, both within the project. Relations drawn in Kaneo are read back, so a blocking one stops `qrtx tracker start`. `duplicates` has no Kaneo relation and stays in the `qrtx` field; `subtask` relations hold parents (below), not links. Adding `A blocks B` while `B blocks A` exists is refused. Run `qrtx tracker relink` once to turn links an older plugin stored in the field into relations, after everyone who uses the board has upgraded: an older plugin does not see relations.

@@ -303,7 +303,7 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	if err != nil {
 		return res, err
 	}
-	tr, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":transition", OpTransitionIssue, backend, scope, is.ID, outboxTransitionArgs{Category: CategoryStarted, Native: t.Native(CategoryStarted)})
+	tr, err := queueEntry(repoRoot, "start:"+slug+":"+res.Ref+":transition", OpTransitionIssue, backend, scope, is.ID, outboxTransitionArgs{Category: CategoryStarted, Native: t.Native(CategoryStarted), Hold: t.ReviewStatus()})
 	if err != nil {
 		return res, err
 	}
@@ -400,22 +400,9 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 	if err != nil {
 		return nil, err
 	}
-	others := map[string]bool{}
-	slugs, err := ListChanges(repoRoot)
+	others, err := linkedByOtherChanges(repoRoot, t, slug)
 	if err != nil {
 		return nil, err
-	}
-	for _, other := range slugs {
-		if other == slug {
-			continue
-		}
-		om, err := ParseChangeFile(repoRoot, other)
-		if err != nil {
-			continue
-		}
-		for _, r := range om.Issues {
-			others[t.canonicalRef(r)] = true
-		}
 	}
 	repo := RepoName(repoRoot)
 	// Existing phase subtasks reach their final state before the issue they are
@@ -447,7 +434,13 @@ func queueArchiveTracker(repoRoot, slug string, man *ChangeManifest, archivedAs 
 			entries = append(entries, e)
 		}
 		if !others[ref] {
-			e, err := queueEntry(repoRoot, "archive:"+slug+":"+ref+":transition", OpTransitionIssue, backend, t.stampScope(backend, r.Scope), id, outboxTransitionArgs{Category: CategoryCompleted, Native: s.StatusMap[CategoryCompleted]})
+			// With a review status the card waits there until the work merges
+			// (`tracker land`); without one archive completes it as before.
+			key, args := "archive:"+slug+":"+ref+":transition", outboxTransitionArgs{Category: CategoryCompleted, Native: s.StatusMap[CategoryCompleted]}
+			if t.ReviewStatus() != "" {
+				key, args = "review:"+slug+":"+ref+":transition", reviewTransition(t)
+			}
+			e, err := queueEntry(repoRoot, key, OpTransitionIssue, backend, t.stampScope(backend, r.Scope), id, args)
 			if err != nil {
 				return nil, err
 			}
