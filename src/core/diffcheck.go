@@ -218,7 +218,7 @@ func matchTouched(claim string, touched []string) []string {
 
 // diffExcluded reports whether a touched file is outside the unclaimed check.
 func diffExcluded(f string) bool {
-	if strings.HasPrefix(f, "sdd/") {
+	if strings.HasPrefix(f, "sdd/") || strings.HasPrefix(f, "changelog.d/") {
 		return true
 	}
 	switch path.Base(f) {
