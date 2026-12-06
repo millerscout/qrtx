@@ -139,3 +139,40 @@ func TestStopStillRunning(t *testing.T) {
 		t.Fatalf("stopped %v err %v", stopped, err)
 	}
 }
+
+// S5: a receiver that is closing can still accept a connection and reset it,
+// which probe reports as a foreign listener; Stop waits for the port to free
+// up instead of reporting the stop on that answer.
+func TestStopWaitsOutClosingListener(t *testing.T) {
+	var port int
+	var stop func()
+	dir, p, stopFn := fakeReceiver(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		go func() {
+			stop()
+			l, err := net.Listen("tcp", address(port))
+			if err != nil {
+				return
+			}
+			go func() {
+				for {
+					c, err := l.Accept()
+					if err != nil {
+						return
+					}
+					_ = c.Close()
+				}
+			}()
+			time.Sleep(400 * time.Millisecond)
+			_ = l.Close()
+		}()
+	})
+	port, stop = p, stopFn
+	stopped, err := Stop(dir)
+	if err != nil || !stopped {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+	if got := probe(dir, port); got != Stopped {
+		t.Fatalf("receiver %s after Stop returned", got)
+	}
+}

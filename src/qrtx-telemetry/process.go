@@ -144,10 +144,18 @@ func Stop(dir string) (bool, error) {
 	}
 	// A dropped connection may mean the receiver is already exiting; only the
 	// probe shows whether it went away.
+	// While it shuts down, a connection can still be accepted and then reset;
+	// probe reports that as Foreign. Only Stopped means the port is free, so a
+	// Foreign answer is waited out too, and counts as stopped only if it lasts
+	// to the deadline (another program really took the port).
+	last := Running
 	for deadline := time.Now().Add(startWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if probe(dir, st.Port) != Running {
+		if last = probe(dir, st.Port); last == Stopped {
 			return true, nil
 		}
+	}
+	if last == Foreign {
+		return true, nil
 	}
 	return false, errors.New("stop: the receiver is still running")
 }
