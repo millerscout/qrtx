@@ -8,7 +8,10 @@
 # "skip: ...") unless origin/main and HEAD both are <sha>, CHANGELOG.md has a
 # "## Unreleased" heading with a "- " bullet under it, and a version tag or
 # version heading exists, and <sha> carries no tag yet (a hand-dated release
-# stays with release-tag.sh). Otherwise it dates the section as the next patch
+# stays with release-tag.sh). A file changelog.d/*.md (not README.md) counts as
+# an entry; changelog-collect.sh folds them into Unreleased first and deletes
+# them, and a bad fragment stops the run, a dry run included. Otherwise it
+# dates the section as the next patch
 # version, adds a fresh "## Unreleased" above it, commits "Release vX.Y.Z",
 # tags that commit vX.Y.Z (annotated) and prints "cut vX.Y.Z". It never
 # pushes: the caller pushes main and the tag together.
@@ -38,8 +41,14 @@ if ! grep -q '^## Unreleased[[:space:]]*$' CHANGELOG.md; then
   echo "skip: CHANGELOG.md has no \"## Unreleased\" heading"
   exit 0
 fi
+collect="$(dirname "${BASH_SOURCE[0]}")/changelog-collect.sh"
+bash "$collect" --check # a bad fragment stops here, before any dry run prints a version
+fragments=0
+for f in changelog.d/*.md; do
+  [ -f "$f" ] && [ "${f##*/}" != README.md ] && fragments=$((fragments + 1))
+done
 entries=$(awk '/^## /{ if (on) exit; on = ($0 ~ /^## Unreleased[ \t\r]*$/); next } on && /^[ \t]*[-*+] /{ n++ } END{ print n+0 }' CHANGELOG.md)
-if [ "$entries" = 0 ]; then
+if [ "$entries" = 0 ] && [ "$fragments" = 0 ]; then
   echo "skip: Unreleased has no entry"
   exit 0
 fi
@@ -69,10 +78,14 @@ if [ "$dry" = 1 ]; then
   exit 0
 fi
 date=$(date -u +%Y-%m-%d)
+bash "$collect" # folds the fragments into Unreleased and deletes them
 awk -v h="## v$version — $date" '$0 ~ /^## Unreleased[ \t\r]*$/ && !done { cr = ($0 ~ /\r$/) ? "\r" : ""; print; print cr; print h cr; done = 1; next } { print }' CHANGELOG.md >CHANGELOG.md.new
 mv CHANGELOG.md.new CHANGELOG.md
 bot=(-c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com')
 git add CHANGELOG.md
+if [ "$fragments" != 0 ]; then
+  git add -A -- changelog.d # stages the deletions of the folded fragments
+fi
 git "${bot[@]}" commit -q -m "Release v$version"
 git "${bot[@]}" tag -a "v$version" -m "v$version"
 echo "cut v$version"

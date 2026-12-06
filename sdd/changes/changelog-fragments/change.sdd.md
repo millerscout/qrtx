@@ -1,6 +1,6 @@
 ```change
 name: changelog-fragments
-status: planning
+status: complete
 packages: []
 ```
 
@@ -22,11 +22,11 @@ Every pull request adds its bullet under `## Unreleased` in `CHANGELOG.md`, so a
 ## Requirements
 
 - Q1 `scripts/release-cut.sh` SHALL count a fragment as an entry, so a merge with a fragment and an empty `## Unreleased` releases; a `CHANGELOG.md` with no `## Unreleased` heading still skips, fragments or not.
-- Q2 `scripts/changelog-collect.sh` SHALL fold the legacy `## Unreleased` body and every fragment into `## Unreleased` of `CHANGELOG.md` in place: lines before any `###` stay on top, then the sections in the order Added, Changed, Fixed, Removed and any other heading in first-seen order, entries of one heading in file-name order with the legacy entries first, and each entry appearing once.
+- Q2 `scripts/changelog-collect.sh` SHALL fold the legacy `## Unreleased` body and every fragment into `## Unreleased` of `CHANGELOG.md` in place: lines before any `###` stay on top, then the sections in the order Added, Changed, Fixed, Removed and any other heading in first-seen order, entries of one heading in file-name order with the legacy entries first, and the folded text appearing once, under the dated heading only; entries are not deduplicated.
 - Q3 A heading SHALL be the `### ` line with a trailing `\r` and trailing spaces removed, compared case-sensitively, and the first spelling seen SHALL be the one written.
 - Q4 The cut SHALL run the collector, then date the section as today, and delete the collected fragments in the same release commit; the commit and the tag exist only in the local clone until the workflow's atomic push succeeds, so a rejected push leaves the fragments on main.
 - Q5 A merge with no bullet under `## Unreleased` and no fragment SHALL release nothing, as today.
-- Q6 A fragment that does not start with a `### <Heading>` line, or is empty, SHALL stop the collector with a message that names the file and SHALL change nothing; `--dry-run` of the cut SHALL run the same check before it prints `cut vX.Y.Z`.
+- Q6 A fragment that does not start with a `### <Heading>` line with text, is empty, has a `## ` line or has no bullet, SHALL stop the collector with a message that names the file and SHALL change nothing; `--dry-run` of the cut SHALL run the same check before it prints `cut vX.Y.Z`.
 - Q7 A fragment SHALL be a file `changelog.d/*.md` other than the exact name `README.md`; any other file of that folder is ignored.
 - Q8 `qrtx change finish-apply` SHALL not report a file under the top-level `changelog.d/` as a changed file that no task names, and SHALL still report a `README.md` elsewhere.
 - Q9 The result SHALL be deterministic and SHALL keep the line ending of the `## Unreleased` line: the same tree always gives the same `CHANGELOG.md`.
@@ -55,7 +55,7 @@ Every pull request adds its bullet under `## Unreleased` in `CHANGELOG.md`, so a
 - D1 One file per change, `changelog.d/<slug>.md`, holding the markdown that would have gone under `## Unreleased`, starting with a `### <Heading>` line. Rejected: `.gitattributes` `CHANGELOG.md merge=union` because it keeps both sides but duplicates and misorders `### Added` headings and hides a real mistake; and generating entries from the archived change because archived plans are written for reviewers, not for a release note.
 - D2 The collector is a bash and awk script, `scripts/changelog-collect.sh`, called by `scripts/release-cut.sh` and by hand. Rejected: a `qrtx` subcommand because `release-cut.sh` runs in a CI clone that does not build `qrtx`, and the script is already bash.
 - D3 The collector rewrites `## Unreleased` in place and removes the fragments, then the unchanged dating step runs; the legacy body and the fragments share one heading order. Rejected: appending the fragments after the legacy body as extra sections because that repeats `### Added` twice in one release, and a second collection path inside the dating awk because a hand-dated release needs the same fold (Q10).
-- D4 The collector deletes the fragments it folded, and the cut stages `CHANGELOG.md` and the folder together with `git add -A -- CHANGELOG.md changelog.d`, so the deletions land in the release commit; a hand-dating pull request carries the same deletions. `release-cut.sh` finds the collector next to itself with `$(dirname "${BASH_SOURCE[0]}")`, because the release tests run it by absolute path from a throwaway repo that has no `scripts/`. Rejected: deleting them in a later commit because a failure between the two would release the same entries twice; and a path list passed to `git rm` because a name with a space or an untracked fragment breaks it.
+- D4 The collector deletes the fragments it folded, and the cut stages `CHANGELOG.md` and, when it folded a fragment, the folder with `git add -A -- changelog.d`, so the deletions land in the release commit (the pathspec fails when no `changelog.d` exists anywhere, which the existing release tests hit); a hand-dating pull request carries the same deletions. `release-cut.sh` finds the collector next to itself with `$(dirname "${BASH_SOURCE[0]}")`, because the release tests run it by absolute path from a throwaway repo that has no `scripts/`. Rejected: deleting them in a later commit because a failure between the two would release the same entries twice; and a path list passed to `git rm` because a name with a space or an untracked fragment breaks it.
 - D5 `## Unreleased` stays in `CHANGELOG.md`, and a missing heading still skips, so a pull request opened before this change and a hand-dated release need no migration. Rejected: removing the heading because `release-tag.sh` and the hand-dated flow of `CONTRIBUTING.md` read it.
 - D6 Whether a pull request has a fragment is not checked by ci in this change. Rejected: a ci gate now because the release already skips a merge with no entry, and a gate would block docs-only and typo-only merges that the constitution exempts.
 - D7 Heading match is exact-case after stripping `\r` and trailing spaces. Rejected: a case-insensitive match because `Added` and `added` are a typo to correct, and silently merging them hides it.
@@ -99,17 +99,17 @@ Rollback: revert the commit; fragments that already exist stay as files, and the
 
 ## Tasks
 
-### Phase 1 Fragments collected by the cut review
+### Phase 1 Fragments collected by the cut accepted
 
-- [ ] 1.1 Add `scripts/changelog-collect.sh`, which folds `changelog.d/*.md` (not `README.md`) and the legacy Unreleased body into `## Unreleased` in place and deletes the files it folded, fails with the file name on a bad fragment, and has a `--check` mode that only validates and deletes nothing; verify: `go test -run TestChangelogCollect ./src/core`; covers S2,S3,S4,S9,S11,S13
-- [ ] 1.2 In `scripts/release-cut.sh` count fragments as entries, run `--check` before the dry-run exit, run the collector (found next to the script) before dating, and stage `CHANGELOG.md` and `changelog.d` together in the release commit; verify: `go test -run TestReleaseCutFragments ./src/core`; covers S1,S5,S6,S7,S8,S10,S15
-- [ ] 1.3 In `src/core/diffcheck.go` exempt files under the top-level `changelog.d/` in `diffExcluded` and add them to the list in `docs/config.md`; verify: `go test -run TestDiffExcludedFragments ./src/core`; covers S12
-- [ ] 1.4 Add `changelog.d/README.md` with the format, and update `CONTRIBUTING.md` Releasing (fragments, and running the collector before a hand-dated release) and `CHANGELOG.md`; verify: `go test -run 'TestReleaseCutFragments|ReleaseTag' ./src/core`; covers S14
+- [x] 1.1 Add `scripts/changelog-collect.sh` and `src/core/changelog_collect_test.go`, which folds `changelog.d/*.md` (not `README.md`) and the legacy Unreleased body into `## Unreleased` in place and deletes the files it folded, fails with the file name on a bad fragment, and has a `--check` mode that only validates and deletes nothing; verify: `go test -run TestChangelogCollect ./src/core`; covers S2,S3,S4,S9,S11,S13
+- [x] 1.2 In `scripts/release-cut.sh` and `src/core/release_cut_fragments_test.go` count fragments as entries, run `--check` before the dry-run exit, run the collector (found next to the script) before dating, and stage the changelog and `changelog.d` together in the release commit; verify: `go test -run TestReleaseCutFragments ./src/core`; covers S1,S5,S6,S7,S8,S10,S15
+- [x] 1.3 In `src/core/diffcheck.go` and `src/core/diffcheck_fragments_test.go` exempt files under the top-level `changelog.d/` in `diffExcluded` and add them to the list in `docs/config.md`; verify: `go test -run TestDiffExcludedFragments ./src/core`; covers S12
+- [x] 1.4 Add `changelog.d/README.md` with the format and `changelog.d/changelog-fragments.md` as this change's own entry (the changelog itself is not edited), and update `CONTRIBUTING.md` Releasing (fragments, and running the collector before a hand-dated release); verify: `go test -run 'TestReleaseCutFragments|ReleaseTag' ./src/core`; covers S14
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestChangelogCollect|TestReleaseCutFragments' ./src/core` covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S13,S15
-- [ ] V1.2 `go test -run 'TestDiffExcludedFragments|ReleaseCut|ReleaseTag' ./src/core` covers S12,S14
+- [x] V1.1 `go test -run 'TestChangelogCollect|TestReleaseCutFragments' ./src/core` covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S13,S15
+- [x] V1.2 `go test -run 'TestDiffExcludedFragments|ReleaseCut|ReleaseTag' ./src/core` covers S12,S14
 
 ## Constitution
 
