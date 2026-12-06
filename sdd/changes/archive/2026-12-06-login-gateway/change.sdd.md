@@ -1,6 +1,6 @@
 ```change
 name: login-gateway
-status: planning
+status: complete
 packages: []
 ```
 
@@ -108,9 +108,9 @@ Rollback: remove `as: gateway` from the host, or revert the commit; the keychain
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/qrtx-kit -run "TestLoginAs|TestGatewayHeader|TestRetryCredentialGateway|TestGatewayWithoutKeyNoRequest"` covers S1,S2,S3,S5,S6,S12
-- [ ] V1.2 `go test ./src/core -run "TestLoginGatewayMint|TestLoginGatewayEchoRedacted|TestRejectedHintGateway"` covers S1,S4,S5,S7,S8,S9,S11,S12
-- [ ] V1.3 `go test ./src/core/cli -run TestSetupLoginAs` covers S10
+- [x] V1.1 `go test ./src/qrtx-kit -run "TestLoginAs|TestGatewayHeader|TestRetryCredentialGateway|TestGatewayWithoutKeyNoRequest"` covers S1,S2,S3,S5,S6,S12
+- [x] V1.2 `go test ./src/core -run "TestLoginGatewayMint|TestLoginGatewayEchoRedacted|TestRejectedHintGateway"` covers S1,S4,S5,S7,S8,S9,S11,S12
+- [x] V1.3 `go test ./src/core/cli -run TestSetupLoginAs` covers S10
 
 ## Constitution
 
