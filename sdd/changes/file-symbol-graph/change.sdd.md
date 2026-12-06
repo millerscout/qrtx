@@ -40,7 +40,7 @@ Add native code retrieval to qrtx, shipped in dependency order, each as its own 
 - S7 (Q2) WHEN a file is deleted THEN its references and definitions are gone from the next lookup.
 - S8 (Q3) WHEN an identifier is defined in four files THEN no file is a neighbour through it.
 - S9 (Q3) WHEN the 2-hop option is used in a test THEN it adds the neighbours of the neighbours with a lower weight than any 1-hop hit, and `Related` itself never uses it.
-- S10 (Q4) WHEN the stored-index parity tests and `go list -deps .` run THEN `Symbols` and `Ranked` match the in-memory ranker and `modernc.org/sqlite` is absent from the list.
+- S10 (Q4) WHEN the stored-index parity tests and `go list -deps ./src/core` run THEN `Symbols` and `Ranked` match the in-memory ranker and `modernc.org/sqlite` is absent from the list.
 - S11 (Q5) WHEN a database at version 1 is opened THEN it is rebuilt at version 2 with the same `Symbols` and `Ranked` results; WHEN one at version 3 is opened THEN `Related` returns nil and one warning is written.
 - S12 (Q5) WHEN the database is locked, read-only or corrupt THEN `Related` returns nil, with no more than the one warning the existing rules allow.
 - S13 (Q6) WHEN `QRTX_RANK_BENCH=1` runs the graph column THEN it prints, per row, the edited files in the top 3 of `collectCodeHits` with and without `Related`, the 2-hop variant, and a verdict by the rule of D7.
@@ -70,15 +70,16 @@ Rollback: revert the change; `.qrtx/` is a cache, so deleting it rebuilds a vers
 
 ## Observed
 
-- `providers.go:7` declares `CodeIndex.Related(project, query string, limit int) []CodeHit` as "graph neighbours of the query text".
-- `storedindex.go:69` (`StoredIndex.Related`) and `textindex.go:76` (`TextIndex.Related`) return `nil`.
-- `propose_score.go:493` is the only place that fills code hits from it: exact-name `Symbols` first, then `Related(project, <query tokens joined>, 3-len(hits))`, then `Semantic`, then `Ranked`, each only while fewer than three hits are found.
-- `propose_score.go:103` (`GraphHitCount`) calls `Related` only when the request names a path or an identifier.
-- `storedindex.go:385` (`ensureSchema`) creates `meta`, `files`, `terms` and `defs`, sets `PRAGMA user_version = 1`, and refuses a newer version; `rankerSignature` includes `storedSchemaVersion`, so changing the version drops stored rows and re-reads them.
-- `storedindex.go:744` (`storedDefs`) keeps the first defining line of each identifier; `codeindex_lang.go` already has `langFamily`, `importsModule` and the JavaScript, Python and Rust import patterns, used per call by the review packet.
-- `docs_callgraph.go:34` builds a Go call graph with `go/parser`, with no build, and says it misses calls through methods; `moduleDirOf(module, imp)` at `docs_callgraph.go:40` maps an in-module import path to a directory, so the refresh needs the module path from `go.mod`, which the stored index does not read today.
-- `GraphHitCount` (`propose_score.go:98`) has no caller outside tests, so enabling `Related` changes no production count.
-- `testdata/fixtures/rank_bench/rows.jsonl` has the 10 rows; `textrank_bench_test.go` runs them behind `QRTX_RANK_BENCH=1` and `todayHits` swaps the lookup globals for a stored index.
+- The source now lives under `src/core` (change `repo-layout-src`, merged); every file below is under `src/core/`.
+- `src/core/providers.go:7` declares `CodeIndex.Related(project, query string, limit int) []CodeHit` as "graph neighbours of the query text".
+- `src/core/storedindex.go:69` (`StoredIndex.Related`) and `src/core/textindex.go:76` (`TextIndex.Related`) return `nil`.
+- `src/core/propose_score.go:493` is the only place that fills code hits from it: exact-name `Symbols` first, then `Related(project, <query tokens joined>, 3-len(hits))`, then `Semantic`, then `Ranked`, each only while fewer than three hits are found.
+- `src/core/propose_score.go:103` (`GraphHitCount`) calls `Related` only when the request names a path or an identifier.
+- `src/core/storedindex.go:385` (`ensureSchema`) creates `meta`, `files`, `terms` and `defs`, sets `PRAGMA user_version = 1`, and refuses a newer version; `rankerSignature` includes `storedSchemaVersion`, so changing the version drops stored rows and re-reads them.
+- `src/core/storedindex.go:744` (`storedDefs`) keeps the first defining line of each identifier; `src/core/codeindex_lang.go` already has `langFamily`, `importsModule` and the JavaScript, Python and Rust import patterns, used per call by the review packet.
+- `src/core/docs_callgraph.go:34` builds a Go call graph with `go/parser`, with no build, and says it misses calls through methods; `moduleDirOf(module, imp)` at `src/core/docs_callgraph.go:40` maps an in-module import path to a directory, so the refresh needs the module path from `go.mod`, which the stored index does not read today.
+- `GraphHitCount` (`src/core/propose_score.go:98`) has no caller outside tests, so enabling `Related` changes no production count.
+- `src/core/testdata/fixtures/rank_bench/rows.jsonl` has the 10 rows; `src/core/textrank_bench_test.go` runs them behind `QRTX_RANK_BENCH=1` and `todayHits` swaps the lookup globals for a stored index.
 - Research, 2026-12-05, from search-result extracts, not full papers: RepoGraph (arXiv 2410.14684) raised file-level accuracy from 62.3 to 69.0 (AutoCodeRover) and from 61.7 to 67.3 (SWE-agent) with line-level reference edges and stops at 2 hops; LocAgent (2503.09089) and CoSIL (2503.22424) use import, call and inheritance edges with LLM-chosen traversal; no source compares import-only edges with BM25; `go/types` needs a buildable module; stack-graphs was archived in September 2025.
 
 ## Assumptions
@@ -105,10 +106,10 @@ Rollback: revert the change; `.qrtx/` is a cache, so deleting it rebuilds a vers
 
 ## Validate
 
-- [ ] V1.1 `go test . -run 'TestStoredGraph' -v` covers S1,S2,S3,S4,S5,S6,S7,S8,S9
-- [ ] V1.2 `go test . -run 'TestStoredIndex' -v` covers S10,S11,S12
-- [ ] V1.3 `go list -deps . | grep -c modernc.org/sqlite` prints 0 covers S10
-- [ ] V1.4 `QRTX_RANK_BENCH=1 go test . -run 'TestRankBench|TestStoredGraphBench' -v` prints the verdict of D7 covers S13
+- [ ] V1.1 `go test ./src/core -run 'TestStoredGraph' -v` covers S1,S2,S3,S4,S5,S6,S7,S8,S9
+- [ ] V1.2 `go test ./src/core -run 'TestStoredIndex' -v` covers S10,S11,S12
+- [ ] V1.3 `go list -deps ./src/core | grep -c modernc.org/sqlite` prints 0 covers S10
+- [ ] V1.4 `QRTX_RANK_BENCH=1 go test ./src/core -run 'TestRankBench|TestStoredGraphBench' -v` prints the verdict of D7 covers S13
 
 ## Constitution
 
