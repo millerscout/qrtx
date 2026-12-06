@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -144,30 +145,34 @@ func TestStopStillRunning(t *testing.T) {
 // which probe reports as a foreign listener; Stop waits for the port to free
 // up instead of reporting the stop on that answer.
 func TestStopWaitsOutClosingListener(t *testing.T) {
-	var port int
-	var stop func()
-	dir, p, stopFn := fakeReceiver(t, func(w http.ResponseWriter, _ *http.Request) {
+	dir := t.TempDir()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	if err := saveState(dir, State{Port: port, Token: "tok", Installs: map[string]Install{"s": {}}}); err != nil {
+		t.Fatal(err)
+	}
+	// The listener stays bound the whole time, so there is no moment when the
+	// port is free before the closing window: after the shutdown request it
+	// accepts each connection and drops it for 400ms, then closes.
+	gl := &closingListener{Listener: l}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(health{serviceName, dir})
+	})
+	mux.HandleFunc("POST /shutdown", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
+		gl.closing.Store(true)
 		go func() {
-			stop()
-			l, err := net.Listen("tcp", address(port))
-			if err != nil {
-				return
-			}
-			go func() {
-				for {
-					c, err := l.Accept()
-					if err != nil {
-						return
-					}
-					_ = c.Close()
-				}
-			}()
 			time.Sleep(400 * time.Millisecond)
 			_ = l.Close()
 		}()
 	})
-	port, stop = p, stopFn
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(gl) }()
+	t.Cleanup(func() { _ = srv.Close() })
 	stopped, err := Stop(dir)
 	if err != nil || !stopped {
 		t.Fatalf("stopped %v err %v", stopped, err)
@@ -209,5 +214,21 @@ func TestServeWaitsForShutdown(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Serve did not return after the grace")
+	}
+}
+
+// closingListener drops every connection it accepts once closing is set.
+type closingListener struct {
+	net.Listener
+	closing atomic.Bool
+}
+
+func (c *closingListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := c.Listener.Accept()
+		if err != nil || !c.closing.Load() {
+			return conn, err
+		}
+		_ = conn.Close()
 	}
 }
