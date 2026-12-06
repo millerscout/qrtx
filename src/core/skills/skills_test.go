@@ -257,6 +257,7 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	text := string(raw)
 	for rule, want := range map[string]string{
 		"edit tool":  "Edit files with the Edit tool, not with scripted find-and-replace heredocs",
+		"mass edits": "Use a proper tool for mass edits and renames",
 		"no chain":   "Never chain an edit with a test run, `git commit` or `git push` in one command",
 		"background": "Run a test run longer than about a minute in the background",
 	} {

@@ -50,6 +50,15 @@ to CI and the nightly job.
 
 An agent edits files with the Edit tool, not scripted find-and-replace heredocs, and never chains an edit with a test run, git commit or git push in one command. A chained command hides which step was slow and where it failed.
 
+Mass edits and renames use a proper tool too, by job:
+
+- Many occurrences in one file: the Edit tool with `replace_all`.
+- Renaming or moving a file: `git mv`, so history follows it.
+- Renaming a symbol across files: `gopls rename`, or `gofmt -r` for a rewrite rule.
+- The same exact pattern in many files: `sed` or a similar tool only as its own command, followed by reading the diff before anything else runs.
+
+An ad-hoc `python3` or shell script that rewrites files is not one of these.
+
 ## Rule 5: Long test runs go in the background
 
 A test run longer than about a minute runs in the background while the agent keeps working, and the agent reads the result when it finishes.
