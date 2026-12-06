@@ -191,6 +191,28 @@ wheel to zoom toward the cursor, double click to fit, or use the `+`, `−`, `Fi
 buttons. They stay still by default. `qrtx docs gen --animate-local` makes the arrows run;
 nothing moves for a reader who has asked for reduced motion.
 
+## Animating the Mermaid graph in the wiki
+
+Under each flow image the wiki page holds a Mermaid flowchart. `qrtx docs gen --animate-wiki`
+gives each edge an id and the `animate` property of Mermaid 11, so the edges move in the wiki:
+
+```text
+a E1@-->|1 pushes a tag| b
+E1@{ animate: true }
+```
+
+- The edge ids are `E1`, `E2` and so on, uppercase, so none can equal a node id. The flag changes
+  the flow Mermaid of every page `docs gen` writes: architecture, workflow and hand-written flows.
+  Sequence diagrams, the component diagram of `propose-context` and the dependency graph of the
+  architecture keep their text.
+- It needs a wiki that renders Mermaid 11.4 or later: that is the version it was checked on, older
+  11.x minors are untested and Mermaid 10 does not draw the graph. `docs gen` warns about it when
+  you pass the flag. Without the flag the text has no edge ids and any version draws it.
+- It is not remembered: the next `docs gen` without the flag writes the pages without animation.
+  `--animate-local` only moves the local pages and leaves the Mermaid text alone.
+- A node whose id is a Mermaid keyword, such as `end`, is written with an `n_` prefix in the Mermaid
+  text, with or without the flag, because a graph that names it does not draw. Its label is unchanged.
+
 On a page where boxes open other diagrams, the bar at the top has `← Back` (the diagrams you
 opened in this visit) and `↑ Up`, which goes to the diagram that opens the one you are on, even
 when you arrived from a link or the address bar and have no trail. Up is disabled at the top.

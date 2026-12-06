@@ -621,6 +621,37 @@ func TestDocsGenNoLLMFlag(t *testing.T) {
 	}
 }
 
+// S3, S4, S6: --animate-wiki animates the Mermaid edges of the wiki pages and
+// warns that it needs Mermaid 11; --animate-local leaves the wiki text alone;
+// the next plain run writes the pages without animation again. The flag is
+// named in the usage.
+func TestDocsAnimateWiki(t *testing.T) {
+	root := docsFixture(t)
+	read := func() string {
+		b, err := os.ReadFile(filepath.Join(root, "docs", "wiki", "pages", "generated", "workflow.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if !strings.Contains(docsUsage, "--animate-wiki") {
+		t.Error("usage does not name --animate-wiki")
+	}
+	out, _ := mustRun(t, "docs", "gen", "--animate-wiki")
+	if !strings.Contains(out, "docs: warning: --animate-wiki") || !strings.Contains(out, "Mermaid 11") {
+		t.Errorf("no Mermaid 11 warning:\n%s", out)
+	}
+	if page := read(); !strings.Contains(page, "E1@{ animate: true }") || !strings.Contains(page, "E1@-->|1 ") {
+		t.Errorf("the wiki page has no animated edge:\n%.600s", page)
+	}
+	if out, _ := mustRun(t, "docs", "gen", "--animate-local"); strings.Contains(out, "Mermaid 11") || strings.Contains(read(), "animate: true") {
+		t.Error("--animate-local touched the Mermaid text")
+	}
+	if out, _ := mustRun(t, "docs", "gen"); strings.Contains(out, "Mermaid 11") || strings.Contains(read(), "@") {
+		t.Errorf("a plain run after --animate-wiki still animates:\n%s", out)
+	}
+}
+
 // docs lint of a file in sdd/changes/<slug>/diagrams/ resolves its opens
 // against the diagrams of that change and of the active ones; a sibling that
 // does not parse is skipped; a file elsewhere keeps checking the form only.

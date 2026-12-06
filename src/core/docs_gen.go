@@ -40,6 +40,9 @@ type DocsOutput struct {
 
 	// animateLocal is set by WithAnimateLocal: the local pages animate their arrows.
 	animateLocal bool
+	// animateWiki is set by WithAnimateWiki: the Mermaid block of each flow
+	// animates its edges, which needs Mermaid 11 or later.
+	animateWiki bool
 }
 
 // GenerateDocs builds the architecture view, the workflow view and a BDD view
@@ -71,7 +74,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		}
 	}
 	var views []llmView
-	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal}
+	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal, animateWiki: o.animateWiki}
 	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
@@ -200,7 +203,7 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 				svgFlow.Motion = viewMotion(view)
 			}
 			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
-			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaid(s, f))
+			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaidWith(s, f, o.animateWiki))
 		}
 		if len(s.Flows) > 0 {
 			asset := "generated/" + lim.prefix + s.ID + ".drawio"
