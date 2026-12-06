@@ -562,9 +562,9 @@ func TestRejectedHintOnlyForMintedToken(t *testing.T) {
 		t.Errorf("minted token, 401: %q", h)
 	}
 	for name, h := range map[string]string{
-		"gateway only":  rejectedHint(&AdapterCredential{Gateway: "g"}, rejected, "h"),
-		"not a 401":     rejectedHint(&AdapterCredential{Token: "t"}, plain, "h"),
-		"no credential": rejectedHint(nil, rejected, "h"),
+		"gateway, no 401": rejectedHint(&AdapterCredential{Gateway: "g"}, plain, "h"),
+		"not a 401":       rejectedHint(&AdapterCredential{Token: "t"}, plain, "h"),
+		"no credential":   rejectedHint(nil, rejected, "h"),
 	} {
 		if h != "" {
 			t.Errorf("%s: want no hint, got %q", name, h)

@@ -342,3 +342,153 @@ func TestLoginMintNoHost(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// rebindLogin rewrites the host's login.yaml entry with edit applied.
+func rebindLogin(t *testing.T, iss *fakeIssuer, edit func(*kit.LoginBinding)) {
+	t.Helper()
+	b := iss.binding()
+	edit(&b)
+	if err := os.Remove(os.Getenv("QRTX_LOGIN")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kit.BindLogin(os.Getenv("QRTX_LOGIN"), testHost, b); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S1, S4, S8, S9, S11: an `as: gateway` host puts the minted token in the
+// gateway slot with Token empty, keeps it there after a forced refresh, checks
+// the plugin's gateway scheme before the keychain, and keeps the checks.
+func TestLoginGatewayMint(t *testing.T) {
+	read := func(t *testing.T, dir string) AdapterCredential {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, "cred-list_issues"))
+		var c AdapterCredential
+		if err != nil || json.Unmarshal(raw, &c) != nil {
+			t.Fatalf("envelope credential %q: %v", raw, err)
+		}
+		return c
+	}
+	t.Run("the token arrives in the gateway slot", func(t *testing.T) {
+		root, dir, iss, _ := loginRepo(t, "api_key gateway")
+		rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway" })
+		seed := seedLogin(t, iss, "rt-0", time.Hour)
+		for i := 0; i < 2; i++ { // the second run reuses the cached credential
+			if err := listOnce(t, root); err != nil {
+				t.Fatal(err)
+			}
+			if c := read(t, dir); c.Gateway != seed.Token || c.Token != "" {
+				t.Fatalf("run %d: credential %+v", i, c)
+			}
+		}
+		if iss.refreshCount() != 0 {
+			t.Error("refreshed a token that had margin")
+		}
+	})
+	t.Run("a forced refresh stays in the gateway slot", func(t *testing.T) {
+		root, dir, iss, _ := loginRepo(t, "api_key gateway")
+		rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway" })
+		seed := seedLogin(t, iss, "rt-0", time.Hour)
+		failCredentials(t, dir, 1)
+		if err := listOnce(t, root); err != nil {
+			t.Fatal(err)
+		}
+		if c := read(t, dir); c.Token != "" || c.Gateway == "" || c.Gateway == seed.Token {
+			t.Fatalf("replay credential %+v", c)
+		}
+		if iss.refreshCount() != 1 {
+			t.Fatalf("%d refreshes, want 1", iss.refreshCount())
+		}
+		if len(iss.storeSawToken) != 1 || iss.storeSawToken[0] {
+			t.Fatalf("the rejected token was still in the keychain at the refresh: %v", iss.storeSawToken)
+		}
+	})
+	t.Run("a plugin without gateway is refused before the keychain", func(t *testing.T) {
+		root, dir, iss, store := loginRepo(t, "api_key bearer")
+		rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway" })
+		seedLogin(t, iss, "rt-0", time.Hour)
+		before := store.calls.Load()
+		err := listOnce(t, root)
+		if err == nil || adapterCode(err) != ErrCodeAuth || !strings.Contains(err.Error(), "qrtx plugin update") || !strings.Contains(err.Error(), "gateway") {
+			t.Fatalf("%v", err)
+		}
+		if store.calls.Load() != before {
+			t.Error("the keychain was read before the scheme check")
+		}
+		if _, serr := os.Stat(filepath.Join(dir, "cred-list_issues")); serr == nil {
+			t.Fatal("the plugin ran")
+		}
+	})
+	t.Run("a bearer host needs bearer, not gateway", func(t *testing.T) {
+		root, _, iss, _ := loginRepo(t, "api_key gateway")
+		seedLogin(t, iss, "rt-0", time.Hour)
+		if err := listOnce(t, root); err == nil || !strings.Contains(err.Error(), "qrtx plugin update") {
+			t.Fatalf("%v", err)
+		}
+	})
+	t.Run("audience check still refuses and never prints the token", func(t *testing.T) {
+		root, _, iss, _ := loginRepo(t, "api_key gateway")
+		rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway"; b.Audience = "someone-else" })
+		seed := seedLogin(t, iss, "rt-0", time.Hour)
+		err := listOnce(t, root)
+		if err == nil || !strings.Contains(err.Error(), "audience mismatch") || strings.Contains(err.Error(), seed.Token) {
+			t.Fatalf("%v", err)
+		}
+	})
+}
+
+// S5, S7: a gateway credential rejected twice gets one replay, then a hint
+// that names the gateway identity and the login command, says nothing about
+// which party refused, and never mentions the tracker key.
+func TestRejectedHintGateway(t *testing.T) {
+	t.Run("login host, end to end", func(t *testing.T) {
+		root, dir, iss, _ := loginRepo(t, "api_key gateway")
+		rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway" })
+		seed := seedLogin(t, iss, "rt-0", time.Hour)
+		failCredentials(t, dir, 5)
+		err := listOnce(t, root)
+		if err == nil || adapterCode(err) != ErrCodeAuth {
+			t.Fatalf("want auth: %v", err)
+		}
+		msg := err.Error()
+		for _, want := range []string{"gateway identity", "qrtx tracker login " + testHost} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("hint lacks %q: %s", want, msg)
+			}
+		}
+		for _, bad := range []string{"the service refused", "tracker key", "api key", seed.Token} {
+			if strings.Contains(msg, bad) {
+				t.Errorf("hint must not contain %q: %s", bad, msg)
+			}
+		}
+		if left, _ := os.ReadFile(filepath.Join(dir, "cred-fail")); strings.TrimSpace(string(left)) != "3" {
+			t.Fatalf("plugin was called %s more times than the 2 allowed", left)
+		}
+	})
+	t.Run("unit wording", func(t *testing.T) {
+		t.Setenv("QRTX_OIDC", filepath.Join(t.TempDir(), "oidc.yaml"))
+		t.Setenv("QRTX_LOGIN", filepath.Join(t.TempDir(), "login.yaml"))
+		rejected := &AdapterError{Code: ErrCodeAuth, RetryCredential: true}
+		h := rejectedHint(&AdapterCredential{Gateway: "g"}, rejected, "h.example.com")
+		if !strings.Contains(h, "gateway slot") || !strings.Contains(h, "oidc.yaml") || strings.Contains(h, "service refused") {
+			t.Errorf("oidc gateway-only: %q", h)
+		}
+		if rejectedHint(&AdapterCredential{Gateway: "g"}, &AdapterError{Code: ErrCodeAuth}, "h") != "" {
+			t.Error("a non-401 got a hint")
+		}
+	})
+}
+
+// S9: a plugin that echoes a gateway-slot token has it replaced.
+func TestLoginGatewayEchoRedacted(t *testing.T) {
+	root, dir, iss, _ := loginRepo(t, "api_key gateway")
+	rebindLogin(t, iss, func(b *kit.LoginBinding) { b.As = "gateway" })
+	seed := seedLogin(t, iss, "rt-0", time.Hour)
+	if err := os.WriteFile(filepath.Join(dir, "echo-cred"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := listOnce(t, root)
+	if err == nil || strings.Contains(err.Error(), seed.Token) || !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("%v", err)
+	}
+}

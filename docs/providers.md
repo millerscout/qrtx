@@ -225,6 +225,22 @@ hosts:
 
 `qrtx tracker setup kaneo --url https://kaneo.example.com --project "<project id>" --login-issuer https://idp.example.com --login-client-id qrtx-cli --login-scope offline_access` writes the binding after asking (`--yes` to skip), then `qrtx tracker login kaneo.example.com` signs in and `qrtx tracker logout kaneo.example.com` signs out. Both work outside a repository. A host is bound in `login.yaml` **or** `oidc.yaml`, not both: loading fails naming both files. `login.yaml` is a separate file for the same reason `oidc.yaml` is: a core that predates it simply ignores it.
 
+**Login as a gateway identity (`as`).** By default the minted token is the tracker's bearer credential (`Authorization`). When the tracker sits behind an SSO-aware proxy that wants the signed-in identity in `Proxy-Authorization` and the tracker still takes its own API key, set `as: gateway` on the host. The minted token then goes in the credential's `gateway` slot, and the plugin keeps resolving its own key from `credentials.yaml`. `as` is `bearer` (default, omit it) or `gateway`, never both.
+
+Example, Kaneo behind an SSO proxy: bind the key with `qrtx tracker setup kaneo --url https://kaneo.example.com --project "<project id>" --token-env KANEO_KEY`, then run the same command again without `--token-env` and with `--login-issuer https://idp.example.com --login-client-id qrtx-cli --login-scope offline_access --login-as gateway` (setup refuses the two kinds of flag in one call; the second run leaves `credentials.yaml` alone), or write `login.yaml` by hand:
+
+```yaml
+hosts:
+  kaneo.example.com:
+    issuer: https://idp.example.com
+    client_id: qrtx-cli
+    login_scopes: [offline_access]
+    as: gateway                            # the ID token goes in Proxy-Authorization: Bearer; the key stays in Authorization
+    scopes: [PROJECT_ID]
+```
+
+Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; an IAP-style audience is not supported here.
+
 **What is stored where.** This is the one place qrtx keeps a long-lived credential. The refresh token (and, when it fits, the last short-lived token and its expiry) lives only in the operating system's keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), under the service `qrtx-login` and the host. Only core reads it. It is never in a file, an environment, a plugin request, a log, stderr, stdout or the outbox, and qrtx replaces it, and every token it minted, with `[redacted]` in the errors it prints. A plugin receives only the short-lived token, in the `credential` field of each request except `capabilities`. A plugin that returns that token inside a successful result is outside what qrtx scrubs, as with `oidc` bindings.
 
 **Who opens a browser.** Only `qrtx tracker login` opens a browser or a listener. `check`, `sync`, the daemon, hooks, the outbox drain and plugins never do. When the login is gone (revoked, expired, logged out) they fail with an `auth` error that says to run `qrtx tracker login <host>`, and queued writes stay in the outbox. A refresh the issuer answers with `invalid_grant` deletes the stored entry, so later calls fail at once without contacting the issuer.

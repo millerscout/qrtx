@@ -108,7 +108,7 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	if cur.credential != nil {
 		creds.Gateway = cur.credential.Gateway
 	}
-	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil && cur.credential.Token != "", creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
+	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil && (cur.credential.Token != "" || cur.credential.Gateway != ""), creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
 		if req.URL.Scheme != first.Scheme || !strings.EqualFold(req.URL.Host, first.Host) {
