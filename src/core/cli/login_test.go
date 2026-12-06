@@ -257,3 +257,52 @@ func TestTrackerLogin(t *testing.T) {
 		}
 	})
 }
+
+// S10: --login-as gateway is written (and reported as a change on a bearer
+// host); bearer or no flag leaves no `as` key; an invalid value is refused
+// before anything is written; oidc.yaml and credentials.yaml stay untouched.
+func TestSetupLoginAs(t *testing.T) {
+	dir, _, li, _ := loginSetup(t)
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	lp := filepath.Join(dir, "login.yaml")
+	setup := func(extra ...string) (string, error) {
+		out, _, err := run(t, append(bindFlags(li, root), extra...)...)
+		if err != nil && strings.Contains(err.Error(), "check(s) failed") {
+			err = nil
+		}
+		return out, err
+	}
+	asOf := func() string {
+		f, err := kit.LoadLogin(lp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Hosts["kaneo.example.com"].As
+	}
+	if _, err := setup("--login-as", "both"); err == nil || !strings.Contains(err.Error(), "bearer or gateway") {
+		t.Fatalf("invalid --login-as: %v", err)
+	}
+	if _, err := os.Stat(lp); err == nil {
+		t.Fatal("login.yaml written after an invalid --login-as")
+	}
+	if _, err := setup("--login-as", "bearer"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(lp); strings.Contains(string(raw), "as:") || asOf() != "" {
+		t.Fatalf("bearer wrote an as key:\n%s", raw)
+	}
+	out, err := setup("--login-as", "gateway")
+	if err != nil || asOf() != "gateway" || !strings.Contains(out, "updated    "+lp) {
+		t.Fatalf("gateway: %v as=%q\n%s", err, asOf(), out)
+	}
+	if out, err = setup("--login-as", "gateway"); err != nil || !strings.Contains(out, "unchanged  "+lp) {
+		t.Fatalf("rerun should be unchanged: %v\n%s", err, out)
+	}
+	if _, err = setup(); err != nil || asOf() != "" {
+		t.Fatalf("no flag: %v as=%q", err, asOf())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "oidc.yaml")); err == nil {
+		t.Error("oidc.yaml was created")
+	}
+}

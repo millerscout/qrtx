@@ -187,11 +187,23 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 // rejectedHint names the oidc.yaml binding behind a credential the service
 // refused, so a user knows to check the helper, the audience or the service.
 //
-// Only a minted token the service answered 401 to gets it: a gateway-only
-// binding, or a refusal of the plugin's own key, is not the binding's doing.
+// Only a minted token or gateway identity the request was refused with a 401
+// for gets it; a refusal of the plugin's own key alone is not the binding's
+// doing. A 401 cannot say whether the gateway or the tracker refused it, so
+// the gateway wording names the minted identity and claims no refusing party.
 func rejectedHint(cred *AdapterCredential, ae *AdapterError, host string) string {
-	if cred == nil || cred.Token == "" || !ae.RetryCredential {
+	if cred == nil || (cred.Token == "" && cred.Gateway == "") || !ae.RetryCredential {
 		return ""
+	}
+	if cred.Token == "" {
+		if _, ok := loginBinding(host); ok {
+			return fmt.Sprintf("; the request for %s was refused after sending the gateway identity minted from your login (login.yaml): check the audience, or sign in again with `qrtx tracker login %s`", host, host)
+		}
+		p, err := kit.OIDCPath()
+		if err != nil {
+			return ""
+		}
+		return fmt.Sprintf("; the request for %s was refused after sending the gateway identity minted by its gateway slot in %s: check the helper and audience, or remove the binding", host, p)
 	}
 	if _, ok := loginBinding(host); ok {
 		return fmt.Sprintf("; the credential for %s was minted from your login (login.yaml) and the service refused it: check the audience, or sign in again with `qrtx tracker login %s`", host, host)
@@ -322,8 +334,9 @@ func (e *execTracker) credScope() string {
 // bearer, the scope must be allowed, and the token is reused in memory.
 // fresh forces a refresh. Core never opens a browser here (Q2).
 func (e *execTracker) mintLoginHost(b kit.LoginBinding, fresh bool) (*AdapterCredential, error) {
-	if !containsString(e.caps.AuthSchemes, "bearer") {
-		return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("host %s is bound in login.yaml, but plugin %s does not declare the \"bearer\" auth scheme (it declares %v); run `qrtx plugin update`", e.host, e.bin(), e.caps.AuthSchemes)}
+	slot := b.Slot()
+	if !containsString(e.caps.AuthSchemes, slot) {
+		return nil, &AdapterError{Code: ErrCodeAuth, Message: fmt.Sprintf("host %s is bound in login.yaml (as: %s), but plugin %s does not declare the %q auth scheme (it declares %v); run `qrtx plugin update`", e.host, slot, e.bin(), slot, e.caps.AuthSchemes)}
 	}
 	scope := e.credScope()
 	if !b.ScopeAllowed(scope) {
@@ -336,6 +349,7 @@ func (e *execTracker) mintLoginHost(b kit.LoginBinding, fresh bool) (*AdapterCre
 	key := tokenKey(e.host, scope)
 	if !fresh {
 		if c, ok := cachedCredential(key); ok {
+			c = loginSlotCredential(c, slot)
 			return &c, nil
 		}
 	}
@@ -344,8 +358,19 @@ func (e *execTracker) mintLoginHost(b kit.LoginBinding, fresh bool) (*AdapterCre
 		dropCredential(key)
 		return nil, err
 	}
+	c = loginSlotCredential(c, slot)
 	storeCredential(key, c, exp)
 	return &c, nil
+}
+
+// loginSlotCredential moves a minted login token into the gateway slot for an
+// `as: gateway` host, leaving Token empty so the plugin resolves its own key.
+func loginSlotCredential(c AdapterCredential, slot string) AdapterCredential {
+	if slot == "gateway" && c.Token != "" {
+		c.Gateway = c.Token
+		c.Token = ""
+	}
+	return c
 }
 
 // dropCachedCredential forgets the reused credential of this host and scope,

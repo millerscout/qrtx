@@ -82,7 +82,7 @@ func trackerLogout(args []string, stdout io.Writer) error {
 
 // loginFromFlags builds the login.yaml binding for --login-issuer,
 // --login-client-id, --login-scope (repeatable), --login-client-secret-env and
-// --audience. A client secret is only ever named by environment variable.
+// --audience and --login-as bearer|gateway. A client secret is only ever named by environment variable.
 func loginFromFlags(args []string, scope string, stdout io.Writer) (kit.LoginBinding, error) {
 	issuer := flagValue(args, "--login-issuer")
 	clientID, err := need(args, "--login-client-id", "Client id registered at the issuer", stdout)
@@ -96,9 +96,13 @@ func loginFromFlags(args []string, scope string, stdout io.Writer) (kit.LoginBin
 		LoginScopes:     flagValues(args, "--login-scope"),
 		Audience:        flagValue(args, "--audience"),
 		Scopes:          []string{scope},
+		As:              flagValue(args, "--login-as"),
 	}
 	if err := b.Validate("this host"); err != nil {
 		return kit.LoginBinding{}, fmt.Errorf("tracker setup: %v", err)
+	}
+	if b.As == "bearer" {
+		b.As = "" // the default is never written (an older core refuses an unknown key)
 	}
 	return b, nil
 }
@@ -148,6 +152,9 @@ func describeLogin(b kit.LoginBinding) string {
 	}
 	if b.Audience != "" {
 		parts = append(parts, "audience: "+b.Audience)
+	}
+	if b.As != "" && b.As != "bearer" {
+		parts = append(parts, "as: "+b.As)
 	}
 	parts = append(parts, "scopes: ["+strings.Join(b.Scopes, ", ")+"]")
 	return strings.Join(parts, ", ")

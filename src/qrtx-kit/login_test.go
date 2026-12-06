@@ -145,3 +145,29 @@ func TestLoginFile(t *testing.T) {
 		}
 	})
 }
+
+func TestLoginAs(t *testing.T) {
+	dir := loginDir(t)
+	lp := filepath.Join(dir, "login.yaml")
+	head := "hosts:\n  k.example.com:\n    issuer: https://idp.example.com\n    client_id: abc\n    scopes: [\"*\"]\n"
+	for _, c := range []struct{ as, slot string }{{"", "bearer"}, {"    as: bearer\n", "bearer"}, {"    as: gateway\n", "gateway"}} {
+		writeFile(t, lp, head+c.as)
+		f, err := LoadLogin(lp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Hosts["k.example.com"].Slot(); got != c.slot {
+			t.Fatalf("slot %q = %s, want %s", c.as, got, c.slot)
+		}
+	}
+	for _, bad := range []string{"    as: both\n", "    as:\n", "    as: [gateway]\n", "    as: {a: b}\n"} {
+		writeFile(t, lp, head+bad)
+		_, err := LoadLogin(lp)
+		if err == nil || !strings.Contains(err.Error(), "login.yaml") || !strings.Contains(err.Error(), "k.example.com") || !strings.Contains(err.Error(), "bearer or gateway") {
+			t.Fatalf("%q: err = %v", bad, err)
+		}
+	}
+	if err := (LoginBinding{Issuer: "https://i", ClientID: "c", Scopes: []string{"*"}, As: "x"}).Validate("h"); err == nil {
+		t.Fatal("Validate accepted as: x")
+	}
+}

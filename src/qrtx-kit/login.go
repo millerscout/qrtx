@@ -31,7 +31,11 @@ type LoginBinding struct {
 	Audience string `yaml:"audience,omitempty"`
 	// Token is the kind handed to the plugin: id (default) or access. An access
 	// token is accepted only when it is a JWT, and then Audience is required.
-	Token  string   `yaml:"token,omitempty"`
+	Token string `yaml:"token,omitempty"`
+	// As is where the minted token goes: bearer (default, the tracker's
+	// Authorization) or gateway (Proxy-Authorization, the tracker key stays
+	// in credentials.yaml).
+	As     string   `yaml:"as,omitempty"`
 	Expect Expect   `yaml:"expect,omitempty"`
 	Scopes []string `yaml:"scopes,omitempty"` // repos or projects the credential may serve
 }
@@ -55,7 +59,15 @@ func LoginPath() (string, error) {
 
 var loginHostKeys = map[string]bool{
 	"issuer": true, "client_id": true, "client_secret_env": true, "login_scopes": true,
-	"audience": true, "token": true, "expect": true, "scopes": true,
+	"audience": true, "token": true, "as": true, "expect": true, "scopes": true,
+}
+
+// Slot returns the credential slot the minted token fills: bearer or gateway.
+func (b LoginBinding) Slot() string {
+	if b.As == "gateway" {
+		return "gateway"
+	}
+	return "bearer"
 }
 
 // loginSecretKeys are refused in a login binding. The shared secretKeys has no
@@ -137,6 +149,11 @@ func (b LoginBinding) Validate(host string) error {
 	default:
 		return fmt.Errorf("login binding for %s: token must be id or access", host)
 	}
+	switch b.As {
+	case "", "bearer", "gateway":
+	default:
+		return fmt.Errorf("login binding for %s: as must be bearer or gateway", host)
+	}
 	if len(b.Scopes) == 0 {
 		return fmt.Errorf("login binding for %s needs at least one scope", host)
 	}
@@ -178,6 +195,12 @@ func LoadLogin(path string) (LoginFile, error) {
 			if k == "token" {
 				if s, ok := v.(string); !ok || (s != "id" && s != "access") {
 					return LoginFile{}, fmt.Errorf("%s: host %s has a literal token; token must be id or access", path, host)
+				}
+				continue
+			}
+			if k == "as" {
+				if s, ok := v.(string); !ok || (s != "bearer" && s != "gateway") {
+					return LoginFile{}, fmt.Errorf("%s: host %s: as must be bearer or gateway", path, host)
 				}
 				continue
 			}

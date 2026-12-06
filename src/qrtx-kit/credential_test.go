@@ -237,9 +237,10 @@ func TestCapabilitiesBoundHostStillChecked(t *testing.T) {
 	}
 }
 
-// A 401 on the plugin's own bound key, with only a gateway identity in the
-// envelope, must not ask core for a fresh credential: the key is not minted.
-func TestCredentialEnvelopeGatewayOnlyNoRetry(t *testing.T) {
+// A 401 with a gateway identity in the envelope asks core for a fresh
+// credential, whichever party refused it (S5, S12); with no minted credential
+// at all the failure is not marked (S6).
+func TestRetryCredentialGateway(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"bad key"}`, http.StatusUnauthorized)
 	}))
@@ -248,7 +249,11 @@ func TestCredentialEnvelopeGatewayOnlyNoRetry(t *testing.T) {
 	t.Setenv("FAKE_BOUND", "fake-bound-key")
 	credsFile(t, "hosts:\n  "+u.Host+":\n    token_env: FAKE_BOUND\n    scopes: ['*']\n")
 	resp := list(t, &web{mem: &mem{}, base: srv.URL}, `,"credential":{"gateway":"fake-gateway"}`)
+	if resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || !resp.Error.RetryCredential {
+		t.Fatalf("gateway only: %+v", resp.Error)
+	}
+	resp = list(t, &web{mem: &mem{}, base: srv.URL}, "")
 	if resp.Error == nil || resp.Error.Code != tracker.ErrCodeAuth || resp.Error.RetryCredential {
-		t.Fatalf("%+v", resp.Error)
+		t.Fatalf("static key only: %+v", resp.Error)
 	}
 }
