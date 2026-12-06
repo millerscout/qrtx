@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
@@ -303,7 +304,15 @@ func Serve(dir string) error {
 	}
 	_ = os.Remove(startErrorPath(dir))
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second}
+	// Serve returns as soon as Shutdown starts, but requests still being
+	// handled finish only when Shutdown returns, so Serve waits for it.
+	var stopping atomic.Bool
+	stopped := make(chan struct{})
 	srv.Handler = Handler(dir, func() {
+		if !stopping.CompareAndSwap(false, true) {
+			return // a second request while the first is shutting down
+		}
+		defer close(stopped)
 		// Let the reply to the shutdown request finish, then close what is left.
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 		defer cancel()
@@ -330,6 +339,9 @@ func Serve(dir string) error {
 	}()
 	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	if stopping.Load() {
+		<-stopped
 	}
 	return nil
 }

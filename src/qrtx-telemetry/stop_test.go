@@ -139,3 +139,75 @@ func TestStopStillRunning(t *testing.T) {
 		t.Fatalf("stopped %v err %v", stopped, err)
 	}
 }
+
+// S5: a receiver that is closing can still accept a connection and reset it,
+// which probe reports as a foreign listener; Stop waits for the port to free
+// up instead of reporting the stop on that answer.
+func TestStopWaitsOutClosingListener(t *testing.T) {
+	var port int
+	var stop func()
+	dir, p, stopFn := fakeReceiver(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		go func() {
+			stop()
+			l, err := net.Listen("tcp", address(port))
+			if err != nil {
+				return
+			}
+			go func() {
+				for {
+					c, err := l.Accept()
+					if err != nil {
+						return
+					}
+					_ = c.Close()
+				}
+			}()
+			time.Sleep(400 * time.Millisecond)
+			_ = l.Close()
+		}()
+	})
+	port, stop = p, stopFn
+	stopped, err := Stop(dir)
+	if err != nil || !stopped {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+	if got := probe(dir, port); got != Stopped {
+		t.Fatalf("receiver %s after Stop returned", got)
+	}
+}
+
+// S6: Serve does not return while Shutdown is still waiting for a request that
+// is in flight, so the process cannot exit under it.
+func TestServeWaitsForShutdown(t *testing.T) {
+	old := shutdownGrace
+	shutdownGrace = 600 * time.Millisecond
+	t.Cleanup(func() { shutdownGrace = old })
+	dir, port, done := serveStore(t)
+	conn, err := net.Dial("tcp", address(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// A request whose header never ends stays in flight until the grace is over.
+	if _, err := conn.Write([]byte("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if stopped, err := Stop(dir); err != nil || !stopped {
+		t.Fatalf("stopped %v err %v", stopped, err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("Serve returned (%v) while a request was still in flight", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve did not return after the grace")
+	}
+}
