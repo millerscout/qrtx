@@ -76,7 +76,7 @@ func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
 // scanGoPackages is ScanGoPackages with a call finder; it also returns the
 // finder's warnings.
 func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, error) {
-	module := goModulePath(repoRoot)
+	mods, modWarns := findGoModules(repoRoot)
 	dirs := map[string]bool{}
 	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -103,9 +103,10 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 		out = append(out, GoPackage{Dir: dir})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
-	var scanWarns []string
+	scanWarns := modWarns
 	for i := range out {
 		p := &out[i]
+		owned := inModules(mods, p.Dir) // a directory under no module has no module path to resolve against
 		imps, iw, err := goImportsLenient(filepath.Join(repoRoot, filepath.FromSlash(p.Dir)))
 		if err != nil {
 			return nil, nil, err
@@ -116,12 +117,8 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 		seen := map[string]bool{}
 		for _, imp := range imps {
 			target := ""
-			switch {
-			case module == "":
-			case imp == module:
-				target = "."
-			case strings.HasPrefix(imp, module+"/"):
-				target = strings.TrimPrefix(imp, module+"/")
+			if owned {
+				target = moduleDirIn(mods, imp)
 			}
 			if target != "" && target != p.Dir && dirs[target] && !seen[target] {
 				seen[target] = true
@@ -135,9 +132,11 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 	}
 	var dirList []string
 	for _, p := range out {
-		dirList = append(dirList, p.Dir)
+		if len(mods) == 0 || inModules(mods, p.Dir) { // with no module the finders see every dir, as before
+			dirList = append(dirList, p.Dir)
+		}
 	}
-	edges, warns, err := finder.Find(repoRoot, module, dirList)
+	edges, warns, err := finder.Find(repoRoot, mods, dirList)
 	if err != nil {
 		return nil, nil, err
 	}
