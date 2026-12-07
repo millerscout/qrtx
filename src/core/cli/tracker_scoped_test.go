@@ -272,7 +272,10 @@ func TestTrackerSetupScopedOldUnreadable(t *testing.T) {
 		}
 		mustRun(t, setup("o/r")...)
 		mustRun(t, "tracker", "add", "first")
-		mustRun(t, "change", "new", "p1")
+		// Scaffolded without `change new`, which would now make a card of its own.
+		if err := qrtx.NewChange(root, "p1"); err != nil {
+			t.Fatal(err)
+		}
 		editFile(t, filepath.Join(root, "sdd", "changes", "p1", "change.sdd.md"), "packages: []\n", "packages: []\nissues: [\"github:1\"]\n")
 		// Set up before places were recorded, then lose the token and the repo.
 		path := filepath.Join(root, ".sdd.yaml")

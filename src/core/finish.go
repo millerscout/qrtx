@@ -59,6 +59,10 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	if err := enc.Encode(out); err != nil {
 		return err
 	}
+	// Backstop for a change made before the upgrade or by hand: no-op when the
+	// change already links a card, or the tracker makes none.
+	// Its note goes to stderr: stdout ends with the score JSON that callers parse.
+	EnsureCardAfter(repoRoot, slug, stderr, stderr)
 	MirrorAfterChange(repoRoot, slug, stderr)
 	return nil
 }
