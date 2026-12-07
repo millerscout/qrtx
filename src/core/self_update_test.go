@@ -23,7 +23,7 @@ list) if [ "$STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi
   echo "$STUB_LATEST"; exit 0;;
 esac
 echo "$@" > "$STUB_LOG"
-env | grep -E '^(GOBIN|CGO_ENABLED)=' | sort >> "$STUB_LOG"
+env | grep -E '^(GOBIN|CGO_ENABLED|GOPROXY)=' | sort >> "$STUB_LOG"
 case "$STUB_MODE" in
 fail) echo boom >&2; exit 1;;
 sleep) exec sleep 5;;
@@ -170,6 +170,32 @@ func TestSelfUpdateCheckBypassesProxyCache(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), tc.want) {
 			t.Fatalf("%s: output %q, want %q", tc.mode, out.String(), tc.want)
+		}
+	}
+}
+
+// The install follows the route the lookup used: a tag the origin shows may not
+// be in the proxy yet, so go install must not go through it either.
+func TestSelfUpdateInstallUsesLookupRoute(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		direct bool
+	}{{"stale", true}, {"nodirect", false}} {
+		e := newSelfEnv(t, "v0.11.0", "v0.11.2")
+		t.Setenv("STUB_MODE", tc.mode)
+		t.Setenv("STUB_STALE", "v0.11.1")
+		t.Setenv("GOPROXY", "https://proxy.golang.org,direct")
+		readBinVersion = func(string) (string, error) {
+			if tc.direct {
+				return "v0.11.2", nil
+			}
+			return "v0.11.1", nil
+		}
+		if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+			t.Fatalf("%s: %v", tc.mode, err)
+		}
+		if got := strings.Contains(e.stubLog(t), "GOPROXY=direct"); got != tc.direct {
+			t.Fatalf("%s: GOPROXY=direct in install env = %v, want %v: %q", tc.mode, got, tc.direct, e.stubLog(t))
 		}
 	}
 }
