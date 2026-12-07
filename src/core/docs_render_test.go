@@ -221,7 +221,7 @@ func TestMotionBothModes(t *testing.T) {
 			}
 		}
 		// reduced motion turns every animated class off
-		if !strings.Contains(svg, "@media (prefers-reduced-motion: reduce){.base,.glow,.cap{animation:none!important}}") {
+		if !strings.Contains(svg, "@media (prefers-reduced-motion: reduce){.base,.glow,.cap,.ah{animation:none!important}}") {
 			t.Errorf("%s: no reduced-motion rule", name)
 		}
 		// nothing is dimmed below 0.35, in attributes or in CSS

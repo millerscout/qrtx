@@ -42,7 +42,7 @@ func TestRenderHTMLAnimateOptIn(t *testing.T) {
 	if i < 0 || j < i {
 		t.Fatal("the animation must sit inside the no-preference media block")
 	}
-	if strings.Count(moving, "@keyframes") != 1 || strings.Contains(moving[:i], "animation:") {
+	if strings.Count(moving, "@keyframes") != 2 || strings.Contains(moving[:i], "animation:") {
 		t.Error("nothing may animate outside the media block")
 	}
 	if again := RenderHTMLWith("Page", []DocSpec{s}, true); again != moving {

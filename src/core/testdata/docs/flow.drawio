@@ -1,25 +1,25 @@
 <mxfile>
 <diagram id="t__f" name="F">
-<mxGraphModel dx="1000" dy="500" grid="0" tooltips="1" connect="1" arrows="1" page="1" pageScale="1" pageWidth="1000" pageHeight="500" background="#0f172a" math="0" shadow="0">
+<mxGraphModel dx="1110" dy="500" grid="0" tooltips="1" connect="1" arrows="1" page="1" pageScale="1" pageWidth="1110" pageHeight="500" background="#0f172a" math="0" shadow="0">
 <root>
 <mxCell id="0"/>
 <mxCell id="1" parent="0"/>
 <object id="n_a" label="A" tooltip="cli/docs.go"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#2dd4bf;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="20" y="45" width="200" height="84" as="geometry"/></mxCell></object>
-<object id="n_b" label="B" tooltip="docs_svg.go:12"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#e879f9;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="260" y="45" width="200" height="84" as="geometry"/></mxCell></object>
-<object id="n_c" label="C"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#94a3b8;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="520" y="45" width="200" height="84" as="geometry"/></mxCell></object>
+<object id="n_b" label="B" tooltip="docs_svg.go:12"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#e879f9;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="310" y="45" width="200" height="84" as="geometry"/></mxCell></object>
+<object id="n_c" label="C"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#94a3b8;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="600" y="45" width="200" height="84" as="geometry"/></mxCell></object>
 <mxCell id="e1" value="1" style="endArrow=classic;curved=1;strokeColor=#cbd5e1;strokeWidth=2;fontColor=#e2e8f0;labelBackgroundColor=#0f172a" edge="1" parent="1" source="n_a" target="n_b"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="e2" value="2" style="endArrow=classic;curved=1;strokeColor=#cbd5e1;strokeWidth=2;fontColor=#e2e8f0;labelBackgroundColor=#0f172a" edge="1" parent="1" source="n_b" target="n_c"><mxGeometry relative="1" as="geometry"/></mxCell>
 </root>
 </mxGraphModel>
 </diagram>
 <diagram id="t__g" name="G &lt;&amp;&gt;">
-<mxGraphModel dx="1000" dy="500" grid="0" tooltips="1" connect="1" arrows="1" page="1" pageScale="1" pageWidth="1000" pageHeight="500" background="#0f172a" math="0" shadow="0">
+<mxGraphModel dx="1110" dy="500" grid="0" tooltips="1" connect="1" arrows="1" page="1" pageScale="1" pageWidth="1110" pageHeight="500" background="#0f172a" math="0" shadow="0">
 <root>
 <mxCell id="0"/>
 <mxCell id="1" parent="0"/>
 <object id="n_a" label="A" tooltip="cli/docs.go"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#2dd4bf;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="20" y="45" width="200" height="84" as="geometry"/></mxCell></object>
-<object id="n_b" label="B" tooltip="docs_svg.go:12"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#e879f9;strokeWidth=2;fontColor=#f1f5f9;fontSize=15;opacity=35;textOpacity=35" vertex="1" parent="1"><mxGeometry x="260" y="45" width="200" height="84" as="geometry"/></mxCell></object>
-<object id="n_c" label="C"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#94a3b8;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="520" y="45" width="200" height="84" as="geometry"/></mxCell></object>
+<object id="n_b" label="B" tooltip="docs_svg.go:12"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#e879f9;strokeWidth=2;fontColor=#f1f5f9;fontSize=15;opacity=35;textOpacity=35" vertex="1" parent="1"><mxGeometry x="310" y="45" width="200" height="84" as="geometry"/></mxCell></object>
+<object id="n_c" label="C"><mxCell style="rounded=1;whiteSpace=wrap;fillColor=#1e293b;strokeColor=#94a3b8;strokeWidth=2;fontColor=#f1f5f9;fontSize=15" vertex="1" parent="1"><mxGeometry x="600" y="45" width="200" height="84" as="geometry"/></mxCell></object>
 <mxCell id="e1" value="1. back &#34;q&#34;" style="endArrow=classic;curved=1;strokeColor=#cbd5e1;strokeWidth=2;fontColor=#e2e8f0;labelBackgroundColor=#0f172a" edge="1" parent="1" source="n_c" target="n_a"><mxGeometry relative="1" as="geometry"/></mxCell>
 </root>
 </mxGraphModel>

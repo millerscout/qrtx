@@ -6,11 +6,11 @@
 | B | compute | `docs_svg.go:12` |
 | C | ext |  |
 
-**F**
+#### F
 
 1. A → B
 2. B → C
 
-**G <&>**
+#### G <&>
 
 1. C → A: back "q"

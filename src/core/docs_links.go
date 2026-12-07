@@ -240,18 +240,37 @@ type navTarget struct {
 // anchor of its title, then -1, -2 and so on for a heading whose anchor is
 // already taken by an earlier one, as GitHub-style markdown numbers repeats.
 func pageAnchors(specs []DocSpec) map[string]string {
+	out, _ := pageHeadingAnchors(specs)
+	return out
+}
+
+// pageHeadingAnchors is pageAnchors plus the anchor of each flow heading, keyed
+// "<spec id>/<flow id>". The headings are numbered in the order they stand on
+// the page: a spec's title, then the title of each of its flows (only a flow
+// diagram writes those).
+func pageHeadingAnchors(specs []DocSpec) (specAnchor, flowAnchor map[string]string) {
 	used := map[string]bool{}
-	out := make(map[string]string, len(specs))
-	for _, s := range specs {
-		base := mdAnchor(s.Title)
+	next := func(title string) string {
+		base := mdAnchor(title)
 		a := base
 		for n := 1; used[a]; n++ {
 			a = fmt.Sprintf("%s-%d", base, n)
 		}
 		used[a] = true
-		out[s.ID] = a
+		return a
 	}
-	return out
+	specAnchor = make(map[string]string, len(specs))
+	flowAnchor = map[string]string{}
+	for _, s := range specs {
+		specAnchor[s.ID] = next(s.Title)
+		if KindOf(s) != KindFlow {
+			continue
+		}
+		for _, f := range s.Flows {
+			flowAnchor[s.ID+"/"+f.ID] = next(f.Title)
+		}
+	}
+	return specAnchor, flowAnchor
 }
 
 // htmlNav says where the opens of a box lead. A target on the page being
@@ -351,6 +370,50 @@ func (n *htmlNav) wikiLinks(s DocSpec) string {
 		return ""
 	}
 	return "\n**Opens**\n\n" + b.String() + "\n"
+}
+
+// outsideFlowLinks is the line under a flow's picture for the boxes the picture
+// dims. An image on a wiki page cannot be clicked, so each box is a link: to the
+// diagram it opens, else to the first flow of this diagram that uses it; a box no
+// flow uses is named without a link.
+func (n *htmlNav) outsideFlowLinks(page string, s DocSpec, f DocFlow, flowAnchor map[string]string) string {
+	uses := func(g DocFlow, id string) bool {
+		for _, st := range g.Steps {
+			if st.From == id || st.To == id {
+				return true
+			}
+		}
+		return false
+	}
+	var parts []string
+	for _, nd := range s.Nodes {
+		if uses(f, nd.ID) {
+			continue
+		}
+		text := strings.NewReplacer("[", "(", "]", ")", "|", "/").Replace(nd.Label)
+		href := ""
+		if t, ok := n.find(nd.Opens); nd.Opens != "" && ok {
+			a := t.anchor
+			if a == "" {
+				a = mdAnchor(t.title)
+			}
+			href = fmt.Sprintf("generated/%s.md#%s", t.page, a)
+		}
+		for _, g := range s.Flows {
+			if href == "" && uses(g, nd.ID) {
+				href = fmt.Sprintf("generated/%s.md#%s", page, flowAnchor[s.ID+"/"+g.ID])
+			}
+		}
+		if href == "" {
+			parts = append(parts, text)
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("[%s](%s)", text, href))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "\n_Not in this flow:_ " + strings.Join(parts, " · ") + "\n"
 }
 
 // boxLabel is the name a reader sees on the box of r in s.

@@ -9,7 +9,7 @@ Call finder: syntactic
 | svc | compute | `svc` |
 | util | compute | `util/contract.sdd.md` |
 
-**Imports from cmd/app**
+#### Imports from cmd/app
 
 1. cmd/app → svc: imports
 2. svc → store: imports
