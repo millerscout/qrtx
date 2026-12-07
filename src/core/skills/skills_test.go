@@ -307,3 +307,22 @@ func TestSkillProposePlanMode(t *testing.T) {
 		}
 	}
 }
+
+// A diagram of existing code is drawn from the code, and reported items say so.
+func TestSkillProposeFromCode(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"from the code":   "drawn from the code after reading it",
+		"one per":         "one flow per behaviour a scenario names",
+		"reported":        "marked `reported`",
+		"mermaid in plan": "fenced `mermaid` block",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
+	}
+}

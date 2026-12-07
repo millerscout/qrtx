@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -183,7 +184,11 @@ func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
 	if err != nil {
 		return ArchView{}, err
 	}
-	v, err := archViewOf(pkgs, finder.Name)
+	name := path.Base(goModulePath(repoRoot))
+	if goModulePath(repoRoot) == "" {
+		name = filepath.Base(repoRoot)
+	}
+	v, err := archViewNamed(pkgs, finder.Name, name)
 	v.Warnings = warns
 	if err == nil {
 		addCodeSpecs(repoRoot, pkgs, &v)
@@ -192,6 +197,12 @@ func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
 }
 
 func archViewOf(pkgs []GoPackage, finder string) (ArchView, error) {
+	return archViewNamed(pkgs, finder, "")
+}
+
+// archViewNamed is archViewOf with the name of the project, which the top
+// overview carries in its title so the page says what it is an overview of.
+func archViewNamed(pkgs []GoPackage, finder, name string) (ArchView, error) {
 	if len(pkgs) == 0 {
 		return ArchView{}, ErrNoComponents
 	}
@@ -208,7 +219,11 @@ func archViewOf(pkgs []GoPackage, finder string) (ArchView, error) {
 		v.DroppedFlows += dropped
 	}
 	if len(split.groups) > 1 {
-		v.Overviews = append(overviewSpecs("ov__top", "Architecture overview", split.entries, 0), split.ovs...)
+		title := "Architecture overview"
+		if name != "" {
+			title += ": " + name
+		}
+		v.Overviews = append(overviewSpecs("ov__top", title, split.entries, 0), split.ovs...)
 	}
 	return v, nil
 }
@@ -270,9 +285,10 @@ func splitArch(pkgs []GoPackage, id string, depth int) archSplit {
 		for i := 0; i*MaxSpecNodes < len(pkgs); i++ {
 			lo, hi := i*MaxSpecNodes, min((i+1)*MaxSpecNodes, len(pkgs))
 			n := strconv.Itoa(i + 1) // "10" after "9"; a rune would be ':' from the tenth slice
-			g := archGroup{id: id + "_part" + n, title: "Architecture: " + strings.TrimPrefix(id, "arch_") + " part " + n, pkgs: pkgs[lo:hi]}
+			name := spanName(pkgs[lo:hi])
+			g := archGroup{id: id + "_part" + n, title: "Architecture: " + name, pkgs: pkgs[lo:hi]}
 			out.groups = append(out.groups, g)
-			out.entries = append(out.entries, archEntry{label: strings.TrimPrefix(id, "arch_") + " part " + n, pkgs: hi - lo, role: archRole(pkgs[lo].Dir), to: g.id})
+			out.entries = append(out.entries, archEntry{label: name, pkgs: hi - lo, role: archRole(pkgs[lo].Dir), to: g.id})
 		}
 		return out
 	}
@@ -343,8 +359,32 @@ func overviewSpecs(id, title string, entries []archEntry, level int) []DocSpec {
 	return append(overviewSpecs(id, title, above, level+1), chunks...)
 }
 
-// overviewSpec is one overview diagram: no flow, one box per entry showing the
-// number of packages it holds.
+// packagesText is the second line of an overview box.
+func packagesText(n int) string {
+	if n == 1 {
+		return "1 package"
+	}
+	return fmt.Sprintf("%d packages", n)
+}
+
+// spanName names a slice of packages by the directories it covers: the base
+// names of its first and last package.
+func spanName(pkgs []GoPackage) string {
+	base := func(dir string) string {
+		if dir == "." {
+			return "root"
+		}
+		return path.Base(dir)
+	}
+	first, last := base(pkgs[0].Dir), base(pkgs[len(pkgs)-1].Dir)
+	if first == last {
+		return first
+	}
+	return first + " … " + last
+}
+
+// overviewSpec is one overview diagram: no flow, one box per entry with the
+// number of packages it holds on a second line.
 func overviewSpec(id, title string, entries []archEntry) DocSpec {
 	spec := DocSpec{ID: id, Title: title}
 	seen := map[string]int{}
@@ -353,7 +393,7 @@ func overviewSpec(id, title string, entries []archEntry) DocSpec {
 		if seen[nid]++; seen[nid] > 1 {
 			nid = fmt.Sprintf("%s_%d", nid, seen[nid])
 		}
-		spec.Nodes = append(spec.Nodes, DocNode{ID: nid, Label: fmt.Sprintf("(%d) %s", e.pkgs, e.label), Role: e.role, Opens: e.to})
+		spec.Nodes = append(spec.Nodes, DocNode{ID: nid, Label: e.label, Sub: packagesText(e.pkgs), Role: e.role, Opens: e.to})
 	}
 	return spec
 }

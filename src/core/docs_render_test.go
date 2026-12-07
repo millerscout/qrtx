@@ -96,8 +96,8 @@ func TestRenderHTML(t *testing.T) {
 	if !strings.Contains(page, "default-src 'none'") {
 		t.Error("page has no CSP that blocks the network")
 	}
-	if strings.Count(page, `class="view"`) != 2 {
-		t.Errorf("want one view per flow, got %d", strings.Count(page, `class="view"`))
+	if strings.Count(page, `class="view"`) != 3 {
+		t.Errorf("want one view per flow and All boxes, got %d", strings.Count(page, `class="view"`))
 	}
 	if strings.Contains(page, "G <&>") {
 		t.Error("title not escaped")
