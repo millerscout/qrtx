@@ -227,6 +227,10 @@ type DocSpec struct {
 	// nodeView is View nodes for a generated spec, kept out of the JSON that
 	// goes to the LLM command.
 	nodeView bool
+	// allGraph says the HTML page draws the spec as the graph of every package.
+	allGraph bool
+	// warn is a note for the caller that built the spec (never serialised).
+	warn string
 	// Terms explains the ids the boxes mention (D8, OQ-17): id to one sentence.
 	Terms map[string]string `json:"terms,omitempty"`
 

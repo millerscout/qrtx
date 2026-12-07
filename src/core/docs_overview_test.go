@@ -142,8 +142,13 @@ func TestDocsGenOverviewPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := out.HTML["architecture.html"]
-	if !strings.Contains(page, `id="v-ov__top-d"`) || !strings.Contains(page, `data-opens=`) {
-		t.Error("the architecture page lacks the overview or its links")
+	// the page opens on the graph of every package, whose nodes open the
+	// diagrams; the overviews stay in the wiki page and the assets
+	if !strings.Contains(page, `id="v-all-d"`) || !strings.Contains(page, `data-opens=`) {
+		t.Error("the architecture page lacks the graph or its links")
+	}
+	if !strings.Contains(out.Pages["generated/architecture.md"], "Architecture overview") {
+		t.Error("the wiki page lacks the overview")
 	}
 	if !strings.Contains(out.Pages["generated/architecture.md"], "opens [Architecture: ") {
 		t.Errorf("the wiki page lists no links:\n%s", out.Pages["generated/architecture.md"])

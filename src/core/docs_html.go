@@ -43,11 +43,15 @@ svg .wire.lay{opacity:.85}svg .wire.lay.cur{opacity:1}svg .wire.lay.cur path{str
 .vp.tall{height:78vh}
 svg .node.hot rect,svg .node.hot ellipse,svg .node.hot circle:not(.head){stroke-width:4}
 svg .opens{cursor:pointer}svg .opens:hover rect,svg .opens:hover ellipse,svg .opens:hover circle:not(.head),svg .opens:focus rect,svg .opens:focus ellipse,svg .opens:focus circle:not(.head){stroke:var(--acc);stroke-width:4}svg .opens:focus{outline:2px solid var(--acc);outline-offset:2px}
-.crumbs{display:flex;gap:12px;align-items:center;margin:10px 20px}.crumbs[hidden]{display:none}
-.crumbs ol{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;color:var(--mut)}
-.crumbs li+li::before{content:"›";margin-right:6px}.crumbs li[aria-current]{color:var(--fg);font-weight:600}
-.crumbs a{color:var(--acc);text-decoration:none}.crumbs a:hover,.crumbs a:focus{text-decoration:underline}
+.crumbs{display:flex;gap:12px;align-items:center;margin:0;padding:10px 20px;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}.crumbs[hidden]{display:none}
+.crumbs ol{display:flex;gap:0;flex-wrap:wrap;align-items:center;list-style:none;margin:0;padding:0;color:var(--mut)}
+.crumbs li{display:flex;align-items:center}
+.crumbs li+li::before{content:"\2192";color:var(--mut);margin:0 8px;font-size:16px}
+.crumbs a,.crumbs .cur{display:inline-block;padding:3px 12px;border:2px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;line-height:1.4}
+.crumbs .cur{border-color:var(--acc);color:var(--fg);font-weight:600}
+.crumbs a{color:var(--acc);text-decoration:none}.crumbs a:hover,.crumbs a:focus{border-color:var(--acc)}
 .hint,.note{margin:0 20px 10px;color:var(--mut);font-size:14px}
+.view h2{margin:16px 0 8px}.view .hint,.view .note{margin:0 0 10px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #theme{padding:2px 10px;font-size:18px;line-height:1.4}
 #lblmode{padding:2px 10px;font-size:13px;margin-left:8px}html.plain svg .lbl rect.bd{fill:none;stroke:none}
@@ -78,7 +82,7 @@ if(on){if(!(v.id in st))st[v.id]=0;paint(v.id);var vp=v.querySelector('.vp');if(
 var nviews=document.querySelectorAll('.view').length;
 function chain(id){var out=[id],seen={};seen[id]=1;var p=upOf(id);while(p&&!seen[p]&&out.length<nviews){seen[p]=1;out.unshift(p);p=upOf(p)}return out}
 function trail(){var t=document.getElementById('trail');t.textContent='';var ids=chain(curId);ids.forEach(function(id,i){var li=document.createElement('li'),v=document.getElementById(id),name=v?v.dataset.title:id;
-if(i===ids.length-1){li.textContent=name;li.setAttribute('aria-current','page')}else{var a=document.createElement('a');a.href='#'+id;a.dataset.crumb=id;a.textContent=name;li.appendChild(a)}t.appendChild(li)})}
+if(i===ids.length-1){var s=document.createElement('span');s.className='cur';s.textContent=name;li.appendChild(s);li.setAttribute('aria-current','page')}else{var a=document.createElement('a');a.href='#'+id;a.dataset.crumb=id;a.textContent=name;li.appendChild(a)}t.appendChild(li)})}
 var par={};
 document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var t=m[k];if(t.indexOf('.html#')<0&&t!==v.id&&!(t in par))par[t]=v.id})});
 document.querySelectorAll('.view').forEach(function(v){if(!(v.id in par)&&!(gid(v.id) in sel))sel[gid(v.id)]=v.id});
@@ -126,6 +130,7 @@ document.addEventListener('qopen',function(e){go(e.detail)});
 document.addEventListener('keydown',function(e){var t=e.target;if(e.altKey&&e.key==='ArrowUp'){e.preventDefault();up();return}if(e.key==='Enter'&&t.classList&&t.classList.contains('opens'))go(t.dataset.go)});
 window.addEventListener('hashchange',function(){var id=location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')&&id!==curId){show(id);trail()}});
 if(document.querySelector('[data-opens]'))document.getElementById('crumbs').hidden=false;
+if(!document.querySelector('svg .lbl'))document.getElementById('lblmode').hidden=true;
 var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.querySelector('.view');
 if(first)land(first.id,false)})();
 </script>
@@ -144,7 +149,8 @@ func themeCSS() string {
 // htmlHoverCSS dims every box and wire of a flow diagram except the ones the
 // hover script marks, and gives a focused box a visible outline. The dimming
 // is a class on the svg, so removing it restores whatever the step state shows.
-const htmlHoverCSS = `svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire,svg.q-flow.hov [data-from]{opacity:.12}
+const htmlHoverCSS = `svg.q-all .wire.lay{opacity:.35}
+svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire,svg.q-flow.hov [data-from]{opacity:.12}
 svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl,svg.q-flow.hov [data-from].hl{opacity:1}
 svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect,svg.q-flow .node:focus-visible ellipse,svg.q-flow .node:focus-visible circle:not(.head){stroke:var(--acc);stroke-width:4}
 `
@@ -215,6 +221,9 @@ func stepSay(from, to, label string) string {
 
 // flowAlt lists the boxes and the steps of one flow in words.
 func flowAlt(s DocSpec, f DocFlow) string {
+	if s.allGraph {
+		return allGraphAlt(s)
+	}
 	label := map[string]string{}
 	var boxes []string
 	for _, n := range s.Nodes {
@@ -309,11 +318,7 @@ func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 		steps = len(s.Messages)
 	}
 	attrs := nav.attrs(s, s.Title)
-	fmt.Fprintf(b, "<h2>%s</h2>\n", html.EscapeString(s.Title))
-	if s.Note != "" {
-		fmt.Fprintf(b, "<p class=\"note\">%s</p>\n", html.EscapeString(s.Note))
-	}
-	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"%s>\n%s<div class=\"stage\">\n", id, steps, attrs, viewHint(attrs, steps))
+	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"%s>\n%s%s<div class=\"stage\">\n", id, steps, attrs, viewHeading(s), viewHint(attrs, steps))
 	b.WriteString(htmlViewportOpen)
 	alt := kindAlt(s)
 	var svg string
@@ -347,6 +352,17 @@ func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 		fmt.Fprintf(b, "<li data-nodes=\"%s %s\" data-say=\"%s\">%s</li>", m.From, m.To, html.EscapeString(stepSay(from, to, m.Label)), html.EscapeString(line))
 	}
 	b.WriteString("</ol></div></div></section>\n")
+}
+
+// viewHeading is the heading and the note of a spec. They sit inside the
+// section of the view, so a diagram that is not on screen leaves no line on the
+// page.
+func viewHeading(s DocSpec) string {
+	out := "<h2>" + html.EscapeString(s.Title) + "</h2>\n"
+	if s.Note != "" {
+		out += "<p class=\"note\">" + html.EscapeString(s.Note) + "</p>\n"
+	}
+	return out
 }
 
 func hasFlow(flows []DocFlow, id string) bool {
@@ -401,10 +417,6 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 			writeKindView(&b, s, nav)
 			continue
 		}
-		fmt.Fprintf(&b, "<h2>%s</h2>\n", html.EscapeString(s.Title))
-		if s.Note != "" {
-			fmt.Fprintf(&b, "<p class=\"note\">%s</p>\n", html.EscapeString(s.Note))
-		}
 		flows := s.Flows
 		if wholeSpec(s) {
 			// one picture of every arrow of every flow, in place of a view per flow
@@ -417,7 +429,7 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 			}
 			name := s.Title
 			attrs := nav.attrs(s, name)
-			fmt.Fprintf(&b, "<section class=\"view\" id=\"v-%s-%s\" data-steps=\"%d\"%s>\n%s<div class=\"stage\">\n", s.ID, f.ID, len(f.Steps), attrs, viewHint(attrs, len(f.Steps)))
+			fmt.Fprintf(&b, "<section class=\"view\" id=\"v-%s-%s\" data-steps=\"%d\"%s>\n%s%s<div class=\"stage\">\n", s.ID, f.ID, len(f.Steps), attrs, viewHeading(s), viewHint(attrs, len(f.Steps)))
 			if len(f.Steps) == 0 { // the whole picture has more to read than a flow
 				b.WriteString(strings.Replace(htmlViewportOpen, `class="vp"`, `class="vp tall"`, 1))
 			} else {

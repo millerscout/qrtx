@@ -30,11 +30,15 @@ svg .wire.lay{opacity:.85}svg .wire.lay.cur{opacity:1}svg .wire.lay.cur path{str
 .vp.tall{height:78vh}
 svg .node.hot rect,svg .node.hot ellipse,svg .node.hot circle:not(.head){stroke-width:4}
 svg .opens{cursor:pointer}svg .opens:hover rect,svg .opens:hover ellipse,svg .opens:hover circle:not(.head),svg .opens:focus rect,svg .opens:focus ellipse,svg .opens:focus circle:not(.head){stroke:var(--acc);stroke-width:4}svg .opens:focus{outline:2px solid var(--acc);outline-offset:2px}
-.crumbs{display:flex;gap:12px;align-items:center;margin:10px 20px}.crumbs[hidden]{display:none}
-.crumbs ol{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;color:var(--mut)}
-.crumbs li+li::before{content:"›";margin-right:6px}.crumbs li[aria-current]{color:var(--fg);font-weight:600}
-.crumbs a{color:var(--acc);text-decoration:none}.crumbs a:hover,.crumbs a:focus{text-decoration:underline}
+.crumbs{display:flex;gap:12px;align-items:center;margin:0;padding:10px 20px;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}.crumbs[hidden]{display:none}
+.crumbs ol{display:flex;gap:0;flex-wrap:wrap;align-items:center;list-style:none;margin:0;padding:0;color:var(--mut)}
+.crumbs li{display:flex;align-items:center}
+.crumbs li+li::before{content:"\2192";color:var(--mut);margin:0 8px;font-size:16px}
+.crumbs a,.crumbs .cur{display:inline-block;padding:3px 12px;border:2px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;line-height:1.4}
+.crumbs .cur{border-color:var(--acc);color:var(--fg);font-weight:600}
+.crumbs a{color:var(--acc);text-decoration:none}.crumbs a:hover,.crumbs a:focus{border-color:var(--acc)}
 .hint,.note{margin:0 20px 10px;color:var(--mut);font-size:14px}
+.view h2{margin:16px 0 8px}.view .hint,.view .note{margin:0 0 10px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #theme{padding:2px 10px;font-size:18px;line-height:1.4}
 #lblmode{padding:2px 10px;font-size:13px;margin-left:8px}html.plain svg .lbl rect.bd{fill:none;stroke:none}
@@ -77,6 +81,7 @@ svg.q-flow .wire[data-h="4"]>path:first-of-type{stroke:var(--q-s4,#a78bfa)}svg.q
 svg.q-flow .wire[data-h="5"]>path:first-of-type{stroke:var(--q-s5,#fb923c)}svg.q-flow .wire[data-h="5"] rect.bd{stroke:var(--q-s5,#fb923c)}svg.q-flow .a5{fill:var(--q-s5,#fb923c)}
 svg.q-flow .wire[data-h="6"]>path:first-of-type{stroke:var(--q-s6,#22d3ee)}svg.q-flow .wire[data-h="6"] rect.bd{stroke:var(--q-s6,#22d3ee)}svg.q-flow .a6{fill:var(--q-s6,#22d3ee)}
 svg.q-flow .wire[data-h="7"]>path:first-of-type{stroke:var(--q-s7,#f87171)}svg.q-flow .wire[data-h="7"] rect.bd{stroke:var(--q-s7,#f87171)}svg.q-flow .a7{fill:var(--q-s7,#f87171)}
+svg.q-all .wire.lay{opacity:.35}
 svg.q-flow.hov .node{opacity:.3}svg.q-flow.hov .wire,svg.q-flow.hov [data-from]{opacity:.12}
 svg.q-flow.hov .node.hl,svg.q-flow.hov .wire.hl,svg.q-flow.hov [data-from].hl{opacity:1}
 svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect,svg.q-flow .node:focus-visible ellipse,svg.q-flow .node:focus-visible circle:not(.head){stroke:var(--acc);stroke-width:4}
@@ -89,8 +94,8 @@ svg.q-flow .node{outline:none}svg.q-flow .node:focus-visible rect,svg.q-flow .no
 <body>
 <header><h1>Page</h1><button id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark">◐</button><button id="lblmode" type="button" aria-pressed="false" title="Draw the words of the arrows with or without a box">Labels: boxed</button></header>
 <nav class="crumbs" id="crumbs" aria-label="Breadcrumb" hidden><ol id="trail"></ol></nav>
-<h2>T</h2>
 <section class="view" id="v-t-__all" data-steps="0" data-title="T">
+<h2>T</h2>
 <div class="stage">
 <div class="vp tall"><div class="zoom"><button type="button" class="zin" aria-label="Zoom in">+</button><button type="button" class="zout" aria-label="Zoom out">−</button><button type="button" class="zfit">Fit</button></div><div class="pz"><svg class="q-flow" viewBox="0 0 940 170" width="940" height="170" role="img" aria-label="Whole picture"><title>T</title><desc>T. Boxes: A, B, C. Links: A to B; B to C; C to A: back &#34;q&#34;.</desc>
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker><marker id="arr0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a0" d="M0 0L10 5L0 10z" fill="#f472b6"/></marker><marker id="arr1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a1" d="M0 0L10 5L0 10z" fill="#34d399"/></marker><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a2" d="M0 0L10 5L0 10z" fill="#60a5fa"/></marker><marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a3" d="M0 0L10 5L0 10z" fill="#fbbf24"/></marker><marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a4" d="M0 0L10 5L0 10z" fill="#a78bfa"/></marker><marker id="arr5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a5" d="M0 0L10 5L0 10z" fill="#fb923c"/></marker><marker id="arr6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a6" d="M0 0L10 5L0 10z" fill="#22d3ee"/></marker><marker id="arr7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="a7" d="M0 0L10 5L0 10z" fill="#f87171"/></marker></defs>
@@ -116,7 +121,7 @@ if(on){if(!(v.id in st))st[v.id]=0;paint(v.id);var vp=v.querySelector('.vp');if(
 var nviews=document.querySelectorAll('.view').length;
 function chain(id){var out=[id],seen={};seen[id]=1;var p=upOf(id);while(p&&!seen[p]&&out.length<nviews){seen[p]=1;out.unshift(p);p=upOf(p)}return out}
 function trail(){var t=document.getElementById('trail');t.textContent='';var ids=chain(curId);ids.forEach(function(id,i){var li=document.createElement('li'),v=document.getElementById(id),name=v?v.dataset.title:id;
-if(i===ids.length-1){li.textContent=name;li.setAttribute('aria-current','page')}else{var a=document.createElement('a');a.href='#'+id;a.dataset.crumb=id;a.textContent=name;li.appendChild(a)}t.appendChild(li)})}
+if(i===ids.length-1){var s=document.createElement('span');s.className='cur';s.textContent=name;li.appendChild(s);li.setAttribute('aria-current','page')}else{var a=document.createElement('a');a.href='#'+id;a.dataset.crumb=id;a.textContent=name;li.appendChild(a)}t.appendChild(li)})}
 var par={};
 document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var t=m[k];if(t.indexOf('.html#')<0&&t!==v.id&&!(t in par))par[t]=v.id})});
 document.querySelectorAll('.view').forEach(function(v){if(!(v.id in par)&&!(gid(v.id) in sel))sel[gid(v.id)]=v.id});
@@ -164,6 +169,7 @@ document.addEventListener('qopen',function(e){go(e.detail)});
 document.addEventListener('keydown',function(e){var t=e.target;if(e.altKey&&e.key==='ArrowUp'){e.preventDefault();up();return}if(e.key==='Enter'&&t.classList&&t.classList.contains('opens'))go(t.dataset.go)});
 window.addEventListener('hashchange',function(){var id=location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')&&id!==curId){show(id);trail()}});
 if(document.querySelector('[data-opens]'))document.getElementById('crumbs').hidden=false;
+if(!document.querySelector('svg .lbl'))document.getElementById('lblmode').hidden=true;
 var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.querySelector('.view');
 if(first)land(first.id,false)})();
 </script>

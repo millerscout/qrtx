@@ -212,6 +212,9 @@ func RenderFlowSVG(spec DocSpec, flow DocFlow) string {
 func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	full := spec // group colours come from the whole spec, so a group keeps its colour in every flow
 	if o.layered && o.inline {
+		if spec.allGraph {
+			return renderAllGraph(spec, flow, o)
+		}
 		if nodeGraphSpec(spec) && len(flow.Steps) == 0 {
 			return renderNodes(spec, flow, o)
 		}

@@ -95,7 +95,14 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		for _, s := range specs {
 			archTargets["/"+s.ID] = navTarget{"architecture", firstView(s), s.Title, anchors[s.ID]}
 		}
-		if err := out.addViewWith("architecture", "Architecture", specs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}); err != nil {
+		lim := viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}
+		if arch.All.ID != "" {
+			// the page opens on the graph of every package; the overviews stay in
+			// the wiki and are not drawn on the page
+			archTargets["/"+arch.All.ID] = navTarget{"architecture", firstView(arch.All), arch.All.Title, ""}
+			lim.html = append(append([]DocSpec{arch.All}, arch.Specs...), arch.Code...)
+		}
+		if err := out.addViewWith("architecture", "Architecture", specs, lim); err != nil {
 			return DocsOutput{}, err
 		}
 		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
@@ -166,6 +173,9 @@ type viewLimits struct {
 	// and view of every hand-written diagram.
 	self    string
 	targets map[string]navTarget
+	// html, when set, is what the HTML page draws in place of the specs the
+	// wiki pages are made from.
+	html []DocSpec
 }
 
 func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLimits) error {
@@ -227,7 +237,11 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 	}
 	body.WriteString(links)
 	o.Pages["generated/"+view+".md"] = strings.TrimRight(body.String(), "\n") + "\n"
-	o.HTML[view+".html"] = renderHTMLNav(title, specs, o.animateLocal, nav)
+	htmlSpecs := specs
+	if lim.html != nil {
+		htmlSpecs = lim.html
+	}
+	o.HTML[view+".html"] = renderHTMLNav(title, htmlSpecs, o.animateLocal, nav)
 	return nil
 }
 
