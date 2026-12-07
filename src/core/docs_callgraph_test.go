@@ -158,7 +158,7 @@ func TestCallgraphTypesFailureOnNoModule(t *testing.T) {
 		t.Skip("loads the module with the go command")
 	}
 	root := t.TempDir() // no go.mod
-	if _, _, err := typedCalls(root, "example.com/m", []string{"a"}); err == nil {
+	if _, _, err := typedCalls(root, []goModule{{Dir: ".", Path: "example.com/m"}}, []string{"a"}); err == nil {
 		t.Fatal("want an error when the module cannot be loaded")
 	}
 }

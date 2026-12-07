@@ -128,6 +128,14 @@ left out; the boxes of the others open nothing. A file whose package clause does
 left out with a warning naming it, and a package with no readable file gets no diagram. The code
 diagrams are on the architecture page and in its wiki list, and are not sent to the prose step.
 
+With a `go.mod` at the repository root, that module is the one read. Without one, `docs gen` finds
+every `go.mod` below the root (not under a dot directory, `vendor`, `node_modules` or `testdata`),
+resolves the imports of each package against the module of its directory, and loads each module
+for `--callgraph types` from its own directory. Packages keep the path from the repository root,
+so a Go module in `workers/dss` shows `workers/dss/internal/gates`. A module that fails to load is
+a warning and the others still draw; two `go.mod` files with the same module path use the first by
+directory and warn. A `go.work` is not read.
+
 ## The call graph of the repository
 
 `qrtx docs status --graph` prints the status as before, then a Mermaid flowchart of the whole
