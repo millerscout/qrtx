@@ -169,8 +169,11 @@ func WikiNotCreated(repoRoot string) (label string, missing bool) {
 }
 
 // pluginLocation names where a plugin driver keeps the wiki, from its
-// non-secret config: <driver>://<bucket>/<prefix>.
+// non-secret config: <driver>://<bucket>/<prefix>, or <driver>://<owner>/<name> for a GitHub wiki.
 func pluginLocation(driver string, config map[string]any) string {
+	if repo, _ := config["repo"].(string); repo != "" { // a GitHub wiki: github://owner/name
+		return driver + "://" + repo
+	}
 	bucket, _ := config["bucket"].(string)
 	prefix, _ := config["prefix"].(string)
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {

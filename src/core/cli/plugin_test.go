@@ -75,7 +75,7 @@ func TestPluginCommandInstallListUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []map[string]any
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 7 {
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 8 {
 		t.Fatalf("list --json: %v\n%s", err, out)
 	}
 }

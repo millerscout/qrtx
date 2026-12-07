@@ -17,7 +17,7 @@ const pluginUsage = `Usage: %[1]s plugin install <name> [--version <v>]
        %[1]s plugin auto on|off|status
 
 install builds a first-party plugin (tracker-github, tracker-jira, tracker-kaneo,
-tracker-planka, wiki-gcs, wiki-http, wiki-s3) with go install at this qrtx's
+tracker-planka, wiki-gcs, wiki-github, wiki-http, wiki-s3) with go install at this qrtx's
 version and puts it in the plugin directory. --version pins another version.
 update reinstalls the outdated ones. auto on lets a qrtx command refresh
 outdated installed plugins in the background; it is off by default.

@@ -14,8 +14,28 @@ import (
 	"github.com/millerscout/qrtx/src/core/wiki/objstore"
 )
 
+// Options tunes the suite for a bucket that is slow per write or cannot hold
+// every key a flat object store can.
+type Options struct {
+	// Pages is how many pages the listing case writes (default 2500, enough to
+	// cross every store's listing page size; a bucket with a small page size, or
+	// one write per commit, can use fewer).
+	Pages int
+	// NoForeignKeys leaves out the keys that are not valid wiki paths (a key
+	// ending in "/" and ".bad"), for a bucket backed by a file system.
+	NoForeignKeys bool
+}
+
 // Run runs the suite. open returns an empty bucket for each case.
 func Run(t *testing.T, open func(t *testing.T) objstore.Bucket) {
+	RunWith(t, open, Options{})
+}
+
+// RunWith is Run with options.
+func RunWith(t *testing.T, open func(t *testing.T) objstore.Bucket, opt Options) {
+	if opt.Pages <= 0 {
+		opt.Pages = 2500
+	}
 	store := func(t *testing.T) (*objstore.Store, objstore.Bucket) {
 		b := open(t)
 		return &objstore.Store{Bucket: b, Prefix: "wiki/"}, b
@@ -120,18 +140,22 @@ func Run(t *testing.T, open func(t *testing.T) objstore.Bucket) {
 
 	t.Run("listing follows every page and skips foreign keys", func(t *testing.T) {
 		s, b := store(t)
-		for i := 0; i < 2500; i++ {
+		for i := 0; i < opt.Pages; i++ {
 			if _, err := b.Put(fmt.Sprintf("wiki/pages/generated/p%04d.md", i), []byte("x"), "", true); err != nil {
 				t.Fatal(err)
 			}
 		}
-		for _, k := range []string{"wiki/pages/generated/", "wiki/pages/generated/.bad", "wiki/pages/other/z.md"} {
+		foreign := []string{"wiki/pages/generated/", "wiki/pages/generated/.bad", "wiki/pages/other/z.md"}
+		if opt.NoForeignKeys {
+			foreign = foreign[2:]
+		}
+		for _, k := range foreign {
 			if _, err := b.Put(k, []byte("x"), "", true); err != nil {
 				t.Fatal(err)
 			}
 		}
 		l, err := s.ListPages("generated/")
-		if err != nil || len(l) != 2500 {
+		if err != nil || len(l) != opt.Pages {
 			t.Fatalf("%d pages, %v", len(l), err)
 		}
 		for i := 1; i < len(l); i++ {
@@ -142,7 +166,7 @@ func Run(t *testing.T, open func(t *testing.T) objstore.Bucket) {
 		if !strings.HasPrefix(l[0].Path, "generated/") {
 			t.Errorf("path not relative: %q", l[0].Path)
 		}
-		if all, _ := s.ListPages(""); len(all) != 2501 {
+		if all, _ := s.ListPages(""); len(all) != opt.Pages+1 {
 			t.Errorf("all pages: %d", len(all))
 		}
 	})

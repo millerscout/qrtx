@@ -1,9 +1,10 @@
 # Installing plugins and updating qrtx
 
-The tracker plugins (`github`, `jira`, `kaneo`, `planka`) and the wiki plugins (`gcs`, `http`, `s3`) are separate programs, so a project that does not use one never pays for its dependencies. `qrtx plugin` installs them for you. It runs `go install`, so Go must be on `PATH`.
+The tracker plugins (`github`, `jira`, `kaneo`, `planka`) and the wiki plugins (`gcs`, `github`, `http`, `s3`) are separate programs, so a project that does not use one never pays for its dependencies. `qrtx plugin` installs them for you. It runs `go install`, so Go must be on `PATH`.
 
 ```bash
 qrtx plugin install wiki-s3        # also: qrtx-wiki-s3
+qrtx plugin install wiki-github    # a repository's GitHub Wiki
 qrtx plugin list
 qrtx plugin update
 qrtx plugin auto on

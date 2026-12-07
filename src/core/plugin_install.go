@@ -30,7 +30,7 @@ const PluginModule = "github.com/millerscout/qrtx"
 // directories under src/ that start with qrtx-tracker- or qrtx-wiki-.
 var PluginCatalog = []string{
 	"tracker-github", "tracker-jira", "tracker-kaneo", "tracker-planka",
-	"wiki-gcs", "wiki-http", "wiki-s3",
+	"wiki-gcs", "wiki-github", "wiki-http", "wiki-s3",
 }
 
 const (
