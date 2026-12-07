@@ -109,6 +109,7 @@ flowchart LR
 | /sdd-propose | orch | `src/core/skills/sdd-propose/SKILL.md` |
 | qrtx change new | compute | `src/core/change.go` |
 | qrtx change propose-context | compute | `src/core/propose_context.go` |
+| qrtx docs preview | compute | `src/core/cli/docs.go` |
 | qrtx change review-packet | compute | `src/core/review.go` |
 | qrtx change finish-propose | compute | `src/core/finish.go` |
 
@@ -116,8 +117,9 @@ flowchart LR
 
 1. /sdd-propose → qrtx change new: scaffolds the plan
 2. qrtx change new → qrtx change propose-context: reads overlap and past promises
-3. qrtx change propose-context → qrtx change review-packet: plan written, a second reader checks it
-4. qrtx change review-packet → qrtx change finish-propose: findings applied; exits 0 when coherent
+3. qrtx change propose-context → qrtx docs preview: reads the diagrams, writing nothing
+4. qrtx docs preview → qrtx change review-packet: plan written, a second reader checks it
+5. qrtx change review-packet → qrtx change finish-propose: findings applied; exits 0 when coherent
 
 ![Propose a change](assets/generated/propose_steps__propose.svg)
 
@@ -126,12 +128,14 @@ flowchart LR
   skill["/sdd-propose"]
   new["qrtx change new"]
   context["qrtx change propose-context"]
+  preview["qrtx docs preview"]
   review["qrtx change review-packet"]
   finish["qrtx change finish-propose"]
   skill -->|1 scaffolds the plan| new
   new -->|2 reads overlap and past promises| context
-  context -->|3 plan written, a second reader checks it| review
-  review -->|4 findings applied; exits 0 when coherent| finish
+  context -->|3 reads the diagrams, writing nothing| preview
+  preview -->|4 plan written, a second reader checks it| review
+  review -->|5 findings applied; exits 0 when coherent| finish
 ```
 
 [Edit in draw.io](assets/generated/propose_steps.drawio)

@@ -64,13 +64,15 @@ func WorkflowSpecs() []DocSpec {
 			skill("skill", "/sdd-propose", "sdd-propose"),
 			cmd("new", "qrtx change new", "src/core/change.go"),
 			cmd("context", "qrtx change propose-context", "src/core/propose_context.go"),
+			cmd("preview", "qrtx docs preview", "src/core/cli/docs.go"),
 			cmd("review", "qrtx change review-packet", "src/core/review.go"),
 			cmd("finish", "qrtx change finish-propose", "src/core/finish.go"),
 		},
 		Flows: []DocFlow{{ID: "propose", Title: "Propose a change", Steps: []DocStep{
 			{From: "skill", To: "new", Label: "scaffolds the plan"},
 			{From: "new", To: "context", Label: "reads overlap and past promises"},
-			{From: "context", To: "review", Label: "plan written, a second reader checks it"},
+			{From: "context", To: "preview", Label: "reads the diagrams, writing nothing"},
+			{From: "preview", To: "review", Label: "plan written, a second reader checks it"},
 			{From: "review", To: "finish", Label: "findings applied; exits 0 when coherent"},
 		}}},
 	}

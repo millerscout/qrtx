@@ -10,22 +10,26 @@ import (
 	"time"
 
 	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
-const docsUsage = "Usage: %s docs lint <spec.json> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] [--animate-wiki] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
+const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] [--animate-wiki] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
-	"  flow and step; it exits 1 when there is one.\n"
+	"  flow and step; it exits 1 when there is one. - reads the spec from stdin.\n" +
+	"  preview shows what gen would write, or one diagram, and writes nothing.\n"
 
 func runDocs(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, docsUsage, qrtx.CLIName)
-		return fmt.Errorf("docs: want lint, gen, features, publish or status")
+		return fmt.Errorf("docs: want lint, gen, preview, features, publish or status")
 	}
 	switch args[0] {
 	case "lint":
 		return runDocsLint(args[1:], stdout)
 	case "gen":
 		return runDocsGen(args[1:], stdout)
+	case "preview":
+		return runDocsPreview(args[1:], stdout)
 	case "features":
 		return runDocsFeatures(args[1:], stdout)
 	case "publish":
@@ -37,38 +41,205 @@ func runDocs(args []string, stdout, stderr io.Writer) error {
 	return fmt.Errorf("docs: unknown subcommand %q", args[0])
 }
 
-func runDocsLint(args []string, stdout io.Writer) error {
-	if len(args) != 1 {
-		return fmt.Errorf("docs lint: want one spec file")
+// docsStdin is where `docs lint -` and `docs preview --spec -` read a spec.
+var docsStdin io.Reader = os.Stdin
+
+// readSpecArg reads the spec named by a file argument, or from stdin for "-".
+func readSpecArg(arg string) (raw []byte, name string, fromStdin bool, err error) {
+	if arg == "-" {
+		raw, err = io.ReadAll(io.LimitReader(docsStdin, 1<<20+1))
+		if err == nil && len(raw) > 1<<20 {
+			err = fmt.Errorf("the spec on stdin is larger than 1 MiB")
+		}
+		return raw, "stdin", true, err
 	}
-	raw, err := os.ReadFile(args[0])
+	raw, err = os.ReadFile(arg)
+	return raw, arg, false, err
+}
+
+// lintSpecArg lints the spec read from arg. A file in a change's diagrams
+// folder is hand-written: it gets the larger limits, and its opens are
+// resolved. A spec on stdin has no path, so its opens are not resolved; hand
+// asks for the larger limits for it, or for a file elsewhere.
+func lintSpecArg(arg string, hand bool) (spec qrtx.DocSpec, problems []string, opensUnchecked bool, err error) {
+	raw, name, fromStdin, err := readSpecArg(arg)
 	if err != nil {
-		return err
+		return spec, nil, false, err
 	}
-	spec, err := qrtx.ParseSpec(raw)
-	if err != nil {
-		return err
+	if spec, err = qrtx.ParseSpec(raw); err != nil {
+		return spec, nil, false, err
 	}
-	// a file in a change's diagrams folder is hand-written: it gets the larger
-	// limits, and every error names the file
-	problems := qrtx.LintSpec(spec)
-	if abs, aerr := filepath.Abs(args[0]); aerr == nil && qrtx.IsHandSpecPath(abs) {
+	problems = qrtx.LintSpec(spec)
+	abs, aerr := filepath.Abs(arg)
+	handPath := !fromStdin && aerr == nil && qrtx.IsHandSpecPath(abs)
+	if hand || handPath {
 		problems = qrtx.LintSpecLimits(spec, qrtx.MaxHandSpecNodes, qrtx.MaxHandSpecFlows)
+	}
+	if handPath {
 		// inside a change's diagrams folder the targets of opens are checked
 		// too, against the diagrams of that change and of the active ones
 		problems = append(problems, qrtx.ResolveFileOpens(abs, spec)...)
 	}
 	for i, p := range problems {
-		problems[i] = args[0] + ": " + p
+		problems[i] = name + ": " + p
+	}
+	return spec, problems, !handPath && qrtx.HasOpens(spec), nil
+}
+
+func runDocsLint(args []string, stdout io.Writer) error {
+	hand := false
+	var files []string
+	for _, a := range args {
+		if a == "--hand" {
+			hand = true
+			continue
+		}
+		if strings.HasPrefix(a, "--") {
+			return fmt.Errorf("docs lint: unknown argument %q", a)
+		}
+		files = append(files, a)
+	}
+	if len(files) != 1 {
+		return fmt.Errorf("docs lint: want one spec file, or - for stdin, and optionally --hand")
+	}
+	spec, problems, opensUnchecked, err := lintSpecArg(files[0], hand)
+	if err != nil {
+		return err
 	}
 	if len(problems) == 0 {
 		fmt.Fprintf(stdout, "spec %s: OK (%d nodes, %d flows)\n", spec.ID, len(spec.Nodes), len(spec.Flows))
+		if opensUnchecked && files[0] == "-" {
+			fmt.Fprintln(stdout, "opens: not checked (the spec came from stdin, which has no path to resolve them against)")
+		}
 		return nil
 	}
 	for _, p := range problems {
 		fmt.Fprintf(stdout, "lint: %s\n", p)
 	}
 	return fmt.Errorf("docs lint: %d problem(s): %s", len(problems), strings.SplitN(problems[0], "\n", 2)[0])
+}
+
+// runDocsPreview shows what `docs gen` would write, or one diagram, and writes
+// nothing: it builds in memory with the call finder, never the LLM command, and
+// never touches the wiki, the publish queue, the docs state or docs/generated.
+func runDocsPreview(args []string, stdout io.Writer) error {
+	var slugs []string
+	callgraph, page, diagram, specArg := "", "", "", ""
+	full, hand := false, false
+	pageGiven, diagramGiven := false, false
+	next := func(i *int, flag string) (string, error) {
+		if *i+1 >= len(args) {
+			return "", fmt.Errorf("docs preview: %s needs a value", flag)
+		}
+		*i++
+		return args[*i], nil
+	}
+	for i := 0; i < len(args); i++ {
+		var err error
+		switch args[i] {
+		case "--change":
+			var s string
+			if s, err = next(&i, "--change"); err == nil {
+				slugs = append(slugs, s)
+			}
+		case "--callgraph":
+			callgraph, err = next(&i, "--callgraph")
+		case "--page":
+			page, err = next(&i, "--page")
+			pageGiven = true
+		case "--diagram":
+			diagram, err = next(&i, "--diagram")
+			diagramGiven = true
+		case "--spec":
+			specArg, err = next(&i, "--spec")
+		case "--full":
+			full = true
+		case "--hand":
+			hand = true
+		default:
+			return fmt.Errorf("docs preview: unknown argument %q", args[i])
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if specArg != "" {
+		if pageGiven || diagramGiven || len(slugs) > 0 || callgraph != "" {
+			return fmt.Errorf("docs preview: --spec stands alone; it takes only --hand")
+		}
+		spec, problems, opensUnchecked, err := lintSpecArg(specArg, hand)
+		if err != nil {
+			return err
+		}
+		if len(problems) > 0 {
+			for _, p := range problems {
+				fmt.Fprintf(stdout, "lint: %s\n", p)
+			}
+			return fmt.Errorf("docs preview: %d problem(s): %s", len(problems), strings.SplitN(problems[0], "\n", 2)[0])
+		}
+		fmt.Fprintf(stdout, "spec %s: OK (%d nodes, %d flows)\n", spec.ID, len(spec.Nodes), len(spec.Flows))
+		if opensUnchecked && specArg == "-" {
+			fmt.Fprintln(stdout, "opens: not checked (the spec came from stdin, which has no path to resolve them against)")
+		}
+		fmt.Fprintf(stdout, "\n%s\n%s", qrtx.RenderSpecMarkdown(spec), qrtx.DiagramMermaid(spec))
+		return nil
+	}
+	if hand {
+		return fmt.Errorf("docs preview: --hand goes with --spec")
+	}
+	if pageGiven && diagramGiven {
+		return fmt.Errorf("docs preview: pass --page or --diagram, not both")
+	}
+	if callgraph != "" && callgraph != "types" && callgraph != "syntactic" {
+		return fmt.Errorf("docs preview: --callgraph wants types or syntactic, not %q", callgraph)
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	if len(slugs) == 0 {
+		if slugs, err = qrtx.ListChanges(root); err != nil {
+			return err
+		}
+	}
+	finder := qrtx.SyntacticFinder
+	if callgraph == "types" {
+		finder = qrtx.TypesFinder
+	}
+	out, err := qrtx.GenerateDocsWith(root, slugs, finder, qrtx.WithoutLLM())
+	if err != nil && finder.Name == qrtx.CallFinderTypes {
+		fmt.Fprintf(stdout, "docs: the type-checked call finder failed (%v); used the syntactic one\n", err)
+		out, err = qrtx.GenerateDocsWith(root, slugs, qrtx.SyntacticFinder, qrtx.WithoutLLM())
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case pageGiven:
+		text, err := qrtx.PreviewPage(out, page, full)
+		if err != nil {
+			return fmt.Errorf("docs preview: %w", err)
+		}
+		fmt.Fprint(stdout, text)
+	case diagramGiven:
+		pg, spec, err := qrtx.FindDiagram(out, diagram)
+		if err != nil {
+			return fmt.Errorf("docs preview: %w", err)
+		}
+		fmt.Fprintf(stdout, "%s/%s: %s\n\n%s", pg, spec.ID, spec.Title, qrtx.DiagramMermaid(spec))
+	default:
+		if out.Arch.Finder != "" {
+			fmt.Fprintf(stdout, "docs preview: call graph: %s finder (nothing is written; the type-checked one runs only with --callgraph types, whatever docs.callgraph.auto says)\n", out.Arch.Finder)
+		}
+		for _, e := range qrtx.PreviewIndex(out) {
+			fmt.Fprintf(stdout, "  %-28s %7d bytes  diagrams: %s\n", e.Page, e.Size, strings.Join(e.SpecIDs, ", "))
+		}
+		for _, w := range out.Arch.Warnings {
+			fmt.Fprintf(stdout, "docs: warning: %s\n", w)
+		}
+		fmt.Fprintf(stdout, "print one with --page <name>, or --diagram <id> (<page>/<id> when an id is on two pages)\n")
+	}
+	return nil
 }
 
 func runDocsGen(args []string, stdout io.Writer) error {
@@ -216,8 +387,16 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		}
 		printCallgraphStatus(root, st, stdout)
 	}
-	store, wikiRoot, err := qrtx.OpenDocsWiki(root)
-	if err != nil {
+	var store wiki.Store
+	var wikiRoot string
+	label, notCreated := qrtx.WikiNotCreated(root)
+	if !notCreated {
+		// opening the fs wiki creates its folder, so status skips it when absent
+		store, wikiRoot, err = qrtx.OpenDocsWiki(root)
+	}
+	if notCreated {
+		fmt.Fprintf(stdout, "  wiki %s: 0 generated page(s)\n", label)
+	} else if err != nil {
 		fmt.Fprintf(stdout, "  wiki: unavailable: %v\n", err)
 	} else {
 		rel := qrtx.WikiLabel(root, wikiRoot)

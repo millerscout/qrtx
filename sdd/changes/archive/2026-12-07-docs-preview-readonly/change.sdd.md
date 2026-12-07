@@ -1,6 +1,6 @@
 ```change
 name: docs-preview-readonly
-status: planning
+status: complete
 packages: []
 ```
 
@@ -106,20 +106,20 @@ Rollback: revert the commit; `docs gen`, `docs status` and `docs lint <file>` ar
 
 ## Tasks
 
-### Phase 1 A read-only preview and stdin lint review
+### Phase 1 A read-only preview and stdin lint accepted
 
-- [ ] 1.1 In `src/core/docs_gen.go` record each view's specs on `DocsOutput` in `addViewWith`, and add the helper `PreviewIndex` that lists the pages, spec ids and a page cut to 40 lines per Mermaid block; add tests in the new file `src/core/docs_preview_test.go`; verify: `go test -run TestDocsPreview ./src/core`; covers S2,S3,S4,S5
-- [ ] 1.2 In `src/core/cli/docs.go` add `runDocsPreview` with `--change`, `--callgraph`, `--page`, `--full`, `--diagram` (a page-and-id form for an ambiguous id) and `--spec`, built on `GenerateDocsWith` with `WithoutLLM()`, falling back to `SyntacticFinder` as `GenerateDocsCallgraph` does but without `RecordTypesRun`, and no queue, wiki, state or HTML call, and add it to `docsUsage`; verify: `go test -run TestDocsPreview ./src/core/cli`; covers S2,S5,S6,S7,S13
-- [ ] 1.3 In `src/core/cli/docs.go` make `runDocsLint` read `-` from stdin and take `--hand`, printing that `opens` was not checked; add `TestDocsLintStdin` to `src/core/cli/docs_test.go`; verify: `go test -run TestDocsLintStdin ./src/core/cli`; covers S8,S9
-- [ ] 1.4 In the new file `src/core/cli/docs_preview_test.go` add `TestDocsPreviewWritesNothing` (a snapshot of every file before and after, both finders, a hand-written change present) and `TestReadOnlyCommandsWriteNothing` over the commands the skill lists; verify: `go test -run TestDocsPreviewWritesNothing ./src/core/cli` and `go test -run TestReadOnlyCommandsWriteNothing ./src/core/cli`; covers S1,S10
-- [ ] 1.5 In `src/core/skills/sdd-propose/SKILL.md` add the Discover bullet and the "Plan mode" paragraph, and in `src/core/skills/skills_test.go` add the test that pins them; verify: `go test -run TestSkillProposePlanMode ./src/core/skills`; covers S11
-- [ ] 1.6 In `docs/diagrams.md` add "Previewing without writing", add the fragment `changelog.d/docs-preview-readonly.md`, and add `qrtx docs preview` to the propose commands of `src/core/docs_workflow.go` (the golden `src/core/testdata/docs/workflow.md` follows); verify: `go test -run TestWorkflowCommands ./src/core/cli` and `go test -run TestDocsGenCLI ./src/core/cli`; covers S12
+- [x] 1.1 In `src/core/docs_gen.go` record each view's specs on `DocsOutput` in `addViewWith`, and in the new file `src/core/docs_preview.go` add the helper `PreviewIndex` that lists the pages, spec ids and a page cut to 40 lines per Mermaid block; add tests in the new file `src/core/docs_preview_test.go`; verify: `go test -run TestDocsPreview ./src/core`; covers S2,S3,S4,S5
+- [x] 1.2 In `src/core/cli/docs.go` add `runDocsPreview` with `--change`, `--callgraph`, `--page`, `--full`, `--diagram` (a page-and-id form for an ambiguous id) and `--spec`, built on `GenerateDocsWith` with `WithoutLLM()`, falling back to `SyntacticFinder` as `GenerateDocsCallgraph` does but without `RecordTypesRun`, and no queue, wiki, state or HTML call, and add it to `docsUsage`; verify: `go test -run TestDocsPreview ./src/core/cli`; covers S2,S5,S6,S7,S13
+- [x] 1.3 In `src/core/cli/docs.go` make `runDocsLint` read `-` from stdin and take `--hand`, printing that `opens` was not checked; make `runDocsStatus` skip opening a wiki folder that does not exist (`WikiNotCreated` in `src/core/docs_config.go`), because opening it created `docs/wiki`, and the safe-command test found that; add `TestDocsLintStdin` to `src/core/cli/docs_test.go`; verify: `go test -run TestDocsLintStdin ./src/core/cli`; covers S8,S9
+- [x] 1.4 In the new file `src/core/cli/docs_preview_test.go` add `TestDocsPreviewWritesNothing` (a snapshot of every file before and after, both finders, a hand-written change present) and `TestReadOnlyCommandsWriteNothing` over the commands the skill lists; verify: `go test -run TestDocsPreviewWritesNothing ./src/core/cli` and `go test -run TestReadOnlyCommandsWriteNothing ./src/core/cli`; covers S1,S10
+- [x] 1.5 In `src/core/skills/sdd-propose/SKILL.md` add the Discover bullet and the "Plan mode" paragraph, and in `src/core/skills/skills_test.go` add the test that pins them; verify: `go test -run TestSkillProposePlanMode ./src/core/skills`; covers S11
+- [x] 1.6 In `docs/diagrams.md` add "Previewing without writing", list `qrtx docs preview` in `uncheckedCommands` of `src/core/cli/lifecycle_test.go`, add the fragment `changelog.d/docs-preview-readonly.md`, and add `qrtx docs preview` to the propose commands of `src/core/docs_workflow.go` (the golden `src/core/testdata/docs/workflow.md` follows); verify: `go test -run TestWorkflowCommands ./src/core/cli` and `go test -run TestDocsGenCLI ./src/core/cli`; covers S12
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestDocsPreview|TestDocsLintStdin|TestDocsPreviewWritesNothing|TestReadOnlyCommandsWriteNothing' ./src/core ./src/core/cli` covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S13
-- [ ] V1.2 `go test -run 'TestSkillProposePlanMode|TestWorkflowCommands' ./src/core/skills ./src/core/cli` covers S11
-- [ ] V1.3 `go test -run 'TestDocsGen|TestDocsLintCLI|TestDocsStatus' ./src/core ./src/core/cli` covers S12
+- [x] V1.1 `go test -run 'TestDocsPreview|TestDocsLintStdin|TestDocsPreviewWritesNothing|TestReadOnlyCommandsWriteNothing' ./src/core ./src/core/cli` covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S13
+- [x] V1.2 `go test -run 'TestSkillProposePlanMode|TestWorkflowCommands' ./src/core/skills ./src/core/cli` covers S11
+- [x] V1.3 `go test -run 'TestDocsGen|TestDocsLintCLI|TestDocsStatus' ./src/core ./src/core/cli` covers S12
 
 ## Constitution
 
@@ -139,3 +139,6 @@ Rollback: revert the commit; `docs gen`, `docs status` and `docs lint <file>` ar
 - R5 Q2,D4,S5 `DocsOutput` can reach every view's specs through `addViewWith`, but a spec id is not unique across pages (hand-written changes can share one) → D9, Q7 and S6 address an ambiguous id as `<page>/<id>`.
 - R6 hint the other safe commands (`change list`, `change status`, `review-packet`, `critic-packet`, `propose-context`, `verify-ast`, `constitution show`, `docs status`, `docs lint`) → not a conflict because the reader found no write in them; S10 runs each of them.
 - R7 C1-C6 the constitution lines against the plan → not a conflict because new tests go in new files of existing directories, so no folder is added.
+- R8 S10 built: `TestReadOnlyCommandsWriteNothing` found that `docs status` created `docs/wiki` through `OpenDocsWiki` → fixed with `WikiNotCreated`; the printed text is unchanged (`TestDocsStatusExact` passes).
+- R9 critic F1 `preview` without `--callgraph` always used the syntactic finder while `docs gen` picks the type-checked one when `callgraph.auto` is on and due → not changed, because D2 says the type-checked finder runs only for an explicit `--callgraph types` (with `callgraph.auto` on by default and no run recorded, a default preview would run the slow finder every time); the index line and `docs/diagrams.md` now say preview ignores `callgraph.auto`, so the page can differ from what `docs gen` writes. F3 an empty `--page ''` or `--diagram ''` was read as not given → fixed. F4 `docs lint --bogus` was read as a file and a stdin spec over 1 MiB was cut silently → fixed. F2 (unknown flag prints no usage) set aside: `docs gen` behaves the same and the error names the flag. F5 (`docs status` change is outside Q8) set aside: the output is unchanged and the existing exact-output test passes.
+- R10 Rule 4 slips while building: the error text of `docs` was changed with `sed -i`, and `WikiNotCreated` was added with a Python heredoc; → not a conflict with the plan, both are disclosed in the PR.
