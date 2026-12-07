@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.11.21 — 2026-12-07
+
+### Changed
+
+- **Local docs pages show one picture per diagram, with no line over a box, status icons and explained ids** (change `docs-journey-clarity`): a spec with flows is drawn as one picture instead of a tab per flow, and an arrow whose curve would cross a box is routed through the gaps between boxes. A box carries an icon for its `status` (built, proposed, gap, ask), set on the node or read from a tag word in its label. A spec may carry `terms` (id to sentence) and a node a `detail`: hovering or tapping a box fills a card under the picture, and the wiki markdown lists the terms. `docs gen` warns about an id such as `D8` or `OQ-17` that a box mentions with no entry in `terms`; qrtx does not guess what it means. The words of an arrow keep 10 pixels clear of boxes and other words and sit beside their line, lines that share a gap stay 10 pixels apart, and a **Labels: boxed / plain** button in the page header draws the words without their box. Run `qrtx docs gen` to rewrite the pages.
+
+- **The generated architecture pages are a node graph** (change `docs-node-view`): each package is a card with one port per link (inputs on the left, outputs on the right, named by the box at the other end), and each link is a curve from port to port with no words on the line, so the import counts no longer pile up between columns. Cards can be dragged and their links follow. A hand-written diagram can ask for it with `"view": "nodes"`. Run `qrtx docs gen` to rewrite the pages; the wiki SVG, markdown, Mermaid and draw.io output is unchanged.
+
+- **Local docs pages draw the whole journey with its arrows** (change `docs-whole-graph`): each box of a diagram on `docs/generated` shows its whole label and each arrow carries its words on the line, laid out in layers along the arrows, so a multi-flow journey reads end to end in one picture. A diagram spec may list `edges` that belong to no flow. The generated architecture pages draw the imports between packages and between the boxes of an overview (with the import count), leave the shared directory prefix off box labels, and, where a directory of many packages cannot be split by name, group them by place in the import graph (Entry points, Top level, Services, Foundations) instead of alphabetical spans such as `api … calls`. Run `qrtx docs gen` to rewrite the pages; the wiki SVG, markdown and draw.io output of a hand-written spec is unchanged.
+
 ## v0.11.20 — 2026-12-07
 
 ### Changed
