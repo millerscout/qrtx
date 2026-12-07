@@ -667,6 +667,16 @@ func wikiCloudEnv(name string) bool {
 	return false
 }
 
+// wikiGitEnv reports whether name is a variable the git-backed wiki plugin
+// (qrtx-wiki-github) needs for git and ssh to find the user's own identity:
+// the ssh agent socket and git's GIT_* settings (GIT_SSH_COMMAND,
+// GIT_ASKPASS, GIT_CONFIG_*). Tokens (GH_TOKEN, GITHUB_TOKEN) are not passed:
+// a credential helper reads its own store through HOME.
+func wikiGitEnv(name string) bool {
+	up := strings.ToUpper(name)
+	return up == "SSH_AUTH_SOCK" || strings.HasPrefix(up, "GIT_")
+}
+
 // pluginEnviron is the environment a plugin starts with: the base set, the
 // env_allow list from oidc.yaml, and the token_env and email_env variables of
 // the bound hosts (only host's once a plugin has reported it, else every
@@ -714,7 +724,7 @@ func pluginEnviron(kind, host string, narrow bool) []string {
 	env := make([]string, 0, len(all))
 	for _, kv := range all {
 		name, _, _ := strings.Cut(kv, "=")
-		if allow[name] || pluginBaseEnv(name) || (wikiKind && wikiCloudEnv(name)) {
+		if allow[name] || pluginBaseEnv(name) || (wikiKind && (wikiCloudEnv(name) || wikiGitEnv(name))) {
 			env = append(env, kv)
 		}
 	}

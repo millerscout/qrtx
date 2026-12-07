@@ -10,7 +10,7 @@ The protocol is **unstable until qrtx v1**.
 # .sdd.yaml
 docs:
   wiki:
-    driver: fs        # fs (default, built in), or a plugin: s3, gcs
+    driver: fs        # fs (default, built in), or a plugin: s3, gcs, github
     root: docs/wiki   # relative to the repository root
     mode: direct      # direct (default) or pr: see docs/config.md
     base: main        # pr mode only; default is the branch origin/HEAD names
@@ -35,6 +35,28 @@ docs:
 - **Credentials** come from the SDK's default chain: the AWS shared config, environment and roles for S3; application default credentials for GCS. An unknown config key, such as `secret`, is refused by name.
 - **Versions** are the store's own: the S3 ETag (assets are one `PutObject`, never multipart) and the GCS generation. A create sends `If-None-Match: *` (S3) or `DoesNotExist` (GCS), an update `If-Match` or `GenerationMatch`, so the store refuses a stale write: `conflict`, with the current version read after the failure.
 - **Stores** must honour S3 conditional writes: AWS S3 and MinIO do; check an S3-compatible store before relying on it.
+- `docs.wiki.mode: pr` needs `driver: fs`.
+
+## GitHub Wiki plugin
+
+`driver: github` runs `qrtx-wiki-github` (`qrtx plugin install wiki-github`) and publishes to a repository's own GitHub Wiki. A GitHub Wiki has no API; it is the git repository `<repo>.wiki.git`, so the plugin keeps a cached clone (in the user cache directory), commits each write and pushes.
+
+```yaml
+docs:
+  wiki:
+    driver: github
+    config:
+      repo: owner/name     # required unless remote is set; remote is git@github.com:owner/name.wiki.git
+      remote: <url>        # optional: https, GitHub Enterprise, or a local bare repository
+      branch: master       # optional; default is the clone's branch
+```
+
+- **Credentials** are your own git setup: the ssh agent for the default ssh remote, or a credential helper for an https `remote`. qrtx passes `SSH_AUTH_SOCK` and `GIT_*` to the plugin, not tokens. A `remote` with a password, or any key such as `token`, is refused by name.
+- **Layout:** a page `generated/architecture.md` is the file of that name, so it shows in the GitHub Wiki; an asset is `assets/<path>`. A page path may not start with `assets/`. Generated pages link each other and their images from the wiki root (`generated/x.md`, `assets/...`), so the layout is not movable into a subdirectory. Hand-written pages, `Home.md`, `_Sidebar.md` and `_Footer.md` are never touched; only `.md` files are listed as pages.
+- **Page links:** GitHub serves `generated/architecture.md` at `/wiki/architecture`, so a link to `generated/<name>.md#anchor` would open the raw file. The plugin stores such links as `<name>#anchor` and restores the `generated/` form when a page is read, so qrtx sees what it wrote. Page names must be unique across folders. Images (`assets/...` SVG) and Mermaid blocks render as written.
+- **Versions** are the git blob id of the file. A write is committed and pushed fast-forward only: when the remote moved, the plugin fetches, and returns `conflict` naming the current version if the file changed, or retries if only other files did.
+- **First page:** GitHub creates the wiki repository when its first page is made, so a wiki with no page gives `unavailable` until someone creates one in the web UI.
+- **One commit per page and asset** is written, so a large publish makes a long wiki history.
 - `docs.wiki.mode: pr` needs `driver: fs`.
 
 ## Ops

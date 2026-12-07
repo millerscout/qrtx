@@ -295,3 +295,31 @@ func TestPluginEnvTokenCommandOps(t *testing.T) {
 		t.Error("a token_env host got the full environment")
 	}
 }
+
+// A wiki plugin keeps the ssh agent and git settings the git-backed wiki needs;
+// a tracker plugin does not, and tokens are not passed to either.
+func TestPluginEnvWikiGit(t *testing.T) {
+	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript, "qrtx-wiki-envdump": envDumpScript})
+	envFiles(t, twoHosts, "")
+	ambient(t)
+	git := []string{"SSH_AUTH_SOCK", "GIT_SSH_COMMAND", "GIT_ASKPASS"}
+	for _, k := range git {
+		t.Setenv(k, "fake-"+k)
+	}
+	t.Setenv("GITHUB_TOKEN", "fake-token")
+	wikiSeen := envOf(t, "wiki", "QRTX_WIKI_DEADLINE", "qrtx-wiki-envdump", "")
+	for _, k := range git {
+		if wikiSeen[k] != "fake-"+k {
+			t.Errorf("%s missing for the wiki plugin", k)
+		}
+	}
+	if _, ok := wikiSeen["GITHUB_TOKEN"]; ok {
+		t.Error("GITHUB_TOKEN reached the wiki plugin")
+	}
+	trackerSeen := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")
+	for _, k := range git {
+		if _, ok := trackerSeen[k]; ok {
+			t.Errorf("%s reached the tracker plugin", k)
+		}
+	}
+}
