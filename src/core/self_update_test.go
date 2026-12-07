@@ -17,7 +17,10 @@ import (
 const stubSelfGo = `#!/bin/sh
 case "$1" in
 env) printf '%s\n%s\n' "$STUB_GOBIN" "$STUB_GOPATH"; exit 0;;
-list) if [ "$STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi; echo "$STUB_LATEST"; exit 0;;
+list) if [ "$STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi
+  if [ "$STUB_MODE" = stale ] && [ "$GOPROXY" != direct ]; then echo "$STUB_STALE"; exit 0; fi
+  if [ "$STUB_MODE" = nodirect ]; then if [ "$GOPROXY" = direct ]; then echo nogit >&2; exit 1; fi; echo "$STUB_STALE"; exit 0; fi
+  echo "$STUB_LATEST"; exit 0;;
 esac
 echo "$@" > "$STUB_LOG"
 env | grep -E '^(GOBIN|CGO_ENABLED)=' | sort >> "$STUB_LOG"
@@ -147,6 +150,26 @@ func TestSelfUpdateUpToDate(t *testing.T) {
 		}
 		if e.exeBytes(t) != oldBinary || len(e.leftovers(t)) != 0 {
 			t.Fatalf("latest %s: touched the install directory", latest)
+		}
+	}
+}
+
+// The public proxy caches @latest and lags a fresh tag: the lookup must ask the
+// origin (GOPROXY=direct) first, and only use the proxy when the origin fails.
+func TestSelfUpdateCheckBypassesProxyCache(t *testing.T) {
+	for _, tc := range []struct{ mode, want string }{
+		{"stale", "v0.11.2 is available"},    // direct sees the fresh tag
+		{"nodirect", "v0.11.1 is available"}, // direct fails, proxy answer is used
+	} {
+		newSelfEnv(t, "v0.11.0", "v0.11.2")
+		t.Setenv("STUB_MODE", tc.mode)
+		t.Setenv("STUB_STALE", "v0.11.1")
+		var out bytes.Buffer
+		if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil {
+			t.Fatalf("%s: %v", tc.mode, err)
+		}
+		if !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%s: output %q, want %q", tc.mode, out.String(), tc.want)
 		}
 	}
 }

@@ -200,9 +200,20 @@ func sameDir(a, b string) bool {
 	return x == y
 }
 
-// latestCoreVersion asks the module proxy (through go list) for the latest
-// release of qrtx.
+// latestCoreVersion looks up the latest release of qrtx. It asks the module's
+// origin first (GOPROXY=direct), because the public proxy caches @latest and
+// lags a fresh tag by ten minutes or so; if the origin cannot be reached (no
+// git, no route to the host) it falls back to the user's own proxy setting.
 func latestCoreVersion(goPath string) (string, error) {
+	if v, err := lookupCoreVersion(goPath, "GOPROXY=direct"); err == nil {
+		return v, nil
+	}
+	return lookupCoreVersion(goPath)
+}
+
+// lookupCoreVersion runs go list for the latest release with extraEnv added to
+// the child environment.
+func lookupCoreVersion(goPath string, extraEnv ...string) (string, error) {
 	scratch, err := os.MkdirTemp("", "qrtx-latest-")
 	if err != nil {
 		return "", err
@@ -212,7 +223,7 @@ func latestCoreVersion(goPath string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, goPath, "list", "-m", "-f", "{{.Version}}", PluginModule+"@latest")
 	cmd.Dir = scratch
-	cmd.Env = childEnv(scratch)
+	cmd.Env = append(childEnv(scratch), extraEnv...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
