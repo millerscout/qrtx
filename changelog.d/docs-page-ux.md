@@ -1,3 +1,0 @@
-### Changed
-
-- **Local docs pages are simpler to read** (change `docs-page-ux`): the pages under `docs/generated` no longer have Back, Up, Diagram or 100% buttons. The breadcrumb links to each diagram you came through and the browser's Back and Forward step through them. A line under the heading says what to click, a flow draws only the boxes it uses (with an All boxes view), the step panel shows one step at a time, and each picture has a text alternative. Generated architecture boxes are named for what they hold, with the package count on a second line, instead of `arch part N`. Run `qrtx docs gen` to rewrite the pages.

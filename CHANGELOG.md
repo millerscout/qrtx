@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.11.20 — 2026-12-07
+
+### Changed
+
+- **`docs gen` reads Go modules below the repository root** (change `docs-nested-go-module`): in a repository with no `go.mod` at the root, such as a web project with its Go module in `workers/dss`, the architecture page now draws the imports and calls between that module's packages, and `--callgraph types` loads each module from its own directory instead of failing with "no package of the module could be loaded". A repository with a root `go.mod` is unchanged. Run `qrtx docs gen` to rewrite the pages.
+
+- **Local docs pages are simpler to read** (change `docs-page-ux`): the pages under `docs/generated` no longer have Back, Up, Diagram or 100% buttons. The breadcrumb links to each diagram you came through and the browser's Back and Forward step through them. A line under the heading says what to click, a flow draws only the boxes it uses (with an All boxes view), the step panel shows one step at a time, and each picture has a text alternative. Generated architecture boxes are named for what they hold, with the package count on a second line, instead of `arch part N`. Run `qrtx docs gen` to rewrite the pages.
+
 ## v0.11.19 — 2026-12-07
 
 ### Added
