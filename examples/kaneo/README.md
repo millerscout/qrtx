@@ -92,6 +92,39 @@ The local Kaneo above uses an API key. For a shared Kaneo, qrtx can sign in with
 
 [docs/providers.md](../../docs/providers.md#kaneo) has the full `oidc.yaml` and `credentials.yaml` blocks.
 
+### Verify a bearer route
+
+Use this to find out whether a given Kaneo accepts an IdP-issued token. It needs a Kaneo and an IdP of your own; qrtx ships no result. Record what you find in the "Verified against" table in [docs/providers.md](../../docs/providers.md#kaneo).
+
+1. Bind the host by bearer (the helper or `login.yaml` route above) and leave it out of `credentials.yaml`, so a key cannot answer in its place.
+2. Run the read-only check:
+
+   ```bash
+   qrtx tracker check --json
+   ```
+
+   It prints one row per operation (`op`, `ok`, `detail`), then exits non-zero if any row failed. `capabilities` makes no Kaneo call and always passes; `list_issues` is the first row that reaches Kaneo.
+3. If it passed, find out who Kaneo thinks the caller is. This step writes: it creates, moves and archives one test task, so use a throwaway project (`--project <throwaway project id>` on a copy of the binding) and nothing you care about:
+
+   ```bash
+   qrtx tracker check --allow-writes
+   ```
+
+   In Kaneo, open the task titled `qrtx tracker check <time>` and read its creator, or its entry in the activity log. Do not use the assignee: `check` clears it, so it is blank by design.
+
+Classify the result:
+
+| Outcome | You see |
+|---|---|
+| `rejected` | A failed `list_issues` row whose `detail` has an HTTP status from Kaneo that is not a success. A 401 gives an `auth` error naming the host and the `oidc.yaml` binding or the login (after one replay, with no key fallback); a 403 is also `auth` but names no binding. Any other answer (3xx, 404, 5xx, other 4xx) is `rejected` too: note the status. |
+| `unreachable` | A failed row whose `detail` has no `HTTP <n>` status at all (DNS, connection refused, timeout). Kaneo never answered, so this says nothing about the token. |
+| `accepted-but-wrong-user` | The check passed, but the test task shows a different user, or none. This fails the contract (Kaneo must record the token's own user), so do not treat it as accepted. |
+| `accepted` | The check passed and the test task's creator or activity entry shows the token's `email` or `sub`. |
+
+A read-only pass alone is not `accepted`: it proves the token was let in, not who Kaneo recorded.
+
+Record the Kaneo version, issuer, audience, route (`helper` or `login`), date and outcome. Use placeholders for anything that names a real host, user or project (`kaneo.example.com`, `idp.example.com`, `<audience>`, `<project id>`), and never paste a token or an email. The docs say "not yet" until a row says `accepted` with a Kaneo version.
+
 ## Stop or reset
 
 ```bash
