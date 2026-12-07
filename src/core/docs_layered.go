@@ -541,6 +541,8 @@ func renderLayered(full DocSpec, flow DocFlow, o svgOpts) string {
 			var ls []string
 			var pw, ph, mx, my int
 			found := false
+			var lastCand [][3]int
+			var lastPW, lastPH int
 			// the words are wrapped wide first; where no spot is free for them, narrower
 			for _, ww := range [...]int{layEdgeLbl, 12} {
 				lines := 2
@@ -560,18 +562,21 @@ func renderLayered(full DocSpec, flow DocFlow, o svgOpts) string {
 				// line does not run through the words, then on the line
 				var cand [][3]int
 				off := ph/2 + 7
-				for _, s := range base {
-					cand = append(cand, [3]int{s[0], s[1] - off, 1}, [3]int{s[0], s[1] + off, 1})
+				for _, k := range [...]int{1, 2, 3} { // further out when two arrows share the gap
+					for _, s := range base {
+						cand = append(cand, [3]int{s[0], s[1] - k*off, 1}, [3]int{s[0], s[1] + k*off, 1})
+					}
 				}
 				for _, s := range base {
 					cand = append(cand, [3]int{s[0], s[1], 0})
 				}
 				mx, my = base[0][0], base[0][1]
+				lastCand, lastPW, lastPH = cand, pw, ph
 				// three tries, strictest first: a margin of layLblGap round the words
 				// kept free of boxes, other words and the lines of other arrows; then
 				// the lines may come close; then only a thin margin from boxes and words
 			tries:
-				for _, t := range [...]struct{ gap, wire int }{{layLblGap, 6}, {layLblGap, -1}, {4, -1}} {
+				for _, t := range [...]struct{ gap, wire int }{{layLblGap, 6}, {layLblGap, -1}, {4, -1}, {0, -1}} {
 				search:
 					for _, spot := range cand {
 						px, py := spot[0], spot[1]
@@ -612,6 +617,30 @@ func renderLayered(full DocSpec, flow DocFlow, o svgOpts) string {
 					break
 				}
 			}
+			if !found {
+				// no free spot at all: take the place that covers the least of the other
+				// words (they are never to lie over one another), then of the boxes
+				best, bestCost := -1, 0
+				for ci, spot := range lastCand {
+					px, py := spot[0], spot[1]
+					if px-lastPW/2 < 2 || px+lastPW/2 > w-2 {
+						continue
+					}
+					cost := 0
+					for _, q := range placed {
+						cost += 4 * overlapArea(px-lastPW/2, py-lastPH/2, lastPW, lastPH, q[0], q[1], q[2], q[3])
+					}
+					for _, q := range pos {
+						cost += overlapArea(px-lastPW/2, py-lastPH/2, lastPW, lastPH, q.x, q.y, layBoxW, boxH)
+					}
+					if best < 0 || cost < bestCost {
+						best, bestCost = ci, cost
+					}
+				}
+				if best >= 0 {
+					mx, my = lastCand[best][0], lastCand[best][1]
+				}
+			}
 			// no free spot: the words keep to the picture and may cover what is under them
 			mx = max(pw/2+2, min(w-pw/2-2, mx))
 			placed = append(placed, [4]int{mx - pw/2, my - ph/2, pw, ph})
@@ -637,4 +666,14 @@ func pathBox(n DocNode) bool {
 		return strings.HasPrefix(n.Source, n.Label)
 	}
 	return n.Sub == "1 package" || (strings.HasSuffix(n.Sub, " packages") && n.Opens != "")
+}
+
+// overlapArea is the area where two rectangles (x, y, width, height) overlap.
+func overlapArea(ax, ay, aw, ah, bx, by, bw, bh int) int {
+	w := min(ax+aw, bx+bw) - max(ax, bx)
+	h := min(ay+ah, by+bh) - max(ay, by)
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	return w * h
 }
