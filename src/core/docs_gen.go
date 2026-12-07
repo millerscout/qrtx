@@ -38,6 +38,11 @@ type DocsOutput struct {
 	// LLMWarnings say what the LLM command could not do.
 	LLMWarnings []string
 
+	// ViewSpecs maps a view name (the page's base name: architecture, workflow,
+	// bdd-<slug>, spec-<slug>) to the specs it was drawn from. `docs preview`
+	// reads it to find one diagram; nothing else does.
+	ViewSpecs map[string][]DocSpec
+
 	// animateLocal is set by WithAnimateLocal: the local pages animate their arrows.
 	animateLocal bool
 	// animateWiki is set by WithAnimateWiki: the Mermaid block of each flow
@@ -160,6 +165,10 @@ type viewLimits struct {
 }
 
 func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLimits) error {
+	if o.ViewSpecs == nil {
+		o.ViewSpecs = map[string][]DocSpec{}
+	}
+	o.ViewSpecs[view] = specs
 	var nav *htmlNav
 	if lim.targets != nil {
 		nav = &htmlNav{self: lim.self, page: view, targets: lim.targets}

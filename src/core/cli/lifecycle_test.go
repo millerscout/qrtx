@@ -11,7 +11,7 @@ import (
 // uncheckedCommands are commands the workflow diagrams may name whose usage
 // this test cannot read from changeUsage or syncUsage. Naming one here is the
 // only way for it to appear in a diagram without being checked.
-var uncheckedCommands = map[string]bool{}
+var uncheckedCommands = map[string]bool{"qrtx docs preview": true}
 
 // S5: every `qrtx change` and `qrtx sync` command the workflow diagrams name is
 // in the usage line of that command; any other `qrtx` command must be listed in

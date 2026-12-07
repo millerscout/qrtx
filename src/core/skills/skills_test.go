@@ -285,3 +285,25 @@ func TestSkillApplyProposalProcedure(t *testing.T) {
 		}
 	}
 }
+
+// The propose skill tells a planner which commands may run while it can only
+// read, and that docs gen is not one of them.
+func TestSkillProposePlanMode(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"plan mode section": "**Plan mode:**",
+		"preview":           "qrtx docs preview --page architecture",
+		"stdin lint":        "qrtx docs lint --hand -",
+		"safe list":         "`docs status --graph`, `docs lint`, `docs preview`",
+		"writers":           "`change new`, `tracker start`, `sync claim`, `docs gen`, `propose-context --refresh-graph`",
+		"gen not planning":  "so it is not for planning",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
+	}
+}

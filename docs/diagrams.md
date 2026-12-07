@@ -135,6 +135,36 @@ and the lines after the block say how many edges were left out and how many pack
 are called by none. The first line counts the edges and packages drawn. Paste the block into the wiki or any Mermaid viewer. It writes nothing.
 `docs status` without the flag prints what it always did.
 
+## Previewing without writing
+
+`qrtx docs gen` writes the wiki, `docs/generated` and the docs state, so it cannot run while a
+session may only read (plan mode). `qrtx docs preview` builds the same pages in memory with the
+same generator and writes nothing: no page, no HTML, no docs state, no publish queue, no
+type-checked run record and no LLM command.
+
+```bash
+qrtx docs preview                          # the pages, their sizes and the diagram ids on each
+qrtx docs preview --page workflow          # one page; Mermaid blocks are cut to 40 lines
+qrtx docs preview --page architecture --full
+qrtx docs preview --diagram propose_steps  # one diagram as Mermaid; <page>/<id> when an id is on two pages
+cat spec.json | qrtx docs preview --spec - --hand   # lint and draw a spec you are drafting
+cat spec.json | qrtx docs lint --hand -
+```
+
+- Without `--callgraph`, preview uses the syntactic finder and ignores `docs.callgraph.auto`, so
+  the architecture page can differ from the one `docs gen` writes when `gen` picks the
+  type-checked finder; add `--callgraph types` to compare.
+- `--change <slug>` (repeatable) and `--callgraph types|syntactic` work as in `docs gen`. The
+  type-checked finder falls back to the syntactic one, with a line saying so, when it cannot load
+  the module.
+- A spec on stdin has no path, so the targets of its `opens` are not checked; the output says so.
+  `--hand` gives it the hand-written limits (48 nodes, 16 flows).
+- A change that does not exist yet has no scenario page; preview the other changes' pages.
+- The commands safe while planning are `change list`, `change status`, `propose-context` (not
+  `--refresh-graph`), `review-packet`, `critic-packet`, `constitution show`, `verify-ast`,
+  `docs status [--graph]`, `docs lint` and `docs preview`. A test runs each and checks that the
+  tree is unchanged. Whether a plan-mode session lets a command run is that tool's own setting.
+
 ## Drawing a process
 
 The **Change workflow** page of `qrtx docs gen` is a worked example: the lifecycle of a change in

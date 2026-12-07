@@ -712,3 +712,51 @@ func TestDocsLintOpens(t *testing.T) {
 		t.Fatalf("an archived file must resolve its opens: %q %v", out, err)
 	}
 }
+
+func TestDocsLintStdin(t *testing.T) {
+	good := `{"id":"t","title":"T","nodes":[{"id":"a","label":"A","role":"user"},{"id":"b","label":"B","role":"ext"}],"flows":[{"id":"f","title":"F","steps":[{"from":"a","to":"b"}]}]}`
+	bad := strings.Replace(good, `"to":"b"`, `"to":"zzz"`, 1)
+	withOpens := strings.Replace(good, `"label":"A"`, `"label":"A","opens":"other"`, 1)
+	lint := func(in string, args ...string) (string, error) {
+		old := docsStdin
+		docsStdin = strings.NewReader(in)
+		defer func() { docsStdin = old }()
+		var out, errb bytes.Buffer
+		err := Run(append([]string{"docs", "lint"}, args...), &out, &errb)
+		return out.String(), err
+	}
+	if out, err := lint(good, "-"); err != nil || !strings.Contains(out, "OK (2 nodes, 1 flows)") {
+		t.Fatalf("good spec on stdin: %q %v", out, err)
+	}
+	out, err := lint(bad, "-")
+	if err == nil || !strings.Contains(out, `stdin: flow "f" step 1`) {
+		t.Fatalf("bad spec on stdin: %q %v", out, err)
+	}
+	if out, _ := lint(withOpens, "-"); !strings.Contains(out, "opens: not checked") {
+		t.Fatalf("opens note: %q", out)
+	}
+	if _, err := lint(good, "--bogus", "-"); err == nil || !strings.Contains(err.Error(), "unknown argument") {
+		t.Fatalf("unknown flag: %v", err)
+	}
+	if _, err := lint(strings.Repeat(" ", 1<<20+1), "-"); err == nil || !strings.Contains(err.Error(), "larger than 1 MiB") {
+		t.Fatalf("a spec over 1 MiB: %v", err)
+	}
+	if _, err := lint("not json", "-"); err == nil {
+		t.Fatal("a spec that does not parse must fail")
+	}
+	// --hand lifts the 12-node limit for a spec that has no path
+	var nodes, steps []string
+	for i := 0; i < 20; i++ {
+		nodes = append(nodes, `{"id":"n`+string(rune('a'+i))+`","label":"N","role":"compute","group":"svc"}`)
+		if i > 0 {
+			steps = append(steps, `{"from":"n`+string(rune('a'+i-1))+`","to":"n`+string(rune('a'+i))+`"}`)
+		}
+	}
+	big := `{"id":"big","title":"B","nodes":[` + strings.Join(nodes, ",") + `],"flows":[{"id":"f","title":"F","steps":[` + strings.Join(steps, ",") + `]}]}`
+	if out, err := lint(big, "-"); err == nil || !strings.Contains(out, "the limit is 12") {
+		t.Fatalf("20 nodes on stdin without --hand: %q %v", out, err)
+	}
+	if out, err := lint(big, "--hand", "-"); err != nil || !strings.Contains(out, "OK (20 nodes") {
+		t.Fatalf("20 nodes on stdin with --hand: %q %v", out, err)
+	}
+}
