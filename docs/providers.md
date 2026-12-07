@@ -180,7 +180,7 @@ hosts:
 - **Refresh:** a token is minted per plugin operation and kept in memory. If the service answers 401, qrtx mints once more and replays the operation once.
 - **Gateway:** a `gateway:` block (same fields as above) mints a gateway identity that the kit sends as `Proxy-Authorization: Bearer …`, beside the tracker's own key in `Authorization`; with only `gateway:` set the key still comes from `credentials.yaml`.
 - **Plugin support:** the plugin must declare `auth_schemes` (`bearer` for a token, `gateway` for a gateway identity). Plugins from before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. The Kaneo plugin declares `api_key`, `bearer` and `gateway`; the GitHub, Jira and Planka plugins declare `api_key` and `gateway`, because those services accept no OIDC token. They get OIDC through a `gateway:` block (an identity-aware proxy in front), with their own key still in `credentials.yaml`. A plugin that declares `bearer` or `gateway` must report its `host`; one that does not is refused with a message to run `qrtx plugin update`.
-- **Kaneo:** the plugin declares `api_key`, `bearer` and `gateway`, so there are two routes. A stock Kaneo accepts only its own API key and does not accept a token yet (it needs an upstream Kaneo change, verified later by `kaneo-bearer-oidc-verify`), so today only the first works against it.
+- **Kaneo:** the plugin declares `api_key`, `bearer` and `gateway`, so there are two routes. A stock Kaneo accepts only its own API key and does not accept a token yet (it needs an upstream Kaneo change; see "Verified against" below), so today only the first works against it.
   - *Gateway.* Put Kaneo behind an OIDC-aware proxy, keep the key in `token_command` (for example from Secret Manager) and bind the proxy identity in `oidc.yaml` under `gateway:`. The key goes in `Authorization`, the identity in `Proxy-Authorization`:
 
     ```yaml
@@ -221,6 +221,11 @@ hosts:
     - keep `x-api-key` and key bearers working as they do now.
 
     For the signed-in route, `aud` is the login's `client_id` or its configured `audience`; any other audience depends on `login-audience-exchange`.
+  - *Verified against.* Results of the probe in [examples/kaneo/README.md](../examples/kaneo/README.md#verify-a-bearer-route). The wording above ("does not accept a token yet", "no released Kaneo is known to meet it") changes only in a change that adds an `accepted` row carrying a Kaneo version. A row holds placeholders and the outcome only: no real host, token, email or project id.
+
+    | Kaneo version | Date | Route | Outcome |
+    |---|---|---|---|
+    | _no run recorded yet_ | | | |
 - **GitHub and Jira:** their REST APIs accept neither token, so they stay on `token_env` or `token_command`.
 - **Redirects:** a redirect to another scheme, host or port is refused, so credentials never follow one.
 - **Plain http:** allowed only for a loopback host (tests).

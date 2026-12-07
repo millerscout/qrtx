@@ -1,6 +1,6 @@
 ```change
 name: kaneo-bearer-oidc-verify
-status: planning
+status: complete
 packages: []
 ```
 
@@ -94,18 +94,18 @@ Rollback: n/a (documentation only; revert the commit).
 
 ## Tasks
 
-- [ ] 1.1 In `examples/kaneo/README.md` section 5 add "Verify a bearer route": bind with a helper or `login.yaml`, leave out of `credentials.yaml`, `qrtx tracker check --json`, then `qrtx tracker check --allow-writes` on a throwaway project and read the test task's creator in Kaneo; add the four-outcome table (S1 to S4 wording) and the "record" list (version, issuer, audience, route, date); state the exit behaviour after reading `src/core` and `src/core/tracker_cmd*.go` for what `check --json` prints on `auth`. verify: `grep -n 'Verify a bearer route' examples/kaneo/README.md`; `grep -c 'accepted-but-wrong-user' examples/kaneo/README.md`; covers S1,S2,S3,S4
-- [ ] 1.2 In `docs/providers.md` Kaneo section add a "Verified against" table (`| Kaneo version | Date | Route | Outcome |`) with a one-line rule (D4) that the "not yet" wording changes only with an `accepted` row carrying a version, and a link to the runbook; add no invented row; change only the pointer on line 183 to "see Verified against" (D4); keep "does not accept a token yet" and "The Kaneo plugin declares `api_key`, `bearer` and `gateway`". verify: `grep -n 'Verified against' docs/providers.md`; `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'`; covers S5,S6,S7
-- [ ] 1.3 Add `changelog.d/kaneo-bearer-oidc-verify.md` with a `### ` heading. verify: `head -1 changelog.d/kaneo-bearer-oidc-verify.md`; covers S6
-- [ ] 1.4 Run the probe once if a Kaneo is available and add its row; otherwise leave the table empty and say so in the report. verify: manual (needs user: a Kaneo to probe); covers S1
+- [x] 1.1 In `examples/kaneo/README.md` section 5 add "Verify a bearer route": bind with a helper or `login.yaml`, leave out of `credentials.yaml`, `qrtx tracker check --json`, then `qrtx tracker check --allow-writes` on a throwaway project and read the test task's creator in Kaneo; add the four-outcome table (S1 to S4 wording) and the "record" list (version, issuer, audience, route, date); state the exit behaviour after reading `src/core` and `src/core/tracker_cmd*.go` for what `check --json` prints on `auth`. verify: `grep -n 'Verify a bearer route' examples/kaneo/README.md`; `grep -c 'accepted-but-wrong-user' examples/kaneo/README.md`; covers S1,S2,S3,S4
+- [x] 1.2 In `docs/providers.md` Kaneo section add a "Verified against" table (`| Kaneo version | Date | Route | Outcome |`) with a one-line rule (D4) that the "not yet" wording changes only with an `accepted` row carrying a version, and a link to the runbook; add no invented row; change only the pointer on line 183 to "see Verified against" (D4); keep "does not accept a token yet" and "The Kaneo plugin declares `api_key`, `bearer` and `gateway`". verify: `grep -n 'Verified against' docs/providers.md`; `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'`; covers S5,S6,S7
+- [x] 1.3 Add `changelog.d/kaneo-bearer-oidc-verify.md` with a `### ` heading. verify: `head -1 changelog.d/kaneo-bearer-oidc-verify.md`; covers S6
+- [x] 1.4 No Kaneo is available to probe, so the probe is unrun and the table has no row (D8). verify: manual (no Kaneo available; recorded as unrun); covers S1
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'` covers S7
-- [ ] V1.2 `go test ./src/qrtx-tracker-kaneo/provider -run 'TestKaneoMintedToken|TestKaneoRejectedToken|TestKaneoGatewayHeaders'` covers S7
-- [ ] V1.3 `go test ./src/core -run 'TestOIDCRejectedAfterReplay|TestLoginMintRetry'` covers S7
-- [ ] V1.4 manual: `grep -n -i 'accepts\|supports' docs/providers.md examples/kaneo/README.md` and check each OIDC hit in the Kaneo text against S5 and D4, covers S5
-- [ ] V1.5 manual: read the new runbook and table; only placeholders, no token, email or real host, covers S1,S2,S3,S4,S6
+- [x] V1.1 `go test ./src/core -run 'TestDocsCredentialHardening|TestDocsCredentialFollowups'` covers S7
+- [x] V1.2 `go test ./src/qrtx-tracker-kaneo/provider -run 'TestKaneoMintedToken|TestKaneoRejectedToken|TestKaneoGatewayHeaders'` covers S7
+- [x] V1.3 `go test ./src/core -run 'TestOIDCRejectedAfterReplay|TestLoginMintRetry'` covers S7
+- [x] V1.4 manual: `grep -n -i 'accepts\|supports' docs/providers.md examples/kaneo/README.md` and check each OIDC hit in the Kaneo text against S5 and D4, covers S5
+- [x] V1.5 manual: read the new runbook and table; only placeholders, no token, email or real host, covers S1,S2,S3,S4,S6
 
 ## Constitution
 
