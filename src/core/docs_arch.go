@@ -40,7 +40,10 @@ type ArchView struct {
 	// Code is the diagram of the files of a package, one for each of the
 	// packages with the most importers; a package box of Specs opens its one.
 	// It is kept apart from Specs, which the prose step reads.
-	Code         []DocSpec
+	Code []DocSpec
+	// All is the graph of every package, a view of the HTML page only. Empty
+	// (no ID) when the architecture fits in one diagram.
+	All          DocSpec
 	Packages     int
 	WithContract int
 	// DroppedFlows counts import chains left out of a diagram by the 6-flow limit.
@@ -226,8 +229,63 @@ func archViewNamed(pkgs []GoPackage, finder, name string) (ArchView, error) {
 			title += ": " + name
 		}
 		v.Overviews = append(overviewSpecs("ov__top", title, split.entries, 0), split.ovs...)
+		v.All = allSpec(pkgs, split)
+		if v.All.warn != "" {
+			v.Warnings = append(v.Warnings, v.All.warn)
+		}
 	}
 	return v, nil
+}
+
+// allSpec is the graph of every package: a node per package grouped by the
+// namespace it is under, a link per import, each node opening the diagram that
+// holds its package. At most MaxAllEdges links are kept.
+func allSpec(pkgs []GoPackage, split archSplit) DocSpec {
+	spec := DocSpec{ID: "all", Title: "Architecture: every package", allGraph: true}
+	space, diagram := map[string]string{}, map[string]string{}
+	for _, e := range split.entries {
+		for _, m := range e.members {
+			space[m.Dir] = e.label
+		}
+	}
+	for _, g := range split.groups {
+		for _, p := range g.pkgs {
+			diagram[p.Dir] = g.id
+		}
+	}
+	ids, taken := map[string]string{}, map[string]bool{}
+	for _, p := range pkgs {
+		ids[p.Dir] = uniqueID(docNodeID(p.Dir), taken)
+		label := p.Dir
+		if p.Dir == "." {
+			label = "(root)"
+		}
+		grp := space[p.Dir]
+		if grp == "" {
+			grp = "(other)"
+		}
+		spec.Nodes = append(spec.Nodes, DocNode{ID: ids[p.Dir], Label: label, Role: archRole(p.Dir), Source: label, Group: grp, Opens: diagram[p.Dir]})
+	}
+	seen := map[[2]string]bool{}
+	left := 0
+	for _, p := range pkgs {
+		for _, t := range p.Imports {
+			to, ok := ids[t]
+			if !ok || t == p.Dir || seen[[2]string{p.Dir, t}] {
+				continue
+			}
+			seen[[2]string{p.Dir, t}] = true
+			if len(spec.Edges) < MaxAllEdges {
+				spec.Edges = append(spec.Edges, DocStep{From: ids[p.Dir], To: to})
+			} else {
+				left++
+			}
+		}
+	}
+	if left > 0 {
+		spec.warn = fmt.Sprintf("edges: %d over the limit of %d left out of the graph of every package", left, MaxAllEdges)
+	}
+	return spec
 }
 
 type archGroup struct {

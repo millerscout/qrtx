@@ -287,6 +287,15 @@ only while the page is open. A hand-written spec asks for the same with `"view":
 default is `"layered"`); a walkthrough of one flow with no `edges` keeps the layered picture and
 its step highlight. The wiki SVG, markdown, Mermaid and draw.io output is unchanged.
 
+When an architecture has more than one diagram, the architecture page opens on a graph of every
+package: a compact node per package (the shared directory left off its name), the packages of a
+namespace gathered in a dashed island, a thin curve per import (at most 600), and every node
+opening the diagram that holds its package. Hover a node to see only its links. The graph is
+drawn on the page only: the wiki pages keep the overview diagrams, and the page does not draw
+them. Above every picture a strip of linked nodes shows the path from that root to the diagram on
+screen, with the current one marked; a diagram that is not on screen leaves no heading line on
+the page.
+
 A box carries a small icon for its `status`: a green check for `built`, a dashed circle and a
 dashed outline for `proposed`, an amber triangle for `gap`, a blue question mark for `ask`. Set
 `status` on a node, or leave it empty: it is then read from a tag word in parentheses in the

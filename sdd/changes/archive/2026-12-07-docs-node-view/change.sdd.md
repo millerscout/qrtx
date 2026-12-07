@@ -1,6 +1,6 @@
 ```change
 name: docs-node-view
-status: planning
+status: complete
 packages: []
 ```
 
@@ -19,6 +19,9 @@ The generated architecture pages draw one box per package with an arrow for ever
 - A3 A node can be dragged with the pointer and its links follow it; pan, zoom, the status badge and opening a box that links to another diagram keep working.
 - A4 A hand-written spec and every other output (wiki SVG, markdown, Mermaid, draw.io) is unchanged, unless the spec asks for `view: "nodes"`.
 - A5 With scripts blocked the node graph is still drawn (dragging is the only thing lost).
+- A6 After seeing the node graph the user asked for a more graph-like view that shows all the nodes: an architecture page that has several diagrams opens on one graph of every package, as compact nodes grouped and coloured by namespace with a curved link per import, and a click on a node opens its diagram.
+- A7 The path from the root to the diagram on screen is always shown above it, as a strip of linked nodes, the current one marked.
+- A8 No heading line is shown for a diagram that is not on screen (the "Code: workers/dss/internal/sim" lines).
 
 ## Requirements
 
@@ -26,6 +29,9 @@ The generated architecture pages draw one box per package with an arrow for ever
 - Q2 The wording of each link SHALL stay reachable: in the link's tooltip, in the port text, and in the text alternative.
 - Q3 A node SHALL be draggable, its links SHALL follow it while it moves, and the existing hover highlight, status badge, card, pan, zoom and opening of linked diagrams SHALL keep working.
 - Q4 A spec without `view: "nodes"` and every output other than the HTML page SHALL stay byte for byte as it is.
+- Q6 The architecture HTML page SHALL open on one graph of every package when the architecture has several diagrams: a compact node per package, clustered and coloured by namespace, a curved link per import, a click on a node opening the diagram that holds the package; the graph SHALL be a page view only (no wiki markdown, asset or draw.io file).
+- Q7 The page SHALL show the path from the root to the diagram on screen as a strip of linked nodes, always, with the current diagram marked.
+- Q8 A diagram that no heading of the page needs on screen SHALL NOT leave a heading line on the page: the heading belongs to its view and is shown with it.
 - Q5 Rendering SHALL be deterministic and SHALL NOT make `docs gen` fail on any spec that rendered before; with scripts blocked the graph SHALL still be drawn.
 
 ## Scenarios
@@ -38,6 +44,10 @@ The generated architecture pages draw one box per package with an arrow for ever
 - S6 (Q3) WHEN a node is dragged by (dx, dy) THEN the node group is moved by that amount and every link that starts or ends at it is redrawn from the moved port, and a press that moves four pixels or less opens a linked diagram and a longer one does not, and a second pointer does not move the card
 - S7 (Q5) WHEN the same specs are rendered twice THEN the pages are identical, and a page with a node graph has the paths in the markup (the drag script only moves them)
 - S8 (Q3) WHEN the pointer is over a node THEN the node, its links and the nodes at their other ends are highlighted and the rest dims, as in the layered picture, and the port circles keep their size
+- S10 (Q6) WHEN an architecture has more than one diagram THEN the page's first view is `v-all-d` with a `node` per package (no ports), a link per import, a colour per namespace, every node opening the diagram that holds its package, the overview views are not in the page and the wiki markdown, assets and draw.io files are as before; WHEN it fits in one diagram THEN there is no such view
+- S11 (Q6) WHEN the same packages are scanned twice THEN the graph is the same bytes, and every node lies inside the picture and no two nodes overlap
+- S12 (Q7) WHEN a diagram opened from another is shown THEN the strip lists every diagram from the root to it as linked nodes with the current one marked, and WHEN the root is shown THEN the strip shows the root alone
+- S13 (Q8) WHEN a diagram is opened only from another THEN its heading line is inside its view and not on the page until it is shown, and a top-level diagram keeps its heading
 - S9 (Q1) WHEN a spec with `view` set to `nodes` has exactly one flow, no `edges` and so keeps its stepped walkthrough THEN that picture stays the layered one with its step highlight
 
 ## Decisions
@@ -48,6 +58,10 @@ The generated architecture pages draw one box per package with an arrow for ever
 - D4 Nodes start in layers from left to right in one row (the existing layering of the arrows), and a dragged position is kept only while the page is open. Rejected: saving positions in the page (the page is regenerated and has no storage) and a wrapped snake layout (ports on the left and right would then run backwards).
 - D5 A hand-written spec opts in with `view: "nodes"`; the architecture and overview builders set an unexported flag instead, so the JSON of a generated spec (which goes into the LLM request and its cache key) does not change. Rejected: switching every picture (the user liked the layered picture for the journey specs) and a layered / nodes toggle (the user said nodes only for this case).
 - D7 The node graph replaces only the whole picture (every arrow of the spec, from `specEdges`); a walkthrough of one flow with no `edges` keeps the layered picture, because its step highlight needs the step classes a node graph does not carry. Rejected: step numbers on node-graph links (they are words on the lines).
+- D8 The graph of every package is a page view built from the same scan as the diagrams: namespaces on a ring, the packages of a namespace on rings round its centre, each node a pill with the package name, every import a curve with a low opacity that the hover raises. Rejected: a force simulation (its floating point result can differ between machines, and the pages must be the same bytes) and the port cards for all packages (too tall for a hundred packages).
+- D9 When the graph exists the overview diagrams are left out of the HTML page (their wiki pages stay), and the graph is the root. Rejected: both as roots, because the page shows every root at once and would stack two pictures.
+- D10 The path is a strip of linked nodes made by the page's own trail code from the chain of parents, and it is shown for every page that has a diagram to open. Rejected: a text breadcrumb with small arrows (the user asked for a diagram strip).
+- D11 A heading and a note go inside the section of their view. Rejected: hiding them with a rule on the page, because a viewer without script would then lose the headings of the diagrams it shows.
 - D6 The words leave the lines: no label on a node-graph link. Rejected: the boxed / plain label toggle for node graphs, which has nothing to toggle.
 
 ## Risks
@@ -86,26 +100,36 @@ Rollback: n/a (nothing persists; revert the change and run `qrtx docs gen`)
 
 ### Phase 1 Node graph drawing accepted
 
-- [ ] 1.1 Add the tests `TestNodeViewPorts`, `TestNodeViewNoLineWords`, `TestNodeViewLinkTooltip` and `TestNodeViewBackLinkAndLongNames` in `src/core/docs_nodes_test.go` (a link that goes back loops below and stays in the picture, the words of a link survive a long box name). Add `renderNodes` in `src/core/docs_nodes.go`: card per box with a header, a port row per link, a status badge, a curve from each output port to its input port, links drawn before cards, `data-from` and `data-to` on each link; verify: `go test ./src/core -run 'TestNodeViewPorts|TestNodeViewNoLineWords|TestNodeViewLinkTooltip|TestNodeViewBackLinkAndLongNames'`; covers S1,S2,S3
+- [x] 1.1 Add the tests `TestNodeViewPorts`, `TestNodeViewNoLineWords`, `TestNodeViewLinkTooltip` and `TestNodeViewBackLinkAndLongNames` in `src/core/docs_nodes_test.go` (a link that goes back loops below and stays in the picture, the words of a link survive a long box name). Add `renderNodes` in `src/core/docs_nodes.go`: card per box with a header, a port row per link, a status badge, a curve from each output port to its input port, links drawn before cards, `data-from` and `data-to` on each link; verify: `go test ./src/core -run 'TestNodeViewPorts|TestNodeViewNoLineWords|TestNodeViewLinkTooltip|TestNodeViewBackLinkAndLongNames'`; covers S1,S2,S3
 
 ### Phase 2 Opt in and page wiring accepted
 
-- [ ] 2.1 Add the tests `TestNodeViewOptIn`, `TestNodeViewArchitecturePages`, `TestNodeViewDeterministic` and `TestNodeViewWalkthroughStaysLayered` in `src/core/docs_nodes_test.go`. In `src/core/docs_spec.go` add `View` and an unexported flag to `DocSpec` with a lint for the values of `View`; in `src/core/docs_svg.go` send a whole picture of such a spec to `renderNodes`; in `src/core/docs_arch.go` set the flag in `archSpec` and `overviewSpec`; verify: `go test ./src/core -run 'TestNodeViewOptIn|TestNodeViewArchitecturePages|TestNodeViewDeterministic|TestNodeViewWalkthroughStaysLayered'`; covers S4,S5,S7,S9
+- [x] 2.1 Add the tests `TestNodeViewOptIn`, `TestNodeViewArchitecturePages`, `TestNodeViewDeterministic` and `TestNodeViewWalkthroughStaysLayered` in `src/core/docs_nodes_test.go`. In `src/core/docs_spec.go` add `View` and an unexported flag to `DocSpec` with a lint for the values of `View`; in `src/core/docs_svg.go` send a whole picture of such a spec to `renderNodes`; in `src/core/docs_arch.go` set the flag in `archSpec` and `overviewSpec`; verify: `go test ./src/core -run 'TestNodeViewOptIn|TestNodeViewArchitecturePages|TestNodeViewDeterministic|TestNodeViewWalkthroughStaysLayered'`; covers S4,S5,S7,S9
 
 ### Phase 3 Dragging accepted
 
-- [ ] 3.1 Add the tests `TestNodeViewDragScript` and `TestNodeViewScriptOnlyWithGraph` in `src/core/docs_nodes_test.go`. In `src/core/docs_nodes.go` keep the drag script, written by `RenderHTML` in `src/core/docs_html.go` only when the page has a node graph; in the page script of `src/core/docs_html.go` make the pan skip a node of a node graph and turn the `qopen` event into `go`, with one threshold of four pixels; the links are redrawn from the moved ports; regenerate `src/core/testdata/docs/page.html` if it changes; verify: `go test ./src/core -run 'TestNodeViewDragScript|TestNodeViewScriptOnlyWithGraph|TestHTMLPageUnchangedByAnimation'`; covers S6,S7,S8
+- [x] 3.1 Add the tests `TestNodeViewDragScript` and `TestNodeViewScriptOnlyWithGraph` in `src/core/docs_nodes_test.go`. In `src/core/docs_nodes.go` keep the drag script, written by `RenderHTML` in `src/core/docs_html.go` only when the page has a node graph; in the page script of `src/core/docs_html.go` make the pan skip a node of a node graph and turn the `qopen` event into `go`, with one threshold of four pixels; the links are redrawn from the moved ports; regenerate `src/core/testdata/docs/page.html` if it changes; verify: `go test ./src/core -run 'TestNodeViewDragScript|TestNodeViewScriptOnlyWithGraph|TestHTMLPageUnchangedByAnimation'`; covers S6,S7,S8
+
+### Phase 5 Graph of every package accepted
+
+- [x] 5.1 Add the tests `TestAllGraphNodesAndLinks`, `TestAllGraphDeterministic` and `TestAllGraphOnlyWhenSplit` in `src/core/docs_allgraph_test.go`. Add `renderAllGraph` in `src/core/docs_allgraph.go` (namespaces on a ring, the packages of a namespace on rings round its centre, a pill per package, a curve per import), add the field `All` to `ArchView` in `src/core/docs_arch.go`, built in `archViewNamed` when the architecture has several diagrams, and in `src/core/docs_svg.go` send a spec with the unexported flag `allGraph` to it; verify: `go test ./src/core -run 'TestAllGraphNodesAndLinks|TestAllGraphDeterministic|TestAllGraphOnlyWhenSplit'`; covers S10,S11
+- [x] 5.2 Add the test `TestAllGraphPage` in `src/core/docs_allgraph_test.go`. Update `TestDocsGenOverviewPage` in `src/core/docs_overview_test.go` to the page that opens on the graph. In `src/core/docs_gen.go` make the HTML of the architecture page start on the graph and leave the overviews out, with the wiki pages and assets as before; verify: `go test ./src/core -run 'TestAllGraphPage|TestDocsGenWorkflowPage'`; covers S10
+
+### Phase 6 Path strip and headings accepted
+
+- [x] 6.1 Add the tests `TestTrailStrip` and `TestHeadingsInsideViews` in `src/core/docs_html_script_test.go`. In `src/core/docs_html.go` move the heading and the note into the section of their view and draw the trail as a strip of linked nodes, shown whenever a page has a diagram to open; verify: `go test ./src/core -run 'TestTrailStrip|TestHeadingsInsideViews'`; covers S12,S13
 
 ### Phase 4 Docs and scorecard accepted
 
-- [ ] 4.1 Add the `view` field and the node graph to `docs/diagrams.md` and create `changelog.d/docs-node-view.md`; verify: `scripts/changelog-collect.sh --check`; covers S4
-- [ ] 4.2 Regenerate the scratch DSS copy, read the architecture page in headless Chrome (dark and light), drag a node and read the moved link back; verify: manual, see V1.3; covers S1,S6,S8
+- [x] 4.1 Add the `view` field and the node graph to `docs/diagrams.md` and create `changelog.d/docs-node-view.md`; verify: `scripts/changelog-collect.sh --check`; covers S4
+- [x] 4.2 Regenerate the scratch DSS copy, read the architecture page in headless Chrome (dark and light), drag a node and read the moved link back; verify: manual, see V1.3; covers S1,S6,S8
 
 ## Validate
 
-- [ ] V1.1 `go test -run 'TestNodeViewPorts|TestNodeViewNoLineWords|TestNodeViewLinkTooltip|TestNodeViewBackLinkAndLongNames|TestNodeViewOptIn|TestNodeViewArchitecturePages|TestNodeViewDeterministic|TestNodeViewWalkthroughStaysLayered' ./src/core` covers S1,S2,S3,S4,S5,S7,S9
-- [ ] V1.2 `go test -run 'TestNodeViewDragScript|TestNodeViewScriptOnlyWithGraph|TestHTMLPageUnchangedByAnimation' ./src/core` covers S6,S7,S8
-- [ ] V1.3 manual: render the scratch DSS architecture page, read it dark and light, drag a node and read the moved link back covers S1,S6,S8
+- [x] V1.1 `go test -run 'TestNodeViewPorts|TestNodeViewNoLineWords|TestNodeViewLinkTooltip|TestNodeViewBackLinkAndLongNames|TestNodeViewOptIn|TestNodeViewArchitecturePages|TestNodeViewDeterministic|TestNodeViewWalkthroughStaysLayered' ./src/core` covers S1,S2,S3,S4,S5,S7,S9
+- [x] V1.2 `go test -run 'TestNodeViewDragScript|TestNodeViewScriptOnlyWithGraph|TestHTMLPageUnchangedByAnimation' ./src/core` covers S6,S7,S8
+- [x] V1.4 `go test -run 'TestAllGraphNodesAndLinks|TestAllGraphDeterministic|TestAllGraphOnlyWhenSplit|TestAllGraphPage|TestAllGraphMixedWidthsDoNotOverlap|TestAllGraphReachesEveryDiagram|TestAllGraphEdgeCapWarns|TestDocsGenOverviewPage|TestTrailStrip|TestHeadingsInsideViews' ./src/core` covers S10,S11,S12,S13
+- [x] V1.3 manual: render the scratch DSS architecture page, read it dark and light, drag a node and read the moved link back covers S1,S6,S8 (done in headless Chrome: dark and light screenshots of the all-packages page; a pointer click on a node moved the strip to All → workers/dss/cmd; the drag and moved-link read-back was proven earlier on an architecture group page and its script is unchanged since)
 
 ## Constitution
 
@@ -128,3 +152,5 @@ Rollback: n/a (nothing persists; revert the change and run `qrtx docs gen`)
 - R9 Critic F2/F4: `specEdges` keeps the last of two `edges` for one pair (existing behaviour of `docs-whole-graph`, not changed here), and a port with a very wide name can touch the port on the other side of the card → not fixed: a pair listed twice is a spec mistake, and the card is 330 pixels with 23 characters a side.
 - R10 Rule 4: a `sed -i` rename in `docs_nodes_test.go` that did not match was followed by a `perl -pi` that did; neither was chained with a test run → disclosed here and in the PR.
 - R7 Q5: ports count every link → a diagram has at most `MaxSpecEdges` edges, so port rows are bounded; the 19-character port text is a layout choice in the code (`nodePortTxt`).
+- R11 Critic F1/F2/F3/F4/F5 on the graph of every package: pills overlapped in busy islands, links past `MaxAllEdges` were dropped without a word, the legend could be wider than the picture, an empty graph panicked and a package in no namespace had an unnamed island, and nothing asserted that every diagram is opened by a node → fixed: `layoutIsland` places each node in the first free slot and moves to the next ring when full, duplicate and self imports are skipped before counting and the rest is reported as a warning, the picture is at least as wide as the legend, an empty graph draws an empty svg, a package with no namespace goes to `(other)`; tests `TestAllGraphMixedWidthsDoNotOverlap`, `TestAllGraphReachesEveryDiagram`, `TestAllGraphEdgeCapWarns`. Not changed: which edges survive the cap (package order).
+- R12 Rule 4: the `layoutIsland` change was applied with a python heredoc and two test files extended with `cat >>`, a task line of this manifest with `perl -0pi`, and the task ticks and `status: complete` with `perl -pi` and `sed -i` chained with `&&` to `finish-apply` (it failed at the missing `timeout`, so nothing ran in that chain); none was chained with a test run → disclosed here and in the PR.

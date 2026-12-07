@@ -163,3 +163,46 @@ console.log(out.join('|'));
 		t.Errorf("chains %q, want %q", got, want)
 	}
 }
+
+// S12: the trail is a strip of linked nodes, the current one marked, shown
+// whenever the page has a diagram to open.
+func TestTrailStrip(t *testing.T) {
+	page := RenderHTML("T", []DocSpec{nodeSpecWithOpens()})
+	for _, want := range []string{`s.className='cur'`, `.crumbs a,.crumbs .cur`, `border-radius:999px`, `position:sticky`, `a.dataset.crumb=id`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the trail strip lacks %q", want)
+		}
+	}
+	if !strings.Contains(page, `document.getElementById('crumbs').hidden=false`) {
+		t.Error("the trail is not shown for a page with a diagram to open")
+	}
+}
+
+// S13: the heading and the note of a diagram are inside its view, so a diagram
+// that is not on screen leaves no line on the page.
+func TestHeadingsInsideViews(t *testing.T) {
+	s := nodeSpec()
+	s.Title, s.Note = "Heading of N", "a note of N"
+	page := RenderHTML("T", []DocSpec{s})
+	i := strings.Index(page, `<section class="view" id="v-n-d"`)
+	h := strings.Index(page, "<h2>Heading of N</h2>")
+	n := strings.Index(page, `<p class="note">a note of N</p>`)
+	if i < 0 || h < i || n < i {
+		t.Errorf("heading at %d and note at %d are not after the section start %d", h, n, i)
+	}
+	if end := strings.Index(page[i:], "</section>"); h-i > end || n-i > end {
+		t.Error("the heading or the note is outside its section")
+	}
+	// a flow spec: the heading is in the section too
+	f := filterSpec(2)
+	fp := RenderHTML("T", []DocSpec{f})
+	if k := strings.Index(fp, "<h2>"+f.Title+"</h2>"); k < strings.Index(fp, `<section class="view"`) {
+		t.Error("a flow spec's heading is before its section")
+	}
+}
+
+func nodeSpecWithOpens() DocSpec {
+	s := nodeSpec()
+	s.Nodes[0].Opens = "other"
+	return s
+}
