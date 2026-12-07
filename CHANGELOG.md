@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.11.23 — 2026-12-07
+
+### Changed
+
+- **The generated architecture pages are a node graph, opening on every package** (change `docs-node-view`): each package diagram is a set of cards with one port per link (inputs on the left, outputs on the right, named by the box at the other end) and a curve per link with no words on the line, and cards can be dragged with their links following. An architecture with several diagrams opens on one graph of every package: compact nodes in a dashed island per namespace, a curve per import, each node opening its diagram. A strip of linked nodes always shows the path from that root to the diagram on screen, and a diagram that is not on screen leaves no heading line on the page. A hand-written diagram can ask for the card style with `"view": "nodes"`. Run `qrtx docs gen` to rewrite the pages; the wiki pages, SVG, markdown, Mermaid and draw.io output are unchanged.
+
 ## v0.11.22 — 2026-12-07
 
 ### Fixed
