@@ -41,6 +41,76 @@ type svgOpts struct {
 	// inline drops the xmlns attribute and adds the classes the HTML page's
 	// script toggles; the standalone file keeps the namespace.
 	inline bool
+	// only is the picture of the HTML page: a flow with steps draws only the
+	// boxes its steps use (with the groups of those boxes in the legend, in the
+	// colours of the whole spec), labels wrap to two lines, and the step
+	// captions, which the page keeps in its panel, are not drawn.
+	only bool
+	// whole keeps every box in an only picture: a spec with one flow has no
+	// other view to show the boxes that flow does not use.
+	whole bool
+}
+
+// usedNodes is spec cut to the boxes the steps of flow use, in the order
+// flowOrder gives them. A flow with no steps keeps every box.
+func usedNodes(spec DocSpec, flow DocFlow) DocSpec {
+	if len(flow.Steps) == 0 {
+		return spec
+	}
+	on := map[string]bool{}
+	for _, st := range flow.Steps {
+		on[st.From], on[st.To] = true, true
+	}
+	byID := map[string]DocNode{}
+	for _, n := range spec.Nodes {
+		byID[n.ID] = n
+	}
+	out := spec
+	out.Nodes = nil
+	for _, id := range flowOrder(spec, flow) {
+		if on[id] {
+			out.Nodes = append(out.Nodes, byID[id])
+		}
+	}
+	return out
+}
+
+// wrapLabel breaks s into at most maxLines lines of at most width runes, on
+// spaces where it can; what does not fit ends the last line with an ellipsis.
+func wrapLabel(s string, width, maxLines int) []string {
+	var lines []string
+	cur := ""
+	flush := func() {
+		if cur != "" {
+			lines = append(lines, cur)
+			cur = ""
+		}
+	}
+	for _, w := range strings.Fields(s) {
+		for len([]rune(w)) > width {
+			flush()
+			r := []rune(w)
+			lines = append(lines, string(r[:width]))
+			w = string(r[width:])
+		}
+		switch {
+		case cur == "":
+			cur = w
+		case len([]rune(cur))+1+len([]rune(w)) <= width:
+			cur += " " + w
+		default:
+			flush()
+			cur = w
+		}
+	}
+	flush()
+	if len(lines) > maxLines {
+		lines = append(lines[:maxLines-1], truncRunes(strings.Join(lines[maxLines-1:], " "), width))
+	}
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	return lines
 }
 
 func truncRunes(s string, n int) string {
@@ -137,6 +207,10 @@ func RenderFlowSVG(spec DocSpec, flow DocFlow) string {
 }
 
 func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
+	full := spec // group colours come from the whole spec, so a group keeps its colour in every flow
+	if o.only && !o.whole {
+		spec = usedNodes(spec, flow)
+	}
 	pos := map[string]slot{}
 	node := map[string]DocNode{}
 	for _, n := range spec.Nodes {
@@ -156,7 +230,11 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	}
 	grid := gridHeight(len(spec.Nodes))
 	legend := legendHeight(spec)
-	h := grid + legend + svgLineH*len(flow.Steps) + 16
+	caps := len(flow.Steps)
+	if o.only {
+		caps = 0
+	}
+	h := grid + legend + svgLineH*caps + 16
 	var b strings.Builder
 	ns := ` xmlns="http://www.w3.org/2000/svg"`
 	if o.inline {
@@ -219,7 +297,7 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	}
 	for _, n := range spec.Nodes {
 		p := pos[n.ID]
-		col := nodeColour(spec, n)
+		col := nodeColour(full, n)
 		op := "1"
 		if !on[n.ID] {
 			op = "0.35"
@@ -229,14 +307,31 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 			cls = "node n-" + n.ID
 		}
 		fmt.Fprintf(&b, "<g class=\"%s\" opacity=\"%s\"%s><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/>", cls, op, focus, p.x, p.y, svgBoxW, svgBoxH, col)
-		fmt.Fprintf(&b, "<text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"15\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+36, html.EscapeString(truncRunes(n.Label, svgMaxLbl)))
+		lines, ys, mutedY := []string{truncRunes(n.Label, svgMaxLbl)}, []int{36}, 58
+		if o.only {
+			if lines = wrapLabel(n.Label, svgMaxLbl, 2); len(lines) == 2 {
+				ys, mutedY = []int{30, 46}, 66
+			}
+		}
+		for i, line := range lines {
+			y := 36
+			if i < len(ys) {
+				y = ys[i]
+			}
+			fmt.Fprintf(&b, "<text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"15\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+y, html.EscapeString(line))
+		}
 		if n.Source != "" {
-			fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"monospace\" font-size=\"11\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+58, html.EscapeString(truncLeft(n.Source, svgMaxSrc)))
+			fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"monospace\" font-size=\"11\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+mutedY, html.EscapeString(truncLeft(n.Source, svgMaxSrc)))
+		} else if n.Sub != "" {
+			fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%s</text>", p.x+svgBoxW/2, p.y+mutedY, html.EscapeString(truncRunes(n.Sub, svgMaxSrc)))
 		}
 		b.WriteString("</g>\n")
 	}
-	b.WriteString(legendSVG(spec, grid))
+	b.WriteString(legendSVGFor(full, spec, grid))
 	for i, st := range flow.Steps {
+		if o.only {
+			break
+		}
 		line := fmt.Sprintf("%d. %s → %s", i+1, node[st.From].Label, node[st.To].Label)
 		if st.Label != "" {
 			line += ": " + st.Label

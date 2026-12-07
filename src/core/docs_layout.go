@@ -266,12 +266,19 @@ func legendHeight(s DocSpec) int {
 
 // legendSVG draws the legend at y: a swatch and the group name for each group.
 func legendSVG(s DocSpec, y int) string {
+	return legendSVGFor(s, s, y)
+}
+
+// legendSVGFor draws the legend of the groups of drawn, in the colours of
+// full, so a picture of some of the boxes of a spec keeps the colours of the
+// whole spec.
+func legendSVGFor(full, drawn DocSpec, y int) string {
 	var b strings.Builder
-	for i, g := range specGroups(s) {
+	for i, g := range specGroups(drawn) {
 		x := 20 + (i%svgLegendCols)*240
 		ly := y + 4 + (i/svgLegendCols)*svgLegendRowH
 		fmt.Fprintf(&b, "<g class=\"legend\"><rect x=\"%d\" y=\"%d\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"3\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"13\">%s</text></g>\n",
-			x, ly, groupColour(s, g), x+24, ly+13, html.EscapeString(truncRunes(g, 28)))
+			x, ly, groupColour(full, g), x+24, ly+13, html.EscapeString(truncRunes(g, 28)))
 	}
 	return b.String()
 }

@@ -28,7 +28,11 @@ func RenderSpecMarkdown(spec DocSpec) string {
 		if n.Source != "" {
 			src = "`" + n.Source + "`"
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", strings.ReplaceAll(n.Label, "|", "/"), n.Role, src)
+		name := n.Label
+		if n.Sub != "" {
+			name += " (" + n.Sub + ")"
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s |\n", strings.ReplaceAll(name, "|", "/"), n.Role, src)
 	}
 	for _, f := range spec.Flows {
 		fmt.Fprintf(&b, "\n**%s**\n\n", f.Title)

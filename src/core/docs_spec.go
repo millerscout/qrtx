@@ -45,6 +45,9 @@ type DocNode struct {
 	Group string `json:"group,omitempty"`
 	// Source is a repository-relative path or "path:line"; never absolute.
 	Source string `json:"source,omitempty"`
+	// Sub is a second, muted line under the label, such as "12 packages". It
+	// is drawn when the box has no Source.
+	Sub string `json:"sub,omitempty"`
 	// Opens names another diagram this box leads to: a spec id of the same
 	// change, or <change>/<id>.
 	Opens string `json:"opens,omitempty"`

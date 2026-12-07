@@ -109,10 +109,10 @@ func TestRenderHTMLOpens(t *testing.T) {
 	for _, want := range []string{
 		`data-opens="{&#34;api&#34;:&#34;spec-billing.html#v-ledger-f&#34;,&#34;gateway&#34;:&#34;v-payments-f&#34;}"`,
 		`data-title="payments"`,
-		`id="crumbs"`, `id="back"`, `id="up"`, `↑ Up`,
-		`function upOf(id)`, `function up()`, `t.indexOf('.html#')<0`, `e.altKey&&e.key==='ArrowUp'`,
+		`id="crumbs"`, `id="trail"`,
+		`function upOf(id)`, `function up()`, `function chain(id)`, `t.indexOf('.html#')<0`, `e.altKey&&e.key==='ArrowUp'`,
 		`Math.max(d.moved,Math.hypot(e.clientX-d.x,e.clientY-d.y))<=4`, // a pan is not a click, even one that ends where it began
-		`e.key==='Enter'`, `hashchange`, `history.replaceState`,
+		`e.key==='Enter'`, `hashchange`, `history.pushState`, `popstate`,
 		`svg .opens{cursor:pointer}`, `outline:2px solid`,
 	} {
 		if !strings.Contains(page, want) {
@@ -126,7 +126,7 @@ func TestRenderHTMLOpens(t *testing.T) {
 	if strings.Contains(other, ` data-opens=`) {
 		t.Error("a page with no opens has none")
 	}
-	if !strings.Contains(other, `id="crumbs" aria-label="Diagrams opened" hidden>`) {
+	if !strings.Contains(other, `id="crumbs" aria-label="Breadcrumb" hidden>`) {
 		t.Error("a page with no opens keeps its bar hidden")
 	}
 	again, _ := GenerateDocs(root, []string{"shop", "billing"})

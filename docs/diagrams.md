@@ -101,9 +101,10 @@ others name as their `boundary`) is not a box and cannot open anything.
 - On the local page a box that opens something has a pointer cursor and a focus outline. Click
   it, or focus it with Tab and press Enter, to show that diagram, fitted to the viewport. A drag
   that moves more than four pixels pans and never opens. A breadcrumb shows the diagrams you
-  came through, **Back** returns to the one before with its zoom and position restored, and the
-  address (`#v-<id>-<flow>`) names the diagram on screen, so a link to the page opens there. A
-  target in another change is a link to that change's page.
+  came through; each crumb but the last is a link to that diagram, and the browser's Back and
+  Forward step through the diagrams you opened. The address (`#v-<id>-<flow>`) names the diagram
+  on screen, so a link to the page opens there. A target in another change is a link to that
+  change's page.
 - A spec with no `flows` is drawn as one picture of its boxes with no steps, so it can be a
   target.
 - The wiki holds plain SVG, which cannot carry a link. Under each diagram it lists one line per
@@ -112,7 +113,9 @@ others name as their `boundary`) is not a box and cannot open anything.
   heading gets (`#payments-1`).
 
 When the generated architecture has more packages than fit in one diagram, `docs gen` adds an
-**Architecture overview** with one box per top-level directory and its package count. A box opens
+**Architecture overview** with one box per top-level directory, named for the directory and with
+its package count on a second line (`12 packages`). A directory cut into slices names each slice
+by the packages it spans (`urlcheck … webhook`), never `part N`. A box opens
 the diagram that holds those packages; small directories that share a diagram share a target; a
 directory split further has an overview of its own, and one cut into slices has one box per
 slice. An overview has at most 12 boxes, with an overview of overviews above when there are more.
@@ -243,8 +246,12 @@ E1@{ animate: true }
 - A node whose id is a Mermaid keyword, such as `end`, is written with an `n_` prefix in the Mermaid
   text, with or without the flag, because a graph that names it does not draw. Its label is unchanged.
 
-On a page where boxes open other diagrams, the bar at the top has `← Back` (the diagrams you
-opened in this visit) and `↑ Up`, which goes to the diagram that opens the one you are on, even
-when you arrived from a link or the address bar and have no trail. Up is disabled at the top.
-`Alt+↑` does the same. A diagram opened from boxes on several diagrams has the first one in the
-page as its parent; a diagram opened only from another page has none.
+The page has no Back, Up or Diagram button. Where boxes open other diagrams, the breadcrumb is
+the navigation: click a crumb, click a box, or use the browser's Back and Forward. `Alt+↑` goes
+to the diagram that opens the one you are on, even when you arrived from a link or the address
+bar and have no trail. A diagram opened from boxes on several diagrams has the first one in the
+page as its parent; a diagram opened only from another page has none. A line under the heading
+says what to click. A spec with several flows has a tab per flow (a dropdown from five flows)
+and an **All boxes** view; a flow draws only the boxes its steps use, and the step panel shows
+one step at a time. Each picture has a title, a description and a hidden list of its steps for
+screen readers. The Mermaid pages of the wiki are not changed.
