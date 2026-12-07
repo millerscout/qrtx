@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.26 — 2026-12-07
+
 ### Changed
 
 - **Step diagrams: straight arrows, a 15 px gap, a bouncing head.** An arrow in a flow picture is a straight line unless a box stands in its way, and only then a curve. Each arrow keeps 15 px clear of the box it leaves and the box it meets (less when the boxes are too close to leave a readable arrow); the columns are 90 px apart (the picture is 1110 px wide, was 1000) so a neighbour's arrow still has room for its badge and head. The head is its own shape: in the animated wiki SVG and with `--animate-local` it bounces when its step plays, and `prefers-reduced-motion` turns that off. The layered, C4, use-case and sequence pictures are unchanged.
