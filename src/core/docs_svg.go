@@ -49,6 +49,9 @@ type svgOpts struct {
 	// whole keeps every box in an only picture: a spec with one flow has no
 	// other view to show the boxes that flow does not use.
 	whole bool
+	// layered draws the picture of the HTML page with renderLayered: whole
+	// labels, the words of each arrow on its line, boxes in layers.
+	layered bool
 }
 
 // usedNodes is spec cut to the boxes the steps of flow use, in the order
@@ -208,6 +211,12 @@ func RenderFlowSVG(spec DocSpec, flow DocFlow) string {
 
 func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 	full := spec // group colours come from the whole spec, so a group keeps its colour in every flow
+	if o.layered && o.inline {
+		if nodeGraphSpec(spec) && len(flow.Steps) == 0 {
+			return renderNodes(spec, flow, o)
+		}
+		return renderLayered(spec, flow, o)
+	}
 	if o.only && !o.whole {
 		spec = usedNodes(spec, flow)
 	}

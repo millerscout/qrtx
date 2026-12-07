@@ -44,5 +44,6 @@ func RenderSpecMarkdown(spec DocSpec) string {
 			b.WriteString("\n")
 		}
 	}
+	b.WriteString(termsMarkdown(spec))
 	return b.String()
 }

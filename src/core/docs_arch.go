@@ -188,7 +188,7 @@ func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
 		name = filepath.Base(repoRoot)
 	}
 	v, err := archViewNamed(pkgs, finder.Name, name)
-	v.Warnings = warns
+	v.Warnings = append(warns, v.Warnings...)
 	if err == nil {
 		addCodeSpecs(repoRoot, pkgs, &v)
 	}
@@ -213,9 +213,12 @@ func archViewNamed(pkgs []GoPackage, finder, name string) (ArchView, error) {
 	}
 	split := splitArch(pkgs, "arch", 0)
 	for _, g := range split.groups {
-		spec, dropped := archSpec(g.id, g.title, g.pkgs, finder)
+		spec, dropped, edgesLeft := archSpec(g.id, g.title, g.pkgs, finder)
 		v.Specs = append(v.Specs, spec)
 		v.DroppedFlows += dropped
+		if edgesLeft > 0 {
+			v.Warnings = append(v.Warnings, fmt.Sprintf("edges: %d over the limit of %d left out of %q", edgesLeft, MaxSpecEdges, g.title))
+		}
 	}
 	if len(split.groups) > 1 {
 		title := "Architecture overview"
@@ -235,10 +238,11 @@ type archGroup struct {
 // archEntry is one namespace box of an overview: a top-level key, a packed
 // shared diagram's key or a slice, and the diagram that holds its packages.
 type archEntry struct {
-	label string
-	pkgs  int
-	role  string
-	to    string // id of the diagram or overview the box opens
+	label   string
+	pkgs    int
+	role    string
+	to      string      // id of the diagram or overview the box opens
+	members []GoPackage // the packages the box stands for, whose imports give the arrows of an overview
 }
 
 // archSplit is the diagrams of an architecture and what an overview needs:
@@ -279,17 +283,29 @@ func splitArch(pkgs []GoPackage, id string, depth int) archSplit {
 	}
 	sort.Strings(keys)
 	if len(keys) == 1 {
-		// cannot split by directory: cut into slices of MaxSpecNodes
-		var out archSplit
-		for i := 0; i*MaxSpecNodes < len(pkgs); i++ {
-			lo, hi := i*MaxSpecNodes, min((i+1)*MaxSpecNodes, len(pkgs))
-			n := strconv.Itoa(i + 1) // "10" after "9"; a rune would be ':' from the tenth slice
-			name := spanName(pkgs[lo:hi])
-			g := archGroup{id: id + "_part" + n, title: "Architecture: " + name, pkgs: pkgs[lo:hi]}
-			out.groups = append(out.groups, g)
-			out.entries = append(out.entries, archEntry{label: name, pkgs: hi - lo, role: archRole(pkgs[lo].Dir), to: g.id})
+		// every package shares this directory: go one level down, unless
+		// no path goes deeper, then there is no name left to split by
+		deepest := 0
+		for _, p := range pkgs {
+			deepest = max(deepest, len(strings.Split(p.Dir, "/"))-1)
 		}
-		return out
+		if depth < deepest {
+			return splitArch(pkgs, id, depth+1)
+		}
+		if len(pkgs) > MaxSpecNodes {
+			return layerSplit(pkgs, id)
+		}
+	}
+	singles := 0
+	for _, g := range groups {
+		if len(g) == 1 {
+			singles++
+		}
+	}
+	if len(keys) > MaxSpecNodes && singles*4 >= len(keys)*3 {
+		// almost every key is one package: no directory structure to follow,
+		// so cut by place in the import graph
+		return layerSplit(pkgs, id)
 	}
 	// Pack whole top-level groups, in sorted order, into diagrams of at most
 	// MaxSpecNodes; a group that is too big alone is split further.
@@ -321,7 +337,7 @@ func splitArch(pkgs []GoPackage, id string, depth int) archSplit {
 			out.groups = append(out.groups, sub.groups...)
 			ov := overviewSpecs("ov_"+docNodeID(k), "Architecture overview: "+k, sub.entries, 0)
 			out.ovs = append(append(out.ovs, ov...), sub.ovs...)
-			out.entries = append(out.entries, archEntry{label: k, pkgs: len(g), role: archRole(g[0].Dir), to: ov[0].ID})
+			out.entries = append(out.entries, archEntry{label: k, pkgs: len(g), role: archRole(g[0].Dir), to: ov[0].ID, members: g})
 			continue
 		}
 		if len(bucket)+len(g) > MaxSpecNodes {
@@ -329,9 +345,96 @@ func splitArch(pkgs []GoPackage, id string, depth int) archSplit {
 		}
 		bucket = append(bucket, g...)
 		names = append(names, k)
-		pending = append(pending, archEntry{label: k, pkgs: len(g), role: archRole(g[0].Dir)})
+		pending = append(pending, archEntry{label: k, pkgs: len(g), role: archRole(g[0].Dir), members: g})
 	}
 	flush()
+	return out
+}
+
+// The layers layerSplit sorts packages into, top of the import graph first.
+const (
+	layerEntry    = "Entry points"
+	layerTop      = "Top level"
+	layerServices = "Services"
+	layerBase     = "Foundations"
+)
+
+// layerSplit cuts packages with no directory structure to follow by their
+// place in the import graph (among themselves): entry points (a cmd
+// directory), top level (nothing imports them), foundations (they import
+// nothing here) and services (the rest). A layer over MaxSpecNodes is cut into
+// numbered parts, the packages with the longest chains below them first.
+func layerSplit(pkgs []GoPackage, id string) archSplit {
+	in := map[string]GoPackage{}
+	for _, p := range pkgs {
+		in[p.Dir] = p
+	}
+	inbound, outbound := map[string]int{}, map[string]int{}
+	for _, p := range pkgs {
+		for _, t := range p.Imports {
+			if _, ok := in[t]; ok && t != p.Dir {
+				inbound[t]++
+				outbound[p.Dir]++
+			}
+		}
+	}
+	layers := map[string][]GoPackage{}
+	for _, p := range pkgs {
+		name := layerServices
+		switch {
+		case strings.HasPrefix(p.Dir, "cmd/") || strings.Contains(p.Dir, "/cmd/") || isEntryDir(p.Dir):
+			name = layerEntry
+		case inbound[p.Dir] == 0:
+			name = layerTop
+		case outbound[p.Dir] == 0:
+			name = layerBase
+		}
+		layers[name] = append(layers[name], p)
+	}
+	below := map[string]int{} // the longest chain of imports below a package
+	state := map[string]int{}
+	var chain func(dir string) int
+	chain = func(dir string) int {
+		if state[dir] != 0 {
+			return below[dir]
+		}
+		state[dir] = 1
+		best := 0
+		for _, t := range in[dir].Imports {
+			if _, ok := in[t]; ok && state[t] != 1 {
+				best = max(best, chain(t)+1)
+			}
+		}
+		state[dir], below[dir] = 2, best
+		return best
+	}
+	var out archSplit
+	for _, name := range []string{layerEntry, layerTop, layerServices, layerBase} {
+		g := layers[name]
+		if len(g) == 0 {
+			continue
+		}
+		for _, p := range g {
+			chain(p.Dir)
+		}
+		sort.SliceStable(g, func(i, j int) bool {
+			if below[g[i].Dir] != below[g[j].Dir] {
+				return below[g[i].Dir] > below[g[j].Dir]
+			}
+			return g[i].Dir < g[j].Dir
+		})
+		parts := (len(g) + MaxSpecNodes - 1) / MaxSpecNodes
+		for i := 0; i < parts; i++ {
+			part := g[i*MaxSpecNodes : min((i+1)*MaxSpecNodes, len(g))]
+			label := name
+			if parts > 1 {
+				label = fmt.Sprintf("%s %d of %d", name, i+1, parts)
+			}
+			gid := id + "_" + docNodeID(label)
+			out.groups = append(out.groups, archGroup{id: gid, title: "Architecture: " + label, pkgs: part})
+			out.entries = append(out.entries, archEntry{label: label, pkgs: len(part), role: archRole(part[0].Dir), to: gid, members: part})
+		}
+	}
 	return out
 }
 
@@ -350,10 +453,12 @@ func overviewSpecs(id, title string, entries []archEntry, level int) []DocSpec {
 		ctitle := fmt.Sprintf("%s, %s to %s", title, part[0].label, part[len(part)-1].label)
 		chunks = append(chunks, overviewSpec(cid, ctitle, part))
 		n := 0
+		var members []GoPackage
 		for _, e := range part {
 			n += e.pkgs
+			members = append(members, e.members...)
 		}
-		above = append(above, archEntry{label: part[0].label + " to " + part[len(part)-1].label, pkgs: n, role: part[0].role, to: cid})
+		above = append(above, archEntry{label: part[0].label + " to " + part[len(part)-1].label, pkgs: n, role: part[0].role, to: cid, members: members})
 	}
 	return append(overviewSpecs(id, title, above, level+1), chunks...)
 }
@@ -385,7 +490,7 @@ func spanName(pkgs []GoPackage) string {
 // overviewSpec is one overview diagram: no flow, one box per entry with the
 // number of packages it holds on a second line.
 func overviewSpec(id, title string, entries []archEntry) DocSpec {
-	spec := DocSpec{ID: id, Title: title}
+	spec := DocSpec{ID: id, Title: title, nodeView: true}
 	seen := map[string]int{}
 	for _, e := range entries {
 		nid := docNodeID(e.label)
@@ -394,12 +499,42 @@ func overviewSpec(id, title string, entries []archEntry) DocSpec {
 		}
 		spec.Nodes = append(spec.Nodes, DocNode{ID: nid, Label: e.label, Sub: packagesText(e.pkgs), Role: e.role, Opens: e.to})
 	}
+	// an arrow from one box to another for the imports of the packages of the
+	// first into the packages of the second, worded with the count
+	owner := map[string]int{}
+	for i, e := range entries {
+		for _, p := range e.members {
+			owner[p.Dir] = i
+		}
+	}
+	type pair struct{ from, to int }
+	count := map[pair]int{}
+	var order []pair
+	for i, e := range entries {
+		for _, p := range e.members {
+			for _, t := range p.Imports {
+				if j, ok := owner[t]; ok && j != i {
+					if count[pair{i, j}]++; count[pair{i, j}] == 1 {
+						order = append(order, pair{i, j})
+					}
+				}
+			}
+		}
+	}
+	for _, k := range order {
+		word := fmt.Sprintf("%d imports", count[k])
+		if count[k] == 1 {
+			word = "1 import"
+		}
+		spec.Edges = append(spec.Edges, DocStep{From: spec.Nodes[k.from].ID, To: spec.Nodes[k.to].ID, Label: word})
+	}
+	spec.Edges, _ = capEdges(spec.Edges)
 	return spec
 }
 
 // archSpec makes one diagram of pkgs and the flows over it.
-func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) {
-	spec := DocSpec{ID: id, Title: title}
+func archSpec(id, title string, pkgs []GoPackage, finder string) (spec DocSpec, dropped, droppedEdges int) {
+	spec = DocSpec{ID: id, Title: title, nodeView: true}
 	in := map[string]GoPackage{}
 	inbound := map[string]bool{}
 	for _, p := range pkgs {
@@ -430,6 +565,19 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 		}
 		spec.Nodes = append(spec.Nodes, DocNode{ID: ids[p.Dir], Label: label, Role: archRole(p.Dir), Source: src})
 	}
+	// every import between the packages of the diagram is an arrow of its
+	// whole picture
+	for _, p := range pkgs {
+		for _, t := range p.Imports {
+			if _, ok := in[t]; !ok {
+				continue
+			}
+			// no words on these arrows: the flows name the calls, and 20 words
+			// on one picture hide the arrows
+			spec.Edges = append(spec.Edges, DocStep{From: ids[p.Dir], To: ids[t]})
+		}
+	}
+	spec.Edges, droppedEdges = capEdges(spec.Edges)
 	var entries []string
 	for _, p := range pkgs {
 		if strings.HasPrefix(p.Dir, "cmd/") || isEntryDir(p.Dir) {
@@ -447,7 +595,6 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 		entries = []string{pkgs[0].Dir}
 	}
 	sort.Strings(entries)
-	dropped := 0
 	for _, e := range entries {
 		chain, title, label := callChain(e, in), "Calls from "+e+" ("+finder+")", ""
 		calls := len(chain) >= 2
@@ -471,7 +618,10 @@ func archSpec(id, title string, pkgs []GoPackage, finder string) (DocSpec, int) 
 		}
 		spec.Flows = append(spec.Flows, f)
 	}
-	return spec, dropped
+	if len(spec.Flows) > 0 && finder != "" {
+		spec.Note = "Calls found by the " + finder + " call finder."
+	}
+	return spec, dropped, droppedEdges
 }
 
 // importChain starts at dir and follows the first unvisited in-diagram import

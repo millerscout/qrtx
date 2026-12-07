@@ -19,6 +19,9 @@ func strayFields(s DocSpec, kind string) string {
 		if len(s.Flows) > 0 {
 			bad = append(bad, "flows")
 		}
+		if len(s.Edges) > 0 {
+			bad = append(bad, "edges")
+		}
 	}
 	if kind != KindSequence {
 		if len(s.Participants) > 0 {

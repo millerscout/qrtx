@@ -18,8 +18,8 @@ func opensPages(t *testing.T) DocsOutput {
 	return out
 }
 
-// S1, S4: no Back, Up or Diagram button and no 100% button; a spec with one
-// picture has no tab row and a spec with several flows has one.
+// S1, S4: no Back, Up or Diagram button and no 100% button; no spec has a tab
+// row, a spec with several flows is one picture.
 func TestRenderHTMLNoBackUpButtons(t *testing.T) {
 	page := opensPages(t).HTML["spec-shop.html"]
 	for _, bad := range []string{`id="back"`, `id="up"`, `>Diagram<`, `class="z100"`, `← Back`, `↑ Up`} {
@@ -40,8 +40,8 @@ func TestRenderHTMLNoBackUpButtons(t *testing.T) {
 		t.Error("a spec with one picture has a tab")
 	}
 	two := RenderHTML("Page", []DocSpec{renderSpec()})
-	if n := strings.Count(two, `class="tab"`); n != 3 {
-		t.Errorf("a spec with two flows has %d tabs, want 3 (the flows and All boxes)", n)
+	if n := strings.Count(two, `class="tab"`); n != 0 {
+		t.Errorf("a spec with two flows has %d tabs, want none (one picture)", n)
 	}
 	one := renderSpec()
 	one.Flows = one.Flows[:1]

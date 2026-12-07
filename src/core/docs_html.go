@@ -39,19 +39,24 @@ button.on{border-color:var(--acc);color:var(--acc)}
 .ctl{display:flex;gap:8px;margin-bottom:10px}
 svg .cap{display:none}
 svg .wire{opacity:.25}svg .wire.cur{opacity:1;stroke-width:3}svg .wire.done{opacity:.6}
+svg .wire.lay{opacity:.85}svg .wire.lay.cur{opacity:1}svg .wire.lay.cur path{stroke-width:3}
+.vp.tall{height:78vh}
 svg .node.hot rect,svg .node.hot ellipse,svg .node.hot circle:not(.head){stroke-width:4}
 svg .opens{cursor:pointer}svg .opens:hover rect,svg .opens:hover ellipse,svg .opens:hover circle:not(.head),svg .opens:focus rect,svg .opens:focus ellipse,svg .opens:focus circle:not(.head){stroke:var(--acc);stroke-width:4}svg .opens:focus{outline:2px solid var(--acc);outline-offset:2px}
 .crumbs{display:flex;gap:12px;align-items:center;margin:10px 20px}.crumbs[hidden]{display:none}
 .crumbs ol{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;color:var(--mut)}
 .crumbs li+li::before{content:"›";margin-right:6px}.crumbs li[aria-current]{color:var(--fg);font-weight:600}
 .crumbs a{color:var(--acc);text-decoration:none}.crumbs a:hover,.crumbs a:focus{text-decoration:underline}
-.hint{margin:0 20px 10px;color:var(--mut);font-size:14px}
+.hint,.note{margin:0 20px 10px;color:var(--mut);font-size:14px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #theme{padding:2px 10px;font-size:18px;line-height:1.4}
+#lblmode{padding:2px 10px;font-size:13px;margin-left:8px}html.plain svg .lbl rect.bd{fill:none;stroke:none}
+html.plain svg .lbl text.bt{paint-order:stroke;stroke:var(--q-bg,#0f172a);stroke-width:4px;stroke-linejoin:round}
 </style>
+<noscript><style>.view{display:block}</style></noscript>
 </head>
 <body>
-<header><h1>%s</h1><button id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark">◐</button></header>
+<header><h1>%s</h1><button id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark">◐</button><button id="lblmode" type="button" aria-pressed="false" title="Draw the words of the arrows with or without a box">Labels: boxed</button></header>
 <nav class="crumbs" id="crumbs" aria-label="Breadcrumb" hidden><ol id="trail"></ol></nav>
 `
 
@@ -65,16 +70,18 @@ const (
 const htmlTail = `<script>
 (function(){
 var st={},curId='';
-function show(id){curId=id;document.querySelectorAll('.view').forEach(function(v){v.classList.toggle('show',v.id===id)});
-document.querySelectorAll('.tab').forEach(function(t){t.classList.toggle('on',t.dataset.view===id)});
-document.querySelectorAll('select.flowpick').forEach(function(s){for(var i=0;i<s.options.length;i++)if(s.options[i].value===id)s.selectedIndex=i});
-if(!(id in st))st[id]=0;paint(id);var vp=document.getElementById(id).querySelector('.vp');if(vp&&!vp._z)fit(vp)}
+var sel={};
+function gid(i){return i.split('-')[1]}
+function show(id){curId=id;var top=!(id in par);if(top)sel[gid(id)]=id;
+document.querySelectorAll('.view').forEach(function(v){var on=v.id===id||(top&&!(v.id in par)&&sel[gid(v.id)]===v.id);v.classList.toggle('show',on);
+if(on){if(!(v.id in st))st[v.id]=0;paint(v.id);var vp=v.querySelector('.vp');if(vp&&!vp._z)fit(vp)}})}
 var nviews=document.querySelectorAll('.view').length;
 function chain(id){var out=[id],seen={};seen[id]=1;var p=upOf(id);while(p&&!seen[p]&&out.length<nviews){seen[p]=1;out.unshift(p);p=upOf(p)}return out}
 function trail(){var t=document.getElementById('trail');t.textContent='';var ids=chain(curId);ids.forEach(function(id,i){var li=document.createElement('li'),v=document.getElementById(id),name=v?v.dataset.title:id;
 if(i===ids.length-1){li.textContent=name;li.setAttribute('aria-current','page')}else{var a=document.createElement('a');a.href='#'+id;a.dataset.crumb=id;a.textContent=name;li.appendChild(a)}t.appendChild(li)})}
 var par={};
 document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var t=m[k];if(t.indexOf('.html#')<0&&t!==v.id&&!(t in par))par[t]=v.id})});
+document.querySelectorAll('.view').forEach(function(v){if(!(v.id in par)&&!(gid(v.id) in sel))sel[gid(v.id)]=v.id});
 function upOf(id){if(par[id])return par[id];var s=id.split('-')[1],f=s&&document.querySelector('.view[id^="v-'+s+'-"]');return f&&f.id!==id&&par[f.id]||''}
 function up(){var p=upOf(curId);if(p)go(p,true)}
 function land(id,push){show(id);try{if(push)history.pushState({v:id},'','#'+id);else history.replaceState({v:id},'','#'+id)}catch(e){if(push)location.hash=id}trail()}
@@ -88,7 +95,7 @@ z.k=k;z.x=(vp.clientWidth-w*k)/2;z.y=(vp.clientHeight-h*k)/2;put(vp)}
 function zoomAt(vp,f,cx,cy){var z=zs(vp),k=Math.max(.1,Math.min(8,z.k*f)),r=k/z.k;z.x=cx-(cx-z.x)*r;z.y=cy-(cy-z.y)*r;z.k=k;put(vp)}
 function mid(vp){return[vp.clientWidth/2,vp.clientHeight/2]}
 document.querySelectorAll('.vp').forEach(function(vp){var drag=null;
-vp.addEventListener('pointerdown',function(e){if(e.button!==0||e.target.closest('.zoom'))return;
+vp.addEventListener('pointerdown',function(e){if(e.button!==0||e.target.closest('.zoom')||e.target.closest('svg.q-nodes .node'))return;
 var z=zs(vp);drag={x:e.clientX,y:e.clientY,ox:z.x,oy:z.y,hit:e.target.closest('.opens'),moved:0};vp.setPointerCapture(e.pointerId);vp.classList.add('drag')});
 vp.addEventListener('pointermove',function(e){if(!drag)return;drag.moved=Math.max(drag.moved,Math.hypot(e.clientX-drag.x,e.clientY-drag.y));var z=zs(vp);z.x=drag.ox+e.clientX-drag.x;z.y=drag.oy+e.clientY-drag.y;put(vp)});
 function end(){drag=null;vp.classList.remove('drag')}
@@ -96,14 +103,12 @@ vp.addEventListener('pointerup',function(e){var d=drag;end();if(d&&d.hit&&Math.m
 vp.addEventListener('wheel',function(e){e.preventDefault();var b=vp.getBoundingClientRect();zoomAt(vp,Math.exp(-e.deltaY*.0015),e.clientX-b.left,e.clientY-b.top)},{passive:false});
 vp.addEventListener('dblclick',function(e){if(!e.target.closest('.zoom'))fit(vp)})});
 function paint(id){var v=document.getElementById(id),n=+v.dataset.steps,k=st[id];
-v.querySelectorAll('.wire').forEach(function(w){var s=+w.getAttribute('class').match(/s(\d+)/)[1];w.classList.toggle('cur',s===k);w.classList.toggle('done',k>0&&s<k)});
+v.querySelectorAll('.wire').forEach(function(w){var m=w.getAttribute('class').match(/\bs(\d+)\b/);if(!m)return;var s=+m[1];w.classList.toggle('cur',s===k);w.classList.toggle('done',k>0&&s<k)});
 v.querySelectorAll('.node').forEach(function(nd){nd.classList.remove('hot')});
 var li=k?v.querySelector('.steps li:nth-child('+k+')'):null;v.querySelector('.say').textContent=li?li.dataset.say:'';
 if(li)li.dataset.nodes.split(' ').forEach(function(x){var e=v.querySelector('.n-'+x);if(e)e.classList.add('hot')});
 v.querySelector('.pos').textContent=k?'Step '+k+' of '+n:n+' steps'}
-document.addEventListener('change',function(e){var t=e.target;if(t.classList&&t.classList.contains('flowpick'))land(t.value,false)});
 document.addEventListener('click',function(e){var t=e.target;
-if(t.classList.contains('tab'))land(t.dataset.view,false);
 var cr=t.closest&&t.closest('a[data-crumb]');if(cr){e.preventDefault();go(cr.dataset.crumb,true)}
 var v=t.closest&&t.closest('.view');
 if(t.classList.contains('next')&&v){st[v.id]=Math.min(+v.dataset.steps,st[v.id]+1);paint(v.id)}
@@ -113,16 +118,18 @@ if(zp){var vp=zp.parentNode,c=mid(vp);
 if(t.classList.contains('zin'))zoomAt(vp,1.25,c[0],c[1]);
 if(t.classList.contains('zout'))zoomAt(vp,.8,c[0],c[1]);
 if(t.classList.contains('zfit'))fit(vp)}
-if(t.id==='theme')document.documentElement.classList.toggle('light')});
+if(t.id==='theme')document.documentElement.classList.toggle('light');
+if(t.id==='lblmode'){var p=document.documentElement.classList.toggle('plain');t.setAttribute('aria-pressed',p);t.textContent=p?'Labels: plain':'Labels: boxed'}});
 document.querySelectorAll('.view[data-opens]').forEach(function(v){var m=JSON.parse(v.dataset.opens);Object.keys(m).forEach(function(k){var e=v.querySelector('.n-'+k);if(!e)return;
 e.classList.add('opens');e.setAttribute('tabindex','0');e.setAttribute('role','link');e.dataset.go=m[k];var tv=document.getElementById(m[k].split('#').pop());e.setAttribute('aria-label','Open '+(tv?tv.dataset.title:m[k]))})});
+document.addEventListener('qopen',function(e){go(e.detail)});
 document.addEventListener('keydown',function(e){var t=e.target;if(e.altKey&&e.key==='ArrowUp'){e.preventDefault();up();return}if(e.key==='Enter'&&t.classList&&t.classList.contains('opens'))go(t.dataset.go)});
 window.addEventListener('hashchange',function(){var id=location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')&&id!==curId){show(id);trail()}});
 if(document.querySelector('[data-opens]'))document.getElementById('crumbs').hidden=false;
 var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.querySelector('.view');
 if(first)land(first.id,false)})();
 </script>
-` + htmlHoverScript + `</body>
+` + htmlHoverScript + cardScript + `</body>
 </html>
 `
 
@@ -214,6 +221,10 @@ func flowAlt(s DocSpec, f DocFlow) string {
 		label[n.ID] = n.Label
 	}
 	for _, n := range usedNodes(s, f).Nodes {
+		if st := nodeStatus(n); st != "" {
+			boxes = append(boxes, n.Label+" ["+statusName(st)+"]")
+			continue
+		}
 		boxes = append(boxes, n.Label)
 	}
 	var steps []string
@@ -225,8 +236,32 @@ func flowAlt(s DocSpec, f DocFlow) string {
 		steps = append(steps, line)
 	}
 	out := s.Title + ". Boxes: " + strings.Join(boxes, ", ") + "."
+	for _, n := range s.Nodes {
+		if n.Detail != "" {
+			out += " " + n.Label + ": " + n.Detail
+		}
+		for _, t := range termList(s, n) {
+			out += " " + t + "."
+		}
+	}
 	if len(steps) > 0 {
 		out += " Steps: " + strings.Join(steps, "; ") + "."
+	}
+	if len(f.Steps) == 0 { // the whole picture: every link of the spec
+		var links []string
+		for _, e := range specEdges(s) {
+			if e.from == e.to && nodeGraphSpec(s) {
+				continue // a node graph draws no link from a box to itself
+			}
+			line := label[e.from] + " to " + label[e.to]
+			if e.label != "" {
+				line += ": " + e.label
+			}
+			links = append(links, line)
+		}
+		if len(links) > 0 {
+			out += " Links: " + strings.Join(links, "; ") + "."
+		}
 	}
 	return out
 }
@@ -275,6 +310,9 @@ func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 	}
 	attrs := nav.attrs(s, s.Title)
 	fmt.Fprintf(b, "<h2>%s</h2>\n", html.EscapeString(s.Title))
+	if s.Note != "" {
+		fmt.Fprintf(b, "<p class=\"note\">%s</p>\n", html.EscapeString(s.Note))
+	}
 	fmt.Fprintf(b, "<section class=\"view\" id=\"%s\" data-steps=\"%d\"%s>\n%s<div class=\"stage\">\n", id, steps, attrs, viewHint(attrs, steps))
 	b.WriteString(htmlViewportOpen)
 	alt := kindAlt(s)
@@ -285,7 +323,7 @@ func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 	case KindC4:
 		svg = renderC4SVG(s, svgOpts{inline: true})
 	case KindFlow:
-		svg = renderFlowSVG(s, DocFlow{ID: "d", Title: s.Title}, svgOpts{inline: true, only: true})
+		svg = renderFlowSVG(s, DocFlow{ID: "d", Title: s.Title}, svgOpts{inline: true, only: true, layered: true})
 		alt = flowAlt(s, DocFlow{})
 	default:
 		svg = renderUseCaseSVG(s, svgOpts{inline: true})
@@ -293,6 +331,9 @@ func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 	b.WriteString(withAlt(svg, s.Title, alt))
 	b.WriteString("</div></div>" + altBlock(alt))
 	if steps == 0 {
+		if KindOf(s) == KindFlow {
+			b.WriteString(cardHTML(s))
+		}
 		b.WriteString("<div class=\"panel\" hidden><p class=\"say\"></p><span class=\"pos\"></span></div></div></section>\n")
 		return
 	}
@@ -317,27 +358,21 @@ func hasFlow(flows []DocFlow, id string) bool {
 	return false
 }
 
-// MaxFlowTabs is how many flows a spec may have before its views are chosen
-// from a dropdown instead of a row of tabs.
-const MaxFlowTabs = 4
+// wholeSpec says a spec is drawn as one picture of every arrow of every flow: it
+// has several flows, or arrows that belong to no flow. A spec with exactly one
+// flow and no edges is a walkthrough and keeps its stepped view.
+func wholeSpec(s DocSpec) bool {
+	return len(s.Flows) > 1 || (len(s.Flows) > 0 && len(s.Edges) > 0)
+}
 
-// writeFlowPicker writes the choice between the views of a spec with several
-// flows: a row of tabs, or one dropdown from five flows on. flows ends with the
-// "All boxes" view, which is not counted.
-func writeFlowPicker(b *strings.Builder, s DocSpec, flows []DocFlow) {
-	if len(flows)-1 <= MaxFlowTabs {
-		b.WriteString("<div class=\"tabs\">")
-		for _, f := range flows {
-			fmt.Fprintf(b, "<button type=\"button\" class=\"tab\" data-view=\"v-%s-%s\">%s</button>", s.ID, f.ID, html.EscapeString(f.Title))
-		}
-		b.WriteString("</div>\n")
-		return
+// wholeFlowID is the id the picture of a whole spec has among its views; it
+// never equals the id of one of the flows.
+func wholeFlowID(s DocSpec) string {
+	id := "__all"
+	for hasFlow(s.Flows, id) {
+		id += "_"
 	}
-	fmt.Fprintf(b, "<div class=\"tabs\"><label>Flow: <select class=\"flowpick\" aria-label=\"Choose a flow of %s\">", html.EscapeString(s.Title))
-	for _, f := range flows {
-		fmt.Fprintf(b, "<option value=\"v-%s-%s\">%s</option>", s.ID, f.ID, html.EscapeString(f.Title))
-	}
-	b.WriteString("</select></label></div>\n")
+	return id
 }
 
 // RenderHTML renders specs into one interactive page titled title.
@@ -356,7 +391,7 @@ func RenderHTMLWith(title string, specs []DocSpec, animate bool) string {
 func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) string {
 	var b strings.Builder
 	t := html.EscapeString(title)
-	head := strings.Replace(htmlHead, "</style>", themeCSS()+htmlHoverCSS+"</style>", 1)
+	head := strings.Replace(htmlHead, "</style>", themeCSS()+hueCSS()+htmlHoverCSS+htmlCardCSS+"</style>", 1)
 	if animate {
 		head = strings.Replace(head, "</style>", htmlMotion+"</style>", 1)
 	}
@@ -367,15 +402,13 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 			continue
 		}
 		fmt.Fprintf(&b, "<h2>%s</h2>\n", html.EscapeString(s.Title))
+		if s.Note != "" {
+			fmt.Fprintf(&b, "<p class=\"note\">%s</p>\n", html.EscapeString(s.Note))
+		}
 		flows := s.Flows
-		if len(flows) > 1 {
-			// the whole spec is the last view; its id never equals a flow's
-			all := "__all"
-			for hasFlow(flows, all) {
-				all += "_"
-			}
-			flows = append(append([]DocFlow(nil), flows...), DocFlow{ID: all, Title: "All boxes"})
-			writeFlowPicker(&b, s, flows)
+		if wholeSpec(s) {
+			// one picture of every arrow of every flow, in place of a view per flow
+			flows = []DocFlow{{ID: wholeFlowID(s), Title: "Whole picture"}}
 		}
 		for _, f := range flows {
 			label := map[string]string{}
@@ -383,18 +416,21 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 				label[n.ID] = n.Label
 			}
 			name := s.Title
-			if len(flows) > 1 {
-				name += " · " + f.Title
-			}
 			attrs := nav.attrs(s, name)
 			fmt.Fprintf(&b, "<section class=\"view\" id=\"v-%s-%s\" data-steps=\"%d\"%s>\n%s<div class=\"stage\">\n", s.ID, f.ID, len(f.Steps), attrs, viewHint(attrs, len(f.Steps)))
-			b.WriteString(htmlViewportOpen)
-			b.WriteString(withAlt(renderFlowSVG(s, f, svgOpts{inline: true, only: true, whole: len(flows) == 1}), name, flowAlt(s, f)))
+			if len(f.Steps) == 0 { // the whole picture has more to read than a flow
+				b.WriteString(strings.Replace(htmlViewportOpen, `class="vp"`, `class="vp tall"`, 1))
+			} else {
+				b.WriteString(htmlViewportOpen)
+			}
+			b.WriteString(withAlt(renderFlowSVG(s, f, svgOpts{inline: true, only: true, whole: len(flows) == 1, layered: true}), name, flowAlt(s, f)))
 			b.WriteString("</div></div>" + altBlock(flowAlt(s, f)))
 			if len(f.Steps) == 0 {
+				b.WriteString(cardHTML(s))
 				b.WriteString("<div class=\"panel\" hidden><p class=\"say\"></p><span class=\"pos\"></span></div></div></section>\n")
 				continue
 			}
+			b.WriteString(cardHTML(s))
 			b.WriteString("<div class=\"panel\"><div class=\"ctl\"><button type=\"button\" class=\"prev\">Previous</button><button type=\"button\" class=\"next\">Next</button><span class=\"pos\"></span></div><p class=\"say\"></p><ol class=\"steps sr\">")
 			for _, st := range f.Steps {
 				line := label[st.From] + " → " + label[st.To]
@@ -405,6 +441,9 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 			}
 			b.WriteString("</ol></div></div></section>\n")
 		}
+	}
+	if strings.Contains(b.String(), `class="q-flow q-nodes"`) {
+		b.WriteString(nodeScript) // only a page with a node graph has the drag script
 	}
 	b.WriteString(htmlTail)
 	return b.String()
