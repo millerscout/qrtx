@@ -179,7 +179,9 @@ var a=document.activeElement;if(a&&a!==n&&a.classList&&a.classList.contains('nod
 // for reduced motion.
 const htmlMotion = `@media (prefers-reduced-motion: no-preference){
 svg .wire path.base,svg .wire>path:first-of-type{stroke-dasharray:8 8;animation:qdash 1.2s linear infinite}
-@keyframes qdash{to{stroke-dashoffset:-16}}}
+@keyframes qdash{to{stroke-dashoffset:-16}}
+svg.q-flow .wire.cur .ah{animation:qbounce .55s ease-out}
+@keyframes qbounce{0%{transform:scale(1)}30%{transform:scale(1.6)}55%{transform:scale(.88)}75%{transform:scale(1.15)}100%{transform:scale(1)}}}
 `
 
 // htmlViewport wraps an inline svg in the pan and zoom viewport.

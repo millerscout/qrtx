@@ -62,13 +62,14 @@ func motionStyle(mode string, n int, themed bool) string {
 		dur := csSeconds(loop)
 		for i := 1; i <= n; i++ {
 			a, e := (i-1)*step, i*step
-			fmt.Fprintf(&b, ".wire.s%d .base{animation:b%d %s linear infinite}.wire.s%d .glow{animation:g%d %s linear infinite}.cap.s%d{animation:c%d %s linear infinite}\n", i, i, dur, i, i, dur, i, i, dur)
+			fmt.Fprintf(&b, ".wire.s%d .base{animation:b%d %s linear infinite}.wire.s%d .glow{animation:g%d %s linear infinite}.cap.s%d{animation:c%d %s linear infinite}.wire.s%d .ah{animation:h%d %s linear infinite}\n", i, i, dur, i, i, dur, i, i, dur, i, i, dur)
+			fmt.Fprintf(&b, "@keyframes h%d{%s}\n", i, bounceFrames(a+step*60/100, step, loop)) // the head bounces as the glow arrives
 			fmt.Fprintf(&b, "@keyframes b%d{%s}\n", i, litFrames(a, e, ramp, loop, col("stroke", motionDim, "dim")+";stroke-width:2", col("stroke", motionLit, "lit")+";stroke-width:3"))
 			fmt.Fprintf(&b, "@keyframes c%d{%s}\n", i, litFrames(a, e, ramp, loop, col("fill", "#94a3b8", "capdim"), col("fill", "#ffffff", "caplit")))
 			fmt.Fprintf(&b, "@keyframes g%d{%s%s{stroke-dashoffset:10}%s{stroke-dashoffset:-100}100%%{stroke-dashoffset:-100}}\n", i, zeroFrame(a), pct(a, loop), pct(e, loop))
 		}
 	}
-	b.WriteString("@media (prefers-reduced-motion: reduce){.base,.glow,.cap{animation:none!important}}\n")
+	b.WriteString("@media (prefers-reduced-motion: reduce){.base,.glow,.cap,.ah{animation:none!important}}\n")
 	b.WriteString("</style>\n")
 	return b.String()
 }

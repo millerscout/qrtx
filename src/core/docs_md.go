@@ -35,7 +35,7 @@ func RenderSpecMarkdown(spec DocSpec) string {
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", strings.ReplaceAll(name, "|", "/"), n.Role, src)
 	}
 	for _, f := range spec.Flows {
-		fmt.Fprintf(&b, "\n**%s**\n\n", f.Title)
+		fmt.Fprintf(&b, "\n#### %s\n\n", f.Title)
 		for i, st := range f.Steps {
 			fmt.Fprintf(&b, "%d. %s → %s", i+1, label[st.From], label[st.To])
 			if st.Label != "" {

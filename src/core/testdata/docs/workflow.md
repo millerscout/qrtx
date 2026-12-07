@@ -14,26 +14,26 @@
 | Sync daemon | seed | `src/core/sync_daemon.go` |
 | Wiki | ext | `src/core/wiki/wiki.go` |
 
-**Propose a change**
+#### Propose a change
 
 1. Planner → /sdd-propose: asks for a change
 2. /sdd-propose → propose-context: reads packages, overlap, past promises
 3. propose-context → change.sdd.md: writes the plan and its phases
 4. change.sdd.md → Issue tracker: links or opens the issue
 
-**Apply the accepted phases**
+#### Apply the accepted phases
 
 1. change.sdd.md → /sdd-apply: a phase is accepted
 2. /sdd-apply → finish-apply: implements, runs each task's check
 3. finish-apply → /sdd-archive: exits 0: verify, coverage, diff check
 
-**Archive and publish**
+#### Archive and publish
 
 1. /sdd-archive → contract.sdd.md: appends requirements and scenarios
 2. contract.sdd.md → Wiki: docs are regenerated and published
 3. Wiki → Issue tracker: the issue is closed and commented
 
-**Coordinate sessions**
+#### Coordinate sessions
 
 1. Planner → Sync daemon: claims a task
 2. Sync daemon → change.sdd.md: keeps the lease, reports progress
@@ -54,6 +54,8 @@ flowchart LR
   plan -->|4 links or opens the issue| tracker
 ```
 
+_Not in this flow:_ [/sdd-apply](generated/workflow.md#apply-the-commands) · [finish-apply](generated/workflow.md#apply-the-accepted-phases) · [/sdd-archive](generated/workflow.md#archive-the-commands) · [contract.sdd.md](generated/workflow.md#archive-and-publish) · [Sync daemon](generated/workflow.md#coordinate-sessions) · [Wiki](generated/workflow.md#archive-and-publish)
+
 ![Apply the accepted phases](assets/generated/workflow__apply.svg)
 
 ```mermaid
@@ -66,6 +68,8 @@ flowchart LR
   apply -->|2 implements, runs each task's check| finish
   finish -->|3 exits 0: verify, coverage, diff check| archive
 ```
+
+_Not in this flow:_ [Planner](generated/workflow.md#propose-a-change) · [/sdd-propose](generated/workflow.md#propose-the-commands) · [propose-context](generated/workflow.md#propose-a-change) · [contract.sdd.md](generated/workflow.md#archive-and-publish) · [Issue tracker](generated/workflow.md#propose-a-change) · [Sync daemon](generated/workflow.md#coordinate-sessions) · [Wiki](generated/workflow.md#archive-and-publish)
 
 ![Archive and publish](assets/generated/workflow__archive.svg)
 
@@ -80,6 +84,8 @@ flowchart LR
   wiki -->|3 the issue is closed and commented| tracker
 ```
 
+_Not in this flow:_ [Planner](generated/workflow.md#propose-a-change) · [/sdd-propose](generated/workflow.md#propose-the-commands) · [propose-context](generated/workflow.md#propose-a-change) · [change.sdd.md](generated/workflow.md#propose-a-change) · [/sdd-apply](generated/workflow.md#apply-the-commands) · [finish-apply](generated/workflow.md#apply-the-accepted-phases) · [Sync daemon](generated/workflow.md#coordinate-sessions)
+
 ![Coordinate sessions](assets/generated/workflow__sync.svg)
 
 ```mermaid
@@ -92,6 +98,8 @@ flowchart LR
   sync -->|2 keeps the lease, reports progress| plan
   plan -->|3 mirrors status| tracker
 ```
+
+_Not in this flow:_ [/sdd-propose](generated/workflow.md#propose-the-commands) · [propose-context](generated/workflow.md#propose-a-change) · [/sdd-apply](generated/workflow.md#apply-the-commands) · [finish-apply](generated/workflow.md#apply-the-accepted-phases) · [/sdd-archive](generated/workflow.md#archive-the-commands) · [contract.sdd.md](generated/workflow.md#archive-and-publish) · [Wiki](generated/workflow.md#archive-and-publish)
 
 [Edit in draw.io](assets/generated/workflow.drawio)
 
@@ -113,7 +121,7 @@ flowchart LR
 | qrtx change review-packet | compute | `src/core/review.go` |
 | qrtx change finish-propose | compute | `src/core/finish.go` |
 
-**Propose a change**
+#### Propose a change
 
 1. /sdd-propose → qrtx change new: scaffolds the plan
 2. qrtx change new → qrtx change propose-context: reads overlap and past promises
@@ -150,7 +158,7 @@ flowchart LR
 | qrtx change critic-packet | compute | `src/core/critic.go` |
 | qrtx change finish-apply | compute | `src/core/finish.go` |
 
-**Apply the accepted phases**
+#### Apply the accepted phases
 
 1. /sdd-apply → qrtx sync claim: takes the task
 2. qrtx sync claim → qrtx change status: finds the open phase
@@ -183,7 +191,7 @@ flowchart LR
 | qrtx change archive | compute | `src/core/change.go` |
 | qrtx sync claim --release | compute | `src/core/sync.go` |
 
-**Archive a finished change**
+#### Archive a finished change
 
 1. /sdd-archive → qrtx change status: confirms the change is complete
 2. qrtx change status → qrtx change archive: runs the Validate lines, moves it, writes the contracts

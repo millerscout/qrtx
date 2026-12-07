@@ -15,7 +15,7 @@ import (
 // an event handler, a foreignObject or a link to another file.
 
 const (
-	svgW      = 1000
+	svgW      = 1110
 	svgBoxW   = 200
 	svgBoxH   = 84
 	svgGridH  = 500
@@ -26,7 +26,7 @@ const (
 )
 
 var (
-	svgCols = [4]int{20, 260, 520, 780}
+	svgCols = [4]int{20, 310, 600, 890}
 	svgRows = [3]int{45, 213, 392}
 )
 
@@ -292,7 +292,20 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		}
 		sx, sy := x1+dx*t/1000, y1+dy*t/1000
 		ex, ey := x2-dx*t/1000, y2-dy*t/1000
+		sx, sy, ex, ey = wireInset(sx, sy, ex, ey)
 		cx, cy := (x1+x2)/2-dy/6, (y1+y2)/2+dx/6
+		var others []slot
+		for _, p := range boxes {
+			if p != a && p != c {
+				others = append(others, p)
+			}
+		}
+		d, dg := fmt.Sprintf("M%d %dQ%d %d %d %d", sx, sy, cx, cy, ex, ey), ""
+		if wireStraightClear(sx, sy, ex, ey, others) { // a straight line unless a box is in the way
+			cx, cy = (sx+ex)/2, (sy+ey)/2
+			d = fmt.Sprintf("M%d %dL%d %d", sx, sy, ex, ey)
+		}
+		dg = d
 		mx, my := badgePoint(sx, sy, cx, cy, ex, ey, boxes, badges)
 		badges = append(badges, [2]int{mx, my})
 		cls := fmt.Sprintf("wire s%d", i+1)
@@ -300,10 +313,12 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		if !o.inline {
 			base = " class=\"base\""
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"%s><path%s d=\"M%d %dQ%d %d %d %d\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\" marker-end=\"url(#arr)\"/>", cls, ends, base, sx, sy, cx, cy, ex, ey)
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><path%s d=\"%s\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"2\"/>", cls, ends, base, d)
+		// the head is its own shape, so it can bounce when the step plays
+		fmt.Fprintf(&b, "<path class=\"ar ah\" d=\"%s\" fill=\"#cbd5e1\" style=\"%s\"/>", wireHead(ex, ey, cx, cy), wireHeadStyle(ex, ey))
 		if !o.inline && motion == MotionSequence {
 			// the travelling glow: a short dash that starts off the path
-			fmt.Fprintf(&b, "<path class=\"glow\" d=\"M%d %dQ%d %d %d %d\" pathLength=\"100\" fill=\"none\" stroke=\"%s\" stroke-width=\"4\" stroke-dasharray=\"10 200\" stroke-dashoffset=\"10\"/>", sx, sy, cx, cy, ex, ey, motionGlow)
+			fmt.Fprintf(&b, "<path class=\"glow\" d=\"%s\" pathLength=\"100\" fill=\"none\" stroke=\"%s\" stroke-width=\"4\" stroke-dasharray=\"10 200\" stroke-dashoffset=\"10\"/>", dg, motionGlow)
 		}
 		fmt.Fprintf(&b, "<circle class=\"bd\" cx=\"%d\" cy=\"%d\" r=\"%d\" fill=\"#1e293b\" stroke=\"#cbd5e1\"/><text class=\"bt\" x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"12\" text-anchor=\"middle\">%d</text></g>\n", mx, my, svgBadgeR, mx, my+4, i+1)
 	}

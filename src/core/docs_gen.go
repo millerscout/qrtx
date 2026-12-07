@@ -188,6 +188,7 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 		nav = &htmlNav{self: lim.self, page: view, targets: lim.targets}
 	}
 	var body strings.Builder
+	_, flowAnchor := pageHeadingAnchors(specs)
 	links := "" // the links under the previous diagram, written once it is
 	for _, s := range specs {
 		if p := LintSpecLimits(s, lim.nodes, lim.flows); len(p) != 0 {
@@ -227,6 +228,7 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 			}
 			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
 			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaidWith(s, f, o.animateWiki))
+			body.WriteString(nav.outsideFlowLinks(view, s, f, flowAnchor))
 		}
 		if len(s.Flows) > 0 {
 			asset := "generated/" + lim.prefix + s.ID + ".drawio"

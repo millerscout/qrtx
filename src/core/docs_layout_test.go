@@ -80,7 +80,7 @@ func TestFlowOrder(t *testing.T) {
 }
 
 var (
-	wireRE   = regexp.MustCompile(`<path class="base" d="M(-?\d+) (-?\d+)Q(-?\d+) (-?\d+) (-?\d+) (-?\d+)"`)
+	wireRE   = regexp.MustCompile(`<path class="base" d="M(-?\d+) (-?\d+)(?:Q(-?\d+) (-?\d+) |L)(-?\d+) (-?\d+)"`)
 	dimBoxRE = regexp.MustCompile(`<g class="node" opacity="0.35"><rect class="cd" x="(\d+)" y="(\d+)"`)
 )
 
@@ -105,6 +105,9 @@ func checkWiresClear(t *testing.T, name, svg string) {
 		v := make([]int, 6)
 		for j := range v {
 			v[j] = atoi(m[j+1])
+		}
+		if m[3] == "" { // a straight line: the control point is the middle
+			v[2], v[3] = (v[0]+v[4])/2, (v[1]+v[5])/2
 		}
 		for k := 1; k < 16; k++ {
 			a, b, c := (16-k)*(16-k), 2*k*(16-k), k*k
@@ -290,7 +293,7 @@ func TestThemeStyle(t *testing.T) {
 	}
 	// every recoloured element keeps its dark colour as an attribute
 	for _, want := range []string{
-		`<rect class="bg" width="1000"`, `fill="#0f172a"`, `<text class="ti" x="20" y="28" fill="#e2e8f0"`,
+		fmt.Sprintf(`<rect class="bg" width="%d"`, svgW), `fill="#0f172a"`, `<text class="ti" x="20" y="28" fill="#e2e8f0"`,
 		`<rect class="cd" x=`, `fill="#1e293b"`, `<text class="nl" x=`, `fill="#f1f5f9"`,
 		`<text class="ns" x=`, `fill="#94a3b8"`, `<path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/>`,
 		`<circle class="bd"`, `stroke="#cbd5e1"`, `<text class="bt"`,
@@ -394,7 +397,7 @@ func TestRenderSVGGrid(t *testing.T) {
 		t.Errorf("want 8 rows, got %d", len(rows))
 	}
 	h := gridHeight(30)
-	if !strings.Contains(svg, fmt.Sprintf(`viewBox="0 0 1000 %d"`, h+svgLineH*len(s.Flows[0].Steps)+16)) {
+	if !strings.Contains(svg, fmt.Sprintf(`viewBox="0 0 %d %d"`, svgW, h+svgLineH*len(s.Flows[0].Steps)+16)) {
 		t.Errorf("viewBox does not hold the grid of height %d", h)
 	}
 	if gridHeight(12) != svgGridH || gridHeight(1) != svgGridH {

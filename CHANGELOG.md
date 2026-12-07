@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- **Step diagrams: straight arrows, a 15 px gap, a bouncing head.** An arrow in a flow picture is a straight line unless a box stands in its way, and only then a curve. Each arrow keeps 15 px clear of the box it leaves and the box it meets (less when the boxes are too close to leave a readable arrow); the columns are 90 px apart (the picture is 1110 px wide, was 1000) so a neighbour's arrow still has room for its badge and head. The head is its own shape: in the animated wiki SVG and with `--animate-local` it bounces when its step plays, and `prefers-reduced-motion` turns that off. The layered, C4, use-case and sequence pictures are unchanged.
+
+- **Every box of a generated wiki diagram is reachable.** A wiki shows each flow as an image, so the boxes a flow's picture dims could not be clicked, and only boxes that open another diagram had a link. Each flow of a page now has a heading (`#### <flow title>`, so it has an anchor), and under each picture a `_Not in this flow:_` line links every dimmed box to the diagram it opens or, otherwise, to the first flow that uses it. A box no flow uses is named without a link. The anchors of the page are numbered with the flow headings counted, as GitHub numbers repeats. The local HTML pages are unchanged.
+
 ## v0.11.25 — 2026-12-07
 
 ### Added

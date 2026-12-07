@@ -298,3 +298,48 @@ func TestDocsGenOpensUnnamedChange(t *testing.T) {
 		t.Error("a named change that does not load must stop the run")
 	}
 }
+
+// Every box of the workflow page is reachable from the page text, because its
+// pictures are images and cannot be clicked: each box that a flow's picture dims
+// is linked under that picture, and every link lands on a heading of the page,
+// numbered the way GitHub numbers repeats.
+func TestWorkflowPageLinksEveryBox(t *testing.T) {
+	out, err := GenerateDocs(opensChanges(t), []string{"shop", "billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := out.Pages["generated/workflow.md"]
+	seen := map[string]int{}
+	heads := map[string]bool{}
+	for _, line := range strings.Split(md, "\n") {
+		if !strings.HasPrefix(line, "#") {
+			continue
+		}
+		a := mdAnchor(strings.TrimSpace(strings.TrimLeft(line, "#")))
+		if n := seen[a]; n > 0 {
+			heads[fmt.Sprintf("%s-%d", a, n)] = true
+		} else {
+			heads[a] = true
+		}
+		seen[a]++
+	}
+	linkRE := regexp.MustCompile(`\[([^\]]+)\]\(generated/workflow\.md#([^)]+)\)`)
+	linked := map[string]bool{}
+	for _, m := range linkRE.FindAllStringSubmatch(md, -1) {
+		linked[m[1]] = true
+		if !heads[m[2]] {
+			t.Errorf("link %q lands on #%s, which is no heading of the page", m[1], m[2])
+		}
+	}
+	for _, n := range WorkflowSpec().Nodes {
+		in := false
+		for _, f := range WorkflowSpec().Flows {
+			for _, s := range f.Steps {
+				in = in || s.From == n.ID || s.To == n.ID
+			}
+		}
+		if in && !linked[n.Label] {
+			t.Errorf("box %q is in a flow but no link on the page leads to it", n.Label)
+		}
+	}
+}
