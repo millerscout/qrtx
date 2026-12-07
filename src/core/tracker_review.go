@@ -229,7 +229,47 @@ type CardResult struct {
 	Ref string
 	// Skipped says why no card was made, "" when one was.
 	Skipped string
-	Start   StartResult
+	// Notice is set when the skip is one the user should hear about even from
+	// a command that makes cards on the side (a finished card of a reused slug).
+	Notice string
+	Start  StartResult
+}
+
+// EnsureCardAfter is EnsureCard for a command that runs it on the side
+// (`change new`, `finish-propose`): it opens the tracker, makes and starts the
+// card, sends the queued writes now, and only ever warns. The change is never
+// blocked by the tracker; a move that cannot be sent stays in the outbox.
+func EnsureCardAfter(repoRoot, slug string, stdout, stderr io.Writer) {
+	t, err := OpenTracker(repoRoot)
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: no card for %s: %v; run `%s tracker card %s` later\n", slug, err, CLIName, slug)
+		return
+	}
+	if !t.AutoCard() {
+		return
+	}
+	res, err := EnsureCard(repoRoot, t, slug, "")
+	if err != nil {
+		fmt.Fprintf(stderr, "warning: no card for %s: %v; run `%s tracker card %s` later\n", slug, err, CLIName, slug)
+		return
+	}
+	if res.Notice != "" {
+		fmt.Fprintf(stdout, "no card: %s\n", res.Notice)
+	}
+	if res.Ref == "" {
+		return
+	}
+	for _, w := range res.Start.Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
+	rep := DrainOutbox(repoRoot, t)
+	for _, w := range rep.Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
+	if rep.Pending > 0 {
+		fmt.Fprintf(stderr, "tracker: %d pending (%s tracker outbox)\n", rep.Pending, CLIName)
+	}
+	fmt.Fprintf(stdout, "card %s started for %s\n", res.Ref, slug)
 }
 
 // humanTitle turns a change slug into a card title.
@@ -279,6 +319,7 @@ func EnsureCard(repoRoot string, t *Tracker, slug, title string) (CardResult, er
 	case len(existing) > 0:
 		// A reused slug: starting its finished card again would reopen old work.
 		res.Skipped = "the slug already has a finished card " + t.Ref("", "", existing[0].ID) + "; use a new slug, or `" + CLIName + " tracker start <ref> " + slug + "` to reopen it on purpose"
+		res.Notice = res.Skipped
 		return res, nil
 	default:
 		created, err := t.CreateIssue(CreateIssueInput{

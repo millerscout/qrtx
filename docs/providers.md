@@ -441,7 +441,7 @@ A column keeps its slug when renamed. A rerun of setup for the same url and proj
 
 | Step | Who moves the card | Board status |
 |---|---|---|
-| `/sdd-propose <slug>` | `qrtx tracker card <slug>` creates the card, links it and starts it | To Do, then In Progress |
+| `qrtx change new <slug>` (`/sdd-propose <slug>`) | `change new` creates the card, links it and starts it; `finish-propose` does the same for a change that has none. `qrtx tracker card <slug>` is the retry and starts a card for a change scaffolded earlier | To Do, then In Progress |
 | `/sdd-propose <issue ref>` | `qrtx tracker start <ref> <slug>` | In Progress |
 | `finish-apply` passes | `tracker.review_status` | In Review |
 | `/sdd-archive` | with `review_status` set, archive keeps the card in In Review; without it, archive completes the card | In Review (or Done) |
@@ -454,6 +454,17 @@ tracker:
   review_status: In Review             # optional; unset keeps "archive completes the card"
   auto_card: true                      # optional; false stops propose from creating cards (default: on for hosted trackers)
 ```
+
+Which backends carry the whole flow (each is exercised in its provider's `TestFlow`, against that provider's fake API; none of them against a live service except Kaneo):
+
+| Backend | Card, In Progress | `review_status` | Done |
+|---|---|---|---|
+| Kaneo | a column (To Do, In Progress) | a column name or slug | the done column |
+| Planka | a list; set `lists.started` when yours is not "Doing" | a list name | the closed list |
+| Jira | a workflow transition | a status the workflow can reach from the issue's current one | the done transition |
+| GitHub | open, then the started label | **not supported**: a GitHub issue has no status to hold it, so setting `tracker.review_status` is refused with a message | closed |
+
+A tracker that is down or refuses a call never blocks `change new` or `finish-propose`: the change is made, a warning names the retry (`qrtx tracker card <slug>`), and a move that was queued is sent by the next tracker command.
 
 Rules the moves follow:
 - A move never takes a card backwards. `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.

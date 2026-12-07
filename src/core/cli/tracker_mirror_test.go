@@ -165,6 +165,9 @@ func TestMirrorProposeTwice(t *testing.T) {
 // S4: a change with no issue mirrors nothing and says so.
 func TestMirrorNoIssue(t *testing.T) {
 	fake, root, _ := mirrorRepo(t, "phases")
+	// With auto_card on, finish-propose would give the change a card; this test
+	// is about a change that has none.
+	editFile(t, filepath.Join(root, ".sdd.yaml"), "  backend: kaneo\n", "  backend: kaneo\n  auto_card: false\n")
 	mirrorPlanFile(t, root, "demo")
 	_, errOut := mustRun(t, "change", "finish-propose", "--change", "demo")
 	if !strings.Contains(errOut, "tracker mirror: skipped: change demo lists no issue") || taskTotal(fake) != 1 {
