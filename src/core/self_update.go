@@ -204,11 +204,14 @@ func sameDir(a, b string) bool {
 // origin first (GOPROXY=direct), because the public proxy caches @latest and
 // lags a fresh tag by ten minutes or so; if the origin cannot be reached (no
 // git, no route to the host) it falls back to the user's own proxy setting.
-func latestCoreVersion(goPath string) (string, error) {
+// direct reports whether the origin answered, so the install can use the same
+// route: a tag the origin shows may not be in the proxy yet.
+func latestCoreVersion(goPath string) (v string, direct bool, err error) {
 	if v, err := lookupCoreVersion(goPath, "GOPROXY=direct"); err == nil {
-		return v, nil
+		return v, true, nil
 	}
-	return lookupCoreVersion(goPath)
+	v, err = lookupCoreVersion(goPath)
+	return v, false, err
 }
 
 // lookupCoreVersion runs go list for the latest release with extraEnv added to
@@ -281,7 +284,7 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 		return fmt.Errorf("self-update: %s is not in the go install directory %s, so it is not replaced; update by hand: %s", exe, installDir, latestManual)
 	}
 
-	latest, err := latestCoreVersion(goPath)
+	latest, direct, err := latestCoreVersion(goPath)
 	if err != nil {
 		return fmt.Errorf("self-update: could not find the latest release: %v", err)
 	}
@@ -336,6 +339,9 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 	env := childEnv(bin)
 	if cgo != "" {
 		env = append(env, "CGO_ENABLED="+cgo)
+	}
+	if direct {
+		env = append(env, "GOPROXY=direct")
 	}
 	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {
