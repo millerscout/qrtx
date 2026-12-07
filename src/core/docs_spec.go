@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 // A diagram spec is nodes plus linear flows. Each flow is an ordered chain of
@@ -16,6 +17,9 @@ import (
 const (
 	MaxSpecNodes = 12
 	MaxSpecFlows = 6
+	// MaxSpecEdges is the most Edges a generated diagram carries; a hand
+	// spec has no such limit.
+	MaxSpecEdges = 40
 )
 
 // Limits of a hand-written spec (sdd/changes/<slug>/diagrams/*.json). The grid
@@ -51,6 +55,12 @@ type DocNode struct {
 	// Opens names another diagram this box leads to: a spec id of the same
 	// change, or <change>/<id>.
 	Opens string `json:"opens,omitempty"`
+	// Status is built, proposed, gap or ask. When empty it is read from a tag
+	// word in parentheses in the label, such as "(built, OBSERVED)".
+	Status string `json:"status,omitempty"`
+	// Detail is one or two sentences the card shows when the box is hovered,
+	// focused or tapped.
+	Detail string `json:"detail,omitempty"`
 }
 
 // DocStep is one move of a flow, from a node to a node.
@@ -203,6 +213,22 @@ type DocSpec struct {
 	Kind  string    `json:"kind,omitempty"`
 	Nodes []DocNode `json:"nodes,omitempty"`
 	Flows []DocFlow `json:"flows,omitempty"`
+	// Edges are links between boxes that belong to no flow, such as the
+	// imports between the packages of an architecture diagram. The picture of
+	// the whole spec draws them with the steps of the flows.
+	Edges []DocStep `json:"edges,omitempty"`
+	// Note is one line under the heading of the page section, such as how the
+	// picture was found.
+	Note string `json:"note,omitempty"`
+	// View is layered (the default) or nodes: the whole picture of the HTML
+	// page drawn as cards with ports and curved links, with no words on the
+	// lines.
+	View string `json:"view,omitempty"`
+	// nodeView is View nodes for a generated spec, kept out of the JSON that
+	// goes to the LLM command.
+	nodeView bool
+	// Terms explains the ids the boxes mention (D8, OQ-17): id to one sentence.
+	Terms map[string]string `json:"terms,omitempty"`
 
 	Participants []DocParticipant `json:"participants,omitempty"`
 	Messages     []DocMessage     `json:"messages,omitempty"`
@@ -309,6 +335,20 @@ func lintSpecKind(s DocSpec, maxNodes, maxFlows int) []string {
 		nodes[n.ID] = true
 		if !specRoles[n.Role] {
 			add("node %q has role %q; use one of %s", n.ID, n.Role, roleList())
+		}
+		if n.Status != "" && !validStatus(n.Status) {
+			add("node %q has status %q; use one of %s", n.ID, n.Status, strings.Join(specStatuses, ", "))
+		}
+	}
+	lintTerms(s, add)
+	if s.View != "" && s.View != ViewLayered && s.View != ViewNodes {
+		add("view %q; use %s or %s", s.View, ViewLayered, ViewNodes)
+	}
+	for i, e := range s.Edges {
+		for _, ref := range []string{e.From, e.To} {
+			if !nodes[ref] {
+				add("edge %d names node %q, which does not exist", i+1, ref)
+			}
 		}
 	}
 	flows := map[string]bool{}

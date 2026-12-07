@@ -322,6 +322,9 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	for _, w := range out.Arch.Warnings {
 		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
 	}
+	for _, w := range out.Warnings {
+		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
+	}
 	for _, w := range out.LLMWarnings {
 		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
 	}

@@ -37,6 +37,9 @@ type DocsOutput struct {
 	Prose map[string]string
 	// LLMWarnings say what the LLM command could not do.
 	LLMWarnings []string
+	// Warnings are problems of the specs that do not stop the run, such as a
+	// box that mentions an id the spec's terms do not explain.
+	Warnings []string
 
 	// ViewSpecs maps a view name (the page's base name: architecture, workflow,
 	// bdd-<slug>, spec-<slug>) to the specs it was drawn from. `docs preview`
@@ -133,6 +136,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		specs := make([]DocSpec, len(hand))
 		for i, h := range hand {
 			specs[i] = h.Spec
+			out.Warnings = append(out.Warnings, TermWarnings(h.Spec)...)
 		}
 		lim := viewLimits{prefix: slug + "__", nodes: MaxHandSpecNodes, flows: MaxHandSpecFlows, self: slug, targets: targets}
 		if err := out.addViewWith("spec-"+slug, "Diagrams of "+slug, specs, lim); err != nil {

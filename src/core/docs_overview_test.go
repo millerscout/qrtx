@@ -110,7 +110,7 @@ func TestDocsGenOverviewShapes(t *testing.T) {
 		t.Errorf("a namespace of one directory has one box per slice, got %d", len(sliced.Nodes))
 	}
 	for _, n := range sliced.Nodes {
-		if !strings.HasPrefix(n.Opens, "arch_only_part") {
+		if !strings.HasPrefix(n.Opens, "arch_only_top_level_") {
 			t.Errorf("slice box opens %q", n.Opens)
 		}
 	}
@@ -272,7 +272,7 @@ func TestDocsGenOverviewShapesLarge(t *testing.T) {
 	for _, s := range append(append([]DocSpec(nil), b.Overviews...), b.Specs...) {
 		ids[s.ID] = true
 	}
-	for _, want := range []string{"arch_part9", "arch_part10"} {
+	for _, want := range []string{"arch_top_level_9_of_10", "arch_top_level_10_of_10"} {
 		if !ids[want] {
 			t.Errorf("S9: no diagram %s among %v", want, ids)
 		}
@@ -280,8 +280,8 @@ func TestDocsGenOverviewShapesLarge(t *testing.T) {
 }
 
 // S6: no box label or diagram title of a generated architecture says "part N"
-// or shows the id "arch"; the slices of a directory are named by their span and
-// the count is the second line of the box.
+// or shows the id "arch"; the parts of a directory of packages are named by
+// their layer and the count is the second line of the box.
 func TestDocsGenNoPartNames(t *testing.T) {
 	var dirs []string
 	for i := 1; i <= 30; i++ {
@@ -315,7 +315,7 @@ func TestDocsGenNoPartNames(t *testing.T) {
 		}
 		return ""
 	}()]
-	if len(sliced.Nodes) != 3 || !strings.Contains(sliced.Nodes[0].Label, "x01 … x") || sliced.Nodes[0].Sub == "" {
+	if len(sliced.Nodes) != 3 || sliced.Nodes[0].Label != "Top level 1 of 3" || sliced.Nodes[0].Sub == "" {
 		t.Errorf("slices of one directory: %+v", sliced.Nodes)
 	}
 	if got := packagesText(1); got != "1 package" {

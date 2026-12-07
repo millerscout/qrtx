@@ -259,7 +259,56 @@ the navigation: click a crumb, click a box, or use the browser's Back and Forwar
 to the diagram that opens the one you are on, even when you arrived from a link or the address
 bar and have no trail. A diagram opened from boxes on several diagrams has the first one in the
 page as its parent; a diagram opened only from another page has none. A line under the heading
-says what to click. A spec with several flows has a tab per flow (a dropdown from five flows)
-and an **All boxes** view; a flow draws only the boxes its steps use, and the step panel shows
-one step at a time. Each picture has a title, a description and a hidden list of its steps for
-screen readers. The Mermaid pages of the wiki are not changed.
+says what to click. A spec with flows is drawn as **one picture** of every box and every arrow
+of all its flows: no tab per flow and no step panel. A spec with exactly one flow and no `edges`
+is a walkthrough and keeps its stepped view. Each picture has a title, a description and a hidden
+list of its boxes and links for screen readers. With scripts blocked every picture is shown. The Mermaid pages of the wiki are not changed.
+
+Each box shows its whole label (wrapped to five lines, the rest cut with the whole text in the
+tooltip) and each arrow carries its words on the line, with the step number in a flow. Boxes are
+put in layers along the arrows: left to right, wrapping to a new row every few layers, so an
+arrow that wraps stays vertical. The picture draws every arrow of the spec once (the steps of
+all its flows, plus its `edges`), so the journey reads end to end. An arrow is a curve, and when
+the curve would cross a box in between, it is drawn as a line that runs only in the gaps between
+boxes, so no line is drawn over a box.
+
+The words of an arrow are placed just above or below its line, kept at least 10 pixels from
+boxes and from other words and, where there is room, off the lines of other arrows; lines that
+share a gap between boxes keep at least 10 pixels apart. The **Labels: boxed / plain** button in
+the page header draws the words with or without their box (plain words get an outline in the
+page colour so they stay legible).
+
+The generated architecture and overview pages are drawn as a **node graph** instead: each box is
+a card with one port per link (input ports on the left, output ports on the right, each named by
+the box at the other end, with the import count where there is one), and each link is a curve from
+an output port to an input port with no words on the line (the words are in the tooltip). Links
+are drawn behind the cards. Drag a card to move it and its links follow; the position is kept
+only while the page is open. A hand-written spec asks for the same with `"view": "nodes"` (the
+default is `"layered"`); a walkthrough of one flow with no `edges` keeps the layered picture and
+its step highlight. The wiki SVG, markdown, Mermaid and draw.io output is unchanged.
+
+A box carries a small icon for its `status`: a green check for `built`, a dashed circle and a
+dashed outline for `proposed`, an amber triangle for `gap`, a blue question mark for `ask`. Set
+`status` on a node, or leave it empty: it is then read from a tag word in parentheses in the
+label (`built`, `existing`, `OBSERVED`, `PROPOSED`, `GAP`, `ASK`; the strongest wins). The
+legend names the statuses the picture uses.
+
+`terms` is an optional map from an id a box mentions (`D8`, `OQ-17`, `G2`, `D30(c)`) to one
+sentence (at most 200 characters, at most 60 terms), and a node may carry a `detail` of one or
+two sentences (at most 400). Hovering, focusing or tapping a box fills a card under the picture
+with the label, status, detail, the sentence of each id and the source; the wiki markdown lists
+the terms under the diagram. qrtx never guesses what an id means: `docs gen` prints a warning
+for each id a box of a hand-written spec mentions with no entry in `terms`, and the box keeps
+the bare id. `note` is one line under the heading.
+
+`edges` is an optional list of `{"from", "to", "label"}` for arrows that belong to no flow. A
+generated architecture diagram uses it for the imports between its packages (at most 40 per
+diagram; `docs gen` prints how many it left out). Where every box of a diagram is named by a
+path, the directories they share are left off the label drawn and kept in the tooltip. A
+generated overview draws an arrow between two boxes, worded with the number of imports.
+
+When an architecture has too many packages to follow by directory (a directory of 30 packages),
+the boxes are cut by their place in the import graph, not by name: **Entry points** (a `cmd`
+directory), **Top level** (nothing imports them), **Services** and **Foundations** (they import
+nothing here). A layer over twelve packages is cut into numbered parts, the packages with the
+longest chains of imports below them first.

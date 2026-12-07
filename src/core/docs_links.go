@@ -262,9 +262,12 @@ type htmlNav struct {
 	targets map[string]navTarget // "<slug>/<id>" of every diagram that can be opened
 }
 
-// firstView is the view a link to s lands on: its first flow, or the one view
-// of a spec that has none.
+// firstView is the view a link to s lands on: the picture of a spec drawn
+// whole, else its first flow, or the one view of a spec that has none.
 func firstView(s DocSpec) string {
+	if KindOf(s) == KindFlow && wholeSpec(s) {
+		return "v-" + s.ID + "-" + wholeFlowID(s)
+	}
 	if KindOf(s) == KindFlow && len(s.Flows) > 0 {
 		return "v-" + s.ID + "-" + s.Flows[0].ID
 	}

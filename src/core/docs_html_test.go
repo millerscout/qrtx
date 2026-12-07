@@ -9,7 +9,7 @@ func TestRenderHTMLPanZoom(t *testing.T) {
 	s := renderSpec()
 	page := RenderHTML("Page", []DocSpec{s})
 	for _, want := range []string{
-		`class="vp"`, `class="zin"`, `class="zout"`, `class="zfit"`,
+		`class="vp`, `class="zin"`, `class="zout"`, `class="zfit"`,
 		"pointerdown", "pointermove", "setPointerCapture", "{passive:false}", "dblclick", "translate(", "scale(",
 	} {
 		if !strings.Contains(page, want) {
@@ -81,73 +81,113 @@ func viewOf(page, id string) string {
 	return v[:strings.Index(v, "</section>")]
 }
 
-// S7: a flow view draws only the boxes its steps use, in the colour the whole
-// spec gives their group, and its legend lists only their groups; All boxes
-// draws every box; a spec with one flow keeps every box.
-func TestRenderHTMLFlowDrawsOnlyItsBoxes(t *testing.T) {
-	s := filterSpec(3)
-	page := RenderHTML("Page", []DocSpec{s})
-	fa := viewOf(page, "v-s-fa")
-	if !strings.Contains(fa, `n-na"`) || !strings.Contains(fa, `n-nb"`) || strings.Contains(fa, `n-nc"`) || strings.Contains(fa, `n-ne"`) {
-		t.Errorf("flow A draws boxes it does not use")
-	}
-	if strings.Contains(fa, ">g2<") || strings.Contains(fa, ">g3<") || !strings.Contains(fa, ">g1<") {
-		t.Errorf("the legend of flow A is not just its group")
-	}
-	for _, id := range []string{"v-s-fa", "v-s-fb", "v-s-fc", "v-s-__all"} {
-		v := viewOf(page, id)
-		for _, n := range s.Nodes {
-			g := `<g class="node n-` + n.ID + `"`
-			i := strings.Index(v, g)
-			if i < 0 {
-				continue
+// S4: a spec with several flows is one picture: every box, in the colour its
+// group has, every arrow of every flow, and no tab, dropdown or step panel; a
+// spec with one flow and no edges is a walkthrough and keeps its stepped view.
+func TestRenderHTMLOnePicture(t *testing.T) {
+	for _, flows := range []int{2, 3, 4, 5, 6} {
+		s := filterSpec(flows)
+		page := RenderHTML("Page", []DocSpec{s})
+		for _, bad := range []string{`class="tab"`, `class="flowpick"`, `>Previous<`, `class="steps`, `data-view=`} {
+			if strings.Contains(page, bad) {
+				t.Errorf("%d flows: the page has %q", flows, bad)
 			}
-			if !strings.Contains(v[i:i+400], `stroke="`+nodeColour(s, n)+`"`) {
-				t.Errorf("%s: box %s is not in the colour of its group in the whole spec", id, n.ID)
+		}
+		if n := strings.Count(page, `<section class="view"`); n != 1 {
+			t.Fatalf("%d flows: %d views, want one", flows, n)
+		}
+		all := viewOf(page, "v-s-__all")
+		if strings.Count(all, `class="node n-`) != 6 {
+			t.Errorf("%d flows: the picture does not draw every box", flows)
+		}
+		if n := strings.Count(all, `<g class="wire lay" `); n != len(specEdges(s)) {
+			t.Errorf("%d flows: %d arrows drawn, want %d", flows, n, len(specEdges(s)))
+		}
+		for _, n := range s.Nodes {
+			i := strings.Index(all, `<g class="node n-`+n.ID+`"`)
+			if i < 0 || !strings.Contains(all[i:i+400], `stroke="`+nodeColour(s, n)+`"`) {
+				t.Errorf("%d flows: box %s is not in the colour of its group", flows, n.ID)
 			}
 		}
 	}
-	if all := viewOf(page, "v-s-__all"); strings.Count(all, `class="node n-`) != 6 {
-		t.Error("All boxes does not draw every box")
-	}
+	// one flow and no edges: the walkthrough keeps every box, its steps, and its view id
 	one := RenderHTML("Page", []DocSpec{filterSpec(1)})
-	if strings.Count(viewOf(one, "v-s-fa"), `class="node n-`) != 6 || strings.Contains(one, "__all") {
-		t.Error("a spec with one flow keeps every box and has no All boxes view")
+	if strings.Count(viewOf(one, "v-s-fa"), `class="node n-`) != 6 || strings.Contains(one, "__all") || !strings.Contains(viewOf(one, "v-s-fa"), `<ol class="steps sr">`) {
+		t.Error("a spec with one flow and no edges keeps its stepped view")
+	}
+	// one flow with edges that belong to no flow is a whole picture
+	edged := filterSpec(1)
+	edged.Edges = []DocStep{{From: "nc", To: "nd"}}
+	if page := RenderHTML("Page", []DocSpec{edged}); viewOf(page, "v-s-__all") == "" || strings.Contains(page, `class="steps`) {
+		t.Error("a spec with edges is one picture")
+	}
+	// the id of the picture never equals the id of a flow
+	clash := filterSpec(2)
+	clash.Flows[0].ID = "__all"
+	if page := RenderHTML("Page", []DocSpec{clash}); !strings.Contains(page, `id="v-s-__all_"`) {
+		t.Error("the whole picture id equals a flow id")
 	}
 	// the wiki and standalone drawing keep every box
+	s := filterSpec(3)
 	if strings.Count(RenderFlowSVG(s, s.Flows[0]), `class="node"`) != 6 {
 		t.Error("the standalone svg changed")
 	}
 }
 
-// S8: four flows keep tabs, five or more are chosen from one dropdown with All
-// boxes last, and an All boxes id never equals the id of a flow.
-func TestRenderHTMLManyFlowsDropdown(t *testing.T) {
-	four := RenderHTML("Page", []DocSpec{filterSpec(4)})
-	if strings.Contains(four, `class="flowpick"`) || strings.Count(four, `class="tab"`) != 5 {
-		t.Error("four flows keep a row of tabs, with All boxes")
+// S5: a link to a spec lands on its picture (a walkthrough on its one flow), and
+// a spec that is not a flow diagram keeps its own view id.
+func TestFirstViewIsWhole(t *testing.T) {
+	if got := firstView(filterSpec(3)); got != "v-s-__all" {
+		t.Errorf("several flows land on %q", got)
 	}
-	five := RenderHTML("Page", []DocSpec{filterSpec(5)})
-	if strings.Contains(five, `class="tab"`) || !strings.Contains(five, `<select class="flowpick"`) {
-		t.Fatal("five flows use a dropdown")
-	}
-	if n := strings.Count(five, "<option "); n != 6 {
-		t.Errorf("%d options, want five flows and All boxes", n)
-	}
-	if !strings.Contains(five, `<option value="v-s-__all">All boxes</option></select>`) {
-		t.Error("All boxes is not the last option")
+	if got := firstView(filterSpec(1)); got != "v-s-fa" {
+		t.Errorf("one flow lands on %q", got)
 	}
 	clash := filterSpec(2)
 	clash.Flows[0].ID = "__all"
-	if page := RenderHTML("Page", []DocSpec{clash}); !strings.Contains(page, `id="v-s-__all_"`) {
-		t.Error("the All boxes id equals a flow id")
+	if got := firstView(clash); got != "v-s-__all_" {
+		t.Errorf("a clashing id lands on %q", got)
+	}
+	// the view the link names is on the page
+	page := RenderHTML("Page", []DocSpec{filterSpec(3)})
+	if !strings.Contains(page, `id="`+firstView(filterSpec(3))+`"`) {
+		t.Error("the page has no view for the link")
+	}
+}
+
+// S16: the script shows the first view of every spec that no box opens, not one
+// view for the whole page, and a page read without scripts shows every view.
+func TestRenderHTMLEveryPictureShown(t *testing.T) {
+	a, b := filterSpec(3), filterSpec(3)
+	b.ID, b.Title = "t", "T"
+	page := RenderHTML("Page", []DocSpec{a, b})
+	for _, want := range []string{`var sel={}`, `sel[gid(id)]=id`, `!(v.id in par)&&sel[gid(v.id)]===v.id`, `<noscript><style>.view{display:block}</style></noscript>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if viewOf(page, "v-s-__all") == "" || viewOf(page, "v-t-__all") == "" {
+		t.Error("each spec has its picture")
+	}
+}
+
+// S6: a sequence diagram keeps its steps and Previous and Next.
+func TestRenderHTMLSequenceKeepsSteps(t *testing.T) {
+	s := DocSpec{ID: "seq", Title: "Seq", Kind: KindSequence,
+		Participants: []DocParticipant{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}},
+		Messages:     []DocMessage{{From: "a", To: "b", Label: "ping"}, {From: "b", To: "a", Label: "pong"}}}
+	page := RenderHTML("Page", []DocSpec{s})
+	for _, want := range []string{`>Previous<`, `>Next<`, `class="steps`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the sequence page lacks %q", want)
+		}
 	}
 }
 
 // S9: the panel says the step's own label, "Step n of m", and keeps the lines
 // of the steps hidden; the drawing carries no caption that repeats the labels.
 func TestRenderHTMLStepPanelShowsOneStep(t *testing.T) {
-	page := RenderHTML("Page", []DocSpec{filterSpec(2)})
+	page := RenderHTML("Page", []DocSpec{filterSpec(1)})
 	fa := viewOf(page, "v-s-fa")
 	for _, want := range []string{`<ol class="steps sr">`, `data-say="go a"`, `data-nodes="na nb"`} {
 		if !strings.Contains(fa, want) {

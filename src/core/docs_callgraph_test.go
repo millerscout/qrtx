@@ -94,6 +94,27 @@ func TestCallgraphTypeErrorAndSyntaxError(t *testing.T) {
 	}
 }
 
+// S7: the page of a diagram found by a call finder says which one, in a note
+// under its heading, now that no flow title carries it.
+func TestDocsGenFinderNamed(t *testing.T) {
+	root := fixtureModule(t, map[string]string{
+		"cmd/app/main.go":  "package main\nimport \"example.com/m/a\"\nfunc main() { a.F() }\n",
+		"cmd/tool/main.go": "package main\nimport \"example.com/m/a\"\nfunc main() { a.F() }\n",
+		"a/a.go":           "package a\nfunc F() {}\n",
+	})
+	out, err := GenerateDocs(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := out.HTML["architecture.html"]
+	if !strings.Contains(page, `<p class="note">Calls found by the syntactic call finder.</p>`) {
+		t.Error("the architecture page does not name the call finder in a note")
+	}
+	if strings.Contains(page, `class="tab"`) {
+		t.Error("the architecture page has a tab per entry package")
+	}
+}
+
 func TestCallgraphCycleAndDeterminism(t *testing.T) {
 	root := fixtureModule(t, map[string]string{
 		"cmd/app/main.go": "package main\nimport \"example.com/m/a\"\nfunc main() { a.F() }\n",
