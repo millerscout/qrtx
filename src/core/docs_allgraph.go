@@ -225,7 +225,7 @@ func renderAllGraph(full DocSpec, flow DocFlow, o svgOpts) string {
 			tip += " (" + n.Source + ")"
 		}
 		fmt.Fprintf(&b, "<g class=\"node n-%s\" opacity=\"1\"%s><title>%s</title><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"12\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"11\" text-anchor=\"middle\">%s</text></g>\n",
-			n.ID, nodeFocus(o), html.EscapeString(tip), p[0]-pw/2, p[1]-allPillH/2, pw, allPillH, nodeColour(full, n), p[0], p[1]+4, html.EscapeString(label[n.ID]))
+			n.ID, nodeFocus(o)+nodeName(o, n.Label), html.EscapeString(tip), p[0]-pw/2, p[1]-allPillH/2, pw, allPillH, nodeColour(full, n), p[0], p[1]+4, html.EscapeString(label[n.ID]))
 	}
 	b.WriteString(legendSVGFor(full, full, height+24))
 	b.WriteString(statusLegendSVG(sts, height+24+legend+4))

@@ -1,6 +1,8 @@
 package qrtx
 
 import (
+	"html"
+	"os"
 	"strings"
 	"testing"
 
@@ -193,5 +195,60 @@ func TestHoverKindsNoWires(t *testing.T) {
 	inline := renderSequenceSVG(seq, svgOpts{inline: true})
 	if !strings.Contains(inline, `class="node n-idle" tabindex="0"`) || strings.Contains(inline, `data-from="idle"`) || strings.Contains(inline, `data-to="idle"`) {
 		t.Error("the idle participant must light alone")
+	}
+}
+
+// S3, S4, S5: an inline node of a sequence, a use case and a C4 diagram has
+// the full label as its name; the wiki svg has no name, role or tabindex.
+func TestNodeNameKinds(t *testing.T) {
+	long := "a<b & \"c\" and a label well past twenty two runes"
+	want := `aria-label="` + html.EscapeString(long)
+	seq := loadFixture(t, "ticket-sequence.json")
+	seq.Participants[0].Label = long
+	uc := loadFixture(t, "ticket-usecase.json")
+	uc.UseCases[0].Label = long
+	uc.Actors[0].Label = long
+	c4 := loadFixture(t, "c4-container.json")
+	for i := range c4.Elements {
+		c4.Elements[i].Name = long
+	}
+	c4Want := want + " [" // the name is followed by the type line
+	cases := []struct {
+		name         string
+		wiki, inline string
+		want         string
+	}{
+		{"sequence", RenderSequenceSVG(seq), renderSequenceSVG(seq, svgOpts{inline: true}), want},
+		{"usecase", RenderUseCaseSVG(uc), renderUseCaseSVG(uc, svgOpts{inline: true}), want},
+		{"c4", RenderC4SVG(c4), renderC4SVG(c4, svgOpts{inline: true}), c4Want},
+	}
+	for _, c := range cases {
+		if !strings.Contains(c.inline, c.want) {
+			t.Errorf("%s: no node named %q", c.name, c.want)
+		}
+		nodes := 0
+		for _, g := range strings.Split(c.inline, `<g class="node`)[1:] {
+			head := g[:strings.Index(g, ">")]
+			nodes++
+			if !strings.Contains(head, `role="img" aria-label="`) {
+				t.Errorf("%s: a node has no name: %s", c.name, head)
+			}
+		}
+		if nodes == 0 {
+			t.Errorf("%s: no node", c.name)
+		}
+		for _, g := range strings.Split(c.wiki, `<g class="node`)[1:] {
+			head := g[:strings.Index(g, ">")]
+			for _, bad := range []string{"aria-label", "role=", "tabindex"} {
+				if strings.Contains(head, bad) {
+					t.Errorf("%s: a wiki node has %s: %s", c.name, bad, head)
+				}
+			}
+		}
+	}
+	// the page script still renames a node that opens a diagram
+	src, err := os.ReadFile("docs_html.go")
+	if err != nil || !strings.Contains(string(src), `setAttribute('aria-label','Open '+`) {
+		t.Error("the page script no longer names an opening node")
 	}
 }

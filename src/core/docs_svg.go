@@ -329,7 +329,7 @@ func renderFlowSVG(spec DocSpec, flow DocFlow, o svgOpts) string {
 		if !on[n.ID] {
 			op = "0.35"
 		}
-		cls, focus := "node", nodeFocus(o)
+		cls, focus := "node", nodeFocus(o)+nodeName(o, n.Label)
 		if o.inline {
 			cls = "node n-" + n.ID
 		}

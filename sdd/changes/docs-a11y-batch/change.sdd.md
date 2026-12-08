@@ -109,7 +109,7 @@ Rollback: n/a (revert the commit; the generated pages come back on the next `doc
 
 ## Tasks
 
-### Phase 1 Free files: C4 ink and names on sequence, use case and C4 (accepted when the user accepts the plan)
+### Phase 1 Free files: C4 ink and names on sequence, use case and C4 (accepted)
 
 - [ ] 1.1 In `src/core/docs_c4.go` make `c4Fill` return `dark = true` for `C4Box`, so the container text is `#0f172a`; add `TestC4InkContrast` in `src/core/docs_c4_test.go` that computes the ratio of the ink to the fill of each of the five box types and fails under 4.5, and asserts the five fill constants; verify: `go test ./src/core -run 'TestC4InkContrast|TestKindsThemeC4Legend'`; covers S1,S2,S12
 - [ ] 1.2 In `src/core/docs_layout.go` add `nodeName(o svgOpts, label string) string` (empty unless `o.inline`, else ` role="img" aria-label="<html.EscapeString(label)>"`) and call it beside `nodeFocus(o)` on the participant `<g>` in `docs_sequence.go`, the use case oval and actor `<g>` in `docs_usecase.go`, the C4 box `<g>` in `docs_c4.go` and the node card in `src/core/docs_nodes.go`, with the full label (`p.Label`, `u.Label`, `a.Label`, `e.Name + " " + c4Typename(e)`, the card's label); verify: `go test ./src/core -run 'TestNodeNameKinds'`; covers S3,S5
@@ -117,7 +117,7 @@ Rollback: n/a (revert the commit; the generated pages come back on the next `doc
 - [ ] 1.4 Regenerate `src/core/testdata/docs/c4.svg` with `UPDATE_GOLDEN=1` for the container ink, read the diff (only the ink of container texts changes), and update the C4 counts in `src/core/docs_c4_test.go` if a regex pins `fill="#ffffff"`; verify: `go test ./src/core -run 'TestKindsGolden|TestRenderSVGC4|TestC4InkContrast'`; covers S10
 - [ ] 1.5 Check the file list: `git diff --name-only main` holds none of the files named in S11; verify: the output of `git diff --name-only main` names none of the files of S11; covers S11
 
-### Phase 2 Shared files, after `docs-node-view`, `docs-label-overlap` and `docs-whole-graph-clean` merge: token, flow names, frame hover (review)
+### Phase 2 Shared files, after `docs-node-view`, `docs-label-overlap` and `docs-whole-graph-clean` merge: token, flow names, frame hover (accepted)
 
 - [ ] 2.1 Rebase on main, then add `{"deco", "#64748b", "#475569"}` to `svgTheme` in `src/core/docs_layout.go`, add `life` to the lifeline `<line>` in `docs_sequence.go` and `ucbound` to the boundary `<rect>` in `docs_usecase.go` (its class becomes `boundary ucbound`; the pattern in `src/core/docs_kinds_test.go` is widened to `class="boundary` so it still counts one), change both stroke attributes to `#64748b`, add `rule(".life, svg.q-flow rect.ucbound", "stroke", "deco")` to `themeRules`, and add the pair `{"deco","bg"}` to the `stroke` list of `TestThemeContrast`; verify: `go test ./src/core -run 'TestThemeContrast|TestThemeDeco'`; covers S6,S7,S13
 - [ ] 2.2 In `src/core/docs_svg.go`, `src/core/docs_layered.go`, `src/core/docs_allgraph.go` and any other non-test file where `nodeFocus(o)` is called after the rebase, add `nodeName(o, label)` with the full node label; add `TestNodeNameFlow` that renders a flow with a 30-rune label inline and checks the name, and a check that the count of `nodeFocus(` calls equals the count of `nodeName(` calls in non-test files; verify: `go test ./src/core -run 'TestNodeNameFlow|TestNodeNameCalls'`; covers S3,S5

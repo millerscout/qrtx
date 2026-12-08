@@ -74,7 +74,7 @@ func c4Fill(e DocC4Element) (fill string, darkText bool) {
 	case C4System:
 		return c4System, false
 	case C4Box:
-		return c4Container, false
+		return c4Container, true
 	}
 	return c4Component, true
 }
@@ -388,7 +388,7 @@ func renderC4SVG(spec DocSpec, o svgOpts) string {
 		}
 		cx := r.cx()
 		off := 0
-		fmt.Fprintf(&b, "<g class=\"%s\"%s><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>", cls, nodeFocus(o), r.x, r.y, r.w, r.h, fill, stroke, sw)
+		fmt.Fprintf(&b, "<g class=\"%s\"%s><rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>", cls, nodeFocus(o)+nodeName(o, e.Name+" "+c4Typename(e)), r.x, r.y, r.w, r.h, fill, stroke, sw)
 		if e.Type == C4Person {
 			off = 24
 			fmt.Fprintf(&b, "<circle class=\"head\" cx=\"%d\" cy=\"%d\" r=\"8\" fill=\"%s\"/><path d=\"M%d %dQ%d %d %d %dQ%d %d %d %dZ\" fill=\"%s\"/>",

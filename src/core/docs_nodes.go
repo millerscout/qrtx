@@ -172,7 +172,7 @@ func renderNodes(full DocSpec, flow DocFlow, o svgOpts) string {
 			dash = " stroke-dasharray=\"7 4\""
 		}
 		fmt.Fprintf(&b, "<g class=\"node n-%s\" opacity=\"1\"%s data-x=\"%d\" data-y=\"%d\"><title>%s</title><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"%s/>",
-			n.ID, nodeFocus(o), c.x, c.y, html.EscapeString(tip), c.x, c.y, nodeCardW, c.h, nodeColour(full, n), dash)
+			n.ID, nodeFocus(o)+nodeName(o, n.Label), c.x, c.y, html.EscapeString(tip), c.x, c.y, nodeCardW, c.h, nodeColour(full, n), dash)
 		fmt.Fprintf(&b, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#cbd5e1\" stroke-opacity=\".25\"/>", c.x+1, c.y+nodeHeadH, c.x+nodeCardW-1, c.y+nodeHeadH)
 		head := nodePortTxt + 7
 		if st != "" {

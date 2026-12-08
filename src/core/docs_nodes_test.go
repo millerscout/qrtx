@@ -2,6 +2,9 @@ package qrtx
 
 import (
 	"encoding/json"
+	"html"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -242,5 +245,56 @@ func TestNodeViewBackLinkAndLongNames(t *testing.T) {
 	}
 	if alt := flowAlt(s, DocFlow{}); strings.Contains(alt, "a to a") {
 		t.Errorf("the alt lists a link that is not drawn: %s", alt)
+	}
+}
+
+// S3, S5: a flow node, drawn by the box, layered and pill renderers, is named
+// by its whole label when inline, and by nothing in the wiki svg.
+func TestNodeNameFlow(t *testing.T) {
+	long := "a<b & \"c\" and a label well past twenty two runes"
+	spec := DocSpec{ID: "m", Title: "M", Nodes: []DocNode{
+		{ID: "a", Label: long, Role: "orch"},
+		{ID: "b", Label: "B", Role: "orch"},
+	}, Flows: []DocFlow{{ID: "f", Title: "F", Steps: []DocStep{{From: "a", To: "b", Label: "go"}}}}}
+	want := `role="img" aria-label="` + html.EscapeString(long) + `"`
+	flow := spec.Flows[0]
+	for name, svg := range map[string]string{
+		"box":     renderFlowSVG(spec, flow, svgOpts{inline: true}),
+		"layered": renderLayered(spec, flow, svgOpts{inline: true}),
+	} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("%s: no node named by its whole label", name)
+		}
+	}
+	for name, svg := range map[string]string{"box": RenderFlowSVG(spec, flow), "layered": renderLayered(spec, flow, svgOpts{})} {
+		for _, g := range strings.Split(svg, `<g class="node`)[1:] {
+			if head := g[:strings.Index(g, ">")]; strings.Contains(head, "aria-label") || strings.Contains(head, "role=") || strings.Contains(head, "tabindex") {
+				t.Errorf("%s: a wiki node is named or focusable: %s", name, head)
+			}
+		}
+	}
+}
+
+// R1: every place that makes a node focusable also names it, so a renderer
+// added later cannot leave a node without a name.
+func TestNodeNameCalls(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(raw)
+		focus := strings.Count(src, "nodeFocus(") - strings.Count(src, "func nodeFocus(") - strings.Count(src, "// nodeFocus")
+		name := strings.Count(src, "nodeName(") - strings.Count(src, "func nodeName(") - strings.Count(src, "// nodeName")
+		if focus != name {
+			t.Errorf("%s: %d nodeFocus calls and %d nodeName calls", f, focus, name)
+		}
 	}
 }

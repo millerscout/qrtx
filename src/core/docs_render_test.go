@@ -134,7 +134,7 @@ func TestHoverMarkup(t *testing.T) {
 	if n := strings.Count(page, ` data-from="`) - lbl; n != wires || strings.Count(page, ` data-to="`)-lbl != wires {
 		t.Errorf("want data-from and data-to on the %d wires, got %d", wires, n)
 	}
-	if n := strings.Count(page, `<g class="node n-`); n == 0 || strings.Count(page, ` tabindex="0">`) != n {
+	if n := strings.Count(page, `<g class="node n-`); n == 0 || len(regexp.MustCompile(` tabindex="0"( role="img" aria-label="[^"]*")?>`).FindAllString(page, -1)) != n {
 		t.Errorf("every inline node must be focusable, nodes %d", n)
 	}
 	standalone := RenderFlowSVG(s, s.Flows[0])
