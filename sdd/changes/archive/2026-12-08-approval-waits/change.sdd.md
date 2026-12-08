@@ -1,6 +1,6 @@
 ```change
 name: approval-waits
-status: planning
+status: complete
 packages: []
 issues: [file:sdd-ytziv7]
 ```
@@ -96,19 +96,19 @@ Rollback: n/a (revert the commit; no data written).
 ## Tasks
 
 ### Phase constitution Rule 7
-{: id="phase-01" status="review" file="phases/01-constitution-rule.md"}
+{: id="phase-01" status="accepted" file="phases/01-constitution-rule.md"}
 
 ### Phase go-ahead and plan-mode text in the skills
-{: id="phase-02" status="review" file="phases/02-skills-and-tests.md"}
+{: id="phase-02" status="accepted" file="phases/02-skills-and-tests.md"}
 
 ### Phase the waits script for the re-measure
-{: id="phase-03" status="review" file="phases/03-waits-script.md"}
+{: id="phase-03" status="accepted" file="phases/03-waits-script.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core/skills/ -run 'TestSkillApplyAgentHabits|TestSkillProposePlanMode' -count=1` covers S1,S2,S3,S4,S5,S6,S7,S8
-- [ ] V1.2 manual: `qrtx constitution show` lists Rule 7 covers S8
-- [ ] V1.3 manual: `python3 -I /Users/aurora/projects/mimile/speed-measure/waits.py | head -1` prints the per-session line covers S9
+- [x] V1.1 `go test ./src/core/skills/ -run 'TestSkillApplyAgentHabits|TestSkillProposePlanMode' -count=1` covers S1,S2,S3,S4,S5,S6,S7,S8
+- [x] V1.2 manual: `qrtx constitution show` lists Rule 7 covers S8
+- [x] V1.3 manual: `python3 -I /Users/aurora/projects/mimile/speed-measure/waits.py | head -1` prints the per-session line covers S9
 
 ## Constitution
 
