@@ -1,0 +1,3 @@
+### Fixed
+
+- **`qrtx self-update` no longer misses a fresh release** (change `self-update-direct-lookup`): the public Go proxy caches `@latest` and lags a new tag by about ten minutes, so `qrtx self-update` and `--check` said "up to date" right after a release. The lookup now asks the origin first (`GOPROXY=direct`) and falls back to your own proxy setting when the origin cannot be reached; `go install` then uses the same route, so a tag the origin shows is never fetched through a proxy that has not seen it yet. A binary older than this release still has the old lookup: update it once with `GOPROXY=direct qrtx self-update`.
