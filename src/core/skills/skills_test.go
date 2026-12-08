@@ -256,10 +256,12 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 	text := string(raw)
 	for rule, want := range map[string]string{
-		"edit tool":  "Edit files with the Edit tool, not with scripted find-and-replace heredocs",
-		"mass edits": "Use a proper tool for mass edits and renames",
-		"no chain":   "Never chain an edit with a test run, `git commit` or `git push` in one command",
-		"background": "Run a test run longer than about a minute in the background",
+		"edit tool":    "Edit files with the Edit tool, not with scripted find-and-replace heredocs",
+		"mass edits":   "Use a proper tool for mass edits and renames",
+		"no chain":     "Never chain an edit with a test run, `git commit` or `git push` in one command",
+		"background":   "Run a test run longer than about a minute in the background",
+		"one go-ahead": "A change needs at most one go-ahead between its accepted plan and its pull request",
+		"stands in":    "stands in for `accepted` on every roadmap line",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
@@ -301,6 +303,7 @@ func TestSkillProposePlanMode(t *testing.T) {
 		"safe list":         "`docs status --graph`, `docs lint`, `docs preview`",
 		"writers":           "`change new`, `tracker start`, `sync claim`, `docs gen`, `propose-context --refresh-graph`",
 		"gen not planning":  "so it is not for planning",
+		"skip plan mode":    "Skip plan mode when the request names one file and one check",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
