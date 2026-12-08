@@ -296,3 +296,59 @@ func TestGeneratedLinksRoundTrip(t *testing.T) {
 		t.Errorf("read back %q", got.Body)
 	}
 }
+
+// a failed git call becomes the adapter code the caller can act on
+func TestClassify(t *testing.T) {
+	cases := []struct {
+		out, code, in string
+	}{
+		{"git@github.com: Permission denied (publickey).", tracker.ErrCodeAuth, ""},
+		{"fatal: Authentication failed for 'https://github.com/a/b.wiki.git/'", tracker.ErrCodeAuth, ""},
+		{"fatal: could not read Username for 'https://github.com'", tracker.ErrCodeAuth, ""},
+		{"remote: Invalid credentials", tracker.ErrCodeAuth, ""},
+		{"The requested URL returned error: 403", tracker.ErrCodeAuth, ""},
+		{"remote: Repository not found.", tracker.ErrCodeUnavailable, "first page"},
+		{"fatal: '/x' does not appear to be a git repository", tracker.ErrCodeUnavailable, "first page"},
+		{"fatal: unable to access: Could not resolve host", tracker.ErrCodeUnavailable, "Could not resolve host"},
+	}
+	for _, c := range cases {
+		err := classify("clone", c.out, os.ErrInvalid)
+		if code(err) != c.code || !strings.Contains(err.Error(), c.in) {
+			t.Errorf("%q: %v (want %s containing %q)", c.out, err, c.code, c.in)
+		}
+	}
+	if err := classify("clone", "", os.ErrInvalid); code(err) != tracker.ErrCodeUnavailable {
+		t.Errorf("empty output: %v", err)
+	}
+}
+
+// writers on different files all land: only a writer on a changed file loses
+func TestWritersOnDistinctFiles(t *testing.T) {
+	remote := bareRemote(t, true)
+	b := newBucket(t, remote)
+	s := &objstore.Store{Bucket: b, Prefix: "wiki/"}
+	const n = 8
+	var wg sync.WaitGroup
+	res := make([]error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, res[i] = s.PutPage("p"+string(rune('a'+i))+".md", "body "+string(rune('a'+i)), "")
+		}()
+	}
+	wg.Wait()
+	for i, e := range res {
+		if e != nil {
+			t.Errorf("writer %d: %v", i, e)
+		}
+	}
+	check := t.TempDir()
+	git(t, check, "clone", "--quiet", remote, ".")
+	for i := 0; i < n; i++ {
+		name := "p" + string(rune('a'+i)) + ".md"
+		if got, _ := os.ReadFile(filepath.Join(check, name)); string(got) != "body "+string(rune('a'+i)) {
+			t.Errorf("%s = %q", name, got)
+		}
+	}
+}
