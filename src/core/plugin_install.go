@@ -252,16 +252,31 @@ func clearStaleStaging(dir, prefix string) {
 	}
 }
 
-// childEnv is the environment of the go install child: the user's, except for
-// the variables that would change what or where it builds.
+// childEnvAllow names what a go list or go install child may inherit (D17):
+// paths, Go and module-proxy settings, proxies and certificates. Anything else,
+// such as another service's key, stays out of build tooling.
+var childEnvAllow = map[string]bool{
+	"PATH": true, "HOME": true, "USERPROFILE": true, "TMPDIR": true, "TEMP": true, "TMP": true, "SYSTEMROOT": true,
+	"GOPATH": true, "GOMODCACHE": true, "GOCACHE": true, "GOPROXY": true, "GOSUMDB": true, "GONOSUMDB": true,
+	"GOPRIVATE": true, "GONOPROXY": true, "GOINSECURE": true, "GOENV": true, "GOROOT": true,
+	"XDG_CONFIG_HOME": true, "XDG_CACHE_HOME": true, "APPDATA": true, "LOCALAPPDATA": true,
+	"CGO_ENABLED": true, "HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true,
+	"SSL_CERT_FILE": true, "SSL_CERT_DIR": true, "LANG": true,
+}
+
+// childEnv is the environment of the go install child: the allowlisted part of
+// the user's, then the variables that fix what and where it builds.
 func childEnv(gobin string) []string {
-	drop := map[string]bool{"GOBIN": true, "GOWORK": true, "GOFLAGS": true, "GOTOOLCHAIN": true, "GOOS": true, "GOARCH": true, "GOEXE": true}
 	var env []string
 	for _, kv := range os.Environ() {
-		if i := strings.IndexByte(kv, '='); i > 0 && drop[kv[:i]] {
+		i := strings.IndexByte(kv, '=')
+		if i <= 0 {
 			continue
 		}
-		env = append(env, kv)
+		name := strings.ToUpper(kv[:i])
+		if childEnvAllow[name] || strings.HasPrefix(name, "LC_") || strings.HasPrefix(name, "QRTX_") {
+			env = append(env, kv)
+		}
 	}
 	return append(env, "GOBIN="+gobin, "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=auto")
 }

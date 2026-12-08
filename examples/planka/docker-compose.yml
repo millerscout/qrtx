@@ -13,7 +13,7 @@ services:
       - 127.0.0.1:3000:1337
     environment:
       - BASE_URL=http://localhost:3000
-      - DATABASE_URL=postgresql://postgres@postgres/planka
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres/planka
     depends_on:
       postgres:
         condition: service_healthy
@@ -25,8 +25,8 @@ services:
       - db-data:/var/lib/postgresql/data
     environment:
       - POSTGRES_DB=planka
-      # No password: Postgres is reachable only on this compose network.
-      - POSTGRES_HOST_AUTH_METHOD=trust
+      # Password authentication, as with any database: set POSTGRES_PASSWORD in .env.
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d planka"]
       interval: 10s

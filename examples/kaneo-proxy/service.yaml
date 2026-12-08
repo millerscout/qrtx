@@ -1,0 +1,68 @@
+# Cloud Run service with the proxy in front of Kaneo (docs/kaneo-sso.md).
+# Every name, project and address is a placeholder: replace them with your own.
+# Check the annotations against the current Cloud Run documentation before use.
+#
+# Rule 8: nothing secret is in this file. The shared Kaneo key and the
+# allowlist are Secret Manager secrets mounted as files; the proxy reads the
+# key file on each request, so a new secret version needs no redeploy.
+#
+#   gcloud run services replace service.yaml --region <region>
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kaneo
+  annotations:
+    # Identity-Aware Proxy in front of the service: only signed-in Google
+    # accounts reach the proxy container.
+    run.googleapis.com/iap-enabled: "true"
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/container-dependencies: '{"proxy":["kaneo"]}'
+    spec:
+      serviceAccountName: kaneo-proxy@<project id>.iam.gserviceaccount.com
+      containers:
+        # The ingress container: the only one with a port.
+        - name: proxy
+          image: <region>-docker.pkg.dev/<project id>/<repository>/kaneo-proxy:<version>
+          ports:
+            - containerPort: 8080
+          args:
+            - --listen=:8080
+            - --upstream=http://127.0.0.1:1337
+            # Copy the audience from the IAP console ("Get JWT audience code").
+            - --audience=<audience from the IAP console>
+            - --allow-file=/secrets/allow/emails
+            - --key-file=/secrets/key/kaneo-key
+          volumeMounts:
+            - name: kaneo-key
+              mountPath: /secrets/key
+            - name: kaneo-allow
+              mountPath: /secrets/allow
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+        # Kaneo itself, reachable only from the proxy on localhost.
+        - name: kaneo
+          image: <region>-docker.pkg.dev/<project id>/<repository>/kaneo:<version>
+          env:
+            - name: KANEO_CLIENT_URL
+              value: https://kaneo.example.com
+            - name: KANEO_API_URL
+              value: https://kaneo.example.com/api
+      volumes:
+        - name: kaneo-key
+          secret:
+            secretName: kaneo-shared-key
+            items:
+              - key: latest
+                path: kaneo-key
+        - name: kaneo-allow
+          secret:
+            secretName: kaneo-proxy-allowlist
+            items:
+              - key: latest
+                path: emails

@@ -16,15 +16,15 @@ import (
 // tests.
 const stubSelfGo = `#!/bin/sh
 case "$1" in
-env) printf '%s\n%s\n' "$STUB_GOBIN" "$STUB_GOPATH"; exit 0;;
-list) if [ "$STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi
-  if [ "$STUB_MODE" = stale ] && [ "$GOPROXY" != direct ]; then echo "$STUB_STALE"; exit 0; fi
-  if [ "$STUB_MODE" = nodirect ]; then if [ "$GOPROXY" = direct ]; then echo nogit >&2; exit 1; fi; echo "$STUB_STALE"; exit 0; fi
-  echo "$STUB_LATEST"; exit 0;;
+env) printf '%s\n%s\n' "$QRTX_STUB_GOBIN" "$QRTX_STUB_GOPATH"; exit 0;;
+list) if [ "$QRTX_STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi
+  if [ "$QRTX_STUB_MODE" = stale ] && [ "$GOPROXY" != direct ]; then echo "$QRTX_STUB_STALE"; exit 0; fi
+  if [ "$QRTX_STUB_MODE" = nodirect ]; then if [ "$GOPROXY" = direct ]; then echo nogit >&2; exit 1; fi; echo "$QRTX_STUB_STALE"; exit 0; fi
+  echo "$QRTX_STUB_LATEST"; exit 0;;
 esac
-echo "$@" > "$STUB_LOG"
-env | grep -E '^(GOBIN|CGO_ENABLED|GOPROXY)=' | sort >> "$STUB_LOG"
-case "$STUB_MODE" in
+echo "$@" > "$QRTX_STUB_LOG"
+env | grep -E '^(GOBIN|CGO_ENABLED|GOPROXY)=' | sort >> "$QRTX_STUB_LOG"
+case "$QRTX_STUB_MODE" in
 fail) echo boom >&2; exit 1;;
 sleep) exec sleep 5;;
 two) echo a > "$GOBIN/a"; echo b > "$GOBIN/b";;
@@ -66,11 +66,11 @@ func newSelfEnv(t *testing.T, cur, latest string) selfEnv {
 	}
 	t.Setenv("QRTX_PLUGIN_DIR", e.pluginDir)
 	t.Setenv(NoUpdateCheckEnv, "")
-	t.Setenv("STUB_LOG", e.log)
-	t.Setenv("STUB_MODE", "")
-	t.Setenv("STUB_GOBIN", e.installDir)
-	t.Setenv("STUB_GOPATH", "")
-	t.Setenv("STUB_LATEST", latest)
+	t.Setenv("QRTX_STUB_LOG", e.log)
+	t.Setenv("QRTX_STUB_MODE", "")
+	t.Setenv("QRTX_STUB_GOBIN", e.installDir)
+	t.Setenv("QRTX_STUB_GOPATH", "")
+	t.Setenv("QRTX_STUB_LATEST", latest)
 
 	prevVer, prevBin, prevExe, prevSet := currentVersion, readBinVersion, selfExecutable, selfBuildSettings
 	prevGOOS, prevRename, prevLimit := selfGOOS, renameFile, pluginBuildLimit
@@ -162,8 +162,8 @@ func TestSelfUpdateCheckBypassesProxyCache(t *testing.T) {
 		{"nodirect", "v0.11.1 is available"}, // direct fails, proxy answer is used
 	} {
 		newSelfEnv(t, "v0.11.0", "v0.11.2")
-		t.Setenv("STUB_MODE", tc.mode)
-		t.Setenv("STUB_STALE", "v0.11.1")
+		t.Setenv("QRTX_STUB_MODE", tc.mode)
+		t.Setenv("QRTX_STUB_STALE", "v0.11.1")
 		var out bytes.Buffer
 		if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil {
 			t.Fatalf("%s: %v", tc.mode, err)
@@ -182,8 +182,8 @@ func TestSelfUpdateInstallUsesLookupRoute(t *testing.T) {
 		direct bool
 	}{{"stale", true}, {"nodirect", false}} {
 		e := newSelfEnv(t, "v0.11.0", "v0.11.2")
-		t.Setenv("STUB_MODE", tc.mode)
-		t.Setenv("STUB_STALE", "v0.11.1")
+		t.Setenv("QRTX_STUB_MODE", tc.mode)
+		t.Setenv("QRTX_STUB_STALE", "v0.11.1")
 		t.Setenv("GOPROXY", "https://proxy.golang.org,direct")
 		readBinVersion = func(string) (string, error) {
 			if tc.direct {
@@ -215,7 +215,7 @@ func TestSelfUpdateFailureKeepsOld(t *testing.T) {
 	for _, mode := range []string{"fail", "two", "none", "badstart", "sleep"} {
 		t.Run(mode, func(t *testing.T) {
 			e := newSelfEnv(t, "v0.11.0", "v0.12.0")
-			t.Setenv("STUB_MODE", mode)
+			t.Setenv("QRTX_STUB_MODE", mode)
 			if mode == "sleep" {
 				pluginBuildLimit = 150 * time.Millisecond
 			}
@@ -340,7 +340,7 @@ func TestSelfUpdateRemovesLeftovers(t *testing.T) {
 	if _, err := os.Stat(old); err == nil {
 		t.Fatal(".old kept by an up-to-date update")
 	}
-	t.Setenv("STUB_LATEST", "v0.12.0")
+	t.Setenv("QRTX_STUB_LATEST", "v0.12.0")
 	out.Reset()
 	if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil || !strings.Contains(out.String(), "v0.12.0 is available") {
 		t.Fatalf("check: %q %v", out.String(), err)
@@ -388,7 +388,7 @@ func TestSelfUpdateSymlinkedInstallDir(t *testing.T) {
 	if err := os.Symlink(e.installDir, link); err != nil {
 		t.Skip("no symlinks")
 	}
-	t.Setenv("STUB_GOBIN", link)
+	t.Setenv("QRTX_STUB_GOBIN", link)
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
@@ -408,8 +408,8 @@ func TestSelfUpdateUsesGOPATH(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "qrtx"), []byte(oldBinary), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("STUB_GOBIN", "")
-	t.Setenv("STUB_GOPATH", gopath+string(os.PathListSeparator)+"/elsewhere")
+	t.Setenv("QRTX_STUB_GOBIN", "")
+	t.Setenv("QRTX_STUB_GOPATH", gopath+string(os.PathListSeparator)+"/elsewhere")
 	selfExecutable = func() (string, error) { return filepath.Join(bin, "qrtx"), nil }
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
@@ -438,7 +438,7 @@ func TestSelfUpdateSkipsWhatItCannotUpdate(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	e2 := newSelfEnv(t, "v0.11.0", "v0.12.0")
-	t.Setenv("STUB_MODE", "listfail")
+	t.Setenv("QRTX_STUB_MODE", "listfail")
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "latest release") {
 		t.Fatalf("err %v", err)
 	}

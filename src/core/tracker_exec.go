@@ -29,6 +29,9 @@ type execTracker struct {
 	caps    *TrackerCaps
 	// host is the credential host the plugin reported in capabilities ("" until then).
 	host string
+	// keyFrom and keyName say where the key core put in the last envelope came
+	// from (token_command or token_keychain), "" when it put none (D21).
+	keyFrom, keyName string
 	// guard, when set, refuses writes (see Tracker.checkHandEdit).
 	guard func() error
 }
@@ -151,15 +154,19 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 			return nil, e.fail(op, err)
 		}
 	}
-	// capabilities runs before the host is known and carries no credential, so
-	// it gets the allowlisted environment; a released plugin that resolves a
-	// token_command inside capabilities fails with auth there and gets one
-	// retry with the full environment.
-	narrow := op == OpCapabilities
-	raw, err := runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred, narrow)
+	// Every call runs with the allowlisted environment. Core resolves a
+	// token_command or token_keychain key itself (withKey), so a plugin that
+	// still tries to run the command inside capabilities fails with auth: it
+	// predates this and needs updating.
+	raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred)
 	var ae *AdapterError
-	if narrow && err != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && hasTokenCommandBinding() {
-		raw, err = runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", op, e.config, args, e.timeout, e.stderr, e.host, cred, false)
+	isAE := err != nil && errors.As(err, &ae)
+	if isAE && op == OpCapabilities && ae.Code == ErrCodeAuth && hasTokenCommandBinding() {
+		ae.Message += "; a plugin built before core resolved token_command keys runs the command itself without your environment: run `qrtx plugin update`"
+	}
+	if isAE && e.keyFrom == keyFromKeychain && cred != nil {
+		// The same stored key would be refused again, so it is not replayed.
+		ae.RetryCredential = false
 	}
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && ae.RetryCredential {
 		// The service rejected the minted credential (it expired): mint a
@@ -176,7 +183,11 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		// Do not keep serving a credential the service refused, and say which
 		// binding made it: the service's own message knows nothing of oidc.yaml.
 		e.dropCachedCredential(ae.RetryCredential)
-		ae.Message += rejectedHint(cred, ae, e.host)
+		if e.keyFrom != "" {
+			ae.Message += e.keyHint()
+		} else {
+			ae.Message += rejectedHint(cred, ae, e.host)
+		}
 	}
 	if err != nil {
 		return nil, e.fail(op, err)
@@ -256,6 +267,15 @@ func loginBinding(host string) (kit.LoginBinding, bool) {
 // process (fresh skips and replaces it). A plugin that does not declare the
 // scheme the binding needs is refused before any helper runs (D9).
 func (e *execTracker) mint(fresh bool) (*AdapterCredential, error) {
+	cred, err := e.mintBinding(fresh)
+	if err != nil {
+		return nil, err
+	}
+	return e.withKey(cred)
+}
+
+// mintBinding is the credential of the host's oidc.yaml or login.yaml binding.
+func (e *execTracker) mintBinding(fresh bool) (*AdapterCredential, error) {
 	if e.caps == nil {
 		return nil, nil
 	}
@@ -452,13 +472,6 @@ func dropCredential(key string) {
 // failure is an *AdapterError (a missing code becomes unavailable), never
 // wrapped; deadlineEnv names the variable that carries the plugin's deadline.
 func runPlugin(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential) (json.RawMessage, error) {
-	return runPluginEnv(path, kind, deadlineEnv, op, config, args, timeout, stderr, host, cred, false)
-}
-
-// runPluginEnv is runPlugin with narrow set for a tracker's capabilities call
-// before its host is known: the plugin then gets the allowlisted environment
-// even while a token_command binding exists (see pluginEnviron).
-func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, args any, timeout time.Duration, stderr io.Writer, host string, cred *AdapterCredential, narrow bool) (json.RawMessage, error) {
 	var argRaw json.RawMessage
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -478,13 +491,19 @@ func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, ar
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
-	if cred != nil && (cred.Token != "" || cred.Gateway != "") {
-		// A credentialed run: scrub the minted strings from the plugin's stderr.
-		rw := newRedactWriter(stderr, append(loginSecretList(), cred.Token, cred.Gateway)...)
+	// Scrub every credential core knows of (the minted or resolved envelope
+	// values and the host's token_env value) from the plugin's stderr and errors.
+	bound := boundSecrets(host)
+	if cred != nil || len(bound) > 0 {
+		secrets := append(loginSecretList(), bound...)
+		if cred != nil {
+			secrets = append(secrets, cred.Token, cred.Gateway)
+		}
+		rw := newRedactWriter(stderr, secrets...)
 		defer rw.Close()
 		cmd.Stderr = rw
 	}
-	cmd.Env = append(pluginEnviron(kind, host, narrow), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
+	cmd.Env = append(pluginEnviron(kind, host), deadlineEnv+"="+time.Now().Add(pluginDeadline(timeout)).UTC().Format(time.RFC3339Nano))
 	cmd.WaitDelay = time.Second
 	runErr := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -499,15 +518,15 @@ func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, ar
 		if runErr != nil {
 			msg += " (" + runErr.Error() + ")"
 		}
-		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: redactCredential(msg, cred)}
+		return nil, &AdapterError{Code: ErrCodeUnavailable, Message: redactCredential(msg, cred, bound...)}
 	}
 	if resp.Error != nil {
 		if resp.Error.Code == "" {
 			resp.Error.Code = ErrCodeUnavailable
 		}
-		resp.Error.Message = redactCredential(resp.Error.Message, cred)
+		resp.Error.Message = redactCredential(resp.Error.Message, cred, bound...)
 		if len(resp.Error.Detail) > 0 {
-			resp.Error.Detail = json.RawMessage(redactCredential(string(resp.Error.Detail), cred))
+			resp.Error.Detail = json.RawMessage(redactCredential(string(resp.Error.Detail), cred, bound...))
 		}
 		return nil, resp.Error
 	}
@@ -523,17 +542,48 @@ func runPluginEnv(path, kind, deadlineEnv, op string, config json.RawMessage, ar
 // redactCredential removes the minted token and gateway identity from s, so a
 // plugin that echoes them in an error does not put them in qrtx's output.
 // The plugin's stderr is scrubbed by redactWriter.
-func redactCredential(s string, cred *AdapterCredential) string {
+func redactCredential(s string, cred *AdapterCredential, extra ...string) string {
 	s = scrubLoginSecrets(s)
-	if cred == nil {
-		return s
+	secrets := append([]string{}, extra...)
+	if cred != nil {
+		secrets = append(secrets, cred.Token, cred.Gateway)
 	}
-	for _, secret := range []string{cred.Token, cred.Gateway} {
+	for _, secret := range secrets {
 		if secret != "" {
 			s = strings.ReplaceAll(s, secret, "[redacted]")
 		}
 	}
 	return s
+}
+
+// minSecretLen is the shortest bound environment value core redacts: a shorter
+// one would mangle ordinary words in output.
+const minSecretLen = 6
+
+// boundSecrets is the value of every token_env variable bound for host (every
+// host when host is empty), which the plugin reads itself and core therefore
+// never sees in an envelope. They join the envelope credential in what core
+// scrubs from plugin stderr and errors (D15).
+func boundSecrets(host string) []string {
+	p, err := kit.CredentialsPath()
+	if err != nil {
+		return nil
+	}
+	binds, err := kit.LoadBindings(p)
+	if err != nil {
+		return nil
+	}
+	host = strings.ToLower(host)
+	var out []string
+	for h, b := range binds {
+		if (host != "" && h != host) || b.TokenEnv == "" {
+			continue
+		}
+		if v := strings.TrimSpace(os.Getenv(b.TokenEnv)); len(v) >= minSecretLen {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // redactLineMax bounds the line redactWriter buffers (a variable for tests).
@@ -681,17 +731,11 @@ func wikiGitEnv(name string) bool {
 // env_allow list from oidc.yaml, and the token_env and email_env variables of
 // the bound hosts (only host's once a plugin has reported it, else every
 // host's, because released plugins resolve them before answering
-// capabilities). A host bound with token_command keeps the full environment,
-// since that command runs inside the plugin and needs its tools' variables;
-// with the host unknown, any token_command binding does so too. An unreadable
+// capabilities). A token_command or token_keychain key is resolved by core and
+// sent in the envelope, so it never widens the environment: no plugin sees the
+// process environment because of how a host's key is stored. An unreadable
 // credentials file leaves the base set; the plugin reports the error itself.
-//
-// A wiki plugin never resolves a tracker credential, so a token_command
-// binding does not widen its environment. narrow is set for a tracker's
-// capabilities call, which runs before the host is known: it skips the
-// token_command rule (the caller retries with the full environment once if a
-// released plugin fails that call with auth).
-func pluginEnviron(kind, host string, narrow bool) []string {
+func pluginEnviron(kind, host string) []string {
 	wikiKind := kind == wiki.Kind
 	all := os.Environ()
 	allow := map[string]bool{}
@@ -708,9 +752,6 @@ func pluginEnviron(kind, host string, narrow bool) []string {
 			for h, b := range binds {
 				if host != "" && h != host {
 					continue
-				}
-				if b.TokenCommand != "" && !wikiKind && !narrow {
-					return withoutLoginSecrets(all)
 				}
 				if b.TokenEnv != "" {
 					allow[b.TokenEnv] = true

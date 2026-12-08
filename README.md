@@ -18,7 +18,7 @@ cd your-project
 qrtx init                    # skills, a starter sdd/constitution.md, the issues merge driver
 ```
 
-`qrtx init` is safe to re-run. Add `--tracker github --repo owner/name --token-command "gh auth token"` (or `--tracker jira …`) to connect a tracker as well. For a board that follows a change from To Do through In Progress and In Review to Done, use Kaneo: see [Kaneo](docs/providers.md#kaneo) and its [board flow](docs/providers.md#board-flow-to-do--in-progress--in-review--done). The default stays the `file` backend, which needs no server.
+`qrtx init` is safe to re-run. Add `--tracker github --repo owner/name --token-command "gh auth token"` (or `--tracker jira …`) to connect a tracker as well. For a board that follows a change from To Do through In Progress and In Review to Done, use Kaneo: see [Kaneo](docs/providers.md#kaneo) and its [board flow](docs/providers.md#board-flow-to-do--in-progress--in-review--done). To use Kaneo behind Google SSO with no key on anyone's machine, see [docs/kaneo-sso.md](docs/kaneo-sso.md). The default stays the `file` backend, which needs no server.
 
 Then, in Claude Code (or any agent that reads `.claude/skills`):
 
@@ -92,7 +92,7 @@ qrtx tracker start file:sdd-k3f9qa dark-mode
 ```
 
 - **Default backend:** the built-in `file` backend, `sdd/issues.jsonl`, with one JSON issue per line. It is committed with your code, and branches merge cleanly.
-- **Other backends:** GitHub and Jira have first-party plugins (`qrtx tracker setup github|jira`, see [docs/providers.md](docs/providers.md)). Anything else works through any `qrtx-tracker-<name>` on `PATH` that speaks [the tracker protocol](docs/tracker-protocol.md). Tokens live in your user-level credentials file, bound to a host and an allow-list of repos or projects, never in `.sdd.yaml`.
+- **Other backends:** GitHub and Jira have first-party plugins (`qrtx tracker setup github|jira`, see [docs/providers.md](docs/providers.md)). Anything else works through any `qrtx-tracker-<name>` on `PATH` that speaks [the tracker protocol](docs/tracker-protocol.md). Tokens live in your user-level credentials file, bound to a host and an allow-list of repos or projects, never in `.sdd.yaml`; [docs/secrets.md](docs/secrets.md) says where each kind of credential belongs (keychain, `token_command`, a mounted file).
 - **Links:** a change links its issues under `issues:`, and archiving it marks them completed. Each issue records the repo, project and change that worked on it.
 
 ## Several sessions at once

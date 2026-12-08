@@ -25,12 +25,37 @@ type Binding struct {
 	EmailEnv     string   `yaml:"email_env,omitempty"`
 	TokenCommand string   `yaml:"token_command,omitempty"`
 	Scopes       []string `yaml:"scopes,omitempty"`
+	// Keyless means the tracker takes no key from this machine: the request
+	// carries only a gateway identity, and a proxy in front adds the key.
+	Keyless bool `yaml:"keyless,omitempty"`
+	// TokenKeychain names an OS keychain item (service qrtx-credential) that
+	// holds the key. Only qrtx core reads it, and sends the key to the plugin.
+	TokenKeychain string `yaml:"token_keychain,omitempty"`
+	// Owner, Expires and Rotated (YYYY-MM-DD) say who answers for a static
+	// secret and when it lapses; `qrtx tracker check` warns near Expires.
+	Owner   string `yaml:"owner,omitempty"`
+	Expires string `yaml:"expires,omitempty"`
+	Rotated string `yaml:"rotated,omitempty"`
 }
+
+// hasSource reports whether the binding names a key source.
+func (b Binding) hasSource() bool {
+	return b.TokenEnv != "" || b.TokenCommand != "" || b.TokenKeychain != ""
+}
+
+// ScopeAllowed reports whether scope (a repo or project) may use this binding.
+func (b Binding) ScopeAllowed(scope string) bool { return scopeAllowed(b, scope) }
+
+// DateLayout is the date format of a binding's expires and rotated.
+const DateLayout = "2006-01-02"
 
 // Creds is a resolved credential for one request.
 type Creds struct {
 	Token string
 	Email string
+	// Keyless is set for a keyless binding: Token stays empty and the request
+	// needs a gateway identity (NewClient checks it).
+	Keyless bool
 	// Gateway is a gateway identity (an OIDC token for an identity-aware
 	// proxy), sent in Proxy-Authorization beside the tracker credential.
 	Gateway string
@@ -62,7 +87,21 @@ func CredentialsPath() (string, error) {
 	return filepath.Join(dir, "qrtx", "credentials.yaml"), nil
 }
 
-var bindingKeys = map[string]bool{"token_env": true, "email_env": true, "token_command": true, "scopes": true}
+var bindingKeys = map[string]bool{"token_env": true, "email_env": true, "token_command": true, "scopes": true, "keyless": true, "token_keychain": true, "owner": true, "expires": true, "rotated": true}
+
+// metaDate reads a date value of a binding: a YYYY-MM-DD string (YAML may hand
+// back a timestamp for an unquoted one).
+func metaDate(v any) (string, bool) {
+	switch d := v.(type) {
+	case time.Time:
+		return d.Format(DateLayout), true
+	case string:
+		if t, err := time.Parse(DateLayout, d); err == nil {
+			return t.Format(DateLayout), true
+		}
+	}
+	return "", false
+}
 var secretKeys = map[string]bool{"token": true, "password": true, "secret": true, "api_token": true, "api_key": true}
 
 // LoadBindings reads the credentials file. A missing file has no bindings.
@@ -90,10 +129,42 @@ func LoadBindings(path string) (map[string]Binding, error) {
 				return nil, fmt.Errorf("%s: host %s has unknown key %q", path, host, k)
 			}
 		}
+		// The re-marshal below would let a string such as "yes" pass for a
+		// bool, so the raw value must already be one.
+		if v, ok := fields["keyless"]; ok {
+			if _, isBool := v.(bool); !isBool {
+				return nil, fmt.Errorf("%s: host %s: keyless must be true or false", path, host)
+			}
+		}
+		// Dates are read from the raw value (YAML turns an unquoted one into a
+		// timestamp) and kept out of the re-marshal below.
+		meta := map[string]string{}
+		for _, k := range []string{"expires", "rotated"} {
+			if v, ok := fields[k]; ok {
+				d, okd := metaDate(v)
+				if !okd {
+					return nil, fmt.Errorf("%s: host %s: %s must be a date written YYYY-MM-DD", path, host, k)
+				}
+				meta[k] = d
+				delete(fields, k)
+			}
+		}
+		if v, ok := fields["owner"]; ok {
+			if _, isStr := v.(string); !isStr {
+				return nil, fmt.Errorf("%s: host %s: owner must be a string", path, host)
+			}
+		}
 		b, _ := yaml.Marshal(fields)
 		var bind Binding
 		if err := yaml.Unmarshal(b, &bind); err != nil {
 			return nil, fmt.Errorf("%s: host %s: %v", path, host, err)
+		}
+		bind.Expires, bind.Rotated = meta["expires"], meta["rotated"]
+		if bind.Keyless && (bind.hasSource() || bind.EmailEnv != "") {
+			return nil, fmt.Errorf("%s: host %s: keyless cannot be combined with token_env, token_command, token_keychain or email_env", path, host)
+		}
+		if bind.TokenKeychain != "" && (bind.TokenEnv != "" || bind.TokenCommand != "") {
+			return nil, fmt.Errorf("%s: host %s: token_keychain cannot be combined with token_env or token_command", path, host)
 		}
 		out[strings.ToLower(host)] = bind
 	}
@@ -116,6 +187,44 @@ func isUnbound(err error) bool {
 	return errors.As(err, &u)
 }
 
+// hostIsKeyless reports whether credentials.yaml binds hostport keyless (an
+// unreadable file or a missing entry counts as not keyless).
+func hostIsKeyless(hostport string) bool {
+	path, err := CredentialsPath()
+	if err != nil {
+		return false
+	}
+	binds, err := LoadBindings(path)
+	if err != nil {
+		return false
+	}
+	return binds[strings.ToLower(hostport)].Keyless
+}
+
+// bindingEmail resolves the email_env of hostport's binding ("" when the host
+// has no binding, or none names an email). An empty variable is an auth error,
+// as it is in ResolveCredentials.
+func bindingEmail(hostport string) (string, error) {
+	path, err := CredentialsPath()
+	if err != nil {
+		return "", nil
+	}
+	binds, err := LoadBindings(path)
+	if err != nil {
+		return "", nil
+	}
+	host := strings.ToLower(hostport)
+	b := binds[host]
+	if b.EmailEnv == "" {
+		return "", nil
+	}
+	email := strings.TrimSpace(os.Getenv(b.EmailEnv))
+	if email == "" {
+		return "", authErr("environment variable %s (bound to host %s in %s) is empty", b.EmailEnv, host, path)
+	}
+	return email, nil
+}
+
 func scopeAllowed(b Binding, scope string) bool {
 	for _, s := range b.Scopes {
 		if s == "*" || strings.EqualFold(s, scope) {
@@ -130,6 +239,22 @@ func scopeAllowed(b Binding, scope string) bool {
 // host, a scope outside the binding's scopes, or an empty source is an auth
 // error naming what is missing and the file.
 func Credentials(hostport, scope string) (Creds, error) {
+	return ResolveCredentials(hostport, scope, ResolveOptions{})
+}
+
+// ResolveOptions changes how ResolveCredentials treats a key source.
+type ResolveOptions struct {
+	// Keychain reads a token_keychain item. Only qrtx core sets it; a plugin
+	// leaves it nil and refuses such a binding.
+	Keychain func(name string) (string, error)
+	// NoRun checks a token_command or token_keychain binding (file, scope)
+	// without running the command or reading the keychain, for capabilities.
+	NoRun bool
+}
+
+// ResolveCredentials is Credentials with options: core resolves token_command
+// and token_keychain bindings with it and hands the value to the plugin.
+func ResolveCredentials(hostport, scope string, opt ResolveOptions) (Creds, error) {
 	path, err := CredentialsPath()
 	if err != nil {
 		return Creds{}, authErr("cannot locate the credentials file: %v", err)
@@ -148,19 +273,40 @@ func Credentials(hostport, scope string) (Creds, error) {
 	}
 	var c Creds
 	switch {
+	case b.Keyless:
+		// No key from this machine: the gateway identity travels alone.
+		return Creds{Keyless: true}, nil
 	case b.TokenEnv != "":
 		c.Token = strings.TrimSpace(os.Getenv(b.TokenEnv))
 		if c.Token == "" {
 			return Creds{}, authErr("environment variable %s (bound to host %s in %s) is empty", b.TokenEnv, host, path)
 		}
 	case b.TokenCommand != "":
+		if opt.NoRun {
+			return Creds{}, nil
+		}
 		tok, err := runTokenCommand(b.TokenCommand, host, scope)
 		if err != nil {
 			return Creds{}, authErr("token_command for host %s in %s: %v", host, path, err)
 		}
 		c.Token = tok
+	case b.TokenKeychain != "":
+		if opt.NoRun {
+			return Creds{}, nil
+		}
+		if opt.Keychain == nil {
+			return Creds{}, authErr("host %s in %s uses token_keychain %q, which only qrtx core reads: run `qrtx self-update` and `qrtx plugin update`", host, path, b.TokenKeychain)
+		}
+		tok, err := opt.Keychain(b.TokenKeychain)
+		if err != nil {
+			return Creds{}, authErr("token_keychain %q for host %s in %s: %v; store the key with `qrtx tracker secret set %s`", b.TokenKeychain, host, path, err, b.TokenKeychain)
+		}
+		c.Token = strings.TrimSpace(tok)
+		if c.Token == "" {
+			return Creds{}, authErr("token_keychain %q for host %s in %s is empty; store the key with `qrtx tracker secret set %s`", b.TokenKeychain, host, path, b.TokenKeychain)
+		}
 	default:
-		return Creds{}, authErr("host %s in %s has no token_env or token_command", host, path)
+		return Creds{}, authErr("host %s in %s has no token_env, token_command or token_keychain", host, path)
 	}
 	if b.EmailEnv != "" {
 		c.Email = strings.TrimSpace(os.Getenv(b.EmailEnv))
@@ -184,7 +330,7 @@ func runTokenCommand(command, host, scope string) (string, error) {
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(errb.String()))
+		return "", fmt.Errorf("%v: %s", err, commandDetail(errb.String(), out.String()))
 	}
 	tok := strings.TrimSpace(out.String())
 	if tok == "" {
@@ -193,12 +339,40 @@ func runTokenCommand(command, host, scope string) (string, error) {
 	return tok, nil
 }
 
+// commandDetail is what a failing token_command may say: the first line of its
+// stderr, cut to 200 characters, with whatever it printed on stdout (a token
+// that came out before the failure) replaced by [redacted].
+func commandDetail(stderr, stdout string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
+	if secret := strings.TrimSpace(stdout); secret != "" {
+		line = strings.ReplaceAll(line, secret, "[redacted]")
+	}
+	if r := []rune(line); len(r) > 200 {
+		line = string(r[:200])
+	}
+	return line
+}
+
+// sameBinding reports whether two bindings would write the same entry.
+func sameBinding(a, b Binding) bool {
+	return a.TokenEnv == b.TokenEnv && a.EmailEnv == b.EmailEnv && a.TokenCommand == b.TokenCommand &&
+		a.TokenKeychain == b.TokenKeychain && a.Keyless == b.Keyless &&
+		a.Owner == b.Owner && a.Expires == b.Expires && a.Rotated == b.Rotated &&
+		strings.Join(a.Scopes, "\x00") == strings.Join(b.Scopes, "\x00")
+}
+
 // BindHost adds or merges a binding for host in the credentials file at path.
 // Scopes are merged; the sources are replaced. It returns changed=false and
 // leaves the file untouched when nothing would change.
 func BindHost(path, host string, b Binding) (bool, error) {
-	if b.TokenEnv == "" && b.TokenCommand == "" {
-		return false, fmt.Errorf("binding for %s needs token_env or token_command", host)
+	if b.Keyless && (b.hasSource() || b.EmailEnv != "") {
+		return false, fmt.Errorf("binding for %s: keyless cannot be combined with token_env, token_command, token_keychain or email_env", host)
+	}
+	if b.TokenKeychain != "" && (b.TokenEnv != "" || b.TokenCommand != "") {
+		return false, fmt.Errorf("binding for %s: token_keychain cannot be combined with token_env or token_command", host)
+	}
+	if !b.Keyless && !b.hasSource() {
+		return false, fmt.Errorf("binding for %s needs token_env, token_command, token_keychain or keyless", host)
 	}
 	if len(b.Scopes) == 0 {
 		return false, fmt.Errorf("binding for %s needs at least one scope", host)
@@ -219,7 +393,11 @@ func BindHost(path, host string, b Binding) (bool, error) {
 			}
 		}
 		merged.Scopes = scopes
-		if have.TokenEnv == merged.TokenEnv && have.EmailEnv == merged.EmailEnv && have.TokenCommand == merged.TokenCommand && strings.Join(have.Scopes, "\x00") == strings.Join(merged.Scopes, "\x00") {
+		// A setup run names no metadata; the binding keeps what it had.
+		if merged.Owner == "" && merged.Expires == "" && merged.Rotated == "" {
+			merged.Owner, merged.Expires, merged.Rotated = have.Owner, have.Expires, have.Rotated
+		}
+		if sameBinding(have, merged) {
 			return false, nil
 		}
 	}
@@ -237,12 +415,8 @@ func BindHost(path, host string, b Binding) (bool, error) {
 			buf.WriteString("  " + line + "\n")
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := WriteSecretFile(path, buf.Bytes()); err != nil {
 		return false, err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, path)
+	return true, nil
 }

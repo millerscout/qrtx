@@ -62,7 +62,8 @@ A repo that already has issues in another tracker is asked whether to copy them;
 
 The local Kaneo above uses an API key. For a shared Kaneo, qrtx can sign in with OIDC so no long-lived key sits on your machine. The addresses, project id and audience below are placeholders; use your own.
 
-- **Behind a gateway** (works with a stock Kaneo): an OIDC-aware proxy sits in front of Kaneo. Keep the key in `token_command` in `credentials.yaml` and bind the proxy identity under `gateway:` in `oidc.yaml`. A stock Kaneo accepts only its own key, so this is the route to use today.
+- **Behind a gateway** (works with a stock Kaneo): an OIDC-aware proxy sits in front of Kaneo. Keep the key in `token_command` or `token_keychain` in `credentials.yaml` and bind the proxy identity under `gateway:` in `oidc.yaml`. A stock Kaneo accepts only its own key, so this is the route to use today.
+- **Google sign-in, no key on your machine** (works with a stock Kaneo): `qrtx-kaneo-proxy` checks Google IAP's signed header and adds one shared key itself, so you bind the host with `--keyless`. The admin and per-person steps are in [docs/kaneo-sso.md](../../docs/kaneo-sso.md).
 - **Bearer** (for a Kaneo that accepts a verified OIDC token): bind the host in `oidc.yaml` with a `helper` and leave it out of `credentials.yaml`:
 
   ```bash

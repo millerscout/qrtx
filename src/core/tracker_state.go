@@ -52,13 +52,13 @@ func ensureTrackerStateDir(repoRoot string) (string, error) {
 	dir, inGit := trackerStateDir(repoRoot)
 	// os.Mkdir, not MkdirAll: a root removed after the check must fail
 	// here instead of being rebuilt with its parents.
-	if err := os.Mkdir(dir, 0o755); err != nil && !os.IsExist(err) {
+	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return "", err
 	}
 	if !inGit {
 		ign := filepath.Join(dir, ".gitignore")
 		if _, err := os.Stat(ign); os.IsNotExist(err) {
-			if err := os.WriteFile(ign, []byte("*\n"), 0o644); err != nil {
+			if err := os.WriteFile(ign, []byte("*\n"), 0o600); err != nil {
 				return "", err
 			}
 		}
