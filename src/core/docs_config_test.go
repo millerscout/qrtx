@@ -7,6 +7,28 @@ import (
 	"testing"
 )
 
+// the label docs status prints for a plugin driver: github://owner/name for a
+// GitHub wiki, <driver>://bucket/prefix for an object store
+func TestPluginLocation(t *testing.T) {
+	cases := []struct {
+		driver string
+		config map[string]any
+		want   string
+	}{
+		{"github", map[string]any{"repo": "acme/shop"}, "github://acme/shop"},
+		{"github", map[string]any{"repo": "acme/shop", "branch": "master"}, "github://acme/shop"},
+		{"s3", map[string]any{"bucket": "b", "prefix": "p"}, "s3://b/p/"},
+		{"s3", map[string]any{"bucket": "b", "prefix": "p/"}, "s3://b/p/"},
+		{"s3", map[string]any{"bucket": "b"}, "s3://b/"},
+		{"x", map[string]any{}, "x plugin"},
+	}
+	for _, c := range cases {
+		if got := pluginLocation(c.driver, c.config); got != c.want {
+			t.Errorf("%s %v = %q, want %q", c.driver, c.config, got, c.want)
+		}
+	}
+}
+
 func TestDocsConfig(t *testing.T) {
 	dir := t.TempDir()
 	write := func(y string) {
