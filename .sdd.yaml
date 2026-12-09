@@ -6,6 +6,7 @@ tracker:
   previous:
     - backend: file
       mode: copy
+  review_status: In Review
   timeout: 90
   applied:
     backend: kaneo
