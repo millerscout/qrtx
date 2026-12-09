@@ -29,6 +29,9 @@ type RepoConfig struct {
 	// DiffCheck is what finish-apply does when the git diff and the tasks
 	// disagree: warn (the default), fail or off. Unstable until v1.
 	DiffCheck string `yaml:"diff_check"`
+	// PRSync is how `change sync-base` brings the branch up to date with the
+	// default branch before a PR: off (the default), rebase or merge.
+	PRSync string `yaml:"pr_sync"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
