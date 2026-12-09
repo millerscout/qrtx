@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.11.35 — 2026-12-09
+
+### Changed
+
+- **Tracker protocol doc describes the shipped Gherkin export** (change `gherkin-docs-current`): `docs/tracker-protocol.md` no longer calls `qrtx docs features` planned, and shows the tags it really writes (`@S<n>`, `@Q<n>`). Test-result and screenshot evidence is still planned.
+
 ## v0.11.34 — 2026-12-09
 
 ### Added
