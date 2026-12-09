@@ -27,12 +27,6 @@ var ConfigOptions = []ConfigOption{
 		Default:  PRModeChange,
 		Question: "Pull requests for a change: one PR for every phase, or one PR per phase?",
 	},
-	{
-		Key:      "pr_sync",
-		Values:   []string{prSyncOff, prSyncRebase, prSyncMerge},
-		Default:  prSyncOff,
-		Question: "Before a PR, bring the branch up to date with the default branch: not at all, by rebase, or by merge?",
-	},
 }
 
 // MissingConfigOptions returns the options whose key is not in .sdd.yaml. A

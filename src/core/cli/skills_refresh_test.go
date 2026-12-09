@@ -45,56 +45,17 @@ func TestSkillsRefreshAsksForNewOptionOnTerminal(t *testing.T) {
 	}
 }
 
-func TestSkillsRefreshAsksAboutPRSync(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv(qrtx.EnvRepo, root)
-	if _, _, err := run(t, "skills", "install"); err != nil {
-		t.Fatal(err)
-	}
-	cfg := filepath.Join(root, qrtx.RepoConfigFile)
-	if err := os.WriteFile(cfg, []byte("# mine\npr_mode: change\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// S3: an answer outside off, rebase and merge is refused and the key stays unset.
-	withTerminal(t, "squash\n")
-	out, _, err := run(t, "skills", "refresh")
-	if err != nil || !strings.Contains(out, "pr_sync must be off or rebase or merge") || !strings.Contains(out, "pr_sync left unset") {
-		t.Fatalf("bad answer: %q %v", out, err)
-	}
-	if got, _ := os.ReadFile(cfg); string(got) != "# mine\npr_mode: change\n" {
-		t.Fatalf("config changed: %q", got)
-	}
-	// S1: a good answer is appended after every earlier byte.
-	withTerminal(t, "merge\n")
-	out, _, err = run(t, "skills", "refresh")
-	if err != nil || !strings.Contains(out, "set pr_sync: merge in .sdd.yaml") {
-		t.Fatalf("refresh: %q %v", out, err)
-	}
-	if got, _ := os.ReadFile(cfg); string(got) != "# mine\npr_mode: change\npr_sync: merge\n" {
-		t.Fatalf("config %q", got)
-	}
-	// S4: asked once; the key is present now.
-	withTerminal(t, "rebase\n")
-	if out, _, err := run(t, "skills", "refresh"); err != nil || strings.Contains(out, "pr_sync") {
-		t.Fatalf("asked again: %q %v", out, err)
-	}
-	if got, _ := os.ReadFile(cfg); string(got) != "# mine\npr_mode: change\npr_sync: merge\n" {
-		t.Fatalf("config changed after the key was set: %q", got)
-	}
-}
-
 func TestSkillsRefreshBlankAnswerTakesDefaultAndEOFLeavesUnset(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv(qrtx.EnvRepo, root)
 	if _, _, err := run(t, "skills", "install"); err != nil {
 		t.Fatal(err)
 	}
-	withTerminal(t, "\n\n")
+	withTerminal(t, "\n")
 	if _, _, err := run(t, "skills", "refresh"); err != nil {
 		t.Fatal(err)
 	}
-	// S2: a blank answer takes each default, pr_sync's being off.
-	if cfg, _ := qrtx.LoadRepoConfig(root); cfg.PRMode != "change" || cfg.PRSync != "off" {
+	if cfg, _ := qrtx.LoadRepoConfig(root); cfg.PRMode != "change" {
 		t.Fatalf("blank answer: %+v", cfg)
 	}
 	os.Remove(filepath.Join(root, qrtx.RepoConfigFile))
@@ -115,8 +76,7 @@ func TestSkillsRefreshNeverWritesConfigWithoutTerminalOrWithNoPrompt(t *testing.
 	}
 	noTerminal(t)
 	out, _, err := run(t, "skills", "refresh")
-	// S5: both keys are listed, neither is asked about.
-	if err != nil || !strings.Contains(out, "new option not set") || !strings.Contains(out, "pr_sync") {
+	if err != nil || !strings.Contains(out, "new option not set") {
 		t.Fatalf("no terminal: %q %v", out, err)
 	}
 	withTerminal(t, "phase\n")

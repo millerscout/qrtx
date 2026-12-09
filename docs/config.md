@@ -12,7 +12,6 @@ Optional, at the repository root. Every key is optional.
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
 | `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
-| `pr_sync` | `off`, `rebase` or `merge` | `change sync-base` | `off` |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
 | `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |
@@ -35,28 +34,13 @@ The architecture scan never enters dot directories, `vendor`, `node_modules`, `t
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
 
-### `pr_sync`
-
-Unstable until v1. `qrtx change sync-base` brings the current branch up to date with the default branch before a PR opens, and the `sdd-archive` skill runs it after the archive commit (constitution Rule 9 in this repository).
-
-| Value | Meaning |
-|---|---|
-| `off` | Print `pr_sync: off, nothing to do` and change nothing. The default. |
-| `rebase` | Fetch `origin`, then `git rebase` onto the default branch. Refused with `branch already pushed; use pr_sync: merge` once `origin/<branch>` exists, because publishing a rebase needs a force push. |
-| `merge` | Fetch `origin`, then `git merge` the default branch. |
-
-The base is the remote-tracking default branch (`origin/HEAD`, else `main` or `master`) after the fetch. The command refuses with `commit or stash first` when tracked files are modified. It prints `up to date with <ref>` and changes nothing when the branch already holds the base, and `sync-base: skipped (<reason>)` and exits 0 when it cannot run: not a git repository, a detached HEAD, no default branch, the current branch is the default branch, or the fetch failed (offline or no `origin`; the base may be stale). On a conflict it leaves git mid-rebase or mid-merge, lists the conflicted files with the abort command and exits non-zero. Fix the files, finish in git (`git rebase --continue` or `git commit`) and run it again. After a successful sync it prints `git reset --hard ORIG_HEAD`, which undoes it. Any other value is an error.
-
-### Deferred questions
-
-`qrtx change defer --change <slug> <question>` appends an unchecked `<id> ask later: <question>` task after the last task in the change's `## Tasks` section. `qrtx change status` lists open ones as `deferred_questions`, and `finish-apply` and `archive` fail while one is unchecked. Answer it and tick the task. A change whose tasks live only in `phases/` files has no task in `change.sdd.md` to follow, and the command refuses it.
 ### `pr_mode`
 
 `change` puts every phase of a change in one pull request. `phase` opens one pull request per phase, so `/sdd-propose` plans each phase to be mergeable on its own and `/sdd-apply` pushes and opens a PR as each phase completes; the archive travels in the last phase's PR. `propose-context` prints the resolved value as `pr_mode:` (and `pr_mode` in `--json`); any other value is a warning there. A repository whose constitution puts a change's plan, code and archive in one pull request (this one does, Rule 2) keeps `change`.
 
 ### Refreshing skills and asking for new options
 
-`qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode` and `pr_sync`, the latter defaulting to `off` on a blank answer). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
+`qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode`). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
 
 - `skills install` and `init` write `.claude/skills/.qrtx-skills.json`: the qrtx version and a hash of each skill as written. A skill whose hash still matches is an untouched older copy and is replaced. One that differs was edited and is kept (`skills install --force` replaces it). A symlinked skill is never written through, and a skill that is not installed is not created.
 - A skill installed before the stamp existed has no hash. On a terminal `refresh` asks before replacing it, and a "no" is remembered so it is not asked again; without a terminal it keeps it. When the stamp is missing or names another version, qrtx commands print one `note:` line suggesting `skills refresh` until it runs (a background auto-update never refreshes by itself).

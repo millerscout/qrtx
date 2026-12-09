@@ -19,7 +19,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|plugin|self-update|auto|init|sync|telemetry [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -276,9 +276,6 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			"tasks_done":  sum.TasksDone,
 			"open_phase":  sum.OpenPhase,
 		}
-		if len(sum.Deferred) > 0 {
-			out["deferred_questions"] = sum.Deferred
-		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(out)
@@ -421,27 +418,6 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("qrtx change finish-apply: pass --change <slug>")
 		}
 		return qrtx.FinishApply(root, slug, stdout, stderr)
-	case "sync-base":
-		return qrtx.SyncBase(root, stdout, stderr)
-	case "defer":
-		slug, question := "", []string{}
-		for i := 1; i < len(args); i++ {
-			if args[i] == "--change" && i+1 < len(args) {
-				slug = args[i+1]
-				i++
-				continue
-			}
-			question = append(question, args[i])
-		}
-		if slug == "" {
-			return fmt.Errorf("qrtx change defer: pass --change <slug> and the question")
-		}
-		id, err := qrtx.DeferQuestion(root, slug, strings.Join(question, " "))
-		if err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(stdout, "deferred as task %s: answer it, then tick it\n", id)
-		return nil
 	case "run-validate":
 		slug := slugFromArgs(args[1:])
 		if slug == "" {
