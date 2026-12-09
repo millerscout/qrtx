@@ -139,6 +139,11 @@ func Maintain(args []string, stderr io.Writer) {
 	if note != "" {
 		fmt.Fprintln(stderr, note)
 	}
+	if args[0] != "skills" && args[0] != "init" {
+		if n := staleSkillsNote(); n != "" {
+			fmt.Fprintln(stderr, n)
+		}
+	}
 	if installing {
 		return
 	}

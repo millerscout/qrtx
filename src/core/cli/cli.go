@@ -20,7 +20,7 @@ const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | archive <slug> [--run-validate] [--quick-check]\n"
-	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]]\n"
+	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
 		"       %[1]s constitution list [--pending] [--json]\n" +
@@ -517,6 +517,8 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 			_, _ = fmt.Fprintln(stdout, name)
 		}
 		return nil
+	case "refresh":
+		return runSkillsRefresh(args[1:], stdout)
 	case "install":
 		dir, force, hooks, shared, global := "", false, false, false, false
 		for i := 1; i < len(args); i++ {
@@ -561,6 +563,9 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 		results, err := skills.Install(dir, force)
 		for _, r := range results {
 			_, _ = fmt.Fprintf(stdout, "%s %s\n", r.Action, r.Path)
+		}
+		if err == nil {
+			err = skills.RecordStamp(dir, qrtx.CurrentVersion())
 		}
 		if err != nil || !hooks {
 			return err

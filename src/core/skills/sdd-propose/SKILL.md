@@ -75,9 +75,11 @@ Empty output and exit 0 means no active changes; scaffold next. Do not initialis
 
    Each task line ends with its own check (`verify: <command or observable result>`). Do not leave all checking to a final task. Every scenario id is cited by a Validate line or a task (`covers S1,S2`). finish-propose rejects an uncited scenario.
 
+   - **PR split:** `qrtx change propose-context --change <slug>` prints `pr_mode:` (the `pr_mode` key of `.sdd.yaml`; when the line is missing, read the key from `.sdd.yaml` yourself, and no key means `change`; a value other than `change` or `phase` is also treated as `change`, and tell the user). `change` (the default) ships every phase in one PR. `phase` ships one PR per phase, so each phase must be mergeable alone: its tasks and `verify:` lines pass without a later phase, the code it leaves behind works, and a phase never uses something only a later phase creates. Order the phases so each one stands on the ones before it. Write the mode in `## Risks` on a `PRs:` line (`PRs: one for the change` or `PRs: one per phase`).
+
 6a. **Consistency pass** — Before finishing, compare every Assumption and Decision with every Acceptance bullet and Scenario, and with the code cited in Observed. Typical misses: reusing a struct whose `omitempty` tag drops a field that an acceptance check says is always present; a `Rollback:` that restores a backup while a scenario promises no write made during the change is lost; a scenario that promises no starvation while a decision accepts it; a store helper whose save also bumps a timestamp the plan relies on staying fixed. Each contradiction you find becomes a Decision that resolves it, or a changed Acceptance bullet.
 
-6b. **Cold review**: the author's own consistency pass misses contradictions, so a second reader checks the plan. This is the last planning step, after every other section is written.
+6b. **Cold review**: the author's own consistency pass misses contradictions, so a second reader checks the plan. This is the last step that writes plan sections, after every other section is written; the gap check in step 9 runs after `finish-propose`.
    1. Run `qrtx change review-packet --change <slug>`. It prints numbered claims, the cited code, mechanical hints, and other code that uses the same on-disk data or symbols (scripts writing the same files, other callers of a constructor). Code marked `(uncited)` was never read by the plan. Open it before deciding a design still holds: a lock per instance does not protect files that another process or a second instance also writes. Two hints need special care:
       - `setting-unwired`: a new setting whose package is built in more than one way. Find the path production actually uses (the server's own constructor call), and make sure the setting and its off switch reach it.
       - `all-callers`: a claim that something holds for every caller. The packet shows each call site; check them one by one. A release that happens when a response body closes is not a `defer`.
@@ -92,9 +94,17 @@ Empty output and exit 0 means no active changes; scaffold next. Do not initialis
 
 7. **Verify contracts** when packages touched: `qrtx verify-ast`.
 
-8. **Finish propose** — run `qrtx change finish-propose --change <slug>`. Propose is **not** done until this exits 0 (runs propose-context warnings, **verify**, and **score** JSON).
+8. **Finish propose** — run `qrtx change finish-propose --change <slug>`. Propose is **not** done until this exits 0 (runs propose-context warnings, **verify**, and **score** JSON), and the gap check in step 9 has run.
 
-9. **Summarize** — Slug, acceptance one-liner, deferred slugs, next task; suggest `/sdd-apply`. When **Deferred** names work for later, offer `qrtx tracker from-deferred --change <slug>` to put it in the backlog.
+9. **Gap check** — Once `finish-propose` exits 0, the plan is complete. Before summarizing, run this check on it: "check for gaps, improvements, oversights and opportunities". Re-read the **User request**, **Acceptance**, Requirements, Scenarios, Decisions, Risks, Review and every phase file as one whole, then look for:
+   - **Gaps**: an Acceptance bullet no task actually delivers, a requirement category from 5a that the request can hit but no scenario covers, a file or caller the tasks never name.
+   - **Oversights**: an ordering problem between phases, a missing migration, doc, config or test task, a `verify:` line that cannot fail, an assumption nobody confirmed.
+   - **Improvements**: a task that is too large to verify alone, a simpler design that meets the same Acceptance, a duplicated task.
+   - **Opportunities**: nearby work worth doing now because the change already touches it, or work to defer on purpose.
+
+   Report each finding as one line with the section it concerns. Apply the ones that fix the plan (a changed Decision, Scenario, Acceptance bullet or task). A finding that would widen scope goes under **Deferred** or Non-goals, not into the tasks, unless the user asks for it. Do not invent findings: when the check finds nothing, say so in one line. After any edit, run `qrtx change finish-propose --change <slug>` again and do not go on until it exits 0. Skip this step for the `simple` band, and for `context` and `goldfish` passes that stop on a `needs user:` task, since they do not reach `finish-propose`.
+
+10. **Summarize** — Slug, acceptance one-liner, gap-check findings (applied and deferred), deferred slugs, next task; suggest `/sdd-apply`. When **Deferred** names work for later, offer `qrtx tracker from-deferred --change <slug>` to put it in the backlog.
 
 **No plannable goal**: answer in prose; offer slug + goal; scaffold after confirm.
 
