@@ -41,6 +41,8 @@ type ChangeSummary struct {
 	TasksTotal int
 	TasksDone  int
 	OpenPhase  string
+	// Deferred lists the open `ask later:` questions.
+	Deferred []string
 }
 
 // ValidChangeSlug reports kebab-case slug rules for SDD changes.
@@ -227,12 +229,14 @@ func SummarizeChange(repoRoot, slug string) (ChangeSummary, error) {
 		return ChangeSummary{}, err
 	}
 	prog := ChangeProgress(repoRoot, slug)
+	deferred, _ := deferredQuestions(repoRoot, slug)
 	return ChangeSummary{
 		Slug:       slug,
 		Status:     man.Status,
 		TasksTotal: prog.Total,
 		TasksDone:  prog.Done,
 		OpenPhase:  openPhaseOf(repoRoot, slug),
+		Deferred:   deferred,
 	}, nil
 }
 
