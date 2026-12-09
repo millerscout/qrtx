@@ -81,14 +81,14 @@ Rollback: revert the PR; `auto.json`, `core-state.json` and `update.log` are lef
 ## Observed
 
 - Releases are tags only: `.github/workflows/release-tag.yml` tags `vX.Y.Z` after ci; there is no goreleaser file, and `README.md` installs with `go install github.com/millerscout/qrtx/src/qrtx@latest`.
-- The plugin mechanism to reuse is in `plugin_install.go`: `childEnv` (drops `GOBIN`, `GOWORK`, `GOFLAGS`, `GOTOOLCHAIN`, `GOOS`, `GOARCH`, `GOEXE`, sets `GOBIN`), the staging directory and 15 minute limit in `InstallPlugin`, `readBinVersion` (`debug/buildinfo`), `takePluginLock`, `lockHeld`, `writeJSONAtomic`, `PluginAutoInterval` (24h), `IsReleaseVersion` (`^v[0-9]+\.[0-9]+\.[0-9]+$`) and `AutoUpdatePlugins`.
-- The trigger is `cli.MaintainPlugins(os.Args[1:], os.Stderr)` at `src/qrtx/main.go:17`, with `skipMaintenance` in `cli/plugin.go` skipping `plugin`, `sync`, `help`, `--json`, `--hook`, and the child (`QRTX_PLUGIN_CHILD`); `spawnPluginUpdate` starts the detached child with its output in `update.log`.
+- The plugin mechanism to reuse is in `src/core/plugin_install.go`: `childEnv` (drops `GOBIN`, `GOWORK`, `GOFLAGS`, `GOTOOLCHAIN`, `GOOS`, `GOARCH`, `GOEXE`, sets `GOBIN`), the staging directory and 15 minute limit in `InstallPlugin`, `readBinVersion` (`debug/buildinfo`), `takePluginLock`, `lockHeld`, `writeJSONAtomic`, `PluginAutoInterval` (24h), `IsReleaseVersion` (`^v[0-9]+\.[0-9]+\.[0-9]+$`) and `AutoUpdatePlugins`.
+- The trigger is `cli.MaintainPlugins(os.Args[1:], os.Stderr)` at `src/qrtx/main.go:17`, with `skipMaintenance` in `src/core/cli/plugin.go` skipping `plugin`, `sync`, `help`, `--json`, `--hook`, and the child (`QRTX_PLUGIN_CHILD`); `spawnPluginUpdate` starts the detached child with its output in `update.log`.
 - `qrtx help` exits 0 (`qrtx help >/dev/null; echo $?` printed 0), so it can serve as the start check of D8.
-- `plugin_install.go` removes stale staging with `clearStaleStaging`, which scans only the plugin directory for the `staging-` prefix, and bounds a build with the constant `pluginBuildLimit` (15 minutes), which no test can change.
-- `cli/plugin_test.go` holds `TestPluginAutoSkipMaintenance`, whose should-skip and should-not-skip arguments exercise `skipMaintenance`.
-- The plugin install tests in `plugin_install_test.go` are named `TestPluginInstall...` (for example `TestPluginInstallFailureKeepsOld`), so `-run PluginInstall` selects them.
+- `src/core/plugin_install.go` removes stale staging with `clearStaleStaging`, which scans only the plugin directory for the `staging-` prefix, and bounds a build with the constant `pluginBuildLimit` (15 minutes), which no test can change.
+- `src/core/cli/plugin_test.go` holds `TestPluginAutoSkipMaintenance`, whose should-skip and should-not-skip arguments exercise `skipMaintenance`.
+- The plugin install tests in `src/core/plugin_install_test.go` are named `TestPluginInstall...` (for example `TestPluginInstallFailureKeepsOld`), so `-run PluginInstall` selects them.
 - No `update`, `upgrade` or `version` command exists in `cli/` or `src/qrtx` (`grep` of those names found only `plugin update`).
-- `docs/plugins.md` already documents plugin auto-update; `detach_unix.go` and `detach_windows.go` exist at the top level.
+- `docs/plugins.md` already documents plugin auto-update; `src/core/detach_unix.go` and `src/core/detach_windows.go` exist (they were at the repository root before the layout move).
 - `qrtx change propose-context` found no overlapping change; the only open backlog item is `repo-layout-src`, which moves source under `src/`.
 
 ## Assumptions
@@ -113,15 +113,15 @@ None.
 
 ### Phase 1 Core self-update command accepted
 
-- [x] 1.1 Add `self_update.go` with `SelfUpdate(w io.Writer, opts)` and the latest-version lookup (D2), triple compare (D7), `go install` of `src/qrtx@vX.Y.Z` into staging with `CGO_ENABLED` and `-tags` read from `debug.ReadBuildInfo` settings (Q2), the verification of D8, the install-directory test of D6 and the swap with restore (Q1, S4, S16 rename-aside); verify: `go test . -run SelfUpdate`; covers S1,S2,S3,S4,S5,S6,S13,S14,S16,S17,S18
-- [x] 1.2 In `plugin_install.go` expose the staging, lock and `childEnv` helpers that `SelfUpdate` needs, give `clearStaleStaging` a directory and prefix, and make `pluginBuildLimit` a variable, without changing plugin behaviour; verify: `go test . -run PluginInstall`; covers S3,S14
-- [x] 1.3 Add `cli/self_update.go` with the command `qrtx self-update [--check] [--quiet]`, register it in `subUsage`, `dispatch` and `topUsage` in `cli/cli.go`; verify: `go test ./cli -run SelfUpdate`; covers S1,S2,S6,S13
+- [x] 1.1 Add `src/core/self_update.go` with `SelfUpdate(w io.Writer, opts)` and the latest-version lookup (D2), triple compare (D7), `go install` of `src/qrtx@vX.Y.Z` into staging with `CGO_ENABLED` and `-tags` read from `debug.ReadBuildInfo` settings (Q2), the verification of D8, the install-directory test of D6 and the swap with restore (Q1, S4, S16 rename-aside); verify: `go test . -run SelfUpdate`; covers S1,S2,S3,S4,S5,S6,S13,S14,S16,S17,S18
+- [x] 1.2 In `src/core/plugin_install.go` expose the staging, lock and `childEnv` helpers that `SelfUpdate` needs, give `clearStaleStaging` a directory and prefix, and make `pluginBuildLimit` a variable, without changing plugin behaviour; verify: `go test . -run PluginInstall`; covers S3,S14
+- [x] 1.3 Add `src/core/cli/self_update.go` with the command `qrtx self-update [--check] [--quiet]`, register it in `subUsage`, `dispatch` and `topUsage` in `src/core/cli/cli.go`; verify: `go test ./cli -run SelfUpdate`; covers S1,S2,S6,S13
 
 ### Phase 2 Check, notice and shared switch accepted
 
-- [x] 2.1 Add to `self_update.go` the mode in `auto.json` (`notify` default, `on`, `off`), `core-state.json` (time, latest, `updatable`), and `CoreMaintenance(now, spawn)` that returns the notice of S9, applies the 24 hour throttle and `self-update.lock` of S8, honours `QRTX_NO_UPDATE_CHECK`, and spawns the check child (S7) or, in `on` mode, the install child (S12); tests in `self_update_auto_test.go`; verify: `go test . -run SelfUpdate`; covers S7,S8,S9,S11,S12,S13
-- [x] 2.2 Add `cli/auto.go` with the command `qrtx auto notify|on|off|status`, setting the mode and the `plugins.json` flag as D5, and show both in `status`; verify: `go test ./cli -run Auto`; covers S10,S11
-- [x] 2.3 Rename `MaintainPlugins` to `Maintain` in `cli/plugin.go`, generalise `spawnPluginUpdate` for the core child (D11), extend `skipMaintenance` (S15) and the should-skip cases of `TestPluginAutoSkipMaintenance` with `self-update` and `auto`, update `src/qrtx/main.go`, and make an install child run `plugin update --quiet` with the new binary after success (Q8); verify: `go test ./cli -run Maintain`; covers S12,S15
+- [x] 2.1 Add to `src/core/self_update.go` the mode in `auto.json` (`notify` default, `on`, `off`), `core-state.json` (time, latest, `updatable`), and `CoreMaintenance(now, spawn)` that returns the notice of S9, applies the 24 hour throttle and `self-update.lock` of S8, honours `QRTX_NO_UPDATE_CHECK`, and spawns the check child (S7) or, in `on` mode, the install child (S12); tests in `src/core/self_update_auto_test.go`; verify: `go test . -run SelfUpdate`; covers S7,S8,S9,S11,S12,S13
+- [x] 2.2 Add `src/core/cli/auto.go` with the command `qrtx auto notify|on|off|status`, setting the mode and the `plugins.json` flag as D5, and show both in `status`; verify: `go test ./cli -run Auto`; covers S10,S11
+- [x] 2.3 Rename `MaintainPlugins` to `Maintain` in `src/core/cli/plugin.go`, generalise `spawnPluginUpdate` for the core child (D11), extend `skipMaintenance` (S15) and the should-skip cases of `TestPluginAutoSkipMaintenance` with `self-update` and `auto`, update `src/qrtx/main.go`, and make an install child run `plugin update --quiet` with the new binary after success (Q8); verify: `go test ./cli -run Maintain`; covers S12,S15
 - [x] 2.4 Add the Unreleased bullet to `CHANGELOG.md`, and describe `self-update`, `auto`, the default check and `QRTX_NO_UPDATE_CHECK` in `docs/plugins.md` (retitled for updating) and `README.md`; verify: `go test ./cli -run Help`; covers S10
 
 ## Validate
