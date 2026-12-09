@@ -13,7 +13,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
-const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--no-llm] [--animate-local] [--animate-wiki] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
+const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one. - reads the spec from stdin.\n" +
 	"  preview shows what gen would write, or one diagram, and writes nothing.\n"
@@ -246,6 +246,7 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	var slugs []string
 	callgraph := ""
 	animateWiki := false
+	emitDir := ""
 	var opts []qrtx.DocsOption
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -261,6 +262,12 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			}
 			i++
 			callgraph = args[i]
+		case "--emit-specs":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs gen: --emit-specs needs a folder")
+			}
+			i++
+			emitDir = args[i]
 		case "--no-llm":
 			opts = append(opts, qrtx.WithoutLLM())
 		case "--animate-local":
@@ -313,6 +320,13 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if err := qrtx.RecordDocsState(root, out); err != nil {
 		fmt.Fprintf(stdout, "docs: warning: could not record docs state: %v\n", err)
 	}
+	if emitDir != "" {
+		files, werr := qrtx.WriteDocsSpecs(out, emitDir)
+		if werr != nil {
+			return fmt.Errorf("docs gen: --emit-specs: %w", werr)
+		}
+		fmt.Fprintf(stdout, "docs: %d spec file(s) written to %s (lint them with `%s docs lint <file>`, hand-written ones spec-*__*.json with --hand)\n", len(files), emitDir, qrtx.CLIName)
+	}
 	rel := qrtx.WikiLabel(root, wikiRoot)
 	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", rel, rep.Pages, rep.Assets, rep.Unchanged)
 	fmt.Fprintf(stdout, "docs/generated: %d html page(s) written (local only, not published)\n", html)
@@ -330,6 +344,13 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	}
 	if animateWiki {
 		fmt.Fprintln(stdout, "docs: warning: --animate-wiki animates the Mermaid edges of the wiki pages, which was checked on Mermaid 11.4 (older 11.x is untested, and Mermaid 10 does not draw them)")
+	}
+	if errors.Is(out.ArchErr, qrtx.ErrNoComponents) { // no first-party package: no architecture page, and not a failure
+		fmt.Fprintln(stdout, "docs: no architecture page: "+out.ArchErr.Error())
+		if _, gerr := store.GetPage("generated/architecture.md"); gerr == nil {
+			fmt.Fprintln(stdout, "docs: warning: generated/architecture.md from an earlier run is still in the wiki and is now stale; delete it if it should go")
+		}
+		return nil
 	}
 	if out.ArchErr != nil {
 		return fmt.Errorf("docs gen: architecture view: %w", out.ArchErr)
@@ -383,7 +404,11 @@ func runDocsStatus(args []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "  last generated: never (run `qrtx docs gen`)")
 	} else {
 		fmt.Fprintf(stdout, "  last generated: %s\n", st.LastGenerated)
-		fmt.Fprintf(stdout, "  Go packages with a contract: %d of %d\n", st.WithContract, st.Packages)
+		if st.Packages > 0 {
+			fmt.Fprintf(stdout, "  packages with a contract: %d of %d\n", st.WithContract, st.Packages)
+		} else {
+			fmt.Fprintln(stdout, "  architecture: no first-party packages found, no architecture page")
+		}
 		fmt.Fprintf(stdout, "  scenarios with no mapped component: %d of %d\n", st.Unmapped, st.Scenarios)
 		if st.DroppedFlows > 0 {
 			fmt.Fprintf(stdout, "  architecture flows left out by the %d-flow limit: %d\n", qrtx.MaxSpecFlows, st.DroppedFlows)

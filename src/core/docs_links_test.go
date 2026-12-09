@@ -187,8 +187,8 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 	}
 	md := out.Pages["generated/spec-shop.md"]
 	for _, want := range []string{
-		"- Gateway opens [payments](generated/spec-shop.md#payments)",
-		"- API opens [ledger](generated/spec-billing.md#ledger)",
+		"- Gateway opens [payments](spec-shop.md#payments)",
+		"- API opens [ledger](spec-billing.md#ledger)",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("page lacks %q:\n%s", want, md)
@@ -206,7 +206,7 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 	if _, err := PublishDocs(store, out); err != nil {
 		t.Fatal(err)
 	}
-	linkRE := regexp.MustCompile(`\]\((generated/[^)#]+\.md)#([^)]+)\)`)
+	linkRE := regexp.MustCompile(`\]\(([^)#/]+\.md)#([^)]+)\)`) // fs links are relative to the page
 	links := 0
 	for _, page := range []string{"generated/spec-shop.md", "generated/spec-billing.md"} {
 		src, err := store.GetPage(page)
@@ -215,7 +215,7 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 		}
 		for _, m := range linkRE.FindAllStringSubmatch(src.Body, -1) {
 			links++
-			target, err := store.GetPage(m[1])
+			target, err := store.GetPage("generated/" + m[1])
 			if err != nil {
 				t.Errorf("%s links to %s, which the store does not hold: %v", page, m[1], err)
 				continue
@@ -267,8 +267,8 @@ func TestWikiLinks(t *testing.T) {
 	}
 	md := out.Pages["generated/spec-dup.md"]
 	for _, want := range []string{
-		"- Gateway opens [Payments](generated/spec-dup.md#payments)\n",
-		"- API opens [Payments](generated/spec-dup.md#payments-1)\n",
+		"- Gateway opens [Payments](spec-dup.md#payments)\n",
+		"- API opens [Payments](spec-dup.md#payments-1)\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("page lacks %q:\n%s", want, md)
@@ -323,7 +323,7 @@ func TestWorkflowPageLinksEveryBox(t *testing.T) {
 		}
 		seen[a]++
 	}
-	linkRE := regexp.MustCompile(`\[([^\]]+)\]\(generated/workflow\.md#([^)]+)\)`)
+	linkRE := regexp.MustCompile(`\[([^\]]+)\]\(workflow\.md#([^)]+)\)`)
 	linked := map[string]bool{}
 	for _, m := range linkRE.FindAllStringSubmatch(md, -1) {
 		linked[m[1]] = true

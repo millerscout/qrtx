@@ -1,6 +1,8 @@
 package qrtx
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -17,8 +19,8 @@ import (
 // the first unvisited package it calls, in sorted order, until none is left; a
 // flow with no call falls back to the first unvisited import.
 
-// ErrNoComponents is returned when the repository has no Go package.
-var ErrNoComponents = errors.New("no Go packages found: the architecture view has no components")
+// ErrNoComponents is returned when the repository has no first-party package.
+var ErrNoComponents = errors.New("no packages found: the architecture view has no components")
 
 // GoPackage is one directory of Go code.
 type GoPackage struct {
@@ -28,7 +30,13 @@ type GoPackage struct {
 	// there, as the call finder saw it.
 	Calls       map[string]string
 	HasContract bool
+	// Lang is "" or "go" for Go and the scanner's name (csharp, js, py, rust)
+	// for a package read from imports alone.
+	Lang string
 }
+
+// isGo reports whether p was read as Go code.
+func (p GoPackage) isGo() bool { return p.Lang == "" || p.Lang == "go" }
 
 // ArchView is the architecture diagrams of a repository.
 type ArchView struct {
@@ -65,8 +73,16 @@ func docNodeID(dir string) string {
 	if id == "" || id[0] < 'a' || id[0] > 'z' {
 		id = "p_" + id
 	}
+	if len(id) > maxNodeIDLen { // a long path would make asset and anchor names unreadable
+		sum := sha1.Sum([]byte(dir))
+		id = id[:maxNodeIDLen-9] + "_" + hex.EncodeToString(sum[:4])
+	}
 	return id
 }
+
+// maxNodeIDLen is the longest node id docNodeID makes; a longer one is cut and
+// ends in a short hash of the whole directory so two paths never collide.
+const maxNodeIDLen = 48
 
 // ScanGoPackages lists the Go packages under repoRoot: every directory with a
 // non-test .go file, except dot directories, vendor, node_modules and
@@ -81,14 +97,20 @@ func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
 func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, error) {
 	mods, modWarns := findGoModules(repoRoot)
 	dirs := map[string]bool{}
+	excl := docsExcludeFor(repoRoot)
 	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			n := d.Name()
-			if path != repoRoot && (strings.HasPrefix(n, ".") || n == "vendor" || n == "node_modules" || n == "testdata") {
-				return filepath.SkipDir
+			if path != repoRoot {
+				if strings.HasPrefix(n, ".") || docsSkipNames[n] {
+					return filepath.SkipDir
+				}
+				if rel, rerr := filepath.Rel(repoRoot, path); rerr == nil && excl.match(filepath.ToSlash(rel)) {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
@@ -101,15 +123,26 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 	if err != nil {
 		return nil, nil, err
 	}
+	// Go under no go.mod (a vendored sample, a stray example) is not the
+	// repository's own code: it is left out, and the count is reported.
 	var out []GoPackage
+	outside := 0
 	for dir := range dirs {
+		if !inModules(mods, dir) {
+			outside++
+			delete(dirs, dir)
+			continue
+		}
 		out = append(out, GoPackage{Dir: dir})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
 	scanWarns := modWarns
+	if outside > 0 {
+		scanWarns = append(scanWarns, fmt.Sprintf("modules: %d Go director%s under no go.mod left out", outside, map[bool]string{true: "y", false: "ies"}[outside == 1]))
+	}
 	for i := range out {
 		p := &out[i]
-		owned := inModules(mods, p.Dir) // a directory under no module has no module path to resolve against
+		owned := true // every directory left is under a module
 		imps, iw, err := goImportsLenient(filepath.Join(repoRoot, filepath.FromSlash(p.Dir)))
 		if err != nil {
 			return nil, nil, err
@@ -135,9 +168,7 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 	}
 	var dirList []string
 	for _, p := range out {
-		if len(mods) == 0 || inModules(mods, p.Dir) { // with no module the finders see every dir, as before
-			dirList = append(dirList, p.Dir)
-		}
+		dirList = append(dirList, p.Dir)
 	}
 	edges, warns, err := finder.Find(repoRoot, mods, dirList)
 	if err != nil {
@@ -146,7 +177,23 @@ func scanGoPackages(repoRoot string, finder CallFinder) ([]GoPackage, []string, 
 	for i := range out {
 		out[i].Calls = edges[out[i].Dir]
 	}
-	return out, append(scanWarns, warns...), nil
+	// the other languages are read from their imports alone
+	taken := map[string]bool{}
+	for _, p := range out {
+		taken[p.Dir] = true
+	}
+	others, langWarns := scanOtherLangs(repoRoot, excl)
+	for _, p := range others {
+		if taken[p.Dir] {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(p.Dir), contractFileName)); err == nil {
+			p.HasContract = true
+		}
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
+	return out, append(append(scanWarns, warns...), langWarns...), nil
 }
 
 // isEntryDir reports whether dir is a binary's main package: src/qrtx or a
@@ -190,12 +237,26 @@ func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
 	if goModulePath(repoRoot) == "" {
 		name = filepath.Base(repoRoot)
 	}
-	v, err := archViewNamed(pkgs, finder.Name, name)
+	finderName := finder.Name
+	if !anyGo(pkgs) { // no call finder reads a repository with no Go: its edges are imports
+		finderName = "imports"
+	}
+	v, err := archViewNamed(pkgs, finderName, name)
 	v.Warnings = append(warns, v.Warnings...)
 	if err == nil {
 		addCodeSpecs(repoRoot, pkgs, &v)
 	}
 	return v, err
+}
+
+// anyGo reports whether one of pkgs was read as Go.
+func anyGo(pkgs []GoPackage) bool {
+	for _, p := range pkgs {
+		if p.isGo() {
+			return true
+		}
+	}
+	return false
 }
 
 func archViewOf(pkgs []GoPackage, finder string) (ArchView, error) {

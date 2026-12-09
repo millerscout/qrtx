@@ -1,6 +1,8 @@
 package qrtx
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -113,6 +115,10 @@ func packageOfPath(p string, dirs map[string]bool) string {
 	return best
 }
 
+// errNoManifest is returned when a change folder exists but holds no
+// change.sdd.md, so it has no scenarios to draw.
+var errNoManifest = errors.New("no change.sdd.md")
+
 // BuildBDDView builds one diagram per scenario of the change with slug.
 func BuildBDDView(repoRoot, slug string) (BDDView, error) {
 	manifest, tasksMD, err := readChangeText(repoRoot, slug)
@@ -202,6 +208,9 @@ func readChangeText(repoRoot, slug string) (manifest, tasks string, err error) {
 		return "", "", err
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "change.sdd.md"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", "", fmt.Errorf("%w in %s", errNoManifest, filepath.ToSlash(dir))
+	}
 	if err != nil {
 		return "", "", err
 	}

@@ -190,6 +190,10 @@ func addCodeSpecs(repoRoot string, pkgs []GoPackage, v *ArchView) {
 		if len(picked) == MaxCodeSpecs {
 			break
 		}
+		if !p.isGo() { // the code diagram reads Go files
+			unreadable++
+			continue
+		}
 		files, warns := codeFilesOf(repoRoot, p.Dir)
 		v.Warnings = append(v.Warnings, warns...)
 		if len(files) == 0 {
