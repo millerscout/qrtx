@@ -106,6 +106,8 @@ Empty output and exit 0 means no active changes; scaffold next. Do not initialis
 
 10. **Summarize** — Slug, acceptance one-liner, gap-check findings (applied and deferred), deferred slugs, next task; suggest `/sdd-apply`. When **Deferred** names work for later, offer `qrtx tracker from-deferred --change <slug>` to put it in the backlog.
 
+**Deferring a question:** offer the user `qrtx change defer --change <slug> "<question>"` when a question needs an answer. It adds an unchecked `ask later:` task, which passes `finish-propose` but blocks `finish-apply` and `archive` until answered. Defer only a question whose answer would change no scenario, decision or task, and write the default you assume under Assumptions. Ask now when it would change one.
+
 **No plannable goal**: answer in prose; offer slug + goal; scaffold after confirm.
 
 **Score bands**

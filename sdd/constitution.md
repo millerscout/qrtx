@@ -82,3 +82,7 @@ A credential is named, never written down. A file, flag, URL, log line, outbox e
 Files that name credentials are mode 0600 in a 0700 directory and are written through one helper. A key never travels in a command-line flag, a URL or a plan. A static secret carries an owner, an expiry and a rotation note where it is named. A plan that adds or moves a credential says where it lives in a `C8 -> ...` line, and CI runs a secret scanner so the rule is more than words.
 
 Exempt: a clearly fake value in a test (for example one starting `fake-`, allowed in `.gitleaks.toml`). Fallback: when no keychain exists (a headless server), use a mounted file or `token_command`; never an inline value.
+
+## Rule 9: Sync the base before the PR
+
+When `.sdd.yaml` sets `pr_sync` to `rebase` or `merge`, the agent runs `qrtx change sync-base` after the archive commit and before the PR is opened or the branch is pushed for review. The command fetches origin and brings the branch up to date with the default branch. If it stops on a conflict, the agent fixes the conflicted files, finishes the rebase or merge in git, runs `qrtx change sync-base` again until it says the branch is up to date, and re-runs the project's tests, because the change is archived by then and `finish-apply` no longer finds it. The agent never force-pushes to publish a rebase. With `pr_sync` unset or `off` the rule does not apply.

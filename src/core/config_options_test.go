@@ -15,7 +15,7 @@ func TestSetConfigOptionKeepsFileAndAsksOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	miss, err := MissingConfigOptions(root)
-	if err != nil || len(miss) != 1 || miss[0].Key != "pr_mode" {
+	if err != nil || len(miss) != 2 || miss[0].Key != "pr_mode" || miss[1].Key != "pr_sync" {
 		t.Fatalf("missing %v %v", miss, err)
 	}
 	if err := SetConfigOption(root, "pr_mode", "phase"); err != nil {
@@ -25,13 +25,28 @@ func TestSetConfigOptionKeepsFileAndAsksOnce(t *testing.T) {
 	if !strings.HasPrefix(string(got), orig) || !strings.HasSuffix(string(got), "pr_mode: phase\n") {
 		t.Fatalf("file %q", got)
 	}
+	if miss, _ := MissingConfigOptions(root); len(miss) != 1 || miss[0].Key != "pr_sync" {
+		t.Fatalf("pr_sync should be the one still missing: %v", miss)
+	}
+	// S1: pr_sync is appended after every earlier byte.
+	if err := SetConfigOption(root, "pr_sync", "merge"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = os.ReadFile(path)
+	if !strings.HasPrefix(string(got), orig) || !strings.HasSuffix(string(got), "pr_mode: phase\npr_sync: merge\n") {
+		t.Fatalf("file %q", got)
+	}
 	if miss, _ := MissingConfigOptions(root); len(miss) != 0 {
 		t.Fatalf("still missing %v", miss)
 	}
+	// S4: a key that is already present is not asked or changed.
 	if err := SetConfigOption(root, "pr_mode", "change"); err == nil {
 		t.Fatal("set a key that is already present")
 	}
-	if cfg, _ := LoadRepoConfig(root); cfg.PRMode != "phase" {
+	if err := SetConfigOption(root, "pr_sync", "off"); err == nil {
+		t.Fatal("set pr_sync that is already present")
+	}
+	if cfg, _ := LoadRepoConfig(root); cfg.PRMode != "phase" || cfg.PRSync != "merge" {
 		t.Fatalf("cfg %+v", cfg)
 	}
 }
@@ -73,8 +88,8 @@ func TestSetConfigOptionFileShapes(t *testing.T) {
 			if cfg, _ := LoadRepoConfig(root); cfg.PRMode != "phase" {
 				t.Fatalf("the written key is not read back: %+v", cfg)
 			}
-			if miss, _ := MissingConfigOptions(root); len(miss) != 0 {
-				t.Fatalf("still missing: %v", miss)
+			if miss, _ := MissingConfigOptions(root); len(miss) != 1 || miss[0].Key != "pr_sync" {
+				t.Fatalf("pr_sync should be the one still missing: %v", miss)
 			}
 		})
 	}
@@ -84,6 +99,10 @@ func TestSetConfigOptionRejects(t *testing.T) {
 	root := t.TempDir()
 	if err := SetConfigOption(root, "pr_mode", "per-phase"); err == nil {
 		t.Fatal("accepted a bad value")
+	}
+	// S3: pr_sync takes off, rebase or merge only.
+	if err := SetConfigOption(root, "pr_sync", "squash"); err == nil || !strings.Contains(err.Error(), "pr_sync must be off or rebase or merge") {
+		t.Fatalf("pr_sync accepted squash: %v", err)
 	}
 	if err := SetConfigOption(root, "nope", "x"); err == nil {
 		t.Fatal("accepted an unknown key")

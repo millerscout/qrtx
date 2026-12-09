@@ -131,6 +131,11 @@ func FinishApply(repoRoot, slug string, stdout, stderr io.Writer) error {
 	if err := checkScenarioCoverage(repoRoot, slug, string(raw)); err != nil {
 		return fmt.Errorf("scenario coverage: %w", err)
 	}
+	if open, err := deferredQuestions(repoRoot, slug); err != nil {
+		return err
+	} else if len(open) > 0 {
+		return fmt.Errorf("deferred questions still open (%d): %s; answer each and tick its `ask later:` task", len(open), strings.Join(open, "; "))
+	}
 	cfg, err := LoadRepoConfig(repoRoot)
 	if err != nil {
 		return err
