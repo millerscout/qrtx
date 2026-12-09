@@ -18,6 +18,10 @@ type DocsConfig struct {
 	Callgraph DocsCallgraphConfig `yaml:"callgraph"`
 	// LLM names an optional command that adds prose to generated pages.
 	LLM DocsLLMConfig `yaml:"llm"`
+	// Exclude lists globs, relative to the repository root, that the
+	// architecture scan leaves out (`**` crosses directories), for example a
+	// vendored sample under Content/plugins.
+	Exclude []string `yaml:"exclude"`
 }
 
 // DocsCallgraphConfig is the `docs.callgraph:` block of .sdd.yaml.

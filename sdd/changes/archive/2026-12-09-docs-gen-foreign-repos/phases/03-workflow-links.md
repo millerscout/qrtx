@@ -1,0 +1,5 @@
+# Phase workflow page links and sources
+
+- [x] 3.1 Give the sub-diagram flows in `WorkflowSpecs` distinct titles ("Propose steps", "Apply steps", "Archive steps") so no heading repeats. verify: `go test ./src/core/ -run TestWorkflowLinksResolve -count=1`. covers S7
+- [x] 3.2 Pass the wiki driver name from `GenerateDocsWith` into `addViewWith` and the link builders in `src/core/docs_gen.go` and `src/core/docs_links.go`: for the fs driver write page-relative links (`../../assets/generated/x.svg`, `workflow.md#anchor`), for other drivers keep wiki-root links. Add a test that resolves every relative link and anchor in the generated fs pages. verify: `go test ./src/core/ -run TestWorkflowLinksResolve -count=1`. covers S7
+- [x] 3.3 Make the Source cells repo-aware: a skill node points at `.claude/skills/<name>/SKILL.md` when it exists, and a node whose file is not in the repo shows none. Keep the existing source-exists test for the qrtx repo. verify: `go test ./src/core/ -run TestWorkflowSourcesInRepo -count=1`. covers S8

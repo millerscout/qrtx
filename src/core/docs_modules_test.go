@@ -171,14 +171,14 @@ func TestDocsNestedModule(t *testing.T) {
 		}
 	}
 
-	// no go.mod at all: packages, no edges, no error
+	// no go.mod at all: Go under no module is not first-party, so it is left out with one warning, no error
 	bare := treeOf(t, map[string]string{"a/a.go": "package a\nimport \"x.io/m/b\"\nfunc A() { b.B() }\n", "b/b.go": "package b\nfunc B() {}\n"})
-	pkgs, err = ScanGoPackages(bare)
-	if err != nil || len(pkgs) != 2 || len(pkgs[0].Imports) != 0 {
-		t.Errorf("bare tree: %v %v", pkgs, err)
+	pkgs, bareWarns, err := scanGoPackages(bare, SyntacticFinder)
+	if err != nil || len(pkgs) != 0 || !strings.Contains(strings.Join(bareWarns, "\n"), "2 Go directories under no go.mod left out") {
+		t.Errorf("bare tree: %v %v %v", pkgs, bareWarns, err)
 	}
-	// a file that does not parse is still reported where there is no module to resolve against
-	broken := treeOf(t, map[string]string{"a/ok.go": "package a\n", "a/bad.go": "package a\nfunc {\n"})
+	// a file that does not parse is still reported
+	broken := treeOf(t, map[string]string{"go.mod": modFile("x.io/b"), "a/ok.go": "package a\n", "a/bad.go": "package a\nfunc {\n"})
 	_, warns, err := scanGoPackages(broken, SyntacticFinder)
 	if err != nil || !strings.Contains(strings.Join(warns, "\n"), "a/bad.go") {
 		t.Errorf("warnings %v, err %v", warns, err)

@@ -172,7 +172,7 @@ func TestDrawioPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.Pages["generated/architecture.md"], "[Edit in draw.io](assets/generated/arch.drawio)") {
+	if !strings.Contains(out.Pages["generated/architecture.md"], "[Edit in draw.io](../../assets/generated/arch.drawio)") {
 		t.Errorf("no link line:\n%s", out.Pages["generated/architecture.md"])
 	}
 	raw, ok := out.Assets["generated/arch.drawio"]

@@ -246,8 +246,9 @@ func TestCallgraphTypesFailureFallsBack(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads the module with the go command")
 	}
-	root := t.TempDir() // Go files but no go.mod: the module cannot be loaded
+	root := t.TempDir() // a module whose only package imports what cannot be loaded
 	os.MkdirAll(filepath.Join(root, "cmd", "app"), 0o755)
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x.io/app\n\nrequire (\n"), 0o644) // a go.mod the go command rejects
 	os.WriteFile(filepath.Join(root, "cmd", "app", "main.go"), []byte("package main\nfunc main() {}\n"), 0o644)
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	var out bytes.Buffer

@@ -35,7 +35,7 @@ func findGoModules(repoRoot string) ([]goModule, []string) {
 		}
 		if d.IsDir() {
 			n := d.Name()
-			if p != repoRoot && (strings.HasPrefix(n, ".") || n == "vendor" || n == "node_modules" || n == "testdata") {
+			if p != repoRoot && (strings.HasPrefix(n, ".") || docsSkipNames[n]) {
 				return filepath.SkipDir
 			}
 			return nil

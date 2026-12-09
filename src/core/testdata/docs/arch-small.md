@@ -15,7 +15,7 @@ Call finder: syntactic
 2. svc → store: imports
 3. store → util: imports
 
-![Imports from cmd/app](assets/generated/arch__cmd_app.svg)
+![Imports from cmd/app](../../assets/generated/arch__cmd_app.svg)
 
 ```mermaid
 flowchart LR
@@ -28,15 +28,15 @@ flowchart LR
   store -->|3 imports| util
 ```
 
-[Edit in draw.io](assets/generated/arch.drawio)
+[Edit in draw.io](../../assets/generated/arch.drawio)
 
 
 **Opens**
 
-- cmd/app opens [Code: cmd/app](generated/architecture.md#code-cmdapp)
-- store opens [Code: store](generated/architecture.md#code-store)
-- svc opens [Code: svc](generated/architecture.md#code-svc)
-- util opens [Code: util](generated/architecture.md#code-util)
+- cmd/app opens [Code: cmd/app](architecture.md#code-cmdapp)
+- store opens [Code: store](architecture.md#code-store)
+- svc opens [Code: svc](architecture.md#code-svc)
+- util opens [Code: util](architecture.md#code-util)
 
 ### Code: cmd/app
 
@@ -44,7 +44,7 @@ flowchart LR
 |---|---|---|
 | (0) main.go | compute | `cmd/app/main.go` |
 
-![Code: cmd/app](assets/generated/code_cmd_app.svg)
+![Code: cmd/app](../../assets/generated/code_cmd_app.svg)
 
 ### Code: store
 
@@ -52,7 +52,7 @@ flowchart LR
 |---|---|---|
 | (0) store.go | compute | `store/store.go` |
 
-![Code: store](assets/generated/code_store.svg)
+![Code: store](../../assets/generated/code_store.svg)
 
 ### Code: svc
 
@@ -60,7 +60,7 @@ flowchart LR
 |---|---|---|
 | (0) svc.go | compute | `svc/svc.go` |
 
-![Code: svc](assets/generated/code_svc.svg)
+![Code: svc](../../assets/generated/code_svc.svg)
 
 ### Code: util
 
@@ -68,4 +68,4 @@ flowchart LR
 |---|---|---|
 | (0) util.go | compute | `util/util.go` |
 
-![Code: util](assets/generated/code_util.svg)
+![Code: util](../../assets/generated/code_util.svg)
