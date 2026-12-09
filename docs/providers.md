@@ -225,7 +225,9 @@ hosts:
 
     | Kaneo version | Date | Route | Outcome |
     |---|---|---|---|
-    | _no run recorded yet_ | | | |
+    | 2.50.0 | 2026-12-09 | helper | rejected |
+
+    The first run: the read-only check passed behind a proxy that serves some routes with a shared key, and the same token got 403 on `/api/auth/get-session`, so Kaneo did not map it to a user. The version is the one pinned in that deployment's image, not read from the running service. The write step was not run.
 - **GitHub and Jira:** their REST APIs accept neither token, so they stay on `token_env` or `token_command`.
 - **Redirects:** a redirect to another scheme, host or port is refused, so credentials never follow one.
 - **Plain http:** allowed only for a loopback host (tests).

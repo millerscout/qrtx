@@ -92,6 +92,7 @@ qrtx tracker start file:sdd-k3f9qa dark-mode
 ```
 
 - **Default backend:** the built-in `file` backend, `sdd/issues.jsonl`, with one JSON issue per line. It is committed with your code, and branches merge cleanly.
+- **This repository:** its own backlog is a local Kaneo (`.sdd.yaml` points at `http://localhost:5173`; the old `sdd/issues.jsonl` stays as `tracker.previous`, so `file:sdd-…` refs still resolve). A clone without that Kaneo and a `credentials.yaml` binding can still plan, verify and archive changes; only `qrtx tracker` commands fail, with an `auth` message that names `qrtx tracker setup`. Rebase onto main before adding backlog items, or they land in the old file.
 - **Other backends:** GitHub and Jira have first-party plugins (`qrtx tracker setup github|jira`, see [docs/providers.md](docs/providers.md)). Anything else works through any `qrtx-tracker-<name>` on `PATH` that speaks [the tracker protocol](docs/tracker-protocol.md). Tokens live in your user-level credentials file, bound to a host and an allow-list of repos or projects, never in `.sdd.yaml`; [docs/secrets.md](docs/secrets.md) says where each kind of credential belongs (keychain, `token_command`, a mounted file).
 - **Links:** a change links its issues under `issues:`, and archiving it marks them completed. Each issue records the repo, project and change that worked on it.
 
