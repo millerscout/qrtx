@@ -56,7 +56,7 @@ The base is the remote-tracking default branch (`origin/HEAD`, else `main` or `m
 
 ### Refreshing skills and asking for new options
 
-`qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode`). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
+`qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode` and `pr_sync`, the latter defaulting to `off` on a blank answer). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
 
 - `skills install` and `init` write `.claude/skills/.qrtx-skills.json`: the qrtx version and a hash of each skill as written. A skill whose hash still matches is an untouched older copy and is replaced. One that differs was edited and is kept (`skills install --force` replaces it). A symlinked skill is never written through, and a skill that is not installed is not created.
 - A skill installed before the stamp existed has no hash. On a terminal `refresh` asks before replacing it, and a "no" is remembered so it is not asked again; without a terminal it keeps it. When the stamp is missing or names another version, qrtx commands print one `note:` line suggesting `skills refresh` until it runs (a background auto-update never refreshes by itself).
