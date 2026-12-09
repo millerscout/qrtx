@@ -82,3 +82,53 @@ func TestProposeContextOverlapGoldenJSONL(t *testing.T) {
 		})
 	}
 }
+
+// pr_mode reaches the report: unset and "change" give change, "phase" gives
+// phase, and another value is a warning that names it, with no mode set.
+func TestProposeContextPRMode(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml, want, warn string
+	}{
+		{"unset", "", PRModeChange, ""},
+		{"change", "pr_mode: change\n", PRModeChange, ""},
+		{"phase", "pr_mode: phase\n", PRModePhase, ""},
+		{"bad", "pr_mode: per-phase\n", "", "per-phase"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", "fixtures", "sdd_propose_context"))); err != nil {
+				t.Fatal(err)
+			}
+			if tc.yaml != "" {
+				if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(tc.yaml), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rep, err := ProposeContext(root, "overlap-a", ProposeContextOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.PRMode != tc.want {
+				t.Fatalf("PRMode %q, want %q", rep.PRMode, tc.want)
+			}
+			warned := false
+			for _, w := range rep.Warnings {
+				warned = warned || (tc.warn != "" && strings.Contains(w, tc.warn))
+			}
+			if warned != (tc.warn != "") {
+				t.Fatalf("warnings %v, want one naming %q", rep.Warnings, tc.warn)
+			}
+			var text strings.Builder
+			if err := WriteProposeContextHuman(&text, rep); err != nil {
+				t.Fatal(err)
+			}
+			if has := strings.Contains(text.String(), "pr_mode:"); has != (tc.want != "") {
+				t.Fatalf("pr_mode line present=%v for %q:\n%s", has, tc.want, text.String())
+			}
+			raw, _ := json.Marshal(rep)
+			if has := strings.Contains(string(raw), `"pr_mode":"`+tc.want+`"`); tc.want != "" && !has {
+				t.Fatalf("json lacks pr_mode %q: %s", tc.want, raw)
+			}
+		})
+	}
+}

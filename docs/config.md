@@ -10,6 +10,7 @@ Optional, at the repository root. Every key is optional.
 | `quick_check` | shell command | `change archive --quick-check` | unset; the flag fails |
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
+| `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
@@ -32,6 +33,18 @@ The architecture scan never enters dot directories, `vendor`, `node_modules`, `t
 `docs.wiki.mode: pr` proposes generated pages as a draft pull request instead of writing the wiki root: a publish commits the changed pages and assets on a branch `docs/<slug>` in a temporary git worktree, pushes it without force and runs `gh pr create --draft`. It needs `docs.wiki.root` set to a directory git does not ignore (the default `docs/wiki` is ignored), `gh` logged in, and a remote named `origin`. `docs gen` keeps writing the wiki root in the working tree and does not retry the queue in this mode.
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
+
+### `pr_mode`
+
+`change` puts every phase of a change in one pull request. `phase` opens one pull request per phase, so `/sdd-propose` plans each phase to be mergeable on its own and `/sdd-apply` pushes and opens a PR as each phase completes; the archive travels in the last phase's PR. `propose-context` prints the resolved value as `pr_mode:` (and `pr_mode` in `--json`); any other value is a warning there. A repository whose constitution puts a change's plan, code and archive in one pull request (this one does, Rule 2) keeps `change`.
+
+### Refreshing skills and asking for new options
+
+`qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode`). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
+
+- `skills install` and `init` write `.claude/skills/.qrtx-skills.json`: the qrtx version and a hash of each skill as written. A skill whose hash still matches is an untouched older copy and is replaced. One that differs was edited and is kept (`skills install --force` replaces it). A symlinked skill is never written through, and a skill that is not installed is not created.
+- A skill installed before the stamp existed has no hash. On a terminal `refresh` asks before replacing it, and a "no" is remembered so it is not asked again; without a terminal it keeps it. When the stamp is missing or names another version, qrtx commands print one `note:` line suggesting `skills refresh` until it runs (a background auto-update never refreshes by itself).
+- The question is asked once: the answer, even the default, is appended to `.sdd.yaml` as `key: value`, and comments and key order stay as they were. Without a terminal, or with `--no-prompt`, nothing is written and each missing option is listed instead.
 
 ### `diff_check`
 
@@ -70,6 +83,7 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 - `sdd/changes/<slug>/` — new changes; `sdd/changes/archive/<date>-<slug>/` after archive.
 - `<package>/contract.sdd.md` — `## Behaviour` appended on archive; exports rewritten by `sync-from-code`.
 - `.sdd-graph.json` — written by `qrtx graph` and `propose-context --refresh-graph`.
-- `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`.
+- `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`, `init` and `skills refresh`; `.claude/skills/.qrtx-skills.json` beside them records the version and a hash of each.
+- `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; nothing else in it is touched.
 - `sdd/constitution.md` — written by `qrtx constitution init`.
 - The user's Claude Code settings and the telemetry store — written by `qrtx telemetry enable`; see [telemetry](telemetry.md).

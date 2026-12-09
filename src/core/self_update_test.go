@@ -39,6 +39,7 @@ type selfEnv struct {
 	exe        string
 	pluginDir  string
 	log        string
+	refreshed  *[]string // binaries `skills refresh` ran with
 }
 
 const oldBinary = "#!/bin/sh\n# old qrtx\n"
@@ -77,6 +78,11 @@ func newSelfEnv(t *testing.T, cur, latest string) selfEnv {
 	currentVersion = func() string { return cur }
 	readBinVersion = func(string) (string, error) { return latest, nil }
 	selfExecutable = func() (string, error) { return e.exe, nil }
+	var refreshed []string
+	e.refreshed = &refreshed
+	prevRefresh := runSkillsRefresh
+	runSkillsRefresh = func(exe string, w io.Writer) error { refreshed = append(refreshed, exe); return nil }
+	t.Cleanup(func() { runSkillsRefresh = prevRefresh })
 	selfBuildSettings = func() (string, string) { return "", "" }
 	t.Cleanup(func() {
 		currentVersion, readBinVersion, selfExecutable, selfBuildSettings = prevVer, prevBin, prevExe, prevSet
@@ -558,5 +564,45 @@ func TestSelfUpdateChainsPluginUpdate(t *testing.T) {
 	_ = e2
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || ran != "" {
 		t.Fatalf("a manual update chained plugins: %v %q", err, ran)
+	}
+}
+
+// A foreground update refreshes the project's skills with the new binary, an
+// up-to-date run refreshes with the current one, and --check, --quiet and
+// --auto never do.
+func TestSelfUpdateRefreshesSkills(t *testing.T) {
+	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
+	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*e.refreshed) != 1 || (*e.refreshed)[0] != e.exe {
+		t.Fatalf("refresh after update: %v", *e.refreshed)
+	}
+	e = newSelfEnv(t, "v0.11.0", "v0.11.0")
+	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || len(*e.refreshed) != 1 {
+		t.Fatalf("refresh when up to date: %v %v", err, *e.refreshed)
+	}
+	for _, o := range []SelfUpdateOpts{{Check: true}, {Quiet: true}, {Chain: true, Quiet: true}} {
+		e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+		if err := SelfUpdate(&bytes.Buffer{}, o); err != nil || len(*e.refreshed) != 0 {
+			t.Fatalf("%+v refreshed: %v %v", o, err, *e.refreshed)
+		}
+	}
+}
+
+// S12: a failing refresh is reported with the command to run by hand, and the
+// update still succeeds because the binary was already replaced.
+func TestSelfUpdateRefreshFails(t *testing.T) {
+	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
+	runSkillsRefresh = func(string, io.Writer) error { return errors.New("boom") }
+	var out bytes.Buffer
+	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
+		t.Fatalf("update failed because refresh did: %v", err)
+	}
+	if !strings.Contains(out.String(), "skills refresh failed") || !strings.Contains(out.String(), "qrtx skills refresh") {
+		t.Fatalf("output %q", out.String())
+	}
+	if e.exeBytes(t) == oldBinary {
+		t.Fatal("binary not replaced")
 	}
 }

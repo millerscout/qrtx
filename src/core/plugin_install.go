@@ -57,6 +57,9 @@ var releaseVersionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 // fetch it.
 func IsReleaseVersion(v string) bool { return releaseVersionRE.MatchString(v) }
 
+// CurrentVersion is qrtx's own module version.
+func CurrentVersion() string { return currentVersion() }
+
 // currentVersion is qrtx's own module version; tests replace it.
 var currentVersion = func() string {
 	if info, ok := debug.ReadBuildInfo(); ok {

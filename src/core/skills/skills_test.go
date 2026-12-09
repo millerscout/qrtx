@@ -108,6 +108,41 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 	}
 }
 
+// S4, S5, S6: both skills carry a PR split bullet that names pr_mode, falls
+// back to .sdd.yaml when propose-context prints no pr_mode line, and treats no
+// key as change.
+func TestSkillsPRSplit(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-propose": {"`pr_mode:`", "mergeable alone", "`PRs:`"},
+		"sdd-apply":   {"one PR", "default branch", "last phase"},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		i := strings.Index(text, "**PR split:**")
+		if i < 0 {
+			t.Errorf("%s: no PR split bullet", name)
+			continue
+		}
+		bullet := text[i:]
+		if j := strings.Index(bullet, "\n"); j >= 0 {
+			bullet = bullet[:j]
+		}
+		for _, want := range wants {
+			if !strings.Contains(bullet, want) {
+				t.Errorf("%s: PR split bullet lacks %q", name, want)
+			}
+		}
+		for _, want := range []string{"`.sdd.yaml`", "no key means `change`", "other than `change` or `phase`"} {
+			if !strings.Contains(bullet, want) {
+				t.Errorf("%s: PR split bullet lacks %q", name, want)
+			}
+		}
+	}
+}
+
 func TestInstallKeep(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := InstallKeep(dir); err != nil {
