@@ -23,10 +23,41 @@ import (
 const (
 	rankBenchRows    = "testdata/fixtures/rank_bench/rows.jsonl"
 	rankBenchTop     = 3
-	rankBenchNeed    = 7 // rows where ranked search finds an edited file
-	rankBenchMargin  = 3 // edited files ranked search finds beyond the control
-	rankBenchRowsLen = 10
+	rankBenchNeed    = 7  // rows where ranked search finds an edited file
+	rankBenchMargin  = 3  // edited files ranked search finds beyond the control
+	rankBenchRowsLen = 10 // the rows the earlier benches (and their verdicts) are about
 )
+
+// oldRankRows is the first rankBenchRowsLen rows of the file: the earlier
+// benches read these and no others, so their verdicts stay reproducible when
+// rows are added behind them.
+func oldRankRows(t *testing.T) []rankRow {
+	t.Helper()
+	rows, err := readRankRows(rankBenchRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return firstRankRows(t, rows, rankBenchRowsLen)
+}
+
+// firstRankRows fails the test when rows holds fewer than n rows; it returns
+// the first n.
+func firstRankRows(t *testing.T, rows []rankRow, n int) []rankRow {
+	t.Helper()
+	got, err := takeRankRows(rows, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// takeRankRows is the first n rows, or an error when there are fewer.
+func takeRankRows(rows []rankRow, n int) ([]rankRow, error) {
+	if len(rows) < n {
+		return nil, fmt.Errorf("%d rows, want at least %d", len(rows), n)
+	}
+	return rows[:n], nil
+}
 
 type rankRow struct {
 	Name    string   `json:"name"`
@@ -202,13 +233,7 @@ func TestRankBench(t *testing.T) {
 	if os.Getenv("QRTX_RANK_BENCH") != "1" {
 		t.Skip("set QRTX_RANK_BENCH=1 to run the ranked search measurement (needs a full clone)")
 	}
-	rows, err := readRankRows(rankBenchRows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != rankBenchRowsLen {
-		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
-	}
+	rows := oldRankRows(t)
 	var rowsFound, ranked, today, control, edited int
 	for _, row := range rows {
 		// The repository root: git archive run inside src/core archives only that
@@ -408,13 +433,7 @@ func TestStoredGraphBench(t *testing.T) {
 	if os.Getenv("QRTX_RANK_BENCH") != "1" {
 		t.Skip("set QRTX_RANK_BENCH=1 to run the graph measurement (needs a full clone)")
 	}
-	rows, err := readRankRows(rankBenchRows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != rankBenchRowsLen {
-		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
-	}
+	rows := oldRankRows(t)
 	var on, off, two []int
 	var edited int
 	for _, row := range rows {
@@ -527,13 +546,7 @@ func TestGraphSlotsBench(t *testing.T) {
 	if os.Getenv("QRTX_RANK_BENCH") != "1" {
 		t.Skip("set QRTX_RANK_BENCH=1 to run the slots measurement (needs a full clone)")
 	}
-	rows, err := readRankRows(rankBenchRows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != rankBenchRowsLen {
-		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
-	}
+	rows := oldRankRows(t)
 	var off, fill, replace []int
 	var edited int
 	for _, row := range rows {
