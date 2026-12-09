@@ -105,6 +105,14 @@ Use this to find out whether a given Kaneo accepts an IdP-issued token. It needs
    ```
 
    It prints one row per operation (`op`, `ok`, `detail`), then exits non-zero if any row failed. `capabilities` makes no Kaneo call and always passes; `list_issues` is the first row that reaches Kaneo.
+
+   Then run a control that a proxy in front of Kaneo cannot answer for it. Some deployments put a proxy that serves a few routes (the task list, for one) with its own shared key once the caller's identity checks out, so `list_issues` can pass although Kaneo never accepted the token. Send the same token to a route that needs a real Kaneo user and read the status only, never the token:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" https://kaneo.example.com/api/auth/get-session
+   ```
+
+   A 403 or an empty session means Kaneo did not map the token to a user.
 3. If it passed, find out who Kaneo thinks the caller is. This step writes: it creates, moves and archives one test task, so use a throwaway project (`--project <throwaway project id>` on a copy of the binding) and nothing you care about:
 
    ```bash
@@ -117,7 +125,7 @@ Classify the result:
 
 | Outcome | You see |
 |---|---|
-| `rejected` | A failed `list_issues` row whose `detail` has an HTTP status from Kaneo that is not a success. A 401 gives an `auth` error naming the host and the `oidc.yaml` binding or the login (after one replay, with no key fallback); a 403 is also `auth` but names no binding. Any other answer (3xx, 404, 5xx, other 4xx) is `rejected` too: note the status. |
+| `rejected` | A failed `list_issues` row whose `detail` has an HTTP status from Kaneo that is not a success. A 401 gives an `auth` error naming the host and the `oidc.yaml` binding or the login (after one replay, with no key fallback); a 403 is also `auth` but names no binding. Any other answer (3xx, 404, 5xx, other 4xx) is `rejected` too: note the status. A passed `list_issues` is also `rejected` when the control above returns 403 or an empty session: a proxy admitted the call, Kaneo did not accept the token. |
 | `unreachable` | A failed row whose `detail` has no `HTTP <n>` status at all (DNS, connection refused, timeout). Kaneo never answered, so this says nothing about the token. |
 | `accepted-but-wrong-user` | The check passed, but the test task shows a different user, or none. This fails the contract (Kaneo must record the token's own user), so do not treat it as accepted. |
 | `accepted` | The check passed and the test task's creator or activity entry shows the token's `email` or `sub`. |
