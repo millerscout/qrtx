@@ -230,12 +230,8 @@ func BindOIDC(path, host string, b OIDCBinding) (bool, error) {
 			buf.WriteString("  " + line + "\n")
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := WriteSecretFile(path, buf.Bytes()); err != nil {
 		return false, err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, path)
+	return true, nil
 }

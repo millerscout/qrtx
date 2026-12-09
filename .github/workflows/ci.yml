@@ -77,6 +77,29 @@ jobs:
       - name: changelog fragments are valid
         run: scripts/changelog-collect.sh --check
 
+  # Rule 8 (sdd/constitution.md): a credential is saved by reference, so the
+  # commits of a change are scanned for one. The scanner is built from a pinned
+  # release (go checks it against the module sum database); .gitleaks.toml
+  # allows only fake test values.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: scan the change for secrets
+        run: |
+          set -e
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="origin/${{ github.base_ref }}..HEAD"
+          else
+            range="${{ github.event.before }}..${{ github.sha }}"
+          fi
+          go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --no-banner --redact --verbose --log-opts="$range"
+
   # race and fuzz are the slowest and the least likely to fail on a given
   # change, so they run on pushes to main, not on every pull request.
   race:

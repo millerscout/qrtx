@@ -131,8 +131,9 @@ func tokenExpiry(tok string) (time.Time, bool) {
 // runOIDCHelper runs the helper by argv (never a shell) in core's own
 // environment, with the host and scope as QRTX_CRED_HOST and QRTX_CRED_SCOPE.
 func runOIDCHelper(argv []string, host, scope string) (string, error) {
+	// Only the helper's name appears in messages: its arguments may carry an
+	// audience, an account or a secret (Rule 8), and oidc.yaml has them.
 	name := argv[0]
-	run := strings.Join(argv, " ")
 	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, argv[1:]...)
@@ -142,14 +143,14 @@ func runOIDCHelper(argv []string, host, scope string) (string, error) {
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return "", oidcAuthErr("oidc helper %q for host %s timed out after %s; run `%s` yourself to see why", name, host, helperTimeout, run)
+			return "", oidcAuthErr("oidc helper %q for host %s timed out after %s; run the helper yourself, with the arguments in oidc.yaml, to see why", name, host, helperTimeout)
 		}
 		// The helper's stderr is not echoed: a helper may print a token there.
-		return "", oidcAuthErr("oidc helper %q for host %s failed (%v); sign in with it first, then run `%s` to see why", name, host, err, run)
+		return "", oidcAuthErr("oidc helper %q for host %s failed (%v); sign in with it first, then run it yourself, with the arguments in oidc.yaml, to see why", name, host, err)
 	}
 	tok := strings.TrimSpace(out.String())
 	if tok == "" {
-		return "", oidcAuthErr("oidc helper %q for host %s printed no token; sign in with it first, then run `%s` to check", name, host, run)
+		return "", oidcAuthErr("oidc helper %q for host %s printed no token; sign in with it first, then run it yourself, with the arguments in oidc.yaml, to check", name, host)
 	}
 	return tok, nil
 }

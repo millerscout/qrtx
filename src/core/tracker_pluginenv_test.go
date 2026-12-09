@@ -140,15 +140,15 @@ func TestPluginEnvTokenCommandHost(t *testing.T) {
 	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript})
 	envFiles(t, twoHosts+"  gh.example.com:\n    token_command: gh auth token\n    scopes: ['*']\n", "")
 	ambient(t)
-	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; !ok {
-		t.Error("token_command host lost the full environment")
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; ok {
+		t.Error("a token_command host got the full environment")
 	}
 	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")["FOO_SECRET"]; ok {
 		t.Error("another host got the full environment")
 	}
 }
 
-// S1, S2: a token_command binding widens a tracker plugin's environment, not a wiki plugin's.
+// S1, S2, S23: a token_command binding widens neither a tracker plugin's environment nor a wiki plugin's.
 func TestPluginEnvWiki(t *testing.T) {
 	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript, "qrtx-wiki-envdump": envDumpScript})
 	envFiles(t, twoHosts+"  gh.example.com:\n    token_command: gh auth token\n    scopes: ['*']\n", "")
@@ -164,14 +164,12 @@ func TestPluginEnvWiki(t *testing.T) {
 			t.Errorf("%s missing for the wiki plugin", k)
 		}
 	}
-	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; !ok {
-		t.Error("token_command host lost the full environment")
-	}
-	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "")["FOO_SECRET"]; !ok {
-		t.Error("unknown host with a token_command binding lost the full environment")
-	}
-	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")["FOO_SECRET"]; ok {
-		t.Error("a token_env host got the full environment")
+	// A token_command binding no longer widens a tracker plugin's environment:
+	// core runs the command and sends only its token.
+	for _, host := range []string{"gh.example.com", "", "kaneo.example.com"} {
+		if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", host)["FOO_SECRET"]; ok {
+			t.Errorf("host %q got the full environment", host)
+		}
 	}
 }
 
@@ -256,13 +254,15 @@ func TestCapsNarrowEnv(t *testing.T) {
 			t.Errorf("base variables missing: %v", seen["PATH"])
 		}
 	})
-	t.Run("an auth failure retries once with the full environment", func(t *testing.T) {
+	// S34: an old plugin that runs the command itself fails capabilities with
+	// auth; there is no retry with the full environment, only a hint.
+	t.Run("an auth failure is not retried and says to update the plugin", func(t *testing.T) {
 		calls, seen, err := capsRun(t, "need-env", tokenCmdHosts)
-		if err != nil || calls != 2 {
+		if err == nil || calls != 1 || !strings.Contains(err.Error(), "qrtx plugin update") {
 			t.Fatalf("calls=%d err=%v", calls, err)
 		}
-		if _, ok := seen["FOO_SECRET"]; !ok {
-			t.Error("the retry did not get the full environment")
+		if _, ok := seen["FOO_SECRET"]; ok {
+			t.Error("the full environment reached capabilities")
 		}
 	})
 	t.Run("no token_command binding means no retry", func(t *testing.T) {
@@ -285,11 +285,11 @@ func TestPluginEnvTokenCommandOps(t *testing.T) {
 	withPluginDir(t, map[string]string{"qrtx-tracker-envdump": envDumpScript})
 	envFiles(t, tokenCmdHosts, "")
 	ambient(t)
-	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; !ok {
-		t.Error("token_command host lost the full environment")
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "gh.example.com")["FOO_SECRET"]; ok {
+		t.Error("a token_command host got the full environment")
 	}
-	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "")["FOO_SECRET"]; !ok {
-		t.Error("a host-less plugin lost today's full environment")
+	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "")["FOO_SECRET"]; ok {
+		t.Error("a host-less plugin got the full environment")
 	}
 	if _, ok := envOf(t, "tracker", "QRTX_TRACKER_DEADLINE", "qrtx-tracker-envdump", "kaneo.example.com")["FOO_SECRET"]; ok {
 		t.Error("a token_env host got the full environment")

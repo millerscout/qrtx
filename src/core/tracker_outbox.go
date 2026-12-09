@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	kit "github.com/millerscout/qrtx/src/qrtx-kit"
 )
 
 // OutboxEntry is one tracker write waiting to be sent. Entries live in the
@@ -92,11 +94,7 @@ func writeOutbox(path string, entries []OutboxEntry) error {
 		buf.Write(b)
 		buf.WriteByte('\n')
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return kit.WriteSecretFile(path, buf.Bytes())
 }
 
 // queueEntry builds an entry for this root, for backend's place scope; args is

@@ -41,7 +41,7 @@ func TestCapsNarrowEnvFirstParty(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := runPluginEnv(path, "tracker", "QRTX_TRACKER_DEADLINE", OpCapabilities, json.RawMessage(configs[n]), struct{}{}, 20*time.Second, os.Stderr, "", nil, true)
+			raw, err := runPlugin(path, "tracker", "QRTX_TRACKER_DEADLINE", OpCapabilities, json.RawMessage(configs[n]), struct{}{}, 20*time.Second, os.Stderr, "", nil)
 			if err != nil {
 				t.Fatalf("capabilities under the narrowed environment: %v", err)
 			}

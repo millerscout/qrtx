@@ -11,7 +11,7 @@ cd examples/planka
 cp .env.example .env
 ```
 
-In `.env`, set `SECRET_KEY` to the output of `openssl rand -hex 64` and choose `DEFAULT_ADMIN_PASSWORD`. `.env` is git-ignored; never commit it.
+In `.env`, set `SECRET_KEY` to the output of `openssl rand -hex 64`, choose `POSTGRES_PASSWORD` (for example `openssl rand -hex 24`) and `DEFAULT_ADMIN_PASSWORD`. `.env` is git-ignored; never commit it. A database volume created by an earlier version of this example kept trust authentication; run `docker compose down -v` first (it deletes the data) or set the password with `ALTER USER`.
 
 ```bash
 docker compose up -d
