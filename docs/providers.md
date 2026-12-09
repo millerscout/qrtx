@@ -508,6 +508,8 @@ How each operation works:
 
 `qrtx tracker title <ref> <title>` renames one issue. `tracker list` and `tracker get` show labels.
 
+`qrtx tracker next [--count <n>] [--json] [--session <id>]` prints the open issue to work on next: not started, not blocked, not assigned and not claimed by another live `sync` session of this project; priority 1 first, no priority last, backend order among equals. It adds no write of its own, and the claim is still the gate: take the issue with `qrtx sync claim <ref>`. Where nothing is ready it prints nothing, says `no ready task` on stderr and exits 0; a tracker that cannot be read exits non-zero.
+
 ## Writing a provider
 
 See "Writing a provider with the kit" in [tracker-protocol.md](tracker-protocol.md). Run `qrtx tracker check --backend <name> --allow-writes` against a scratch project before publishing. Against a plugin it waits 10 seconds before retrying the create, as a real retry would (`QRTX_CHECK_RETRY_DELAY` changes the wait).

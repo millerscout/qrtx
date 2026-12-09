@@ -312,6 +312,34 @@ func TestSkillProposePlanMode(t *testing.T) {
 }
 
 // A diagram of existing code is drawn from the code, and reported items say so.
+// S10: the propose skill's no-argument path asks before it claims and falls
+// back to asking for a slug.
+func TestProposeNoArg(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	i := strings.Index(text, "**With no argument:**")
+	if i < 0 {
+		t.Fatal("no no-argument paragraph")
+	}
+	para := text[i:]
+	if j := strings.Index(para[2:], "\n\n"); j >= 0 {
+		para = para[:j+2]
+	}
+	next, claim, start := strings.Index(para, "qrtx tracker next"), strings.Index(para, "qrtx sync claim"), strings.Index(para, "qrtx tracker start")
+	ask := strings.Index(para, "one question")
+	if next < 0 || ask < next || claim < ask || start < claim {
+		t.Errorf("order must be next, question, claim, start: %d %d %d %d", next, ask, claim, start)
+	}
+	for _, want := range []string{"Only on yes", "another session holds it", "ask the user for a slug or description"} {
+		if !strings.Contains(para, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 func TestSkillProposeFromCode(t *testing.T) {
 	raw, err := Read("sdd-propose")
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -319,6 +320,46 @@ func StopDaemon(repoRoot string, wait time.Duration) (bool, error) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return true, fmt.Errorf("sync daemon did not stop within %s", wait)
+}
+
+// ScopedClaim is one claim of this project's sync scope and whether its
+// session's lease is live.
+type ScopedClaim struct {
+	Key     string
+	Session string
+	Live    bool
+}
+
+// ReadScopedClaims lists the claims made in repoRoot's sync scope, from any
+// worktree of the project, without changing or creating anything. Where sync
+// never ran it returns none.
+func ReadScopedClaims(repoRoot string, now time.Time) ([]ScopedClaim, error) {
+	dir, _ := trackerStateDir(repoRoot)
+	raw, err := os.ReadFile(filepath.Join(dir, syncStateFile))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := newSyncState()
+	if err := json.Unmarshal(raw, s); err != nil {
+		return nil, err
+	}
+	s.fill()
+	live := func(id string) bool {
+		ss, ok := s.Sessions[id]
+		return ok && ss.LeaseUntil.After(now)
+	}
+	rekeyClaims(s.Claims, live, scopeFromFiles)
+	prefix := syncScope(repoRoot) + "|"
+	var out []ScopedClaim
+	for k, c := range s.Claims {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, ScopedClaim{Key: c.Key, Session: c.Session, Live: live(c.Session)})
+		}
+	}
+	return out, nil
 }
 
 // SyncStatus is `qrtx sync status --json`.

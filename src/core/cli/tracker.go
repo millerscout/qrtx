@@ -14,7 +14,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -102,6 +102,43 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 			}
 			if by := blockers[t.Ref("", "", is.ID)]; len(by) > 0 && qrtx.OpenCategory(is.Status.Category) {
 				fmt.Fprintf(stdout, "\tblocked by %s", strings.Join(by, ", "))
+			}
+			fmt.Fprintln(stdout)
+		}
+		return nil
+	case "next":
+		count := 1
+		if v := flagValue(args, "--count"); v != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || n < 1 {
+				return fmt.Errorf("tracker next: --count %q is not a number of 1 or more", v)
+			}
+			count = n
+		} else if hasFlag(args, "--count") {
+			return fmt.Errorf("tracker next: --count needs a number of 1 or more")
+		}
+		who := qrtx.ResolveSession(root, flagValue(args, "--session"), "")
+		next, warns, err := qrtx.NextIssues(t, root, who, time.Now(), count)
+		for _, w := range warns {
+			fmt.Fprintf(stderr, "warning: %s\n", w)
+		}
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return writeJSON(stdout, next)
+		}
+		if len(next) == 0 {
+			fmt.Fprintln(stderr, "no ready task")
+			return nil
+		}
+		for _, is := range next {
+			fmt.Fprintf(stdout, "%s\t%s\t%s", t.Ref("", "", is.ID), is.Status.Category, is.Title)
+			if is.Priority != nil && *is.Priority > 0 {
+				fmt.Fprintf(stdout, "\tP%d", *is.Priority)
+			}
+			if len(is.Labels) > 0 {
+				fmt.Fprintf(stdout, "\tlabels %s", strings.Join(is.Labels, ", "))
 			}
 			fmt.Fprintln(stdout)
 		}
