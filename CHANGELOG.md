@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v0.11.35 — 2026-12-09
+
+### Changed
+
+- **Tracker protocol doc describes the shipped Gherkin export** (change `gherkin-docs-current`): `docs/tracker-protocol.md` no longer calls `qrtx docs features` planned, and shows the tags it really writes (`@S<n>`, `@Q<n>`). Test-result and screenshot evidence is still planned.
+
+## v0.11.34 — 2026-12-09
+
+### Added
+
+- **One PR or one per phase** (change `pr-mode`): set `pr_mode: change` (the default) or `pr_mode: phase` in `.sdd.yaml`. `qrtx change propose-context` prints it; `/sdd-propose` plans phases that merge alone in `phase` mode, and `/sdd-apply` opens a PR per phase.
+
+- **Self-update refreshes skills and asks about new options** (change `self-update-refresh`): after an update, or when already up to date, `qrtx self-update` runs `qrtx skills refresh` with the new binary in the current project. It replaces sdd skills that are older untouched copies, keeps ones you edited, and asks about each `.sdd.yaml` option that is not set yet (today `pr_mode`). Run `qrtx skills refresh` yourself any time; `--no-prompt` only lists what is missing.
+
 ## v0.11.33 — 2026-12-09
 
 ### Changed
