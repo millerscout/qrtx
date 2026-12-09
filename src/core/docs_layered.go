@@ -467,7 +467,7 @@ func renderLayered(full DocSpec, flow DocFlow, o svgOpts) string {
 		if st == StatusProposed {
 			dash = " stroke-dasharray=\"7 4\"" // not built yet: a dashed outline
 		}
-		fmt.Fprintf(&nb, "<g class=\"node n-%s\" opacity=\"1\"%s><title>%s</title><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"%s/>", n.ID, nodeFocus(o), html.EscapeString(tip), p.x, p.y, layBoxW, boxH, nodeColour(full, n), dash)
+		fmt.Fprintf(&nb, "<g class=\"node n-%s\" opacity=\"1\"%s><title>%s</title><rect class=\"cd\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"%s/>", n.ID, nodeFocus(o)+nodeName(o, n.Label), html.EscapeString(tip), p.x, p.y, layBoxW, boxH, nodeColour(full, n), dash)
 		if st != "" {
 			fmt.Fprintf(&nb, "<g class=\"st st-%s\"><title>%s</title>%s</g>", st, html.EscapeString(statusName(st)), statusIcon(st, p.x+layBoxW-13, p.y+13))
 		}

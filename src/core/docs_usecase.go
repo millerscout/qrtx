@@ -114,7 +114,7 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 	if system == "" {
 		system = spec.Title
 	}
-	fmt.Fprintf(&b, "<rect class=\"boundary\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"none\" stroke=\"#475569\" stroke-width=\"2\"/>\n", ucBoundX, ucBoundY, ucBoundW, boundBottom-ucBoundY)
+	fmt.Fprintf(&b, "<rect class=\"boundary ucbound\" x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"8\" fill=\"none\" stroke=\"#64748b\" stroke-width=\"2\"/>\n", ucBoundX, ucBoundY, ucBoundW, boundBottom-ucBoundY)
 	fmt.Fprintf(&b, "<text class=\"ns\" x=\"%d\" y=\"%d\" fill=\"#94a3b8\" font-family=\"sans-serif\" font-size=\"15\" font-weight=\"bold\" text-anchor=\"middle\">%s</text>\n", ucBoundX+ucBoundW/2, ucBoundY+26, html.EscapeString(truncRunes(system, 40)))
 	// lines first, so ovals and figures cover their ends
 	for _, l := range spec.Links {
@@ -144,7 +144,7 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 			cls = "node n-" + u.ID
 		}
 		fmt.Fprintf(&b, "<g class=\"%s\"%s><ellipse class=\"cd\" cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"14\" text-anchor=\"middle\">%s</text></g>\n",
-			cls, nodeFocus(o), p.x, p.y, ucOvalRX, ucOvalRY, colour, p.x, p.y+5, html.EscapeString(truncRunes(u.Label, 22)))
+			cls, nodeFocus(o)+nodeName(o, u.Label), p.x, p.y, ucOvalRX, ucOvalRY, colour, p.x, p.y+5, html.EscapeString(truncRunes(u.Label, 22)))
 	}
 	for _, a := range spec.Actors {
 		p := actor[a.ID]
@@ -157,7 +157,7 @@ func renderUseCaseSVG(spec DocSpec, o svgOpts) string {
 			cls = "node n-" + a.ID
 		}
 		fmt.Fprintf(&b, "<g class=\"%s\"%s><circle class=\"cd\" cx=\"%d\" cy=\"%d\" r=\"10\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M%d %dL%d %dM%d %dL%d %dM%d %dL%d %dM%d %dL%d %d\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\"/><text class=\"nl\" x=\"%d\" y=\"%d\" fill=\"#f1f5f9\" font-family=\"sans-serif\" font-size=\"13\" text-anchor=\"middle\">%s</text></g>\n",
-			cls, nodeFocus(o), p.x, p.y-24, colour,
+			cls, nodeFocus(o)+nodeName(o, a.Label), p.x, p.y-24, colour,
 			p.x, p.y-14, p.x, p.y+12, p.x-16, p.y-4, p.x+16, p.y-4, p.x, p.y+12, p.x-12, p.y+34, p.x, p.y+12, p.x+12, p.y+34, colour,
 			p.x, p.y+52, html.EscapeString(truncRunes(a.Label, 22)))
 	}

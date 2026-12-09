@@ -108,7 +108,7 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 	// lifelines, then activation bars, so messages are drawn over both
 	for _, p := range spec.Participants {
 		x := idx[p.ID]
-		fmt.Fprintf(&b, "<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#475569\" stroke-width=\"2\" stroke-dasharray=\"6 6\"/>\n", x, seqLifeTop, x, bottom)
+		fmt.Fprintf(&b, "<line class=\"life\" x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke=\"#64748b\" stroke-width=\"2\" stroke-dasharray=\"6 6\"/>\n", x, seqLifeTop, x, bottom)
 	}
 	for _, br := range bars {
 		x := seqCol(br.col, n)
@@ -181,7 +181,7 @@ func renderSequenceSVG(spec DocSpec, o svgOpts) string {
 		if o.inline {
 			cls = "node n-" + p.ID
 		}
-		fmt.Fprintf(&b, "<g class=\"%s\"%s>", cls, nodeFocus(o))
+		fmt.Fprintf(&b, "<g class=\"%s\"%s>", cls, nodeFocus(o)+nodeName(o, p.Label))
 		if p.Actor {
 			fmt.Fprintf(&b, "<circle class=\"cd\" cx=\"%d\" cy=\"%d\" r=\"9\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M%d %dL%d %dM%d %dL%d %dM%d %dL%d %dM%d %dL%d %d\" fill=\"none\" stroke=\"%s\" stroke-width=\"2\"/>",
 				x, seqHeadY+9, colour, x, seqHeadY+18, x, seqHeadY+34, x-13, seqHeadY+25, x+13, seqHeadY+25, x, seqHeadY+34, x-10, seqHeadY+48, x, seqHeadY+34, x+10, seqHeadY+48, colour)

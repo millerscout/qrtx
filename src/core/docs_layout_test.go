@@ -243,7 +243,7 @@ func TestThemeContrast(t *testing.T) {
 		return ""
 	}
 	text := [][2]string{{"title", "bg"}, {"text", "card"}, {"src", "card"}, {"cap", "bg"}, {"capdim", "bg"}, {"caplit", "bg"}, {"badgetext", "badge"}, {"wire", "bg"}, {"src", "bg"}, {"title", "card"}}
-	stroke := [][2]string{{"wire", "bg"}, {"dim", "bg"}, {"lit", "bg"}, {"glow", "bg"}}
+	stroke := [][2]string{{"wire", "bg"}, {"dim", "bg"}, {"lit", "bg"}, {"glow", "bg"}, {"deco", "bg"}}
 	for _, light := range []bool{false, true} {
 		scheme := map[bool]string{false: "dark", true: "light"}[light]
 		for _, p := range text {
@@ -426,5 +426,36 @@ func TestRenderSVGGroups(t *testing.T) {
 	d := RenderDrawio(s)
 	if !strings.Contains(d, groupPalette[0]) || !strings.Contains(d, `value="auth"`) {
 		t.Error("draw.io file must carry the group colours and legend")
+	}
+}
+
+// S6, S7, S13: the decorative stroke token reads at 3 to 1 in both schemes
+// (TestThemeContrast lists the pair), and the lifeline and the use case
+// boundary take it through a class, with the dark colour kept as the attribute.
+func TestThemeDeco(t *testing.T) {
+	for _, tk := range svgTheme {
+		if tk.name != "deco" {
+			continue
+		}
+		if tk.dark != "#64748b" || tk.light != "#475569" {
+			t.Errorf("deco is %s and %s", tk.dark, tk.light)
+		}
+		if r := contrast(t, tk.dark, "#0f172a"); r < 3 {
+			t.Errorf("dark deco reads %.2f", r)
+		}
+		if r := contrast(t, tk.light, "#f8fafc"); r < 7 {
+			t.Errorf("light deco reads %.2f", r)
+		}
+	}
+	if !strings.Contains(themeRules(), "svg.q-flow .life, svg.q-flow rect.ucbound{stroke:var(--q-deco,#64748b)}") {
+		t.Error("the theme has no deco rule")
+	}
+	seq := renderSequenceSVG(loadFixture(t, "ticket-sequence.json"), svgOpts{})
+	if n := strings.Count(seq, `<line class="life"`); n == 0 || n != strings.Count(seq, `class="life"`) || strings.Contains(seq, `stroke="#475569"`) {
+		t.Errorf("sequence: %d lifelines, or a lifeline kept #475569", n)
+	}
+	uc := renderUseCaseSVG(loadFixture(t, "ticket-usecase.json"), svgOpts{})
+	if !strings.Contains(uc, `<rect class="boundary ucbound"`) || !strings.Contains(uc, `stroke="#64748b"`) || strings.Contains(uc, `stroke="#475569"`) {
+		t.Error("use case boundary lacks the class or the stroke")
 	}
 }

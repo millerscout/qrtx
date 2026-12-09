@@ -98,6 +98,7 @@ others name as their `boundary`) is not a box and cannot open anything.
   and of the active ones, skipping a sibling file that does not parse. `docs gen` checks every
   target the same way, not only for the changes you name, and stops before writing anything with
   `a.json: diagram "main": node "gateway" opens "ghost", which does not exist`.
+- On the local page every node is named for screen readers by its full label, even when the box shows it cut (a C4 box adds its type line); a box that opens a diagram is named `Open <title>`. The wiki and standalone SVG carry no names.
 - On the local page a box that opens something has a pointer cursor and a focus outline. Click
   it, or focus it with Tab and press Enter, to show that diagram, fitted to the viewport. A drag
   that moves more than four pixels pans and never opens. A breadcrumb shows the diagrams you

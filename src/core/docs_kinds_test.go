@@ -164,7 +164,7 @@ func TestRenderSVGUseCase(t *testing.T) {
 		t.Fatal("two renders differ")
 	}
 	// S4: one boundary, four ovals inside it, four actors outside it
-	if n := strings.Count(svg, `class="boundary"`); n != 1 {
+	if n := strings.Count(svg, `class="boundary`); n != 1 {
 		t.Errorf("want 1 boundary, got %d", n)
 	}
 	ov := regexp.MustCompile(`<ellipse class="cd" cx="(\d+)" cy="(\d+)"`).FindAllStringSubmatch(svg, -1)
