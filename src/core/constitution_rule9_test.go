@@ -10,7 +10,7 @@ import (
 )
 
 // S13: the repository's constitution has Rule 9 and it names the command.
-func TestConstitutionRule7(t *testing.T) {
+func TestConstitutionRule9(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(testroot.Dir(t), "sdd", "constitution.md"))
 	if err != nil {
 		t.Fatal(err)

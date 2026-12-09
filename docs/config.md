@@ -50,6 +50,7 @@ The base is the remote-tracking default branch (`origin/HEAD`, else `main` or `m
 ### Deferred questions
 
 `qrtx change defer --change <slug> <question>` appends an unchecked `<id> ask later: <question>` task after the last task in the change's `## Tasks` section. `qrtx change status` lists open ones as `deferred_questions`, and `finish-apply` and `archive` fail while one is unchecked. Answer it and tick the task. A change whose tasks live only in `phases/` files has no task in `change.sdd.md` to follow, and the command refuses it.
+
 ### `pr_mode`
 
 `change` puts every phase of a change in one pull request. `phase` opens one pull request per phase, so `/sdd-propose` plans each phase to be mergeable on its own and `/sdd-apply` pushes and opens a PR as each phase completes; the archive travels in the last phase's PR. `propose-context` prints the resolved value as `pr_mode:` (and `pr_mode` in `--json`); any other value is a warning there. A repository whose constitution puts a change's plan, code and archive in one pull request (this one does, Rule 2) keeps `change`.
