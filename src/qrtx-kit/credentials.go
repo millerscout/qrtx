@@ -102,6 +102,7 @@ func metaDate(v any) (string, bool) {
 	}
 	return "", false
 }
+
 var secretKeys = map[string]bool{"token": true, "password": true, "secret": true, "api_token": true, "api_key": true}
 
 // LoadBindings reads the credentials file. A missing file has no bindings.

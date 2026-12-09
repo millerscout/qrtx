@@ -43,7 +43,7 @@ func TestDocsKaneoSSO(t *testing.T) {
 	okHost := regexp.MustCompile(`(^|\.)example\.(com|test)$|^(localhost|127\.0\.0\.1)(:\d+)?$|^(docs\.)?cloud\.google\.com$`)
 	for _, name := range []string{"docs/kaneo-sso.md", "examples/kaneo-proxy/service.yaml", "examples/kaneo-proxy/Dockerfile"} {
 		doc := read(name)
-		for _, m := range regexp.MustCompile(`https?://([^/\s)>"'` + "`" + `]+)`).FindAllStringSubmatch(doc, -1) {
+		for _, m := range regexp.MustCompile(`https?://([^/\s)>"'`+"`"+`]+)`).FindAllStringSubmatch(doc, -1) {
 			if !okHost.MatchString(strings.Split(m[1], ":")[0]) && !okHost.MatchString(m[1]) {
 				t.Errorf("%s names a real-looking host %q", name, m[1])
 			}
