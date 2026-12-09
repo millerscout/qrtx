@@ -6,6 +6,8 @@ name: ci
 # planning_test.go or graph_test.go finding a real slug or contract. If branch
 # protection or a ruleset ever requires these checks, replace paths-ignore with
 # a job-level filter that reports success, or skipped runs stay pending.
+# The secret scan is not here: it has its own workflow, secrets.yml, with no
+# path filter, so a plan-only pull request is scanned too (change secrets-sdd-prs).
 on:
   push:
     branches: [main]

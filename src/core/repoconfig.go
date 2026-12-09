@@ -32,6 +32,9 @@ type RepoConfig struct {
 	// PRSync is how `change sync-base` brings the branch up to date with the
 	// default branch before a PR: off (the default), rebase or merge.
 	PRSync string `yaml:"pr_sync"`
+	// PRMode is how /sdd-apply splits a change into pull requests: change (the
+	// default) puts every phase in one PR, phase opens one PR per phase.
+	PRMode string `yaml:"pr_mode"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -102,6 +105,24 @@ type PreviousTracker struct {
 	StatusMap map[string]string `yaml:"status_map,omitempty"`
 	Timeout   int               `yaml:"timeout,omitempty"`
 	Mode      string            `yaml:"mode"`
+}
+
+// PR modes of .sdd.yaml `pr_mode`.
+const (
+	PRModeChange = "change"
+	PRModePhase  = "phase"
+)
+
+// ResolvePRMode returns the pr_mode setting, "change" when unset.
+func (c RepoConfig) ResolvePRMode() (string, error) {
+	switch m := strings.TrimSpace(c.PRMode); m {
+	case "":
+		return PRModeChange, nil
+	case PRModeChange, PRModePhase:
+		return m, nil
+	default:
+		return PRModeChange, fmt.Errorf("%s: pr_mode must be change or phase, not %q", RepoConfigFile, c.PRMode)
+	}
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

@@ -94,6 +94,27 @@ func TestCallgraphTypeErrorAndSyntaxError(t *testing.T) {
 	}
 }
 
+// S7: the page of a diagram found by a call finder says which one, in a note
+// under its heading, now that no flow title carries it.
+func TestDocsGenFinderNamed(t *testing.T) {
+	root := fixtureModule(t, map[string]string{
+		"cmd/app/main.go":  "package main\nimport \"example.com/m/a\"\nfunc main() { a.F() }\n",
+		"cmd/tool/main.go": "package main\nimport \"example.com/m/a\"\nfunc main() { a.F() }\n",
+		"a/a.go":           "package a\nfunc F() {}\n",
+	})
+	out, err := GenerateDocs(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := out.HTML["architecture.html"]
+	if !strings.Contains(page, `<p class="note">Calls found by the syntactic call finder.</p>`) {
+		t.Error("the architecture page does not name the call finder in a note")
+	}
+	if strings.Contains(page, `class="tab"`) {
+		t.Error("the architecture page has a tab per entry package")
+	}
+}
+
 func TestCallgraphCycleAndDeterminism(t *testing.T) {
 	root := fixtureModule(t, map[string]string{
 		"cmd/app/main.go": "package main\nimport \"example.com/m/a\"\nfunc main() { a.F() }\n",
@@ -158,7 +179,7 @@ func TestCallgraphTypesFailureOnNoModule(t *testing.T) {
 		t.Skip("loads the module with the go command")
 	}
 	root := t.TempDir() // no go.mod
-	if _, _, err := typedCalls(root, "example.com/m", []string{"a"}); err == nil {
+	if _, _, err := typedCalls(root, []goModule{{Dir: ".", Path: "example.com/m"}}, []string{"a"}); err == nil {
 		t.Fatal("want an error when the module cannot be loaded")
 	}
 }
@@ -225,8 +246,9 @@ func TestCallgraphTypesFailureFallsBack(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads the module with the go command")
 	}
-	root := t.TempDir() // Go files but no go.mod: the module cannot be loaded
+	root := t.TempDir() // a module whose only package imports what cannot be loaded
 	os.MkdirAll(filepath.Join(root, "cmd", "app"), 0o755)
+	os.WriteFile(filepath.Join(root, "go.mod"), []byte("module x.io/app\n\nrequire (\n"), 0o644) // a go.mod the go command rejects
 	os.WriteFile(filepath.Join(root, "cmd", "app", "main.go"), []byte("package main\nfunc main() {}\n"), 0o644)
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	var out bytes.Buffer

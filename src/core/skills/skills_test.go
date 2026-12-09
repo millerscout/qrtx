@@ -108,6 +108,41 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 	}
 }
 
+// S4, S5, S6: both skills carry a PR split bullet that names pr_mode, falls
+// back to .sdd.yaml when propose-context prints no pr_mode line, and treats no
+// key as change.
+func TestSkillsPRSplit(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-propose": {"`pr_mode:`", "mergeable alone", "`PRs:`"},
+		"sdd-apply":   {"one PR", "default branch", "last phase"},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		i := strings.Index(text, "**PR split:**")
+		if i < 0 {
+			t.Errorf("%s: no PR split bullet", name)
+			continue
+		}
+		bullet := text[i:]
+		if j := strings.Index(bullet, "\n"); j >= 0 {
+			bullet = bullet[:j]
+		}
+		for _, want := range wants {
+			if !strings.Contains(bullet, want) {
+				t.Errorf("%s: PR split bullet lacks %q", name, want)
+			}
+		}
+		for _, want := range []string{"`.sdd.yaml`", "no key means `change`", "other than `change` or `phase`"} {
+			if !strings.Contains(bullet, want) {
+				t.Errorf("%s: PR split bullet lacks %q", name, want)
+			}
+		}
+	}
+}
+
 func TestInstallKeep(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := InstallKeep(dir); err != nil {
@@ -256,10 +291,12 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 	text := string(raw)
 	for rule, want := range map[string]string{
-		"edit tool":  "Edit files with the Edit tool, not with scripted find-and-replace heredocs",
-		"mass edits": "Use a proper tool for mass edits and renames",
-		"no chain":   "Never chain an edit with a test run, `git commit` or `git push` in one command",
-		"background": "Run a test run longer than about a minute in the background",
+		"edit tool":    "Edit files with the Edit tool, not with scripted find-and-replace heredocs",
+		"mass edits":   "Use a proper tool for mass edits and renames",
+		"no chain":     "Never chain an edit with a test run, `git commit` or `git push` in one command",
+		"background":   "Run a test run longer than about a minute in the background",
+		"one go-ahead": "A change needs at most one go-ahead between its accepted plan and its pull request",
+		"stands in":    "stands in for `accepted` on every roadmap line",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
@@ -282,6 +319,76 @@ func TestSkillApplyProposalProcedure(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("skill lacks %q", want)
+		}
+	}
+}
+
+// The propose skill tells a planner which commands may run while it can only
+// read, and that docs gen is not one of them.
+func TestSkillProposePlanMode(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"plan mode section": "**Plan mode:**",
+		"preview":           "qrtx docs preview --page architecture",
+		"stdin lint":        "qrtx docs lint --hand -",
+		"safe list":         "`docs status --graph`, `docs lint`, `docs preview`",
+		"writers":           "`change new`, `tracker start`, `sync claim`, `docs gen`, `propose-context --refresh-graph`",
+		"gen not planning":  "so it is not for planning",
+		"skip plan mode":    "Skip plan mode when the request names one file and one check",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
+	}
+}
+
+// A diagram of existing code is drawn from the code, and reported items say so.
+// S10: the propose skill's no-argument path asks before it claims and falls
+// back to asking for a slug.
+func TestProposeNoArg(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	i := strings.Index(text, "**With no argument:**")
+	if i < 0 {
+		t.Fatal("no no-argument paragraph")
+	}
+	para := text[i:]
+	if j := strings.Index(para[2:], "\n\n"); j >= 0 {
+		para = para[:j+2]
+	}
+	next, claim, start := strings.Index(para, "qrtx tracker next"), strings.Index(para, "qrtx sync claim"), strings.Index(para, "qrtx tracker start")
+	ask := strings.Index(para, "one question")
+	if next < 0 || ask < next || claim < ask || start < claim {
+		t.Errorf("order must be next, question, claim, start: %d %d %d %d", next, ask, claim, start)
+	}
+	for _, want := range []string{"Only on yes", "another session holds it", "ask the user for a slug or description"} {
+		if !strings.Contains(para, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestSkillProposeFromCode(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"from the code":   "drawn from the code after reading it",
+		"one per":         "one flow per behaviour a scenario names",
+		"reported":        "marked `reported`",
+		"mermaid in plan": "fenced `mermaid` block",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
 		}
 	}
 }

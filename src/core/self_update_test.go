@@ -16,12 +16,15 @@ import (
 // tests.
 const stubSelfGo = `#!/bin/sh
 case "$1" in
-env) printf '%s\n%s\n' "$STUB_GOBIN" "$STUB_GOPATH"; exit 0;;
-list) if [ "$STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi; echo "$STUB_LATEST"; exit 0;;
+env) printf '%s\n%s\n' "$QRTX_STUB_GOBIN" "$QRTX_STUB_GOPATH"; exit 0;;
+list) if [ "$QRTX_STUB_MODE" = listfail ]; then echo nonet >&2; exit 1; fi
+  if [ "$QRTX_STUB_MODE" = stale ] && [ "$GOPROXY" != direct ]; then echo "$QRTX_STUB_STALE"; exit 0; fi
+  if [ "$QRTX_STUB_MODE" = nodirect ]; then if [ "$GOPROXY" = direct ]; then echo nogit >&2; exit 1; fi; echo "$QRTX_STUB_STALE"; exit 0; fi
+  echo "$QRTX_STUB_LATEST"; exit 0;;
 esac
-echo "$@" > "$STUB_LOG"
-env | grep -E '^(GOBIN|CGO_ENABLED)=' | sort >> "$STUB_LOG"
-case "$STUB_MODE" in
+echo "$@" > "$QRTX_STUB_LOG"
+env | grep -E '^(GOBIN|CGO_ENABLED|GOPROXY)=' | sort >> "$QRTX_STUB_LOG"
+case "$QRTX_STUB_MODE" in
 fail) echo boom >&2; exit 1;;
 sleep) exec sleep 5;;
 two) echo a > "$GOBIN/a"; echo b > "$GOBIN/b";;
@@ -36,6 +39,7 @@ type selfEnv struct {
 	exe        string
 	pluginDir  string
 	log        string
+	refreshed  *[]string // binaries `skills refresh` ran with
 }
 
 const oldBinary = "#!/bin/sh\n# old qrtx\n"
@@ -63,17 +67,22 @@ func newSelfEnv(t *testing.T, cur, latest string) selfEnv {
 	}
 	t.Setenv("QRTX_PLUGIN_DIR", e.pluginDir)
 	t.Setenv(NoUpdateCheckEnv, "")
-	t.Setenv("STUB_LOG", e.log)
-	t.Setenv("STUB_MODE", "")
-	t.Setenv("STUB_GOBIN", e.installDir)
-	t.Setenv("STUB_GOPATH", "")
-	t.Setenv("STUB_LATEST", latest)
+	t.Setenv("QRTX_STUB_LOG", e.log)
+	t.Setenv("QRTX_STUB_MODE", "")
+	t.Setenv("QRTX_STUB_GOBIN", e.installDir)
+	t.Setenv("QRTX_STUB_GOPATH", "")
+	t.Setenv("QRTX_STUB_LATEST", latest)
 
 	prevVer, prevBin, prevExe, prevSet := currentVersion, readBinVersion, selfExecutable, selfBuildSettings
 	prevGOOS, prevRename, prevLimit := selfGOOS, renameFile, pluginBuildLimit
 	currentVersion = func() string { return cur }
 	readBinVersion = func(string) (string, error) { return latest, nil }
 	selfExecutable = func() (string, error) { return e.exe, nil }
+	var refreshed []string
+	e.refreshed = &refreshed
+	prevRefresh := runSkillsRefresh
+	runSkillsRefresh = func(exe string, w io.Writer) error { refreshed = append(refreshed, exe); return nil }
+	t.Cleanup(func() { runSkillsRefresh = prevRefresh })
 	selfBuildSettings = func() (string, string) { return "", "" }
 	t.Cleanup(func() {
 		currentVersion, readBinVersion, selfExecutable, selfBuildSettings = prevVer, prevBin, prevExe, prevSet
@@ -151,6 +160,52 @@ func TestSelfUpdateUpToDate(t *testing.T) {
 	}
 }
 
+// The public proxy caches @latest and lags a fresh tag: the lookup must ask the
+// origin (GOPROXY=direct) first, and only use the proxy when the origin fails.
+func TestSelfUpdateCheckBypassesProxyCache(t *testing.T) {
+	for _, tc := range []struct{ mode, want string }{
+		{"stale", "v0.11.2 is available"},    // direct sees the fresh tag
+		{"nodirect", "v0.11.1 is available"}, // direct fails, proxy answer is used
+	} {
+		newSelfEnv(t, "v0.11.0", "v0.11.2")
+		t.Setenv("QRTX_STUB_MODE", tc.mode)
+		t.Setenv("QRTX_STUB_STALE", "v0.11.1")
+		var out bytes.Buffer
+		if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil {
+			t.Fatalf("%s: %v", tc.mode, err)
+		}
+		if !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%s: output %q, want %q", tc.mode, out.String(), tc.want)
+		}
+	}
+}
+
+// The install follows the route the lookup used: a tag the origin shows may not
+// be in the proxy yet, so go install must not go through it either.
+func TestSelfUpdateInstallUsesLookupRoute(t *testing.T) {
+	for _, tc := range []struct {
+		mode   string
+		direct bool
+	}{{"stale", true}, {"nodirect", false}} {
+		e := newSelfEnv(t, "v0.11.0", "v0.11.2")
+		t.Setenv("QRTX_STUB_MODE", tc.mode)
+		t.Setenv("QRTX_STUB_STALE", "v0.11.1")
+		t.Setenv("GOPROXY", "https://proxy.golang.org,direct")
+		readBinVersion = func(string) (string, error) {
+			if tc.direct {
+				return "v0.11.2", nil
+			}
+			return "v0.11.1", nil
+		}
+		if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+			t.Fatalf("%s: %v", tc.mode, err)
+		}
+		if got := strings.Contains(e.stubLog(t), "GOPROXY=direct"); got != tc.direct {
+			t.Fatalf("%s: GOPROXY=direct in install env = %v, want %v: %q", tc.mode, got, tc.direct, e.stubLog(t))
+		}
+	}
+}
+
 // S2/D7: v0.9.0 is lower than v0.10.0.
 func TestSelfUpdateVersionOrder(t *testing.T) {
 	if !versionNewer("v0.9.0", "v0.10.0") || versionNewer("v0.10.0", "v0.9.0") || versionNewer("v1.2.3", "v1.2.3") {
@@ -166,7 +221,7 @@ func TestSelfUpdateFailureKeepsOld(t *testing.T) {
 	for _, mode := range []string{"fail", "two", "none", "badstart", "sleep"} {
 		t.Run(mode, func(t *testing.T) {
 			e := newSelfEnv(t, "v0.11.0", "v0.12.0")
-			t.Setenv("STUB_MODE", mode)
+			t.Setenv("QRTX_STUB_MODE", mode)
 			if mode == "sleep" {
 				pluginBuildLimit = 150 * time.Millisecond
 			}
@@ -291,7 +346,7 @@ func TestSelfUpdateRemovesLeftovers(t *testing.T) {
 	if _, err := os.Stat(old); err == nil {
 		t.Fatal(".old kept by an up-to-date update")
 	}
-	t.Setenv("STUB_LATEST", "v0.12.0")
+	t.Setenv("QRTX_STUB_LATEST", "v0.12.0")
 	out.Reset()
 	if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil || !strings.Contains(out.String(), "v0.12.0 is available") {
 		t.Fatalf("check: %q %v", out.String(), err)
@@ -339,7 +394,7 @@ func TestSelfUpdateSymlinkedInstallDir(t *testing.T) {
 	if err := os.Symlink(e.installDir, link); err != nil {
 		t.Skip("no symlinks")
 	}
-	t.Setenv("STUB_GOBIN", link)
+	t.Setenv("QRTX_STUB_GOBIN", link)
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
@@ -359,8 +414,8 @@ func TestSelfUpdateUsesGOPATH(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "qrtx"), []byte(oldBinary), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("STUB_GOBIN", "")
-	t.Setenv("STUB_GOPATH", gopath+string(os.PathListSeparator)+"/elsewhere")
+	t.Setenv("QRTX_STUB_GOBIN", "")
+	t.Setenv("QRTX_STUB_GOPATH", gopath+string(os.PathListSeparator)+"/elsewhere")
 	selfExecutable = func() (string, error) { return filepath.Join(bin, "qrtx"), nil }
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
@@ -389,7 +444,7 @@ func TestSelfUpdateSkipsWhatItCannotUpdate(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	e2 := newSelfEnv(t, "v0.11.0", "v0.12.0")
-	t.Setenv("STUB_MODE", "listfail")
+	t.Setenv("QRTX_STUB_MODE", "listfail")
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "latest release") {
 		t.Fatalf("err %v", err)
 	}
@@ -509,5 +564,45 @@ func TestSelfUpdateChainsPluginUpdate(t *testing.T) {
 	_ = e2
 	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || ran != "" {
 		t.Fatalf("a manual update chained plugins: %v %q", err, ran)
+	}
+}
+
+// A foreground update refreshes the project's skills with the new binary, an
+// up-to-date run refreshes with the current one, and --check, --quiet and
+// --auto never do.
+func TestSelfUpdateRefreshesSkills(t *testing.T) {
+	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
+	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*e.refreshed) != 1 || (*e.refreshed)[0] != e.exe {
+		t.Fatalf("refresh after update: %v", *e.refreshed)
+	}
+	e = newSelfEnv(t, "v0.11.0", "v0.11.0")
+	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || len(*e.refreshed) != 1 {
+		t.Fatalf("refresh when up to date: %v %v", err, *e.refreshed)
+	}
+	for _, o := range []SelfUpdateOpts{{Check: true}, {Quiet: true}, {Chain: true, Quiet: true}} {
+		e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+		if err := SelfUpdate(&bytes.Buffer{}, o); err != nil || len(*e.refreshed) != 0 {
+			t.Fatalf("%+v refreshed: %v %v", o, err, *e.refreshed)
+		}
+	}
+}
+
+// S12: a failing refresh is reported with the command to run by hand, and the
+// update still succeeds because the binary was already replaced.
+func TestSelfUpdateRefreshFails(t *testing.T) {
+	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
+	runSkillsRefresh = func(string, io.Writer) error { return errors.New("boom") }
+	var out bytes.Buffer
+	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
+		t.Fatalf("update failed because refresh did: %v", err)
+	}
+	if !strings.Contains(out.String(), "skills refresh failed") || !strings.Contains(out.String(), "qrtx skills refresh") {
+		t.Fatalf("output %q", out.String())
+	}
+	if e.exeBytes(t) == oldBinary {
+		t.Fatal("binary not replaced")
 	}
 }

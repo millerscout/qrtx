@@ -98,12 +98,14 @@ others name as their `boundary`) is not a box and cannot open anything.
   and of the active ones, skipping a sibling file that does not parse. `docs gen` checks every
   target the same way, not only for the changes you name, and stops before writing anything with
   `a.json: diagram "main": node "gateway" opens "ghost", which does not exist`.
+- On the local page every node is named for screen readers by its full label, even when the box shows it cut (a C4 box adds its type line); a box that opens a diagram is named `Open <title>`. The wiki and standalone SVG carry no names.
 - On the local page a box that opens something has a pointer cursor and a focus outline. Click
   it, or focus it with Tab and press Enter, to show that diagram, fitted to the viewport. A drag
   that moves more than four pixels pans and never opens. A breadcrumb shows the diagrams you
-  came through, **Back** returns to the one before with its zoom and position restored, and the
-  address (`#v-<id>-<flow>`) names the diagram on screen, so a link to the page opens there. A
-  target in another change is a link to that change's page.
+  came through; each crumb but the last is a link to that diagram, and the browser's Back and
+  Forward step through the diagrams you opened. The address (`#v-<id>-<flow>`) names the diagram
+  on screen, so a link to the page opens there. A target in another change is a link to that
+  change's page.
 - A spec with no `flows` is drawn as one picture of its boxes with no steps, so it can be a
   target.
 - The wiki holds plain SVG, which cannot carry a link. Under each diagram it lists one line per
@@ -112,7 +114,9 @@ others name as their `boundary`) is not a box and cannot open anything.
   heading gets (`#payments-1`).
 
 When the generated architecture has more packages than fit in one diagram, `docs gen` adds an
-**Architecture overview** with one box per top-level directory and its package count. A box opens
+**Architecture overview** with one box per top-level directory, named for the directory and with
+its package count on a second line (`12 packages`). A directory cut into slices names each slice
+by the packages it spans (`urlcheck … webhook`), never `part N`. A box opens
 the diagram that holds those packages; small directories that share a diagram share a target; a
 directory split further has an overview of its own, and one cut into slices has one box per
 slice. An overview has at most 12 boxes, with an overview of overviews above when there are more.
@@ -125,6 +129,14 @@ left out; the boxes of the others open nothing. A file whose package clause does
 left out with a warning naming it, and a package with no readable file gets no diagram. The code
 diagrams are on the architecture page and in its wiki list, and are not sent to the prose step.
 
+With a `go.mod` at the repository root, that module is the one read. Without one, `docs gen` finds
+every `go.mod` below the root (not under a dot directory, `vendor`, `node_modules` or `testdata`),
+resolves the imports of each package against the module of its directory, and loads each module
+for `--callgraph types` from its own directory. Packages keep the path from the repository root,
+so a Go module in `workers/dss` shows `workers/dss/internal/gates`. A module that fails to load is
+a warning and the others still draw; two `go.mod` files with the same module path use the first by
+directory and warn. A `go.work` is not read.
+
 ## The call graph of the repository
 
 `qrtx docs status --graph` prints the status as before, then a Mermaid flowchart of the whole
@@ -134,6 +146,36 @@ too). The edges into the packages that most packages import come first; at most 
 and the lines after the block say how many edges were left out and how many packages call and
 are called by none. The first line counts the edges and packages drawn. Paste the block into the wiki or any Mermaid viewer. It writes nothing.
 `docs status` without the flag prints what it always did.
+
+## Previewing without writing
+
+`qrtx docs gen` writes the wiki, `docs/generated` and the docs state, so it cannot run while a
+session may only read (plan mode). `qrtx docs preview` builds the same pages in memory with the
+same generator and writes nothing: no page, no HTML, no docs state, no publish queue, no
+type-checked run record and no LLM command.
+
+```bash
+qrtx docs preview                          # the pages, their sizes and the diagram ids on each
+qrtx docs preview --page workflow          # one page; Mermaid blocks are cut to 40 lines
+qrtx docs preview --page architecture --full
+qrtx docs preview --diagram propose_steps  # one diagram as Mermaid; <page>/<id> when an id is on two pages
+cat spec.json | qrtx docs preview --spec - --hand   # lint and draw a spec you are drafting
+cat spec.json | qrtx docs lint --hand -
+```
+
+- Without `--callgraph`, preview uses the syntactic finder and ignores `docs.callgraph.auto`, so
+  the architecture page can differ from the one `docs gen` writes when `gen` picks the
+  type-checked finder; add `--callgraph types` to compare.
+- `--change <slug>` (repeatable) and `--callgraph types|syntactic` work as in `docs gen`. The
+  type-checked finder falls back to the syntactic one, with a line saying so, when it cannot load
+  the module.
+- A spec on stdin has no path, so the targets of its `opens` are not checked; the output says so.
+  `--hand` gives it the hand-written limits (48 nodes, 16 flows).
+- A change that does not exist yet has no scenario page; preview the other changes' pages.
+- The commands safe while planning are `change list`, `change status`, `propose-context` (not
+  `--refresh-graph`), `review-packet`, `critic-packet`, `constitution show`, `verify-ast`,
+  `docs status [--graph]`, `docs lint` and `docs preview`. A test runs each and checks that the
+  tree is unchanged. Whether a plan-mode session lets a command run is that tool's own setting.
 
 ## Drawing a process
 
@@ -191,8 +233,92 @@ wheel to zoom toward the cursor, double click to fit, or use the `+`, `−`, `Fi
 buttons. They stay still by default. `qrtx docs gen --animate-local` makes the arrows run;
 nothing moves for a reader who has asked for reduced motion.
 
-On a page where boxes open other diagrams, the bar at the top has `← Back` (the diagrams you
-opened in this visit) and `↑ Up`, which goes to the diagram that opens the one you are on, even
-when you arrived from a link or the address bar and have no trail. Up is disabled at the top.
-`Alt+↑` does the same. A diagram opened from boxes on several diagrams has the first one in the
-page as its parent; a diagram opened only from another page has none.
+## Animating the Mermaid graph in the wiki
+
+Under each flow image the wiki page holds a Mermaid flowchart. `qrtx docs gen --animate-wiki`
+gives each edge an id and the `animate` property of Mermaid 11, so the edges move in the wiki:
+
+```text
+a E1@-->|1 pushes a tag| b
+E1@{ animate: true }
+```
+
+- The edge ids are `E1`, `E2` and so on, uppercase, so none can equal a node id. The flag changes
+  the flow Mermaid of every page `docs gen` writes: architecture, workflow and hand-written flows.
+  Sequence diagrams, the component diagram of `propose-context` and the dependency graph of the
+  architecture keep their text.
+- It needs a wiki that renders Mermaid 11.4 or later: that is the version it was checked on, older
+  11.x minors are untested and Mermaid 10 does not draw the graph. `docs gen` warns about it when
+  you pass the flag. Without the flag the text has no edge ids and any version draws it.
+- It is not remembered: the next `docs gen` without the flag writes the pages without animation.
+  `--animate-local` only moves the local pages and leaves the Mermaid text alone.
+- A node whose id is a Mermaid keyword, such as `end`, is written with an `n_` prefix in the Mermaid
+  text, with or without the flag, because a graph that names it does not draw. Its label is unchanged.
+
+The page has no Back, Up or Diagram button. Where boxes open other diagrams, the breadcrumb is
+the navigation: click a crumb, click a box, or use the browser's Back and Forward. `Alt+↑` goes
+to the diagram that opens the one you are on, even when you arrived from a link or the address
+bar and have no trail. A diagram opened from boxes on several diagrams has the first one in the
+page as its parent; a diagram opened only from another page has none. A line under the heading
+says what to click. A spec with flows is drawn as **one picture** of every box and every arrow
+of all its flows: no tab per flow and no step panel. A spec with exactly one flow and no `edges`
+is a walkthrough and keeps its stepped view. Each picture has a title, a description and a hidden
+list of its boxes and links for screen readers. With scripts blocked every picture is shown. The Mermaid pages of the wiki are not changed.
+
+Each box shows its whole label (wrapped to five lines, the rest cut with the whole text in the
+tooltip) and each arrow carries its words on the line, with the step number in a flow. Boxes are
+put in layers along the arrows: left to right, wrapping to a new row every few layers, so an
+arrow that wraps stays vertical. The picture draws every arrow of the spec once (the steps of
+all its flows, plus its `edges`), so the journey reads end to end. An arrow is a curve, and when
+the curve would cross a box in between, it is drawn as a line that runs only in the gaps between
+boxes, so no line is drawn over a box.
+
+The words of an arrow are placed just above or below its line, kept at least 10 pixels from
+boxes and from other words and, where there is room, off the lines of other arrows; lines that
+share a gap between boxes keep at least 10 pixels apart. The **Labels: boxed / plain** button in
+the page header draws the words with or without their box (plain words get an outline in the
+page colour so they stay legible).
+
+The generated architecture and overview pages are drawn as a **node graph** instead: each box is
+a card with one port per link (input ports on the left, output ports on the right, each named by
+the box at the other end, with the import count where there is one), and each link is a curve from
+an output port to an input port with no words on the line (the words are in the tooltip). Links
+are drawn behind the cards. Drag a card to move it and its links follow; the position is kept
+only while the page is open. A hand-written spec asks for the same with `"view": "nodes"` (the
+default is `"layered"`); a walkthrough of one flow with no `edges` keeps the layered picture and
+its step highlight. The wiki SVG, markdown, Mermaid and draw.io output is unchanged.
+
+When an architecture has more than one diagram, the architecture page opens on a graph of every
+package: a compact node per package (the shared directory left off its name), the packages of a
+namespace gathered in a dashed island, a thin curve per import (at most 600), and every node
+opening the diagram that holds its package. Hover a node to see only its links. The graph is
+drawn on the page only: the wiki pages keep the overview diagrams, and the page does not draw
+them. Above every picture a strip of linked nodes shows the path from that root to the diagram on
+screen, with the current one marked; a diagram that is not on screen leaves no heading line on
+the page.
+
+A box carries a small icon for its `status`: a green check for `built`, a dashed circle and a
+dashed outline for `proposed`, an amber triangle for `gap`, a blue question mark for `ask`. Set
+`status` on a node, or leave it empty: it is then read from a tag word in parentheses in the
+label (`built`, `existing`, `OBSERVED`, `PROPOSED`, `GAP`, `ASK`; the strongest wins). The
+legend names the statuses the picture uses.
+
+`terms` is an optional map from an id a box mentions (`D8`, `OQ-17`, `G2`, `D30(c)`) to one
+sentence (at most 200 characters, at most 60 terms), and a node may carry a `detail` of one or
+two sentences (at most 400). Hovering, focusing or tapping a box fills a card under the picture
+with the label, status, detail, the sentence of each id and the source; the wiki markdown lists
+the terms under the diagram. qrtx never guesses what an id means: `docs gen` prints a warning
+for each id a box of a hand-written spec mentions with no entry in `terms`, and the box keeps
+the bare id. `note` is one line under the heading.
+
+`edges` is an optional list of `{"from", "to", "label"}` for arrows that belong to no flow. A
+generated architecture diagram uses it for the imports between its packages (at most 40 per
+diagram; `docs gen` prints how many it left out). Where every box of a diagram is named by a
+path, the directories they share are left off the label drawn and kept in the tooltip. A
+generated overview draws an arrow between two boxes, worded with the number of imports.
+
+When an architecture has too many packages to follow by directory (a directory of 30 packages),
+the boxes are cut by their place in the import graph, not by name: **Entry points** (a `cmd`
+directory), **Top level** (nothing imports them), **Services** and **Foundations** (they import
+nothing here). A layer over twelve packages is cut into numbered parts, the packages with the
+longest chains of imports below them first.

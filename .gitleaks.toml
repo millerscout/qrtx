@@ -1,0 +1,13 @@
+# Secret scanner settings (Rule 8, sdd/constitution.md). The default rules stay
+# on; only clearly fake test values are allowed, so a real key never passes.
+title = "qrtx"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake values used in tests and docs"
+regexes = [
+  '''fake-[A-Za-z0-9_.-]+''',
+  '''rt-SECRETMARK-\d+''',
+]

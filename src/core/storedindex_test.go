@@ -464,10 +464,7 @@ func TestStoredIndexParityRankBench(t *testing.T) {
 	if os.Getenv("QRTX_RANK_BENCH") != "1" {
 		t.Skip("set QRTX_RANK_BENCH=1 to compare the stored index on the rank_bench rows (needs a full clone)")
 	}
-	rows, err := readRankRows(rankBenchRows)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := oldRankRows(t)
 	var rowsFound, ranked, control int
 	for _, row := range rows {
 		dir := t.TempDir()

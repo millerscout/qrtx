@@ -239,6 +239,9 @@ func refreshLogin(host string, b kit.LoginBinding, e loginEntry) (AdapterCredent
 	secrets := []string{e.RefreshToken, tr.RefreshToken, tr.IDToken, tr.AccessToken, secret}
 	rememberLoginSecrets(secrets...)
 	now := time.Now()
+	if b.Exchange != nil {
+		return refreshExchange(host, b, e, tr, secret, now)
+	}
 	if tr.IDToken != "" {
 		if err := checkIDToken(tr.IDToken, b.Issuer, b.ClientID, "", now); err != nil {
 			return AdapterCredential{}, time.Time{}, loginAuthErr(host, "%s", scrubSecrets(err.Error(), secrets...))

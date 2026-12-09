@@ -80,7 +80,7 @@ func TestFlowOrder(t *testing.T) {
 }
 
 var (
-	wireRE   = regexp.MustCompile(`<path class="base" d="M(-?\d+) (-?\d+)Q(-?\d+) (-?\d+) (-?\d+) (-?\d+)"`)
+	wireRE   = regexp.MustCompile(`<path class="base" d="M(-?\d+) (-?\d+)(?:Q(-?\d+) (-?\d+) |L)(-?\d+) (-?\d+)"`)
 	dimBoxRE = regexp.MustCompile(`<g class="node" opacity="0.35"><rect class="cd" x="(\d+)" y="(\d+)"`)
 )
 
@@ -105,6 +105,9 @@ func checkWiresClear(t *testing.T, name, svg string) {
 		v := make([]int, 6)
 		for j := range v {
 			v[j] = atoi(m[j+1])
+		}
+		if m[3] == "" { // a straight line: the control point is the middle
+			v[2], v[3] = (v[0]+v[4])/2, (v[1]+v[5])/2
 		}
 		for k := 1; k < 16; k++ {
 			a, b, c := (16-k)*(16-k), 2*k*(16-k), k*k
@@ -188,6 +191,42 @@ func TestBadgePlacement(t *testing.T) {
 			}
 		}
 	}
+	// S1: a pair repeated on a row wrap leaves no badge over a box and none
+	// above the title band
+	wrap := bigSpec(8)
+	wf := DocFlow{ID: "wrap", Title: "Wrap"}
+	for i := 0; i < 4; i++ {
+		wf.Steps = append(wf.Steps, DocStep{From: wrap.Nodes[i].ID, To: wrap.Nodes[i+1].ID})
+	}
+	wf.Steps = append(wf.Steps, DocStep{From: "n04", To: "n03"}, DocStep{From: "n03", To: "n04"})
+	wrap.Flows = []DocFlow{wf}
+	if p := LintSpec(wrap); len(p) != 0 {
+		t.Fatalf("repeated-step spec on a wrap rejected: %v", p)
+	}
+	wrapSVG := RenderFlowSVG(wrap, wf)
+	checkBadges(t, "wrap", wrapSVG)
+	for _, m := range badgeRE.FindAllStringSubmatch(wrapSVG, -1) {
+		var y int
+		fmt.Sscanf(m[2], "%d", &y)
+		if y < 40+svgBadgeR {
+			t.Errorf("wrap: a badge at y=%d sits in the title band", y)
+		}
+	}
+	// S2: when boxes cover every candidate the old fallback still gives a
+	// position clear of the placed badges (below the middle)
+	var cover []slot
+	for x := -svgBoxW; x <= 200; x += svgBoxW {
+		for y := -200; y <= 400; y += svgBoxH {
+			cover = append(cover, slot{x: x, y: y})
+		}
+	}
+	var crowd [][2]int // badges all along the wire, so no point on it is free
+	for x := 0; x <= 200; x += 20 {
+		crowd = append(crowd, [2]int{x, 0})
+	}
+	if x, y := badgePoint(0, 0, 100, 0, 200, 0, cover, crowd); x != 100 || y != 30 {
+		t.Errorf("covered wire: want the old fallback (100,30), got (%d,%d)", x, y)
+	}
 	// the helper itself: the middle of a long free wire is kept
 	if x, y := badgePoint(0, 0, 100, 0, 200, 0, nil, nil); x != 100 || y != 0 {
 		t.Errorf("free wire: want the middle (100,0), got (%d,%d)", x, y)
@@ -240,7 +279,7 @@ func TestThemeContrast(t *testing.T) {
 		return ""
 	}
 	text := [][2]string{{"title", "bg"}, {"text", "card"}, {"src", "card"}, {"cap", "bg"}, {"capdim", "bg"}, {"caplit", "bg"}, {"badgetext", "badge"}, {"wire", "bg"}, {"src", "bg"}, {"title", "card"}}
-	stroke := [][2]string{{"wire", "bg"}, {"dim", "bg"}, {"lit", "bg"}, {"glow", "bg"}}
+	stroke := [][2]string{{"wire", "bg"}, {"dim", "bg"}, {"lit", "bg"}, {"glow", "bg"}, {"deco", "bg"}}
 	for _, light := range []bool{false, true} {
 		scheme := map[bool]string{false: "dark", true: "light"}[light]
 		for _, p := range text {
@@ -290,7 +329,7 @@ func TestThemeStyle(t *testing.T) {
 	}
 	// every recoloured element keeps its dark colour as an attribute
 	for _, want := range []string{
-		`<rect class="bg" width="1000"`, `fill="#0f172a"`, `<text class="ti" x="20" y="28" fill="#e2e8f0"`,
+		fmt.Sprintf(`<rect class="bg" width="%d"`, svgW), `fill="#0f172a"`, `<text class="ti" x="20" y="28" fill="#e2e8f0"`,
 		`<rect class="cd" x=`, `fill="#1e293b"`, `<text class="nl" x=`, `fill="#f1f5f9"`,
 		`<text class="ns" x=`, `fill="#94a3b8"`, `<path class="ar" d="M0 0L10 5L0 10z" fill="#cbd5e1"/>`,
 		`<circle class="bd"`, `stroke="#cbd5e1"`, `<text class="bt"`,
@@ -394,7 +433,7 @@ func TestRenderSVGGrid(t *testing.T) {
 		t.Errorf("want 8 rows, got %d", len(rows))
 	}
 	h := gridHeight(30)
-	if !strings.Contains(svg, fmt.Sprintf(`viewBox="0 0 1000 %d"`, h+svgLineH*len(s.Flows[0].Steps)+16)) {
+	if !strings.Contains(svg, fmt.Sprintf(`viewBox="0 0 %d %d"`, svgW, h+svgLineH*len(s.Flows[0].Steps)+16)) {
 		t.Errorf("viewBox does not hold the grid of height %d", h)
 	}
 	if gridHeight(12) != svgGridH || gridHeight(1) != svgGridH {
@@ -423,5 +462,36 @@ func TestRenderSVGGroups(t *testing.T) {
 	d := RenderDrawio(s)
 	if !strings.Contains(d, groupPalette[0]) || !strings.Contains(d, `value="auth"`) {
 		t.Error("draw.io file must carry the group colours and legend")
+	}
+}
+
+// S6, S7, S13: the decorative stroke token reads at 3 to 1 in both schemes
+// (TestThemeContrast lists the pair), and the lifeline and the use case
+// boundary take it through a class, with the dark colour kept as the attribute.
+func TestThemeDeco(t *testing.T) {
+	for _, tk := range svgTheme {
+		if tk.name != "deco" {
+			continue
+		}
+		if tk.dark != "#64748b" || tk.light != "#475569" {
+			t.Errorf("deco is %s and %s", tk.dark, tk.light)
+		}
+		if r := contrast(t, tk.dark, "#0f172a"); r < 3 {
+			t.Errorf("dark deco reads %.2f", r)
+		}
+		if r := contrast(t, tk.light, "#f8fafc"); r < 7 {
+			t.Errorf("light deco reads %.2f", r)
+		}
+	}
+	if !strings.Contains(themeRules(), "svg.q-flow .life, svg.q-flow rect.ucbound{stroke:var(--q-deco,#64748b)}") {
+		t.Error("the theme has no deco rule")
+	}
+	seq := renderSequenceSVG(loadFixture(t, "ticket-sequence.json"), svgOpts{})
+	if n := strings.Count(seq, `<line class="life"`); n == 0 || n != strings.Count(seq, `class="life"`) || strings.Contains(seq, `stroke="#475569"`) {
+		t.Errorf("sequence: %d lifelines, or a lifeline kept #475569", n)
+	}
+	uc := renderUseCaseSVG(loadFixture(t, "ticket-usecase.json"), svgOpts{})
+	if !strings.Contains(uc, `<rect class="boundary ucbound"`) || !strings.Contains(uc, `stroke="#64748b"`) || strings.Contains(uc, `stroke="#475569"`) {
+		t.Error("use case boundary lacks the class or the stroke")
 	}
 }

@@ -55,7 +55,9 @@ type ProposeContextReport struct {
 	Score  string `json:"score"`
 	Domain string `json:"domain"`
 	// DomainID is the change's domain from sdd/domains.yaml; empty without one.
-	DomainID       string           `json:"domain_id,omitempty"`
+	DomainID string `json:"domain_id,omitempty"`
+	// PRMode is .sdd.yaml pr_mode: change (one PR for every phase) or phase.
+	PRMode         string           `json:"pr_mode,omitempty"`
 	CodeHits       []CodeHit        `json:"code_hits,omitempty"`
 	Packages       []string         `json:"packages"`
 	Overlaps       []PackageOverlap `json:"overlaps"`
@@ -170,6 +172,13 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 		out.Warnings = append(out.Warnings, warn)
 	} else if len(backlog) > 0 {
 		out.Backlog = backlog
+	}
+	if cfg, cerr := LoadRepoConfig(repoRoot); cerr != nil {
+		out.Warnings = append(out.Warnings, cerr.Error())
+	} else if mode, merr := cfg.ResolvePRMode(); merr != nil {
+		out.Warnings = append(out.Warnings, merr.Error())
+	} else {
+		out.PRMode = mode
 	}
 	out.Score = proposeBand(req, bullets, len(out.Overlaps) > 0)
 	out.CodeHits = collectCodeHits(out.Score, project, req)
@@ -363,6 +372,9 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 	_, _ = fmt.Fprintf(w, "domain: %s\n", rep.Domain)
 	if rep.DomainID != "" {
 		_, _ = fmt.Fprintf(w, "domain_id: %s\n", rep.DomainID)
+	}
+	if rep.PRMode != "" {
+		_, _ = fmt.Fprintf(w, "pr_mode: %s\n", rep.PRMode)
 	}
 	if len(rep.CodeHits) == 0 {
 		_, _ = fmt.Fprintln(w, "code_hits: (none)")

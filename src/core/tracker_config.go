@@ -46,6 +46,12 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 	if err := checkBackendName(s.Backend); err != nil {
 		return s, fmt.Errorf("%s tracker.backend: %w", RepoConfigFile, err)
 	}
+	// A GitHub issue is open or closed (plus a started label): it has no status
+	// to hold a review stage, and its transition ignores the name, so the move
+	// would silently be "started". Refuse it instead.
+	if s.Backend == githubBackendName && s.ReviewStatus != "" {
+		return s, fmt.Errorf("%s tracker.review_status %q: GitHub issues have no review status; remove it (the card goes to started, then closed)", RepoConfigFile, s.ReviewStatus)
+	}
 	switch s.Mirror {
 	case "":
 		s.Mirror = mirrorChange
@@ -93,3 +99,6 @@ func loadTrackerSettings(repoRoot string) (trackerSettings, RepoConfig, error) {
 
 // fileBackendName is the built-in backend over sdd/issues.jsonl.
 const fileBackendName = "file"
+
+// githubBackendName is the backend whose issues cannot hold a review status.
+const githubBackendName = "github"

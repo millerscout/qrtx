@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,6 +18,10 @@ type DocsConfig struct {
 	Callgraph DocsCallgraphConfig `yaml:"callgraph"`
 	// LLM names an optional command that adds prose to generated pages.
 	LLM DocsLLMConfig `yaml:"llm"`
+	// Exclude lists globs, relative to the repository root, that the
+	// architecture scan leaves out (`**` crosses directories), for example a
+	// vendored sample under Content/plugins.
+	Exclude []string `yaml:"exclude"`
 }
 
 // DocsCallgraphConfig is the `docs.callgraph:` block of .sdd.yaml.
@@ -140,9 +145,39 @@ func OpenDocsWiki(repoRoot string) (wiki.Store, string, error) {
 	return s, abs, nil
 }
 
+// WikiNotCreated reports that the wiki is the built-in fs one and its folder
+// does not exist yet, and gives the folder's label. OpenDocsWiki creates the
+// folder, so a read-only command asks this first and has no pages to list
+// rather than create it.
+func WikiNotCreated(repoRoot string) (label string, missing bool) {
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return "", false
+	}
+	w := cfg.Docs.Wiki
+	if d := strings.TrimSpace(w.Driver); d != "" && d != "fs" {
+		return "", false
+	}
+	root := strings.TrimSpace(w.Root)
+	if root == "" {
+		root = DefaultWikiRoot
+	}
+	if filepath.IsAbs(root) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(root)), "..") {
+		return "", false
+	}
+	abs := filepath.Join(repoRoot, root)
+	if _, err := os.Stat(abs); !os.IsNotExist(err) {
+		return "", false
+	}
+	return WikiLabel(repoRoot, abs), true
+}
+
 // pluginLocation names where a plugin driver keeps the wiki, from its
-// non-secret config: <driver>://<bucket>/<prefix>.
+// non-secret config: <driver>://<bucket>/<prefix>, or <driver>://<owner>/<name> for a GitHub wiki.
 func pluginLocation(driver string, config map[string]any) string {
+	if repo, _ := config["repo"].(string); repo != "" { // a GitHub wiki: github://owner/name
+		return driver + "://" + repo
+	}
 	bucket, _ := config["bucket"].(string)
 	prefix, _ := config["prefix"].(string)
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {

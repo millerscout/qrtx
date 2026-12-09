@@ -2,6 +2,162 @@
 
 ## Unreleased
 
+## v0.11.33 — 2026-12-09
+
+### Changed
+
+- **The secret scan now covers plan-only pull requests** (change `secrets-sdd-prs`): the `gitleaks` scan moved from a job of `ci` to its own `secrets` workflow, which has no path filter, so a pull request that touches only `sdd/` is scanned too.
+
+## v0.11.32 — 2026-12-09
+
+### Added
+
+- **`qrtx tracker next`** (change `tracker-next-task`): prints the open issue to do next, or the first `--count <n>`: not started, not a phase or domain parent, not blocked by an open issue, not assigned and not claimed by another live session in this project, highest priority first. `--session <id>` (or `QRTX_SESSION`) names you so your own claim does not hide an issue; `--json` prints the `tracker list --json` shape. It adds no write of its own. An empty queue exits 0 and says `no ready task` on stderr; a tracker that cannot be read exits non-zero. `/sdd-propose` with no argument offers that issue and claims it only after you say yes.
+
+### Fixed
+
+- **Flow badges stay clear of boxes** (change `flow-badges-repeated-step`): when a step is repeated between two boxes too close for its badge, the badge is now hung above or below the wire clear of every box and below the title, instead of sometimes landing inside a box. Flows that did not need this keep the same SVG.
+
+## v0.11.31 — 2026-12-09
+
+### Changed
+
+- **Wider retrieval bench** (change `rank-bench-wider`): `rank_bench` has 52 rows (the 10 old ones first) and a cost column. Under a rule fixed before the run, graph and `fill` found the same 75 edited files in the top 3 as ranked-only, `replace` 69, hash embeddings 64 and 63, so all stay off (model embeddings were not measured: no server). No shipped behaviour changed.
+
+## v0.11.30 — 2026-12-09
+
+### Changed
+
+- **First bearer-probe result recorded** (change `kaneo-verify-run1`): Kaneo 2.50.0 behind an identity proxy is `rejected` for an IdP token, so the docs still say Kaneo does not accept one. The Kaneo runbook now has a control step (send the token to `/api/auth/get-session`) so a proxy-served pass is not read as `accepted`.
+
+
+## v0.11.29 — 2026-12-09
+
+### Added
+
+- **Names on diagram nodes** (change `docs-a11y-batch`): on the local docs page every node of a flow, sequence, use case and C4 diagram has an accessible name equal to its full label (a C4 node adds its type line); a node that opens a diagram is still named `Open <title>`. The wiki and standalone SVG are unchanged.
+
+### Changed
+
+- **C4 container text and decorative strokes** (change `docs-a11y-batch`): the text in a C4 container box is now dark (5.11 to 1 on its blue, was 3.49 with white), the fills are unchanged. Sequence lifelines and the use case boundary read 3.75 to 1 on the dark background (was 2.36) through a new `deco` theme colour, and stay the same on light. Run `qrtx docs gen` to regenerate.
+
+## v0.11.28 — 2026-12-09
+
+### Added
+
+- **Kaneo behind Google SSO with no key on your machine** (change `kaneo-iap-key-proxy`): `qrtx-kaneo-proxy` checks Google IAP's signed header and adds one shared Kaneo key, and `qrtx tracker setup kaneo … --keyless` binds a host that takes only a gateway identity. Run `qrtx self-update` and `qrtx plugin update` on every machine before editing `credentials.yaml`. See `docs/kaneo-sso.md`.
+- **One standard place for credentials** (Rule 8 in `sdd/constitution.md`, `docs/secrets.md`): `token_keychain` binds a key stored in the OS keychain with `qrtx tracker secret set <name>` (hidden prompt or stdin, never a flag), a binding may carry `owner`, `expires` and `rotated`, and `qrtx tracker check` warns before a key expires. CI now runs `gitleaks`.
+
+### Changed
+
+- **Plugins no longer get your whole environment for a `token_command` host.** qrtx runs the command itself and sends only the token, `capabilities` runs no command, and a 401 on a `token_command` value is replayed once with a fresh run. A plugin built before this change fails `capabilities` with an `auth` hint to run `qrtx plugin update`.
+- **Credential files are written 0600 in a 0700 directory** through one routine (`credentials.yaml`, `oidc.yaml`, `login.yaml` and the tracker outbox); a failing `token_command` shows only its first stderr line (200 characters); an OIDC helper's arguments are no longer printed; `go list` and `go install` for plugins start with an allowlisted environment; the Planka example uses password authentication.
+
+## v0.11.27 — 2026-12-08
+
+### Fixed
+
+- **`qrtx self-update` no longer misses a fresh release** (change `self-update-direct-lookup`): the public Go proxy caches `@latest` and lags a new tag by about ten minutes, so `qrtx self-update` and `--check` said "up to date" right after a release. The lookup now asks the origin first (`GOPROXY=direct`) and falls back to your own proxy setting when the origin cannot be reached; `go install` then uses the same route, so a tag the origin shows is never fetched through a proxy that has not seen it yet. A binary older than this release still has the old lookup: update it once with `GOPROXY=direct qrtx self-update`.
+
+## v0.11.26 — 2026-12-07
+
+### Changed
+
+- **Step diagrams: straight arrows, a 15 px gap, a bouncing head.** An arrow in a flow picture is a straight line unless a box stands in its way, and only then a curve. Each arrow keeps 15 px clear of the box it leaves and the box it meets (less when the boxes are too close to leave a readable arrow); the columns are 90 px apart (the picture is 1110 px wide, was 1000) so a neighbour's arrow still has room for its badge and head. The head is its own shape: in the animated wiki SVG and with `--animate-local` it bounces when its step plays, and `prefers-reduced-motion` turns that off. The layered, C4, use-case and sequence pictures are unchanged.
+
+- **Every box of a generated wiki diagram is reachable.** A wiki shows each flow as an image, so the boxes a flow's picture dims could not be clicked, and only boxes that open another diagram had a link. Each flow of a page now has a heading (`#### <flow title>`, so it has an anchor), and under each picture a `_Not in this flow:_` line links every dimmed box to the diagram it opens or, otherwise, to the first flow that uses it. A box no flow uses is named without a link. The anchors of the page are numbered with the flow headings counted, as GitHub numbers repeats. The local HTML pages are unchanged.
+
+## v0.11.25 — 2026-12-07
+
+### Added
+
+- **GitHub Wiki as a wiki provider** (`docs.wiki.driver: github`): `qrtx-wiki-github` publishes the generated docs to a repository's own GitHub Wiki. A GitHub Wiki is a git repository (`<repo>.wiki.git`), so the plugin keeps a cached clone, commits each write and pushes fast-forward only; a rejected push re-reads the remote and returns `conflict` when the file changed, so two publishers never overwrite each other. The version is the file's git blob id. A page `generated/x.md` is the file of that name, so it shows in the GitHub UI, assets go under `assets/`, and hand-written pages are never changed (a valid one such as `Home.md` is listed; `_Sidebar.md` is skipped). GitHub flattens page URLs (`generated/x.md` is `/wiki/x`), so links between generated pages are stored as `x#anchor` and restored when read; SVG images and Mermaid blocks render as written (checked on a real wiki). Config is `repo` (or `remote`) and `branch`; credentials are your own git setup (ssh agent, credential helper), a `remote` with a password is refused. Install with `qrtx plugin install wiki-github`. A wiki plugin now also receives `SSH_AUTH_SOCK` and `GIT_*` from the environment (tokens are still not passed). The conformance suite gained `RunWith` options for a store that is slow per write.
+
+## v0.11.24 — 2026-12-07
+
+### Added
+
+- **A card for every change, made when the change begins** (change `auto-card-all-backends`): on a hosted tracker, `qrtx change new <slug>` now creates the card, links it under `issues:` and starts it, and `qrtx change finish-propose` does the same for a change that has none, so the board shows To Do → In Progress → In Review → Done without `qrtx tracker card`. The file backend, `tracker.auto_card: false`, a change that already links an issue and a slug whose card is finished make no card, and a tracker that is down only warns (`qrtx tracker card <slug>` retries). The Kaneo, Planka, Jira and GitHub plugins each have a test of the whole flow against their fake API.
+
+### Changed
+
+- **GitHub refuses `tracker.review_status`** (change `auto-card-all-backends`): a GitHub issue has no status to hold a review stage, so the setting used to behave as "started". `qrtx tracker setup` and `qrtx tracker check` now stop with a message saying so; remove the line to carry on.
+- **`/sdd-propose` no longer runs `qrtx tracker card` first** (change `auto-card-all-backends`): `change new` makes the card, and `tracker card` stays as the retry. Projects with the skills installed keep their old text, which still works; `qrtx init` refreshes it.
+
+## v0.11.23 — 2026-12-07
+
+### Changed
+
+- **The generated architecture pages are a node graph, opening on every package** (change `docs-node-view`): each package diagram is a set of cards with one port per link (inputs on the left, outputs on the right, named by the box at the other end) and a curve per link with no words on the line, and cards can be dragged with their links following. An architecture with several diagrams opens on one graph of every package: compact nodes in a dashed island per namespace, a curve per import, each node opening its diagram. A strip of linked nodes always shows the path from that root to the diagram on screen, and a diagram that is not on screen leaves no heading line on the page. A hand-written diagram can ask for the card style with `"view": "nodes"`. Run `qrtx docs gen` to rewrite the pages; the wiki pages, SVG, markdown, Mermaid and draw.io output are unchanged.
+
+## v0.11.22 — 2026-12-07
+
+### Fixed
+
+- **The words of two arrows no longer lie over one another on the local docs pages**: where two arrows share a gap (for example one each way between two boxes) the words are tried further out from the line, and when no free place is left they take the one that covers the least. `qrtx docs gen` rewrites the pages.
+
+## v0.11.21 — 2026-12-07
+
+### Changed
+
+- **Local docs pages show one picture per diagram, with no line over a box, status icons and explained ids** (change `docs-journey-clarity`): a spec with flows is drawn as one picture instead of a tab per flow, and an arrow whose curve would cross a box is routed through the gaps between boxes. A box carries an icon for its `status` (built, proposed, gap, ask), set on the node or read from a tag word in its label. A spec may carry `terms` (id to sentence) and a node a `detail`: hovering or tapping a box fills a card under the picture, and the wiki markdown lists the terms. `docs gen` warns about an id such as `D8` or `OQ-17` that a box mentions with no entry in `terms`; qrtx does not guess what it means. The words of an arrow keep 10 pixels clear of boxes and other words and sit beside their line, lines that share a gap stay 10 pixels apart, and a **Labels: boxed / plain** button in the page header draws the words without their box. Run `qrtx docs gen` to rewrite the pages.
+
+- **The generated architecture pages are a node graph** (change `docs-node-view`): each package is a card with one port per link (inputs on the left, outputs on the right, named by the box at the other end), and each link is a curve from port to port with no words on the line, so the import counts no longer pile up between columns. Cards can be dragged and their links follow. A hand-written diagram can ask for it with `"view": "nodes"`. Run `qrtx docs gen` to rewrite the pages; the wiki SVG, markdown, Mermaid and draw.io output is unchanged.
+
+- **Local docs pages draw the whole journey with its arrows** (change `docs-whole-graph`): each box of a diagram on `docs/generated` shows its whole label and each arrow carries its words on the line, laid out in layers along the arrows, so a multi-flow journey reads end to end in one picture. A diagram spec may list `edges` that belong to no flow. The generated architecture pages draw the imports between packages and between the boxes of an overview (with the import count), leave the shared directory prefix off box labels, and, where a directory of many packages cannot be split by name, group them by place in the import graph (Entry points, Top level, Services, Foundations) instead of alphabetical spans such as `api … calls`. Run `qrtx docs gen` to rewrite the pages; the wiki SVG, markdown and draw.io output of a hand-written spec is unchanged.
+
+## v0.11.20 — 2026-12-07
+
+### Changed
+
+- **`docs gen` reads Go modules below the repository root** (change `docs-nested-go-module`): in a repository with no `go.mod` at the root, such as a web project with its Go module in `workers/dss`, the architecture page now draws the imports and calls between that module's packages, and `--callgraph types` loads each module from its own directory instead of failing with "no package of the module could be loaded". A repository with a root `go.mod` is unchanged. Run `qrtx docs gen` to rewrite the pages.
+
+- **Local docs pages are simpler to read** (change `docs-page-ux`): the pages under `docs/generated` no longer have Back, Up, Diagram or 100% buttons. The breadcrumb links to each diagram you came through and the browser's Back and Forward step through them. A line under the heading says what to click, a flow draws only the boxes it uses (with an All boxes view), the step panel shows one step at a time, and each picture has a text alternative. Generated architecture boxes are named for what they hold, with the package count on a second line, instead of `arch part N`. Run `qrtx docs gen` to rewrite the pages.
+
+## v0.11.19 — 2026-12-07
+
+### Added
+
+- **Read-only docs preview for planning** (change `docs-preview-readonly`): `qrtx docs preview` lists the pages `docs gen` would write, prints one page (`--page`, Mermaid blocks cut to 40 lines unless `--full`) or one diagram (`--diagram <id>`), and renders a spec you are drafting (`--spec <file|->`), and it writes nothing. `qrtx docs lint` reads a spec from stdin (`-`) and takes `--hand` for the hand-written limits. The `/sdd-propose` skill lists the commands that are safe while planning and the ones that write. To get it, update the binary with `qrtx self-update` once released, then run `qrtx skills install --force` to refresh the installed skill text.
+
+- **Kaneo bearer probe and results table** (change `kaneo-bearer-oidc-verify`): `examples/kaneo/README.md` has a "Verify a bearer route" runbook that uses `qrtx tracker check` to find out whether a Kaneo accepts an IdP-issued token and as which user, and `docs/providers.md` has an empty "Verified against" table. No run is recorded yet, so the docs still say a stock Kaneo does not accept a token.
+
+### Fixed
+
+- `qrtx docs status` no longer creates the wiki folder when it does not exist yet.
+
+## v0.11.18 — 2026-12-06
+
+### Added
+
+- **Token exchange for a login host** (change `login-audience-exchange`): a `login.yaml` host can carry `exchange: {audience: A}` (or `qrtx tracker setup … --login-exchange-audience A [--login-exchange-resource R]`) so core trades the fresh ID token for a token of audience `A` through RFC 8693 and hands that token to the plugin (as the bearer, or with `as: gateway`). A failed exchange keeps the login usable. Update core on a machine before writing `exchange` there: an older core refuses a `login.yaml` that holds the key.
+
+### Changed
+
+- **Kaneo bearer route documented** (change `kaneo-bearer-oidc`): `docs/providers.md` now lists what a Kaneo must accept before a verified OIDC token works (the upstream requirement) and shows the signed-in `login.yaml` route for Kaneo beside the helper route. Stock Kaneo still needs the gateway route. No behaviour changes.
+
+## v0.11.17 — 2026-12-06
+
+### Added
+
+- **`docs gen --animate-wiki` animates the Mermaid graph of each flow** (change `docs-mermaid-animation`): each edge of the flowchart under a flow image gets an id (`E1`, `E2`, …) and `animate: true`, so the edges move in the wiki. It needs a wiki that renders Mermaid 11.4 or later (the version it was checked on; older 11.x is untested), and `docs gen` warns about that. The flag is off by default, is not remembered by the next run, and changes only the flow Mermaid; sequence diagrams are unchanged. Regenerate with `qrtx docs gen --animate-wiki`.
+
+### Fixed
+
+- **A node named `end` no longer breaks the Mermaid graph of a flow** (change `docs-mermaid-animation`): `end` is a reserved word in a Mermaid flowchart, so a spec with that node id drew nothing in the wiki. Such an id (and `graph`, `class`, `style` and the other keywords) is now written with an `n_` prefix in the node line and in every edge; the label is unchanged.
+
+## v0.11.16 — 2026-12-06
+
+### Added
+
+- **A pull request checks its changelog fragments** (change `changelog-ci-check`): the `ci` workflow has a `changelog` job that runs `scripts/changelog-collect.sh --check`. A fragment that is empty, has no `### ` heading, holds a `## ` line or has no bullet now fails the pull request with the file named, where it used to stop the release of main. The job writes nothing, and a pull request with no fragment passes. A test fails if the job is removed from `ci.yml`.
+
+- **Login token as a gateway identity** (change `login-gateway`): a `login.yaml` host can set `as: gateway` (or `qrtx tracker setup … --login-as gateway`) so the signed-in token goes in `Proxy-Authorization` while the plugin keeps its own tracker key. Run `qrtx tracker login <host>` after binding.
+
+### Fixed
+
+- **Gateway-only credentials refresh on a 401** (change `login-gateway`): a request refused with 401 while the credential carried only a gateway identity (including an `oidc.yaml` `gateway:` without a bearer) now makes core refresh and replay once. Run `qrtx plugin update` to pick up the kit side.
+
 ## v0.11.15 — 2026-12-06
 
 ### Added

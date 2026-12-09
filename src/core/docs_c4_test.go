@@ -383,3 +383,25 @@ func TestRenderSVGC4FrameStyle(t *testing.T) {
 		t.Error("frame title should be cut to the frame width")
 	}
 }
+
+// S1, S2: the ink of every C4 box type reads at 4.5 to 1 on its fill and the
+// five fills are the C4 colours.
+func TestC4InkContrast(t *testing.T) {
+	for _, e := range []DocC4Element{
+		{Type: C4Person}, {Type: C4System}, {Type: C4Box}, {Type: C4Part}, {Type: C4System, External: true},
+	} {
+		fill, dark := c4Fill(e)
+		ink := "#ffffff"
+		if dark {
+			ink = "#0f172a"
+		}
+		if r := contrast(t, ink, fill); r < 4.5 {
+			t.Errorf("%s external=%v: ink %s on %s reads %.2f", e.Type, e.External, ink, fill, r)
+		}
+	}
+	for got, want := range map[string]string{c4Person: "#08427b", c4System: "#1168bd", c4Container: "#438dd5", c4Component: "#85bbf0", c4External: "#999999"} {
+		if got != want {
+			t.Errorf("fill %s, want %s", got, want)
+		}
+	}
+}

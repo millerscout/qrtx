@@ -26,9 +26,9 @@ func TestLoginMintSecretEnvNotInPluginEnv(t *testing.T) {
 	if _, err := kit.BindHost(creds, "other.example.com", kit.Binding{TokenCommand: "printf x", Scopes: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
-	env := strings.Join(pluginEnviron("tracker", "other.example.com", false), "\n")
-	if !strings.Contains(env, "SOME_OTHER_VAR_FOR_TEST") {
-		t.Fatal("the token_command host did not get the full environment; the check proves nothing")
+	env := strings.Join(pluginEnviron("tracker", "other.example.com"), "\n")
+	if strings.Contains(env, "SOME_OTHER_VAR_FOR_TEST") {
+		t.Fatal("the token_command host got the full environment (core resolves the command now)")
 	}
 	if strings.Contains(env, "IDP_SECRET_FOR_TEST") || strings.Contains(env, "client-secret-value") {
 		t.Fatal("the client secret reached the plugin environment")

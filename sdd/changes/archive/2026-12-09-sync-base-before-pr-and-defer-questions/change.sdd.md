@@ -21,7 +21,7 @@ Add a config to rebase or merge master onto the current branch before the PR, an
 - With the key unset or `off`, `qrtx change sync-base` changes nothing and says so.
 - `qrtx change defer --change <slug> "<question>"` adds an open `ask later:` task to the plan; `qrtx change status` lists it, and `finish-apply` and `archive` do not pass while it is open.
 - The sdd skills tell the agent to offer that deferral whenever a question needs an answer, and `sdd-archive` runs `qrtx change sync-base` after the archive commit and before the PR.
-- `sdd/constitution.md` has a Rule 7 that requires the sync before a PR.
+- `sdd/constitution.md` has a Rule 9 that requires the sync before a PR.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ Add a config to rebase or merge master onto the current branch before the PR, an
 - S14 (Q4) WHEN the fetch of origin fails (offline or no remote) THEN it prints `sync-base: skipped (fetch failed: <reason>; the base may be stale)`, changes nothing and exits 0.
 - S11 (Q5) WHEN `qrtx change defer --change <slug> "<question>"` runs THEN the plan gains an unchecked `ask later:` task, `qrtx change status` lists it, and `finish-apply` exits non-zero while it is unchecked.
 - S12 (Q5) WHEN the deferred task is ticked THEN `status` no longer lists it and `finish-apply` passes that check.
-- S13 (Q6) WHEN `qrtx constitution show` runs THEN it lists Rule 7, and the installed `sdd-archive` skill names `qrtx change sync-base` and the `sdd-*` skills name `qrtx change defer`.
+- S13 (Q6) WHEN `qrtx constitution show` runs THEN it lists Rule 9, and the installed `sdd-archive` skill names `qrtx change sync-base` and the `sdd-*` skills name `qrtx change defer`.
 
 ## Decisions
 
@@ -78,7 +78,7 @@ Rollback: n/a (no persisted data; a sync that went wrong is undone with `git reb
 - `findPhaseFault` in `src/core/propose_phases.go` rejects only a `needs user:` task; an `ask later:` task passes propose.
 - The skills are embedded from `src/core/skills/sdd-propose/SKILL.md`, `sdd-apply` and `sdd-archive`; `qrtx skills install` writes them.
 - `docs/config.md` has the `.sdd.yaml` key table that gains the `pr_sync` row.
-- `sdd/constitution.md` has Rules 1 to 6; the new one is Rule 7. Rule 2 says archive lands before the PR opens.
+- `sdd/constitution.md` has Rules 1 to 6 when planned; the new one landed as Rule 9 after main added Rules 7 and 8. Rule 2 says archive lands before the PR opens.
 
 ## Assumptions
 
@@ -113,7 +113,7 @@ Rollback: n/a (no persisted data; a sync that went wrong is undone with `git reb
 
 ### Phase 3 Rule, skills and docs accepted
 
-- [x] 3.1 In `sdd/constitution.md` add `## Rule 7: Sync the base before the PR` requiring `qrtx change sync-base` after the archive commit and before the PR when `pr_sync` is set, and check it in `src/core/constitution_rule7_test.go`; verify: go test -run TestConstitutionRule7 ./src/core; covers S13
+- [x] 3.1 In `sdd/constitution.md` add `## Rule 9: Sync the base before the PR` requiring `qrtx change sync-base` after the archive commit and before the PR when `pr_sync` is set, and check it in `src/core/constitution_rule7_test.go`; verify: go test -run TestConstitutionRule7 ./src/core; covers S13
 - [x] 3.2 In `src/core/skills/sdd-archive/SKILL.md` add the sync step after the archive commit, with a re-run of the project test suite once conflicts are fixed, and in it and `src/core/skills/sdd-apply/SKILL.md` and `src/core/skills/sdd-propose/SKILL.md` add the offer to run `qrtx change defer` when a question needs an answer, checked in `src/core/skills/syncdefer_test.go`; verify: go test -run TestSkillsNameSyncBaseAndDefer ./src/core/skills; covers S13
 - [x] 3.3 In `docs/config.md` add the `pr_sync` row and a section, and add a changelog fragment `changelog.d/sync-base-before-pr-and-defer-questions.md`; verify: qrtx change verify --change sync-base-before-pr-and-defer-questions; covers S1,S2
 
@@ -131,7 +131,7 @@ Rollback: n/a (no persisted data; a sync that went wrong is undone with `git reb
 - C3 Rule 3 → every Validate line uses a `-run` filter and a package.
 - C4 Rule 4 → edits use the Edit tool and no command chains an edit with a test or commit.
 - C5 Rule 5 → the Validate runs are short targeted tests, run in the foreground only when they finish quickly.
-- C7 Rule 7 → this change adds it; this repository's `.sdd.yaml` is absent, so `pr_sync` is unset here and the sync step does not apply to this PR.
+- C7 Rule 9 → this change adds it; this repository's `.sdd.yaml` is absent, so `pr_sync` is unset here and the sync step does not apply to this PR.
 - C6 Rule 6 → task 1.1 adds one file per feature and no empty folders.
 
 ## Review

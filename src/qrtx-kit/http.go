@@ -22,10 +22,20 @@ import (
 type AuthFunc func(r *http.Request, c Creds)
 
 // BearerAuth sets Authorization: Bearer <token>.
-func BearerAuth(r *http.Request, c Creds) { r.Header.Set("Authorization", "Bearer "+c.Token) }
+// A keyless host has no token, and an empty header would only be refused.
+func BearerAuth(r *http.Request, c Creds) {
+	if c.Token != "" {
+		r.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+}
 
-// BasicAuth sets HTTP basic auth with email and token.
-func BasicAuth(r *http.Request, c Creds) { r.SetBasicAuth(c.Email, c.Token) }
+// BasicAuth sets HTTP basic auth with email and token. With no token it sets
+// nothing, as BearerAuth does.
+func BasicAuth(r *http.Request, c Creds) {
+	if c.Token != "" {
+		r.SetBasicAuth(c.Email, c.Token)
+	}
+}
 
 // GatewayAuth sets Proxy-Authorization: Bearer <gateway> when the credentials
 // carry a gateway identity. It runs beside the plugin's AuthFunc and leaves
@@ -94,11 +104,25 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 		// host keeps failing as before when its scope or secret is wrong, so
 		// setup can still tell a place its credentials do not cover.
 		var err error
-		if creds, err = Credentials(u.Host, scope); err != nil && !isUnbound(err) {
+		// A token_command or token_keychain binding is checked, not run: core
+		// resolves it for later calls, and capabilities must not need it (D20).
+		if creds, err = ResolveCredentials(u.Host, scope, ResolveOptions{NoRun: true}); err != nil && !isUnbound(err) {
 			return nil, err
 		}
 	case cur.credential != nil && cur.credential.Token != "":
 		creds.Token = cur.credential.Token
+		// A minted token does not read the binding, so a keyless host would
+		// send it as the key: refuse that here (D2).
+		if hostIsKeyless(u.Host) {
+			return nil, authErr("host %s is bound keyless in credentials.yaml but a minted token was supplied; a keyless host takes only a gateway identity (oidc.yaml gateway: or login.yaml as: gateway)", strings.ToLower(u.Host))
+		}
+		// The token skips Credentials, so a Basic-auth host still needs the
+		// email its binding names.
+		email, eerr := bindingEmail(u.Host)
+		if eerr != nil {
+			return nil, eerr
+		}
+		creds.Email = email
 	default:
 		var err error
 		if creds, err = Credentials(u.Host, scope); err != nil {
@@ -107,6 +131,11 @@ func NewClient(base, scope, userAgent string, auth AuthFunc) (*Client, error) {
 	}
 	if cur.credential != nil {
 		creds.Gateway = cur.credential.Gateway
+	}
+	// capabilities (deferCreds) makes no request and must still answer, so core
+	// can learn the host and mint the identity; every other call needs one.
+	if creds.Keyless && !cur.deferCreds && creds.Gateway == "" {
+		return nil, authErr("host %s is bound keyless in credentials.yaml but no gateway identity reached the request; a keyless host needs one (oidc.yaml gateway: or login.yaml as: gateway)", strings.ToLower(u.Host))
 	}
 	c := &Client{Base: u, Headers: http.Header{}, minted: cur.credential != nil && (cur.credential.Token != "" || cur.credential.Gateway != ""), creds: creds, auth: auth, deadline: Deadline(), sleep: time.Sleep, userAgent: userAgent}
 	c.hc = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {

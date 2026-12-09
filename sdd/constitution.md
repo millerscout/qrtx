@@ -67,6 +67,22 @@ A test run longer than about a minute runs in the background while the agent kee
 
 An agent removes the folders it created when its work ends: a worktree folder (`git worktree remove`, then the folder itself if anything is left, such as `.sdd` state that a hook wrote into it), scratch and temporary directories, and any folder that is empty or holds only generated state nobody reads. Before reporting its work done the agent checks `git worktree list` and a listing of the parent folder, and removes what it finds that it created. It changes directory out of a worktree before removing it, because a hook run with the removed folder as the working directory can write the folder back. A folder the agent did not create is left alone and mentioned.
 
-## Rule 7: Sync the base before the PR
+## Rule 7: One go-ahead per change between plan and PR
+
+A change needs at most one go-ahead between its accepted plan and its pull request. That one go-ahead covers scope, starting the implementation session, pushing, opening the PR and accepting every phase of the plan; the agent writes `accepted` on each roadmap line when it arrives. It names push and PR in the user's own words, or the agent asks once, naming both. It is void when scope grows or a Decision is changed, and the agent asks again. It never covers a Decision that proves wrong, a task that would break a rule, or a waiting constitution proposal: those stop and ask, as `sdd-apply` says. A request that names one file and one check (the simple band) skips plan mode: the agent writes the one-task plan, runs `finish-propose`, then edits.
+
+## Rule 8: Credentials are saved by reference, never by value
+
+A credential is named, never written down. A file, flag, URL, log line, outbox entry, plan or doc holds a reference to where the value lives, and core fetches the value at the moment of use. The places, in order of preference:
+
+1. No stored secret: a gateway or workload identity (`oidc.yaml`, `login.yaml`, CI workload identity).
+2. A person's static key: the OS keychain (`token_keychain`), or a `token_command` that reads their own manager (`op read`, `gcloud secrets versions access`, `vault kv get -field`, `pass show`).
+3. A server's shared key: the platform secret manager, mounted as a file (a rotating mount, or a pinned version when it is an environment variable).
+
+Files that name credentials are mode 0600 in a 0700 directory and are written through one helper. A key never travels in a command-line flag, a URL or a plan. A static secret carries an owner, an expiry and a rotation note where it is named. A plan that adds or moves a credential says where it lives in a `C8 -> ...` line, and CI runs a secret scanner so the rule is more than words.
+
+Exempt: a clearly fake value in a test (for example one starting `fake-`, allowed in `.gitleaks.toml`). Fallback: when no keychain exists (a headless server), use a mounted file or `token_command`; never an inline value.
+
+## Rule 9: Sync the base before the PR
 
 When `.sdd.yaml` sets `pr_sync` to `rebase` or `merge`, the agent runs `qrtx change sync-base` after the archive commit and before the PR is opened or the branch is pushed for review. The command fetches origin and brings the branch up to date with the default branch. If it stops on a conflict, the agent fixes the conflicted files, finishes the rebase or merge in git, runs `qrtx change sync-base` again until it says the branch is up to date, and re-runs the project's tests, because the change is archived by then and `finish-apply` no longer finds it. The agent never force-pushes to publish a rebase. With `pr_sync` unset or `off` the rule does not apply.

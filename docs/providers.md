@@ -148,9 +148,9 @@ hosts:
 The rules:
 - **Hosts:** a host is the exact API host, with its port when the URL has one: `api.github.com`, not `github.com`. GitHub Enterprise Server uses `HOST` from `https://HOST/api/v3`. A host with no binding gets an `auth` error, and no request is sent.
 - **Scopes:** `scopes` lists the repos (GitHub) or project keys (Jira) the credential may be used for. `*` allows any. A repo or project outside the list gets an `auth` error naming it.
-- **Sources:** a binding names where the secret comes from, never the secret itself. `token_env` and `email_env` are environment variables. `token_command` is a command that prints a token. Literal `token`/`password` keys are rejected.
+- **Sources:** a binding names where the secret comes from, never the secret itself. `token_env` and `email_env` are environment variables. `token_command` is a command that prints a token. `token_keychain: <name>` names a key in your OS keychain, stored with `qrtx tracker secret set <name>` (hidden prompt or stdin, never a flag). Literal `token`/`password` keys are rejected. A binding may also carry `owner`, `expires` and `rotated` (`YYYY-MM-DD`), and `qrtx tracker check` warns when `expires` is near. The one page for where each kind of credential lives is [docs/secrets.md](secrets.md).
 - **Short-lived tokens:** `token_command` runs with `QRTX_CRED_HOST` and `QRTX_CRED_SCOPE` set. An OIDC exchange, a GitHub App installation-token minter or a zero-trust broker can use them to mint a short-lived token scoped to that one repository or project. For OIDC without a static secret on the machine, use an `oidc.yaml` binding (next section). SSH certificates don't apply: GitHub's and Jira's REST APIs don't accept SSH auth.
-- **Plugin environment:** a plugin does not inherit qrtx's environment; see [Plugin environment](tracker-protocol.md#plugin-environment). A host bound with `token_command` keeps the full environment of its tracker plugin, because that command runs inside the plugin (a known limit; moving the host to an `oidc` helper removes it). A plugin's first `capabilities` call, which runs before its host is known, gets the allowlisted environment plus all bound token variables but not the full environment; a plugin built before OIDC support that resolves a `token_command` inside `capabilities` fails that call with `auth`, and qrtx retries it once with the full environment. Wiki plugins never get the full environment: they start with the same base set plus every `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` variable, which the S3 and GCS plugins' SDK credential chains read.
+- **Plugin environment:** a plugin does not inherit qrtx's environment; see [Plugin environment](tracker-protocol.md#plugin-environment). No binding widens it: qrtx runs a `token_command` itself, in its own environment, and sends only the token to the plugin (a `token_keychain` key is read the same way), so a plugin never sees your other variables because of how a key is stored. `capabilities` runs no command. A plugin built before this change still runs the command inside itself and fails `capabilities` with `auth`; run `qrtx plugin update`. Wiki plugins never get the full environment: they start with the same base set plus every `AWS_*`, `GOOGLE_*`, `CLOUDSDK_*` and `AZURE_*` variable, which the S3 and GCS plugins' SDK credential chains read.
 - **`env_allow`:** any other variable a plugin needs (a custom proxy name, `KUBECONFIG`, `CLOUDSDK_*` for a tracker plugin) goes in `env_allow` in `oidc.yaml`, which you can create with only that key: `env_allow: [NAME, …]`. A plugin must never print a credential: qrtx replaces a minted token and gateway identity with `[redacted]` in the error messages a plugin returns and, line by line, in its stderr (a line over 1 MiB is withheld). It does not catch the token re-encoded.
 - **Token lifetime:** qrtx refuses a minted JWT whose `exp` has passed (an `auth` error naming the host, so a stale helper cache or a skewed clock shows up there) and accepts a token with no readable `exp`. A token with an `exp` more than a minute away is reused in memory for the same host and scope within one qrtx process, so a sync runs the helper once; it is never written to disk. A token with no `exp` is minted again every time, and a plugin's `retry_credential` always mints a fresh one.
 
@@ -180,8 +180,8 @@ hosts:
 - **Refresh:** a token is minted per plugin operation and kept in memory. If the service answers 401, qrtx mints once more and replays the operation once.
 - **Gateway:** a `gateway:` block (same fields as above) mints a gateway identity that the kit sends as `Proxy-Authorization: Bearer …`, beside the tracker's own key in `Authorization`; with only `gateway:` set the key still comes from `credentials.yaml`.
 - **Plugin support:** the plugin must declare `auth_schemes` (`bearer` for a token, `gateway` for a gateway identity). Plugins from before this change cannot serve an `oidc` host; qrtx says to run `qrtx plugin update`. The Kaneo plugin declares `api_key`, `bearer` and `gateway`; the GitHub, Jira and Planka plugins declare `api_key` and `gateway`, because those services accept no OIDC token. They get OIDC through a `gateway:` block (an identity-aware proxy in front), with their own key still in `credentials.yaml`. A plugin that declares `bearer` or `gateway` must report its `host`; one that does not is refused with a message to run `qrtx plugin update`.
-- **Kaneo:** the plugin declares `api_key`, `bearer` and `gateway`, so there are two routes. A stock Kaneo accepts only its own API key (upstream item `kaneo-bearer-oidc`), so today only the first works against it.
-  - *Gateway.* Put Kaneo behind an OIDC-aware proxy, keep the key in `token_command` (for example from Secret Manager) and bind the proxy identity in `oidc.yaml` under `gateway:`. The key goes in `Authorization`, the identity in `Proxy-Authorization`:
+- **Kaneo:** the plugin declares `api_key`, `bearer` and `gateway`, so there are two routes. A stock Kaneo accepts only its own API key and does not accept a token yet (it needs an upstream Kaneo change; see "Verified against" below), so today only the first works against it. To give a team Google sign-in with no key on any machine, put `qrtx-kaneo-proxy` in front of Kaneo and bind the host `keyless`: see [Kaneo behind Google SSO](kaneo-sso.md).
+  - *Gateway.* Put Kaneo behind an OIDC-aware proxy, keep the key in `token_command` or `token_keychain` (see [secrets.md](secrets.md)) and bind the proxy identity in `oidc.yaml` under `gateway:`. The key goes in `Authorization`, the identity in `Proxy-Authorization`. When the proxy itself adds the key (`qrtx-kaneo-proxy`, [kaneo-sso.md](kaneo-sso.md)), bind the host `keyless: true` in `credentials.yaml` instead and keep no key at all:
 
     ```yaml
     # oidc.yaml
@@ -201,6 +201,33 @@ hosts:
     ```
 
   - *Bearer.* For a Kaneo that accepts a verified OIDC token, bind the host with `helper` (or `source`) instead and leave it out of `credentials.yaml`. The minted token is sent as `Authorization: Bearer`, with the same header the key uses. `qrtx tracker setup kaneo --url https://kaneo.example.com --project "<project id>" --oidc-helper gcloud-id-token --audience "<audience>"` writes the binding. A Kaneo that refuses the token fails with an `auth` error naming the host and the `oidc.yaml` binding; qrtx never falls back to the key. Remove the binding (or switch to the gateway route) to go back.
+  - *Bearer, signed in.* The same token can come from a login instead of a helper: bind the host in `login.yaml` (see [Login: sign in through your company's SSO](#login-sign-in-through-your-companys-sso-qrtx-tracker-login) below) and leave it out of `credentials.yaml` and `oidc.yaml`. The minted token goes in `Authorization: Bearer`, exactly as with a helper. Again, only for a Kaneo that accepts a verified token:
+
+    ```yaml
+    # login.yaml
+    hosts:
+      kaneo.example.com:
+        issuer: https://idp.example.com
+        client_id: qrtx-cli
+        login_scopes: [offline_access]
+        as: bearer                             # the default; written out here for clarity
+        scopes: ["<project id>"]
+    ```
+
+  - *What Kaneo must accept.* This is the upstream requirement for the bearer routes; qrtx does not implement it, and no released Kaneo is known to meet it. A Kaneo that does must:
+    - read a signed OIDC ID token (a JWT) in `Authorization: Bearer`, and tell it apart from an API key sent in the same header;
+    - verify the signature against the issuer's published keys, and check `iss`, `aud` and `exp`;
+    - map `email` (or `sub`) to exactly one Kaneo user, and record the request as that user (the per-person audit trail);
+    - keep `x-api-key` and key bearers working as they do now.
+
+    For the signed-in route, `aud` is the login's `client_id` or its configured `audience`; any other audience depends on `login-audience-exchange`.
+  - *Verified against.* Results of the probe in [examples/kaneo/README.md](../examples/kaneo/README.md#verify-a-bearer-route). The wording above ("does not accept a token yet", "no released Kaneo is known to meet it") changes only in a change that adds an `accepted` row carrying a Kaneo version. A row holds placeholders and the outcome only: no real host, token, email or project id.
+
+    | Kaneo version | Date | Route | Outcome |
+    |---|---|---|---|
+    | 2.50.0 | 2026-12-09 | helper | rejected |
+
+    The first run: the read-only check passed behind a proxy that serves some routes with a shared key, and the same token got 403 on `/api/auth/get-session`, so Kaneo did not map it to a user. The version is the one pinned in that deployment's image, not read from the running service. The write step was not run.
 - **GitHub and Jira:** their REST APIs accept neither token, so they stay on `token_env` or `token_command`.
 - **Redirects:** a redirect to another scheme, host or port is refused, so credentials never follow one.
 - **Plain http:** allowed only for a loopback host (tests).
@@ -239,7 +266,30 @@ hosts:
     scopes: [PROJECT_ID]
 ```
 
-Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; an IAP-style audience is not supported here.
+Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; for another audience (an IAP-style gateway) see the token exchange below.
+
+**Another audience by token exchange (`exchange`).** A gateway that wants a token whose `aud` is its own audience, not the login's `client_id`, can be served by an issuer that implements RFC 8693 token exchange. Add an `exchange` block to the host:
+
+```yaml
+hosts:
+  kaneo.example.com:
+    issuer: https://idp.example.com
+    client_id: qrtx-cli
+    login_scopes: [offline_access]
+    as: gateway
+    exchange:
+      audience: https://gateway.example.com   # required: the aud of the token the gateway gets
+      resource: https://gateway.example.com   # optional, sent as the RFC 8693 resource
+    scopes: [PROJECT_ID]
+```
+
+or `qrtx tracker setup kaneo … --login-issuer … --login-client-id … --login-exchange-audience https://gateway.example.com [--login-exchange-resource R]`. Then `qrtx tracker login kaneo.example.com` signs in and performs the exchange once before storing anything (a failed exchange stores nothing), and `qrtx tracker check` proves it.
+
+Each refresh at the margin is a refresh plus one exchange: core posts the fresh ID token as `subject_token` (type `urn:ietf:params:oauth:token-type:id_token`) with the `audience` to the token endpoint found at login, and uses the answer's `access_token` as the minted token. That token must be a JWT whose `aud` includes the target audience and that has not expired; it is cached in the same keychain entry by its own expiry, and a changed `exchange.audience` never reuses a token minted for the old one. `expect` is checked on the subject ID token, not on the exchanged token, which may not carry `email`. `exchange` cannot be combined with a top-level `audience` or `token: access`, and only `audience` and `resource` are accepted (no `actor_token`, scopes or several audiences).
+
+If the exchange fails (the issuer refuses the audience, does not support RFC 8693, or answers a token that fails the checks), the error says the token exchange for that audience failed, the rotated refresh token stays in the keychain, and the next call works as soon as the binding or the issuer is fixed, with no new `qrtx tracker login`. Only a refusal of the refresh itself means the login was revoked. Logout removes the entry and revokes the refresh token; the exchanged token is not revoked.
+
+Issuer requirements and caveats: the issuer must implement RFC 8693 on its token endpoint and allow this client to exchange an ID token for the audience (Keycloak with token exchange enabled, Okta with a token-exchange policy and Auth0 custom exchange are examples to verify against your own tenant; qrtx was tested against a fake issuer only). Google IAP does not exchange an end-user Google ID token for an IAP audience through RFC 8693, so this does not make a Google login work for IAP. Update core on a machine before writing `exchange` there: an older core refuses the whole `login.yaml`. To roll back, remove the `exchange` block first, then downgrade.
 
 **What is stored where.** This is the one place qrtx keeps a long-lived credential. The refresh token (and, when it fits, the last short-lived token and its expiry) lives only in the operating system's keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), under the service `qrtx-login` and the host. Only core reads it. It is never in a file, an environment, a plugin request, a log, stderr, stdout or the outbox, and qrtx replaces it, and every token it minted, with `[redacted]` in the errors it prints. A plugin receives only the short-lived token, in the `credential` field of each request except `capabilities`. A plugin that returns that token inside a successful result is outside what qrtx scrubs, as with `oidc` bindings.
 
@@ -393,7 +443,7 @@ A column keeps its slug when renamed. A rerun of setup for the same url and proj
 
 | Step | Who moves the card | Board status |
 |---|---|---|
-| `/sdd-propose <slug>` | `qrtx tracker card <slug>` creates the card, links it and starts it | To Do, then In Progress |
+| `qrtx change new <slug>` (`/sdd-propose <slug>`) | `change new` creates the card, links it and starts it; `finish-propose` does the same for a change that has none. `qrtx tracker card <slug>` is the retry and starts a card for a change scaffolded earlier | To Do, then In Progress |
 | `/sdd-propose <issue ref>` | `qrtx tracker start <ref> <slug>` | In Progress |
 | `finish-apply` passes | `tracker.review_status` | In Review |
 | `/sdd-archive` | with `review_status` set, archive keeps the card in In Review; without it, archive completes the card | In Review (or Done) |
@@ -406,6 +456,17 @@ tracker:
   review_status: In Review             # optional; unset keeps "archive completes the card"
   auto_card: true                      # optional; false stops propose from creating cards (default: on for hosted trackers)
 ```
+
+Which backends carry the whole flow (each is exercised in its provider's `TestFlow`, against that provider's fake API; none of them against a live service except Kaneo):
+
+| Backend | Card, In Progress | `review_status` | Done |
+|---|---|---|---|
+| Kaneo | a column (To Do, In Progress) | a column name or slug | the done column |
+| Planka | a list; set `lists.started` when yours is not "Doing" | a list name | the closed list |
+| Jira | a workflow transition | a status the workflow can reach from the issue's current one | the done transition |
+| GitHub | open, then the started label | **not supported**: a GitHub issue has no status to hold it, so setting `tracker.review_status` is refused with a message | closed |
+
+A tracker that is down or refuses a call never blocks `change new` or `finish-propose`: the change is made, a warning names the retry (`qrtx tracker card <slug>`), and a move that was queued is sent by the next tracker command.
 
 Rules the moves follow:
 - A move never takes a card backwards. `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.
@@ -446,6 +507,8 @@ How each operation works:
 - **Planka:** the plugin does not report unnamed labels and removes them on any label write, as `tracker label add` does. Check a Planka board for them first.
 
 `qrtx tracker title <ref> <title>` renames one issue. `tracker list` and `tracker get` show labels.
+
+`qrtx tracker next [--count <n>] [--json] [--session <id>]` prints the open issue to work on next: not started, not blocked, not assigned and not claimed by another live `sync` session of this project; priority 1 first, no priority last, backend order among equals. It adds no write of its own, and the claim is still the gate: take the issue with `qrtx sync claim <ref>`. Where nothing is ready it prints nothing, says `no ready task` on stderr and exits 0; a tracker that cannot be read exits non-zero.
 
 ## Writing a provider
 

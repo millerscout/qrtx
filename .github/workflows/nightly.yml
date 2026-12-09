@@ -16,6 +16,10 @@ jobs:
   github-tracker:
     runs-on: ubuntu-latest
     env:
+      # Rule 8: a static secret has an owner, an expiry and a rotation note.
+      # owner: repository maintainers (a fine-grained token limited to the
+      # scratch repository, issues only). rotate: every 90 days; the expiry is
+      # set on the token itself, so a lapse fails this job instead of going on.
       TRACKER_SCRATCH_TOKEN: ${{ secrets.TRACKER_SCRATCH_TOKEN }}
     steps:
       - uses: actions/checkout@v4

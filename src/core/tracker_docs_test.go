@@ -60,14 +60,14 @@ func TestDocsCredentialFollowups(t *testing.T) {
 			"refuses a minted JWT whose `exp` has passed",
 			"reused in memory for the same host and scope",
 			"in its stderr (a line over 1 MiB is withheld)",
-			"retries it once with the full environment",
+			"`capabilities` runs no command",
 		},
 		"docs/tracker-protocol.md": {
 			"refuses a minted JWT whose `exp` has passed",
 			"reuses a token with an `exp` more than a minute ahead",
 			"line by line, in its stderr",
 			"a line over 1 MiB is withheld",
-			"The `capabilities` call is narrowed",
+			"`capabilities` runs no command and reads no keychain",
 		},
 	}
 	for name, phrases := range want {

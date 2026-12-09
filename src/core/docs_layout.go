@@ -102,6 +102,7 @@ var svgTheme = []struct{ name, dark, light string }{
 	{"dim", "#cbd5e1", "#64748b"},
 	{"lit", "#2dd4bf", "#0f766e"},
 	{"glow", "#fde047", "#b45309"},
+	{"deco", "#64748b", "#475569"},
 }
 
 // svgStrokes maps each node outline and legend swatch colour of the dark
@@ -170,6 +171,7 @@ func themeRules() string {
 	b.WriteString(rule(".ar", "fill", "wire"))
 	b.WriteString(rule(".wire>path:first-of-type, svg.q-flow .relation>path:first-of-type, svg.q-flow path.relation", "stroke", "wire"))
 	b.WriteString(rule(".glow", "stroke", "glow"))
+	b.WriteString(rule(".life, svg.q-flow rect.ucbound", "stroke", "deco"))
 	b.WriteString(rule(".bd", "fill", "badge"))
 	b.WriteString(rule(".bd", "stroke", "wire"))
 	b.WriteString(rule(".bt", "fill", "badgetext"))
@@ -206,6 +208,16 @@ func nodeFocus(o svgOpts) string {
 		return ""
 	}
 	return " tabindex=\"0\""
+}
+
+// nodeName gives an inline node its full label as an accessible name, since the
+// drawn text is cut. The page script replaces it with "Open <title>" for a node
+// that opens a diagram. The wiki svg carries no role or name.
+func nodeName(o svgOpts, label string) string {
+	if !o.inline {
+		return ""
+	}
+	return " role=\"img\" aria-label=\"" + html.EscapeString(label) + "\""
 }
 
 // specGroups lists the groups of a spec in order of first appearance.
@@ -266,12 +278,19 @@ func legendHeight(s DocSpec) int {
 
 // legendSVG draws the legend at y: a swatch and the group name for each group.
 func legendSVG(s DocSpec, y int) string {
+	return legendSVGFor(s, s, y)
+}
+
+// legendSVGFor draws the legend of the groups of drawn, in the colours of
+// full, so a picture of some of the boxes of a spec keeps the colours of the
+// whole spec.
+func legendSVGFor(full, drawn DocSpec, y int) string {
 	var b strings.Builder
-	for i, g := range specGroups(s) {
+	for i, g := range specGroups(drawn) {
 		x := 20 + (i%svgLegendCols)*240
 		ly := y + 4 + (i/svgLegendCols)*svgLegendRowH
 		fmt.Fprintf(&b, "<g class=\"legend\"><rect x=\"%d\" y=\"%d\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#1e293b\" stroke=\"%s\" stroke-width=\"3\"/><text x=\"%d\" y=\"%d\" fill=\"#e2e8f0\" font-family=\"sans-serif\" font-size=\"13\">%s</text></g>\n",
-			x, ly, groupColour(s, g), x+24, ly+13, html.EscapeString(truncRunes(g, 28)))
+			x, ly, groupColour(full, g), x+24, ly+13, html.EscapeString(truncRunes(g, 28)))
 	}
 	return b.String()
 }

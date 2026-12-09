@@ -11,14 +11,18 @@ import (
 // uncheckedCommands are commands the workflow diagrams may name whose usage
 // this test cannot read from changeUsage or syncUsage. Naming one here is the
 // only way for it to appear in a diagram without being checked.
-var uncheckedCommands = map[string]bool{}
+var uncheckedCommands = map[string]bool{"qrtx docs preview": true}
 
-// S5: every `qrtx change` and `qrtx sync` command the workflow diagrams name is
-// in the usage line of that command; any other `qrtx` command must be listed in
-// uncheckedCommands.
+// S5, S10: every `qrtx change`, `qrtx sync`, `qrtx tracker` and `qrtx
+// constitution` command the workflow diagrams name is in the usage line of that
+// command; any other `qrtx` command must be listed in uncheckedCommands.
 func TestWorkflowCommands(t *testing.T) {
 	re := regexp.MustCompile(`^qrtx (\S+)(?: (\S+))?`)
-	usage := map[string]string{"change": changeUsage, "sync": syncUsage}
+	usage := map[string]string{
+		"change": changeUsage, "sync": syncUsage, "tracker": trackerUsage,
+		"constitution": strings.ReplaceAll(constitutionUsage, "%[1]s", "%s"),
+	}
+	named := map[string]bool{}
 	checked := 0
 	for _, s := range qrtx.WorkflowSpecs() {
 		for _, n := range s.Nodes {
@@ -44,6 +48,12 @@ func TestWorkflowCommands(t *testing.T) {
 				}
 			}
 			checked++
+			named[n.Label] = true
+		}
+	}
+	for _, want := range []string{"qrtx change run-validate", "qrtx constitution show", "qrtx tracker outbox", "qrtx tracker land"} {
+		if !named[want] {
+			t.Errorf("the diagrams do not name %q, which sdd-archive runs", want)
 		}
 	}
 	if checked < 8 {

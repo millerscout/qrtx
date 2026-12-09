@@ -37,9 +37,24 @@ type DocsOutput struct {
 	Prose map[string]string
 	// LLMWarnings say what the LLM command could not do.
 	LLMWarnings []string
+	// Warnings are problems of the specs that do not stop the run, such as a
+	// box that mentions an id the spec's terms do not explain.
+	Warnings []string
+
+	// ViewSpecs maps a view name (the page's base name: architecture, workflow,
+	// bdd-<slug>, spec-<slug>) to the specs it was drawn from. `docs preview`
+	// reads it to find one diagram; nothing else does.
+	ViewSpecs map[string][]DocSpec
 
 	// animateLocal is set by WithAnimateLocal: the local pages animate their arrows.
 	animateLocal bool
+	// animateWiki is set by WithAnimateWiki: the Mermaid block of each flow
+	// animates its edges, which needs Mermaid 11 or later.
+	animateWiki bool
+	// relLinks is set when the wiki driver is fs: its pages are files under
+	// pages/generated and its assets under assets/generated, so a link is
+	// relative to the page. Other drivers resolve links from the wiki root.
+	relLinks bool
 }
 
 // GenerateDocs builds the architecture view, the workflow view and a BDD view
@@ -71,7 +86,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		}
 	}
 	var views []llmView
-	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal}
+	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal, animateWiki: o.animateWiki, relLinks: wikiIsFS(repoRoot)}
 	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
@@ -84,13 +99,20 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		for _, s := range specs {
 			archTargets["/"+s.ID] = navTarget{"architecture", firstView(s), s.Title, anchors[s.ID]}
 		}
-		if err := out.addViewWith("architecture", "Architecture", specs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}); err != nil {
+		lim := viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: archTargets}
+		if arch.All.ID != "" {
+			// the page opens on the graph of every package; the overviews stay in
+			// the wiki and are not drawn on the page
+			archTargets["/"+arch.All.ID] = navTarget{"architecture", firstView(arch.All), arch.All.Title, ""}
+			lim.html = append(append([]DocSpec{arch.All}, arch.Specs...), arch.Code...)
+		}
+		if err := out.addViewWith("architecture", "Architecture", specs, lim); err != nil {
 			return DocsOutput{}, err
 		}
-		out.Pages["generated/architecture.md"] = "Call finder: " + finder.Name + "\n\n" + out.Pages["generated/architecture.md"]
+		out.Pages["generated/architecture.md"] = "Call finder: " + arch.Finder + "\n\n" + out.Pages["generated/architecture.md"]
 		views = append(views, llmView{page: "generated/architecture.md", name: "architecture", specs: arch.Specs})
 	}
-	wfSpecs := WorkflowSpecs()
+	wfSpecs := ResolveWorkflowSources(repoRoot, WorkflowSpecs())
 	wfTargets := map[string]navTarget{}
 	wfAnchors := pageAnchors(wfSpecs)
 	for _, s := range wfSpecs {
@@ -99,15 +121,20 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	if err := out.addViewWith("workflow", "Change workflow", wfSpecs, viewLimits{nodes: MaxSpecNodes, flows: MaxSpecFlows, targets: wfTargets}); err != nil {
 		return DocsOutput{}, err
 	}
-	views = append(views, llmView{page: "generated/workflow.md", name: "workflow", specs: []DocSpec{WorkflowSpec()}})
+	views = append(views, llmView{page: "generated/workflow.md", name: "workflow", specs: wfSpecs[:1]})
 	sorted := append([]string(nil), slugs...)
 	sort.Strings(sorted)
 	for _, slug := range sorted {
 		v, err := BuildBDDView(repoRoot, slug)
+		if errors.Is(err, errNoManifest) { // a folder with no plan has no scenarios to draw
+			out.Warnings = append(out.Warnings, fmt.Sprintf("bdd view of %s skipped: %v; add a change.sdd.md with `- S1 (Q1) WHEN … THEN …` scenarios to draw it", slug, err))
+			continue
+		}
 		if err != nil {
 			return DocsOutput{}, fmt.Errorf("bdd view of %s: %w", slug, err)
 		}
 		if len(v.Specs) == 0 {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("bdd view of %s skipped: no scenarios; add `- S1 (Q1) WHEN … THEN …` lines to its change.sdd.md to draw it", slug))
 			continue
 		}
 		out.Unmapped += v.Unmapped
@@ -125,6 +152,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		specs := make([]DocSpec, len(hand))
 		for i, h := range hand {
 			specs[i] = h.Spec
+			out.Warnings = append(out.Warnings, TermWarnings(h.Spec)...)
 		}
 		lim := viewLimits{prefix: slug + "__", nodes: MaxHandSpecNodes, flows: MaxHandSpecFlows, self: slug, targets: targets}
 		if err := out.addViewWith("spec-"+slug, "Diagrams of "+slug, specs, lim); err != nil {
@@ -154,43 +182,52 @@ type viewLimits struct {
 	// and view of every hand-written diagram.
 	self    string
 	targets map[string]navTarget
+	// html, when set, is what the HTML page draws in place of the specs the
+	// wiki pages are made from.
+	html []DocSpec
 }
 
 func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLimits) error {
+	if o.ViewSpecs == nil {
+		o.ViewSpecs = map[string][]DocSpec{}
+	}
+	o.ViewSpecs[view] = specs
 	var nav *htmlNav
 	if lim.targets != nil {
 		nav = &htmlNav{self: lim.self, page: view, targets: lim.targets}
 	}
 	var body strings.Builder
+	pl := pageLinks{rel: o.relLinks}
+	_, flowAnchor := pageHeadingAnchors(specs)
 	links := "" // the links under the previous diagram, written once it is
 	for _, s := range specs {
 		if p := LintSpecLimits(s, lim.nodes, lim.flows); len(p) != 0 {
 			return fmt.Errorf("spec %s: %s", s.ID, strings.Join(p, "; "))
 		}
 		body.WriteString(links)
-		links = nav.wikiLinks(s)
+		links = nav.wikiLinks(s, pl)
 		body.WriteString(RenderSpecMarkdown(s))
 		switch KindOf(s) {
 		case KindSequence:
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
 			o.Assets[asset] = []byte(RenderSequenceSVG(s))
-			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset, RenderSequenceMermaid(s))
+			fmt.Fprintf(&body, "\n![%s](%s)\n\n```mermaid\n%s```\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), pl.asset(asset), RenderSequenceMermaid(s))
 			continue
 		case KindUseCase:
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
 			o.Assets[asset] = []byte(RenderUseCaseSVG(s))
-			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
+			fmt.Fprintf(&body, "\n![%s](%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), pl.asset(asset))
 			continue
 		case KindC4:
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
 			o.Assets[asset] = []byte(RenderC4SVG(s))
-			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
+			fmt.Fprintf(&body, "\n![%s](%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), pl.asset(asset))
 			continue
 		}
 		if len(s.Flows) == 0 { // one picture of the boxes, with no steps
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
 			o.Assets[asset] = []byte(RenderFlowSVG(s, DocFlow{ID: "d", Title: s.Title}))
-			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), asset)
+			fmt.Fprintf(&body, "\n![%s](%s)\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), pl.asset(asset))
 			continue
 		}
 		for _, f := range s.Flows {
@@ -200,18 +237,23 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 				svgFlow.Motion = viewMotion(view)
 			}
 			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
-			fmt.Fprintf(&body, "\n![%s](assets/%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), asset, RenderFlowMermaid(s, f))
+			fmt.Fprintf(&body, "\n![%s](%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), pl.asset(asset), RenderFlowMermaidWith(s, f, o.animateWiki))
+			body.WriteString(nav.outsideFlowLinks(view, s, f, flowAnchor, pl))
 		}
 		if len(s.Flows) > 0 {
 			asset := "generated/" + lim.prefix + s.ID + ".drawio"
 			o.Assets[asset] = []byte(RenderDrawio(s))
-			fmt.Fprintf(&body, "\n[Edit in draw.io](assets/%s)\n", asset)
+			fmt.Fprintf(&body, "\n[Edit in draw.io](%s)\n", pl.asset(asset))
 		}
 		body.WriteString("\n")
 	}
 	body.WriteString(links)
 	o.Pages["generated/"+view+".md"] = strings.TrimRight(body.String(), "\n") + "\n"
-	o.HTML[view+".html"] = renderHTMLNav(title, specs, o.animateLocal, nav)
+	htmlSpecs := specs
+	if lim.html != nil {
+		htmlSpecs = lim.html
+	}
+	o.HTML[view+".html"] = renderHTMLNav(title, htmlSpecs, o.animateLocal, nav)
 	return nil
 }
 

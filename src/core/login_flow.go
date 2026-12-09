@@ -513,9 +513,21 @@ func RunLogin(host string, b kit.LoginBinding, stdout io.Writer) error {
 	if tr.RefreshToken == "" {
 		return fmt.Errorf("the issuer returned no refresh token; add offline_access (or the issuer's equivalent) to login_scopes")
 	}
-	tok, exp, err := pickToken(b, host, tr, time.Now())
-	if err != nil {
-		return fmt.Errorf("%s (nothing was stored)", scrubSecrets(err.Error(), tr.RefreshToken, tr.IDToken, tr.AccessToken))
+	var tok string
+	var exp time.Time
+	if b.Exchange != nil {
+		if err := checkClaims(b.SubjectMint(), tr.IDToken, host); err != nil {
+			return fmt.Errorf("%s (nothing was stored)", scrubSecrets(adapterMessage(err), tr.RefreshToken, tr.IDToken, tr.AccessToken))
+		}
+		tok, exp, err = exchangeToken(host, b, d.TokenEndpoint, tr.IDToken, secret, time.Now())
+		if err != nil {
+			return fmt.Errorf("%s (nothing was stored)", scrubSecrets(err.Error(), tr.RefreshToken, tr.IDToken, tr.AccessToken, tok))
+		}
+	} else {
+		tok, exp, err = pickToken(b, host, tr, time.Now())
+		if err != nil {
+			return fmt.Errorf("%s (nothing was stored)", scrubSecrets(err.Error(), tr.RefreshToken, tr.IDToken, tr.AccessToken))
+		}
 	}
 	e := loginEntry{RefreshToken: tr.RefreshToken, Token: tok, Issuer: b.Issuer, ClientID: b.ClientID, TokenEndpoint: d.TokenEndpoint, RevocationEndpoint: d.RevocationEndpoint}
 	if !exp.IsZero() {

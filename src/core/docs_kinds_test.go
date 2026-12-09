@@ -164,7 +164,7 @@ func TestRenderSVGUseCase(t *testing.T) {
 		t.Fatal("two renders differ")
 	}
 	// S4: one boundary, four ovals inside it, four actors outside it
-	if n := strings.Count(svg, `class="boundary"`); n != 1 {
+	if n := strings.Count(svg, `class="boundary`); n != 1 {
 		t.Errorf("want 1 boundary, got %d", n)
 	}
 	ov := regexp.MustCompile(`<ellipse class="cd" cx="(\d+)" cy="(\d+)"`).FindAllStringSubmatch(svg, -1)
@@ -273,9 +273,15 @@ func TestRenderHTMLKinds(t *testing.T) {
 	if strings.Contains(page, "@keyframes") || strings.Contains(page, "prefers-reduced-motion") {
 		t.Error("the local page carries animation")
 	}
-	// S6: a page of flow specs only is byte for byte what it was
-	if flow := RenderHTML("Page", []DocSpec{renderSpec()}); strings.Contains(flow, "data-steps=\"0\"") {
+	// S6: a page of a spec with one flow has no view without steps; a spec with
+	// several flows has the one "All boxes" view and no other
+	one := renderSpec()
+	one.Flows = one.Flows[:1]
+	if flow := RenderHTML("Page", []DocSpec{one}); strings.Contains(flow, "data-steps=\"0\"") {
 		t.Error("a flow page changed")
+	}
+	if flow := RenderHTML("Page", []DocSpec{renderSpec()}); strings.Count(flow, "data-steps=\"0\"") != 1 {
+		t.Error("a spec with two flows has one view with no steps, All boxes")
 	}
 }
 

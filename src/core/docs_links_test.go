@@ -109,10 +109,10 @@ func TestRenderHTMLOpens(t *testing.T) {
 	for _, want := range []string{
 		`data-opens="{&#34;api&#34;:&#34;spec-billing.html#v-ledger-f&#34;,&#34;gateway&#34;:&#34;v-payments-f&#34;}"`,
 		`data-title="payments"`,
-		`id="crumbs"`, `id="back"`, `id="up"`, `↑ Up`,
-		`function upOf(id)`, `function up()`, `t.indexOf('.html#')<0`, `e.altKey&&e.key==='ArrowUp'`,
+		`id="crumbs"`, `id="trail"`,
+		`function upOf(id)`, `function up()`, `function chain(id)`, `t.indexOf('.html#')<0`, `e.altKey&&e.key==='ArrowUp'`,
 		`Math.max(d.moved,Math.hypot(e.clientX-d.x,e.clientY-d.y))<=4`, // a pan is not a click, even one that ends where it began
-		`e.key==='Enter'`, `hashchange`, `history.replaceState`,
+		`e.key==='Enter'`, `hashchange`, `history.pushState`, `popstate`,
 		`svg .opens{cursor:pointer}`, `outline:2px solid`,
 	} {
 		if !strings.Contains(page, want) {
@@ -126,7 +126,7 @@ func TestRenderHTMLOpens(t *testing.T) {
 	if strings.Contains(other, ` data-opens=`) {
 		t.Error("a page with no opens has none")
 	}
-	if !strings.Contains(other, `id="crumbs" aria-label="Diagrams opened" hidden>`) {
+	if !strings.Contains(other, `id="crumbs" aria-label="Breadcrumb" hidden>`) {
 		t.Error("a page with no opens keeps its bar hidden")
 	}
 	again, _ := GenerateDocs(root, []string{"shop", "billing"})
@@ -187,8 +187,8 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 	}
 	md := out.Pages["generated/spec-shop.md"]
 	for _, want := range []string{
-		"- Gateway opens [payments](generated/spec-shop.md#payments)",
-		"- API opens [ledger](generated/spec-billing.md#ledger)",
+		"- Gateway opens [payments](spec-shop.md#payments)",
+		"- API opens [ledger](spec-billing.md#ledger)",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("page lacks %q:\n%s", want, md)
@@ -206,7 +206,7 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 	if _, err := PublishDocs(store, out); err != nil {
 		t.Fatal(err)
 	}
-	linkRE := regexp.MustCompile(`\]\((generated/[^)#]+\.md)#([^)]+)\)`)
+	linkRE := regexp.MustCompile(`\]\(([^)#/]+\.md)#([^)]+)\)`) // fs links are relative to the page
 	links := 0
 	for _, page := range []string{"generated/spec-shop.md", "generated/spec-billing.md"} {
 		src, err := store.GetPage(page)
@@ -215,7 +215,7 @@ func TestDocsGenOpensWikiLinks(t *testing.T) {
 		}
 		for _, m := range linkRE.FindAllStringSubmatch(src.Body, -1) {
 			links++
-			target, err := store.GetPage(m[1])
+			target, err := store.GetPage("generated/" + m[1])
 			if err != nil {
 				t.Errorf("%s links to %s, which the store does not hold: %v", page, m[1], err)
 				continue
@@ -267,8 +267,8 @@ func TestWikiLinks(t *testing.T) {
 	}
 	md := out.Pages["generated/spec-dup.md"]
 	for _, want := range []string{
-		"- Gateway opens [Payments](generated/spec-dup.md#payments)\n",
-		"- API opens [Payments](generated/spec-dup.md#payments-1)\n",
+		"- Gateway opens [Payments](spec-dup.md#payments)\n",
+		"- API opens [Payments](spec-dup.md#payments-1)\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("page lacks %q:\n%s", want, md)
@@ -296,5 +296,50 @@ func TestDocsGenOpensUnnamedChange(t *testing.T) {
 	}
 	if _, err := GenerateDocs(root, []string{"shop", "broken"}); err == nil {
 		t.Error("a named change that does not load must stop the run")
+	}
+}
+
+// Every box of the workflow page is reachable from the page text, because its
+// pictures are images and cannot be clicked: each box that a flow's picture dims
+// is linked under that picture, and every link lands on a heading of the page,
+// numbered the way GitHub numbers repeats.
+func TestWorkflowPageLinksEveryBox(t *testing.T) {
+	out, err := GenerateDocs(opensChanges(t), []string{"shop", "billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := out.Pages["generated/workflow.md"]
+	seen := map[string]int{}
+	heads := map[string]bool{}
+	for _, line := range strings.Split(md, "\n") {
+		if !strings.HasPrefix(line, "#") {
+			continue
+		}
+		a := mdAnchor(strings.TrimSpace(strings.TrimLeft(line, "#")))
+		if n := seen[a]; n > 0 {
+			heads[fmt.Sprintf("%s-%d", a, n)] = true
+		} else {
+			heads[a] = true
+		}
+		seen[a]++
+	}
+	linkRE := regexp.MustCompile(`\[([^\]]+)\]\(workflow\.md#([^)]+)\)`)
+	linked := map[string]bool{}
+	for _, m := range linkRE.FindAllStringSubmatch(md, -1) {
+		linked[m[1]] = true
+		if !heads[m[2]] {
+			t.Errorf("link %q lands on #%s, which is no heading of the page", m[1], m[2])
+		}
+	}
+	for _, n := range WorkflowSpec().Nodes {
+		in := false
+		for _, f := range WorkflowSpec().Flows {
+			for _, s := range f.Steps {
+				in = in || s.From == n.ID || s.To == n.ID
+			}
+		}
+		if in && !linked[n.Label] {
+			t.Errorf("box %q is in a flow but no link on the page leads to it", n.Label)
+		}
 	}
 }

@@ -82,7 +82,8 @@ func trackerLogout(args []string, stdout io.Writer) error {
 
 // loginFromFlags builds the login.yaml binding for --login-issuer,
 // --login-client-id, --login-scope (repeatable), --login-client-secret-env and
-// --audience and --login-as bearer|gateway. A client secret is only ever named by environment variable.
+// --audience, --login-as bearer|gateway and --login-exchange-audience with an
+// optional --login-exchange-resource (RFC 8693). A client secret is only ever named by environment variable.
 func loginFromFlags(args []string, scope string, stdout io.Writer) (kit.LoginBinding, error) {
 	issuer := flagValue(args, "--login-issuer")
 	clientID, err := need(args, "--login-client-id", "Client id registered at the issuer", stdout)
@@ -97,6 +98,24 @@ func loginFromFlags(args []string, scope string, stdout io.Writer) (kit.LoginBin
 		Audience:        flagValue(args, "--audience"),
 		Scopes:          []string{scope},
 		As:              flagValue(args, "--login-as"),
+	}
+	exAud, exRes := hasFlag(args, "--login-exchange-audience"), hasFlag(args, "--login-exchange-resource")
+	if exRes && !exAud {
+		return kit.LoginBinding{}, fmt.Errorf("tracker setup: --login-exchange-resource needs --login-exchange-audience")
+	}
+	if exAud {
+		aud := strings.TrimSpace(flagValue(args, "--login-exchange-audience"))
+		if aud == "" || strings.HasPrefix(aud, "--") {
+			return kit.LoginBinding{}, fmt.Errorf("tracker setup: --login-exchange-audience needs a non-empty audience")
+		}
+		b.Exchange = &kit.LoginExchange{Audience: aud}
+		if exRes {
+			res := strings.TrimSpace(flagValue(args, "--login-exchange-resource"))
+			if res == "" || strings.HasPrefix(res, "--") {
+				return kit.LoginBinding{}, fmt.Errorf("tracker setup: --login-exchange-resource needs a non-empty value")
+			}
+			b.Exchange.Resource = res
+		}
 	}
 	if err := b.Validate("this host"); err != nil {
 		return kit.LoginBinding{}, fmt.Errorf("tracker setup: %v", err)
@@ -155,6 +174,13 @@ func describeLogin(b kit.LoginBinding) string {
 	}
 	if b.As != "" && b.As != "bearer" {
 		parts = append(parts, "as: "+b.As)
+	}
+	if b.Exchange != nil {
+		ex := "audience: " + b.Exchange.Audience
+		if b.Exchange.Resource != "" {
+			ex += ", resource: " + b.Exchange.Resource
+		}
+		parts = append(parts, "exchange: {"+ex+"}")
 	}
 	parts = append(parts, "scopes: ["+strings.Join(b.Scopes, ", ")+"]")
 	return strings.Join(parts, ", ")

@@ -106,7 +106,17 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	if len(pos) > 0 {
 		p.backend = pos[0]
 	}
-	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command")}
+	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command"), TokenKeychain: flagValue(args, "--token-keychain")}
+	if p.bind.TokenKeychain != "" {
+		// The key lives in the OS keychain (stored with `tracker secret set`),
+		// never in a flag, and is the only key source of the binding.
+		if !validSecretName(p.bind.TokenKeychain) {
+			return nil, fmt.Errorf("tracker setup: --token-keychain %q is not a name (letters, digits, . _ -)", p.bind.TokenKeychain)
+		}
+		if p.bind.TokenEnv != "" || p.bind.TokenCommand != "" || hasFlag(args, "--keyless") || flagValue(args, "--oidc-helper") != "" || flagValue(args, "--login-issuer") != "" {
+			return nil, fmt.Errorf("tracker setup: --token-keychain cannot be combined with --token-env, --token-command, --keyless, --oidc-helper or --login-issuer")
+		}
+	}
 	// oidcOn means a short-lived-token binding (oidc.yaml helper or login.yaml
 	// login) instead of a static credential; loginOn narrows it to login.yaml.
 	loginOn := flagValue(args, "--login-issuer") != ""
@@ -114,11 +124,30 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	if hasFlag(args, "--login-as") && !loginOn {
 		return nil, fmt.Errorf("tracker setup: --login-as needs --login-issuer (it says where the signed-in token goes)")
 	}
+	for _, f := range []string{"--login-exchange-audience", "--login-exchange-resource"} {
+		if hasFlag(args, f) && !loginOn {
+			return nil, fmt.Errorf("tracker setup: %s needs --login-issuer (the exchange belongs to a login host)", f)
+		}
+	}
 	if loginOn && flagValue(args, "--oidc-helper") != "" {
 		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --login-issuer, not both")
 	}
 	if oidcOn && (p.bind.TokenEnv != "" || p.bind.TokenCommand != "") {
 		return nil, fmt.Errorf("tracker setup: choose --oidc-helper, --login-issuer or --token-env/--token-command, not several")
+	}
+	if hasFlag(args, "--keyless") {
+		// A keyless host sends a gateway identity alone, so it takes no key flag
+		// and is not an oidc or login binding itself: a login host is set up in
+		// a separate call with --login-as gateway.
+		switch {
+		case p.backend != "kaneo":
+			return nil, fmt.Errorf("tracker setup: --keyless is supported for kaneo only")
+		case oidcOn:
+			return nil, fmt.Errorf("tracker setup: --keyless cannot be combined with --oidc-helper or --login-issuer; run the login or oidc setup in a separate call (--login-as gateway)")
+		case p.bind.TokenEnv != "" || p.bind.TokenCommand != "" || p.bind.EmailEnv != "":
+			return nil, fmt.Errorf("tracker setup: --keyless cannot be combined with --token-env, --token-command or --email-env")
+		}
+		p.bind.Keyless = true
 	}
 	for _, f := range []string{"--login-client-secret", "--client-secret", "--login-refresh-token", "--login-token"} {
 		if hasFlag(args, f) {
@@ -143,7 +172,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 			return nil, err
 		}
 		p.scope = repo
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn {
 			v, err := need(args, "--token-command", "Command that prints a GitHub token (for example: gh auth token)", stdout)
 			if err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
@@ -172,7 +201,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 				return nil, err
 			}
 		}
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Atlassian API token", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
@@ -194,7 +223,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 			return nil, err
 		}
 		p.scope = board
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Planka API key", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
@@ -213,7 +242,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 			return nil, err
 		}
 		p.scope = project
-		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && !oidcOn {
+		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn && !p.bind.Keyless {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Kaneo API key", stdout); err != nil {
 				return nil, fmt.Errorf("missing --token-env or --token-command")
 			}
@@ -694,7 +723,7 @@ func actionOf(changed bool) string {
 }
 
 func sameSources(a, b kit.Binding) bool {
-	return a.TokenEnv == b.TokenEnv && a.EmailEnv == b.EmailEnv && a.TokenCommand == b.TokenCommand
+	return a.TokenEnv == b.TokenEnv && a.EmailEnv == b.EmailEnv && a.TokenCommand == b.TokenCommand && a.TokenKeychain == b.TokenKeychain && a.Keyless == b.Keyless
 }
 
 func containsFold(list []string, s string) bool {
@@ -716,6 +745,12 @@ func describeBinding(b kit.Binding) string {
 	}
 	if b.TokenCommand != "" {
 		parts = append(parts, fmt.Sprintf("token_command: %q", b.TokenCommand))
+	}
+	if b.TokenKeychain != "" {
+		parts = append(parts, "token_keychain: "+b.TokenKeychain)
+	}
+	if b.Keyless {
+		parts = append(parts, "keyless: true")
 	}
 	parts = append(parts, "scopes: ["+strings.Join(b.Scopes, ", ")+"]")
 	return strings.Join(parts, ", ")
@@ -748,6 +783,9 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	if !hasFlag(args, "--no-skills") {
 		res, err := skills.InstallKeep(filepath.Join(root, ".claude", "skills"))
 		if err != nil {
+			return err
+		}
+		if err := skills.RecordStamp(filepath.Join(root, ".claude", "skills"), qrtx.CurrentVersion()); err != nil {
 			return err
 		}
 		for _, r := range res {

@@ -10,7 +10,7 @@ import (
 )
 
 const cliStubGo = `#!/bin/sh
-echo "$@" > "$STUB_LOG"
+echo "$@" > "$QRTX_STUB_LOG"
 pkg="$2"; name="${pkg##*/}"; name="${name%@*}"
 printf '#!/bin/sh\n' > "$GOBIN/$name"; chmod +x "$GOBIN/$name"
 `
@@ -30,7 +30,7 @@ func pluginCLIEnv(t *testing.T) (dir, log string) {
 	dir = filepath.Join(t.TempDir(), "plugins")
 	log = filepath.Join(t.TempDir(), "stub.log")
 	t.Setenv("QRTX_PLUGIN_DIR", dir)
-	t.Setenv("STUB_LOG", log)
+	t.Setenv("QRTX_STUB_LOG", log)
 	return dir, log
 }
 
@@ -75,7 +75,7 @@ func TestPluginCommandInstallListUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []map[string]any
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 7 {
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 8 {
 		t.Fatalf("list --json: %v\n%s", err, out)
 	}
 }

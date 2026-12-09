@@ -240,18 +240,37 @@ type navTarget struct {
 // anchor of its title, then -1, -2 and so on for a heading whose anchor is
 // already taken by an earlier one, as GitHub-style markdown numbers repeats.
 func pageAnchors(specs []DocSpec) map[string]string {
+	out, _ := pageHeadingAnchors(specs)
+	return out
+}
+
+// pageHeadingAnchors is pageAnchors plus the anchor of each flow heading, keyed
+// "<spec id>/<flow id>". The headings are numbered in the order they stand on
+// the page: a spec's title, then the title of each of its flows (only a flow
+// diagram writes those).
+func pageHeadingAnchors(specs []DocSpec) (specAnchor, flowAnchor map[string]string) {
 	used := map[string]bool{}
-	out := make(map[string]string, len(specs))
-	for _, s := range specs {
-		base := mdAnchor(s.Title)
+	next := func(title string) string {
+		base := mdAnchor(title)
 		a := base
 		for n := 1; used[a]; n++ {
 			a = fmt.Sprintf("%s-%d", base, n)
 		}
 		used[a] = true
-		out[s.ID] = a
+		return a
 	}
-	return out
+	specAnchor = make(map[string]string, len(specs))
+	flowAnchor = map[string]string{}
+	for _, s := range specs {
+		specAnchor[s.ID] = next(s.Title)
+		if KindOf(s) != KindFlow {
+			continue
+		}
+		for _, f := range s.Flows {
+			flowAnchor[s.ID+"/"+f.ID] = next(f.Title)
+		}
+	}
+	return specAnchor, flowAnchor
 }
 
 // htmlNav says where the opens of a box lead. A target on the page being
@@ -262,9 +281,12 @@ type htmlNav struct {
 	targets map[string]navTarget // "<slug>/<id>" of every diagram that can be opened
 }
 
-// firstView is the view a link to s lands on: its first flow, or the one view
-// of a spec that has none.
+// firstView is the view a link to s lands on: the picture of a spec drawn
+// whole, else its first flow, or the one view of a spec that has none.
 func firstView(s DocSpec) string {
+	if KindOf(s) == KindFlow && wholeSpec(s) {
+		return "v-" + s.ID + "-" + wholeFlowID(s)
+	}
 	if KindOf(s) == KindFlow && len(s.Flows) > 0 {
 		return "v-" + s.ID + "-" + s.Flows[0].ID
 	}
@@ -329,9 +351,44 @@ func mdAnchor(title string) string {
 	return b.String()
 }
 
+// pageLinks writes the links of a generated wiki page. With the fs driver the
+// page is a file at pages/generated/<name>.md and an asset is a file at
+// assets/generated/<name>, so a link is relative to the page: a neighbour page
+// is `<name>.md#anchor` and an asset is `../../assets/generated/<name>`. Other
+// drivers resolve a link from the wiki root (`generated/<name>.md`,
+// `assets/generated/<name>`).
+type pageLinks struct{ rel bool }
+
+// page is the link to an anchor of a generated page.
+func (l pageLinks) page(name, anchor string) string {
+	if l.rel {
+		return fmt.Sprintf("%s.md#%s", name, anchor)
+	}
+	return fmt.Sprintf("generated/%s.md#%s", name, anchor)
+}
+
+// asset is the link to a wiki asset such as generated/arch.svg.
+func (l pageLinks) asset(asset string) string {
+	if l.rel {
+		return "../../assets/" + asset
+	}
+	return "assets/" + asset
+}
+
+// wikiIsFS reports whether the docs wiki is the built-in fs engine, the one
+// whose pages are files that a link resolves against.
+func wikiIsFS(repoRoot string) bool {
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return true
+	}
+	d := strings.TrimSpace(cfg.Docs.Wiki.Driver)
+	return d == "" || d == "fs"
+}
+
 // wikiLinks is the list a wiki page shows under a diagram, because an SVG
 // there cannot hold a link: one line per box that opens a diagram.
-func (n *htmlNav) wikiLinks(s DocSpec) string {
+func (n *htmlNav) wikiLinks(s DocSpec, pl pageLinks) string {
 	var b strings.Builder
 	for _, r := range specOpens(s) {
 		t, ok := n.find(r.target)
@@ -342,12 +399,56 @@ func (n *htmlNav) wikiLinks(s DocSpec) string {
 		if anchor == "" {
 			anchor = mdAnchor(t.title)
 		}
-		fmt.Fprintf(&b, "- %s opens [%s](generated/%s.md#%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), t.page, anchor)
+		fmt.Fprintf(&b, "- %s opens [%s](%s)\n", boxLabel(s, r), strings.NewReplacer("[", "(", "]", ")").Replace(t.title), pl.page(t.page, anchor))
 	}
 	if b.Len() == 0 {
 		return ""
 	}
 	return "\n**Opens**\n\n" + b.String() + "\n"
+}
+
+// outsideFlowLinks is the line under a flow's picture for the boxes the picture
+// dims. An image on a wiki page cannot be clicked, so each box is a link: to the
+// diagram it opens, else to the first flow of this diagram that uses it; a box no
+// flow uses is named without a link.
+func (n *htmlNav) outsideFlowLinks(page string, s DocSpec, f DocFlow, flowAnchor map[string]string, pl pageLinks) string {
+	uses := func(g DocFlow, id string) bool {
+		for _, st := range g.Steps {
+			if st.From == id || st.To == id {
+				return true
+			}
+		}
+		return false
+	}
+	var parts []string
+	for _, nd := range s.Nodes {
+		if uses(f, nd.ID) {
+			continue
+		}
+		text := strings.NewReplacer("[", "(", "]", ")", "|", "/").Replace(nd.Label)
+		href := ""
+		if t, ok := n.find(nd.Opens); nd.Opens != "" && ok {
+			a := t.anchor
+			if a == "" {
+				a = mdAnchor(t.title)
+			}
+			href = pl.page(t.page, a)
+		}
+		for _, g := range s.Flows {
+			if href == "" && uses(g, nd.ID) {
+				href = pl.page(page, flowAnchor[s.ID+"/"+g.ID])
+			}
+		}
+		if href == "" {
+			parts = append(parts, text)
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("[%s](%s)", text, href))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "\n_Not in this flow:_ " + strings.Join(parts, " · ") + "\n"
 }
 
 // boxLabel is the name a reader sees on the box of r in s.

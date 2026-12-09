@@ -166,8 +166,8 @@ func TestDocsGenCLINoPackages(t *testing.T) {
 	t.Setenv("QRTX_REPO", root)
 	var out, errb bytes.Buffer
 	err := Run([]string{"docs", "gen"}, &out, &errb)
-	if err == nil || !strings.Contains(err.Error(), "no components") {
-		t.Fatalf("err = %v", err)
+	if err != nil || !strings.Contains(out.String(), "no architecture page: no packages found") {
+		t.Fatalf("a repo with no packages is not a failure: err = %v, output %q", err, out.String())
 	}
 	if _, serr := os.Stat(filepath.Join(root, "docs", "wiki", "pages", "generated", "workflow.md")); serr != nil {
 		t.Errorf("workflow page not written: %v", serr)
@@ -336,7 +336,7 @@ func TestDocsStatus(t *testing.T) {
 	}
 	mustRun(t, "docs", "gen")
 	out, _ := mustRun(t, "docs", "status")
-	for _, want := range []string{"last generated: 20", "Go packages with a contract: 1 of 2", "scenarios with no mapped component: 0 of 0", "generated/architecture.md  version ", "generated/workflow.md  version ", "queued publishes: none"} {
+	for _, want := range []string{"last generated: 20", "packages with a contract: 1 of 2", "scenarios with no mapped component: 0 of 0", "generated/architecture.md  version ", "generated/workflow.md  version ", "queued publishes: none"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}
@@ -439,7 +439,7 @@ const docsStatusBefore = `docs status
 const docsStatusAfter = `docs status
   wiki mode: direct
   last generated: T
-  Go packages with a contract: 1 of 2
+  packages with a contract: 1 of 2
   scenarios with no mapped component: 0 of 0
   call graph: type-checked finder last ran T (ok)
   call graph: next type-checked run: due T
@@ -621,6 +621,37 @@ func TestDocsGenNoLLMFlag(t *testing.T) {
 	}
 }
 
+// S3, S4, S6: --animate-wiki animates the Mermaid edges of the wiki pages and
+// warns that it needs Mermaid 11; --animate-local leaves the wiki text alone;
+// the next plain run writes the pages without animation again. The flag is
+// named in the usage.
+func TestDocsAnimateWiki(t *testing.T) {
+	root := docsFixture(t)
+	read := func() string {
+		b, err := os.ReadFile(filepath.Join(root, "docs", "wiki", "pages", "generated", "workflow.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if !strings.Contains(docsUsage, "--animate-wiki") {
+		t.Error("usage does not name --animate-wiki")
+	}
+	out, _ := mustRun(t, "docs", "gen", "--animate-wiki")
+	if !strings.Contains(out, "docs: warning: --animate-wiki") || !strings.Contains(out, "Mermaid 11") {
+		t.Errorf("no Mermaid 11 warning:\n%s", out)
+	}
+	if page := read(); !strings.Contains(page, "E1@{ animate: true }") || !strings.Contains(page, "E1@-->|1 ") {
+		t.Errorf("the wiki page has no animated edge:\n%.600s", page)
+	}
+	if out, _ := mustRun(t, "docs", "gen", "--animate-local"); strings.Contains(out, "Mermaid 11") || strings.Contains(read(), "animate: true") {
+		t.Error("--animate-local touched the Mermaid text")
+	}
+	if out, _ := mustRun(t, "docs", "gen"); strings.Contains(out, "Mermaid 11") || strings.Contains(read(), "@") {
+		t.Errorf("a plain run after --animate-wiki still animates:\n%s", out)
+	}
+}
+
 // docs lint of a file in sdd/changes/<slug>/diagrams/ resolves its opens
 // against the diagrams of that change and of the active ones; a sibling that
 // does not parse is skipped; a file elsewhere keeps checking the form only.
@@ -679,5 +710,53 @@ func TestDocsLintOpens(t *testing.T) {
 	archived := write("sdd/changes/archive/2026-01-01-old/diagrams/f.json", spec("main", "ghost"))
 	if out, err := run(archived); err == nil || !strings.Contains(out, `opens "ghost", which does not exist`) {
 		t.Fatalf("an archived file must resolve its opens: %q %v", out, err)
+	}
+}
+
+func TestDocsLintStdin(t *testing.T) {
+	good := `{"id":"t","title":"T","nodes":[{"id":"a","label":"A","role":"user"},{"id":"b","label":"B","role":"ext"}],"flows":[{"id":"f","title":"F","steps":[{"from":"a","to":"b"}]}]}`
+	bad := strings.Replace(good, `"to":"b"`, `"to":"zzz"`, 1)
+	withOpens := strings.Replace(good, `"label":"A"`, `"label":"A","opens":"other"`, 1)
+	lint := func(in string, args ...string) (string, error) {
+		old := docsStdin
+		docsStdin = strings.NewReader(in)
+		defer func() { docsStdin = old }()
+		var out, errb bytes.Buffer
+		err := Run(append([]string{"docs", "lint"}, args...), &out, &errb)
+		return out.String(), err
+	}
+	if out, err := lint(good, "-"); err != nil || !strings.Contains(out, "OK (2 nodes, 1 flows)") {
+		t.Fatalf("good spec on stdin: %q %v", out, err)
+	}
+	out, err := lint(bad, "-")
+	if err == nil || !strings.Contains(out, `stdin: flow "f" step 1`) {
+		t.Fatalf("bad spec on stdin: %q %v", out, err)
+	}
+	if out, _ := lint(withOpens, "-"); !strings.Contains(out, "opens: not checked") {
+		t.Fatalf("opens note: %q", out)
+	}
+	if _, err := lint(good, "--bogus", "-"); err == nil || !strings.Contains(err.Error(), "unknown argument") {
+		t.Fatalf("unknown flag: %v", err)
+	}
+	if _, err := lint(strings.Repeat(" ", 1<<20+1), "-"); err == nil || !strings.Contains(err.Error(), "larger than 1 MiB") {
+		t.Fatalf("a spec over 1 MiB: %v", err)
+	}
+	if _, err := lint("not json", "-"); err == nil {
+		t.Fatal("a spec that does not parse must fail")
+	}
+	// --hand lifts the 12-node limit for a spec that has no path
+	var nodes, steps []string
+	for i := 0; i < 20; i++ {
+		nodes = append(nodes, `{"id":"n`+string(rune('a'+i))+`","label":"N","role":"compute","group":"svc"}`)
+		if i > 0 {
+			steps = append(steps, `{"from":"n`+string(rune('a'+i-1))+`","to":"n`+string(rune('a'+i))+`"}`)
+		}
+	}
+	big := `{"id":"big","title":"B","nodes":[` + strings.Join(nodes, ",") + `],"flows":[{"id":"f","title":"F","steps":[` + strings.Join(steps, ",") + `]}]}`
+	if out, err := lint(big, "-"); err == nil || !strings.Contains(out, "the limit is 12") {
+		t.Fatalf("20 nodes on stdin without --hand: %q %v", out, err)
+	}
+	if out, err := lint(big, "--hand", "-"); err != nil || !strings.Contains(out, "OK (20 nodes") {
+		t.Fatalf("20 nodes on stdin with --hand: %q %v", out, err)
 	}
 }

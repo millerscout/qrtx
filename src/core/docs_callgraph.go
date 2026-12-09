@@ -19,12 +19,13 @@ import (
 // first (sorted) function name called there.
 type CallEdges map[string]map[string]string
 
-// CallFinder is one way of finding calls between packages. Find gets the
-// module path and the repository-relative dirs of the packages in the diagram
-// and returns the calls, plus warnings for anything it had to skip.
+// CallFinder is one way of finding calls between packages. Find gets the Go
+// modules of the repository and the repository-relative dirs of the packages
+// in the diagram and returns the calls, plus warnings for anything it had to
+// skip.
 type CallFinder struct {
 	Name string
-	Find func(repoRoot, module string, dirs []string) (CallEdges, []string, error)
+	Find func(repoRoot string, mods []goModule, dirs []string) (CallEdges, []string, error)
 }
 
 // CallFinderSyntactic is the name of the default finder.
@@ -38,18 +39,13 @@ var SyntacticFinder = CallFinder{Name: CallFinderSyntactic, Find: syntacticCalls
 // moduleDirOf returns the repository-relative dir of an in-module import path,
 // or "" when the import is outside the module.
 func moduleDirOf(module, imp string) string {
-	switch {
-	case module == "":
+	if module == "" {
 		return ""
-	case imp == module:
-		return "."
-	case strings.HasPrefix(imp, module+"/"):
-		return strings.TrimPrefix(imp, module+"/")
 	}
-	return ""
+	return moduleDirIn([]goModule{{Dir: ".", Path: module}}, imp)
 }
 
-func syntacticCalls(repoRoot, module string, dirs []string) (CallEdges, []string, error) {
+func syntacticCalls(repoRoot string, mods []goModule, dirs []string) (CallEdges, []string, error) {
 	dirSet := map[string]bool{}
 	for _, d := range dirs {
 		dirSet[d] = true
@@ -85,7 +81,7 @@ func syntacticCalls(repoRoot, module string, dirs []string) (CallEdges, []string
 		for _, f := range files[d] {
 			names := map[string]string{} // import name in this file -> package dir
 			for _, im := range f.Imports {
-				target := moduleDirOf(module, strings.Trim(im.Path.Value, `"`))
+				target := moduleDirIn(mods, strings.Trim(im.Path.Value, `"`))
 				if target == "" || target == d || !dirSet[target] {
 					continue
 				}

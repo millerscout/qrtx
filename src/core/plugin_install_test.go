@@ -16,10 +16,10 @@ import (
 )
 
 const stubGo = `#!/bin/sh
-echo "$@" > "$STUB_LOG"
-echo "$2" >> "$STUB_LOG.calls"
-env| grep -E '^(GOWORK|GOFLAGS|GOTOOLCHAIN|GOOS|GOARCH|GOEXE)=' | sort >> "$STUB_LOG"
-case "$STUB_MODE" in
+echo "$@" > "$QRTX_STUB_LOG"
+echo "$2" >> "$QRTX_STUB_LOG.calls"
+env| grep -E '^(GOWORK|GOFLAGS|GOTOOLCHAIN|GOOS|GOARCH|GOEXE)=' | sort >> "$QRTX_STUB_LOG"
+case "$QRTX_STUB_MODE" in
 fail) echo boom >&2; exit 1;;
 moved) case "$2" in */src/*) echo "go: module github.com/millerscout/qrtx@v1.0.0 found (v1.0.0), but does not contain package ${2%@*}" >&2; exit 1;; esac
   pkg="$2"; name="${pkg##*/}"; name="${name%@*}"; printf '#!/bin/sh\n' > "$GOBIN/$name"; chmod +x "$GOBIN/$name";;
@@ -50,8 +50,8 @@ func newPluginEnv(t *testing.T, version string) pluginEnv {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
 	e := pluginEnv{dir: filepath.Join(t.TempDir(), "plugins"), log: filepath.Join(t.TempDir(), "stub.log")}
 	t.Setenv("QRTX_PLUGIN_DIR", e.dir)
-	t.Setenv("STUB_LOG", e.log)
-	t.Setenv("STUB_MODE", "")
+	t.Setenv("QRTX_STUB_LOG", e.log)
+	t.Setenv("QRTX_STUB_MODE", "")
 	stubPluginDirs(t, t.TempDir())
 	prev := currentVersion
 	currentVersion = func() string { return version }
@@ -131,7 +131,7 @@ func TestPluginInstallBadNames(t *testing.T) {
 func TestPluginInstallStubShapes(t *testing.T) {
 	for _, mode := range []string{"two", "none"} {
 		e := newPluginEnv(t, "v1.2.3")
-		t.Setenv("STUB_MODE", mode)
+		t.Setenv("QRTX_STUB_MODE", mode)
 		if err := InstallPlugin("wiki-s3", "", &bytes.Buffer{}); err == nil {
 			t.Fatalf("%s: want an error", mode)
 		}
@@ -153,7 +153,7 @@ func TestPluginInstallFailureKeepsOld(t *testing.T) {
 	binary, _ := os.ReadFile(filepath.Join(e.dir, "qrtx-wiki-s3"))
 	currentVersion = func() string { return "v1.2.3" }
 
-	t.Setenv("STUB_MODE", "fail")
+	t.Setenv("QRTX_STUB_MODE", "fail")
 	err := InstallPlugin("wiki-s3", "", &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "boom") || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx-wiki-s3@v1.2.3") {
 		t.Fatalf("want the cause and the manual line, got %v", err)
@@ -196,7 +196,7 @@ func TestPluginInstallCorruptManifest(t *testing.T) {
 func TestPluginUpdateQuietKeepsCauses(t *testing.T) {
 	e := newPluginEnv(t, "v1.2.3")
 	writeAutoManifest(t, e, false, map[string]pluginRecord{"wiki-s3": {Version: "v1.2.2"}})
-	t.Setenv("STUB_MODE", "fail")
+	t.Setenv("QRTX_STUB_MODE", "fail")
 	err := UpdatePlugins("", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("the cause must be in the returned error: %v", err)
@@ -417,7 +417,7 @@ func TestPluginUpdateRefusesWhenLocked(t *testing.T) {
 
 func TestPluginInstallFallsBackToOldPath(t *testing.T) {
 	e := newPluginEnv(t, "v1.2.3")
-	t.Setenv("STUB_MODE", "moved")
+	t.Setenv("QRTX_STUB_MODE", "moved")
 	var out bytes.Buffer
 	if err := InstallPlugin("wiki-s3", "", &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
@@ -434,7 +434,7 @@ func TestPluginInstallFallsBackToOldPath(t *testing.T) {
 
 func TestPluginInstallNoFallbackOnOtherErrors(t *testing.T) {
 	e := newPluginEnv(t, "v1.2.3")
-	t.Setenv("STUB_MODE", "neterr")
+	t.Setenv("QRTX_STUB_MODE", "neterr")
 	err := InstallPlugin("wiki-s3", "", &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "no such host") {
 		t.Fatalf("want the network error, got %v", err)
@@ -444,13 +444,13 @@ func TestPluginInstallNoFallbackOnOtherErrors(t *testing.T) {
 		t.Fatalf("a network error must not retry:\n%s", calls)
 	}
 	// Both paths missing: the error names both attempts and installs nothing.
-	t.Setenv("STUB_MODE", "")
+	t.Setenv("QRTX_STUB_MODE", "")
 	_ = os.Remove(e.log + ".calls")
 }
 
 func TestPluginInstallBothPathsMissing(t *testing.T) {
 	e := newPluginEnv(t, "v1.2.3")
-	t.Setenv("STUB_MODE", "missing")
+	t.Setenv("QRTX_STUB_MODE", "missing")
 	err := InstallPlugin("wiki-s3", "", &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "/src/qrtx-wiki-s3@v1.2.3") || !strings.Contains(err.Error(), "/cmd/qrtx-wiki-s3@v1.2.3") {
 		t.Fatalf("want both attempts named, got %v", err)

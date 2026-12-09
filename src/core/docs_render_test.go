@@ -96,8 +96,8 @@ func TestRenderHTML(t *testing.T) {
 	if !strings.Contains(page, "default-src 'none'") {
 		t.Error("page has no CSP that blocks the network")
 	}
-	if strings.Count(page, `class="view"`) != 2 {
-		t.Errorf("want one view per flow, got %d", strings.Count(page, `class="view"`))
+	if strings.Count(page, `class="view"`) != 1 {
+		t.Errorf("want one view, the whole picture, got %d", strings.Count(page, `class="view"`))
 	}
 	if strings.Contains(page, "G <&>") {
 		t.Error("title not escaped")
@@ -122,14 +122,19 @@ func TestHoverMarkup(t *testing.T) {
 		}
 	}
 	// S6: wires name their ends, nodes take focus, and the standalone file has neither
-	wires := 0
-	for _, f := range s.Flows {
-		wires += len(f.Steps)
+	wires := len(specEdges(s)) // a spec with several flows is one picture of every edge
+	if !wholeSpec(s) {
+		wires = 0
+		for _, f := range s.Flows {
+			wires += len(f.Steps)
+		}
 	}
-	if n := strings.Count(page, ` data-from="`); n != wires || strings.Count(page, ` data-to="`) != wires {
+	// the words of a layered arrow are a group of their own (class "lbl") over the arrows, with the same ends
+	lbl := len(regexp.MustCompile(`<g class="wire[^"]* lbl" data-from="`).FindAllString(page, -1))
+	if n := strings.Count(page, ` data-from="`) - lbl; n != wires || strings.Count(page, ` data-to="`)-lbl != wires {
 		t.Errorf("want data-from and data-to on the %d wires, got %d", wires, n)
 	}
-	if n := strings.Count(page, `<g class="node n-`); n == 0 || strings.Count(page, ` tabindex="0">`) != n {
+	if n := strings.Count(page, `<g class="node n-`); n == 0 || len(regexp.MustCompile(` tabindex="0"( role="img" aria-label="[^"]*")?>`).FindAllString(page, -1)) != n {
 		t.Errorf("every inline node must be focusable, nodes %d", n)
 	}
 	standalone := RenderFlowSVG(s, s.Flows[0])
@@ -216,7 +221,7 @@ func TestMotionBothModes(t *testing.T) {
 			}
 		}
 		// reduced motion turns every animated class off
-		if !strings.Contains(svg, "@media (prefers-reduced-motion: reduce){.base,.glow,.cap{animation:none!important}}") {
+		if !strings.Contains(svg, "@media (prefers-reduced-motion: reduce){.base,.glow,.cap,.ah{animation:none!important}}") {
 			t.Errorf("%s: no reduced-motion rule", name)
 		}
 		// nothing is dimmed below 0.35, in attributes or in CSS

@@ -1,9 +1,10 @@
 # Installing plugins and updating qrtx
 
-The tracker plugins (`github`, `jira`, `kaneo`, `planka`) and the wiki plugins (`gcs`, `http`, `s3`) are separate programs, so a project that does not use one never pays for its dependencies. `qrtx plugin` installs them for you. It runs `go install`, so Go must be on `PATH`.
+The tracker plugins (`github`, `jira`, `kaneo`, `planka`) and the wiki plugins (`gcs`, `github`, `http`, `s3`) are separate programs, so a project that does not use one never pays for its dependencies. `qrtx plugin` installs them for you. It runs `go install`, so Go must be on `PATH`.
 
 ```bash
 qrtx plugin install wiki-s3        # also: qrtx-wiki-s3
+qrtx plugin install wiki-github    # a repository's GitHub Wiki
 qrtx plugin list
 qrtx plugin update
 qrtx plugin auto on
@@ -41,7 +42,7 @@ qrtx auto on|off|notify
 
 Releases are git tags, so `qrtx self-update` runs `go install github.com/millerscout/qrtx/src/qrtx@vX.Y.Z` in a hidden `.qrtx-update-*` directory inside the directory `go install` writes to (`GOBIN`, else the first `GOPATH` entry's `bin`). It keeps this binary's cgo setting and build tags, checks that the new binary reports that version and starts with `help`, and only then replaces the running one. Any failure leaves the old binary and prints the manual line. It needs Go on `PATH`, like plugins.
 
-It only replaces a binary that sits in that directory. A copy elsewhere, a package-manager install or a build from a checkout is refused with the directory and the manual line. A development build is refused too. On Windows the running `qrtx.exe` is renamed to `qrtx.exe.old` first, and the next update removes it. A sync daemon that is running keeps the old binary until it exits; the next one starts the new binary.
+It only replaces a binary that sits in that directory. A copy elsewhere, a package-manager install or a build from a checkout is refused with the directory and the manual line. A development build is refused too. On Windows the running `qrtx.exe` is renamed to `qrtx.exe.old` first, and the next update removes it; that path is covered only by a simulated test, not run on Windows, while Windows releases and Windows CI are deferred. A sync daemon that is running keeps the old binary until it exits; the next one starts the new binary.
 
 `qrtx auto` sets one mode for core and plugins:
 

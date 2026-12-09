@@ -10,19 +10,19 @@ import (
 )
 
 const stubGH = `#!/bin/sh
-# stub gh: PR state lives in $STUB_DIR/prs/<branch with / as _>
-echo "$@" >> "$STUB_DIR/log"
+# stub gh: PR state lives in $QRTX_STUB_DIR/prs/<branch with / as _>
+echo "$@" >> "$QRTX_STUB_DIR/log"
 if [ "$1 $2" = "pr list" ]; then
   while [ $# -gt 0 ]; do [ "$1" = "--head" ] && b="$2"; shift; done
-  f="$STUB_DIR/prs/$(echo "$b" | tr / _)"
+  f="$QRTX_STUB_DIR/prs/$(echo "$b" | tr / _)"
   if [ -f "$f" ]; then cat "$f"; else echo "[]"; fi
   exit 0
 fi
 if [ "$1 $2" = "pr create" ]; then
   while [ $# -gt 0 ]; do [ "$1" = "--head" ] && b="$2"; [ "$1" = "--title" ] && t="$2"; shift; done
-  n=$(ls "$STUB_DIR/prs" | wc -l | tr -d ' ')
+  n=$(ls "$QRTX_STUB_DIR/prs" | wc -l | tr -d ' ')
   url="https://example.test/pr/$((n+1))"
-  echo "[{\"url\":\"$url\",\"state\":\"OPEN\",\"title\":\"$t\"}]" > "$STUB_DIR/prs/$(echo "$b" | tr / _)"
+  echo "[{\"url\":\"$url\",\"state\":\"OPEN\",\"title\":\"$t\"}]" > "$QRTX_STUB_DIR/prs/$(echo "$b" | tr / _)"
   echo "$url"
   exit 0
 fi
@@ -54,7 +54,7 @@ func prRepo(t *testing.T, yaml string) (repo, remote, stub string) {
 	if err := os.WriteFile(filepath.Join(stub, "bin", "gh"), []byte(stubGH), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("STUB_DIR", stub)
+	t.Setenv("QRTX_STUB_DIR", stub)
 	t.Setenv("PATH", filepath.Join(stub, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	sh(t, remote, "git", "init", "-q", "--bare", "-b", "main")
 	sh(t, repo, "git", "init", "-q", "-b", "main")

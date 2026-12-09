@@ -319,3 +319,72 @@ func TestSetupLoginAs(t *testing.T) {
 		t.Error("oidc.yaml was created")
 	}
 }
+
+// S15: --login-exchange-audience writes the exchange block (reported as a
+// change on a host bound without it); no flag leaves no key; an empty audience
+// or a resource without an audience is refused before anything is written.
+func TestSetupLoginExchange(t *testing.T) {
+	dir, _, li, _ := loginSetup(t)
+	root := t.TempDir()
+	t.Setenv(qrtx.EnvRepo, root)
+	lp := filepath.Join(dir, "login.yaml")
+	setup := func(extra ...string) (string, error) {
+		out, _, err := run(t, append(bindFlags(li, root), extra...)...)
+		if err != nil && strings.Contains(err.Error(), "check(s) failed") {
+			err = nil
+		}
+		return out, err
+	}
+	creds := filepath.Join(dir, "credentials.yaml")
+	if _, err := kit.BindHost(creds, "kaneo.example.com", kit.Binding{TokenEnv: "KANEO_KEY", Scopes: []string{"p1"}}); err != nil {
+		t.Fatal(err)
+	}
+	credsBefore, _ := os.ReadFile(creds)
+	defer func() {
+		if after, _ := os.ReadFile(creds); string(after) != string(credsBefore) {
+			t.Errorf("credentials.yaml changed:\n%s", after)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "oidc.yaml")); err == nil {
+			t.Error("oidc.yaml was created")
+		}
+	}()
+	exOf := func() *kit.LoginExchange {
+		f, err := kit.LoadLogin(lp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Hosts["kaneo.example.com"].Exchange
+	}
+	for name, extra := range map[string][]string{
+		"empty audience":      {"--login-exchange-audience", ""},
+		"resource alone":      {"--login-exchange-resource", "https://gw"},
+		"audience flag eaten": {"--login-exchange-audience", "--yes"},
+		"with --audience":     {"--audience", "x", "--login-exchange-audience", "gw"},
+	} {
+		if _, err := setup(extra...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if _, err := os.Stat(lp); err == nil {
+			t.Fatalf("%s: login.yaml written", name)
+		}
+	}
+	if _, _, err := run(t, "tracker", "setup", "kaneo", "--url", "https://kaneo.example.com", "--project", "p1", "--token-env", "KANEO_KEY", "--login-exchange-audience", "gw", "--yes"); err == nil || !strings.Contains(err.Error(), "--login-issuer") {
+		t.Fatalf("--login-exchange-audience without --login-issuer: %v", err)
+	}
+	if _, err := setup(); err != nil || exOf() != nil {
+		t.Fatalf("no flag: %v %+v", err, exOf())
+	}
+	if raw, _ := os.ReadFile(lp); strings.Contains(string(raw), "exchange") {
+		t.Fatalf("default host has an exchange key:\n%s", raw)
+	}
+	out, err := setup("--login-exchange-audience", "gw-aud", "--login-exchange-resource", "https://gw.example.com")
+	if ex := exOf(); err != nil || ex == nil || ex.Audience != "gw-aud" || ex.Resource != "https://gw.example.com" || !strings.Contains(out, "updated    "+lp) {
+		t.Fatalf("exchange: %v %+v\n%s", err, ex, out)
+	}
+	if out, err = setup("--login-exchange-audience", "gw-aud", "--login-exchange-resource", "https://gw.example.com"); err != nil || !strings.Contains(out, "unchanged  "+lp) {
+		t.Fatalf("rerun should be unchanged: %v\n%s", err, out)
+	}
+	if _, err = setup(); err != nil || exOf() != nil {
+		t.Fatalf("flag dropped: %v %+v", err, exOf())
+	}
+}

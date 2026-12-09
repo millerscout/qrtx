@@ -64,8 +64,8 @@ func TestDocsGenSplitOverview(t *testing.T) {
 		t.Errorf("want 3 namespace boxes and no flow, got %+v", top.Nodes)
 	}
 	for _, n := range top.Nodes {
-		if !strings.HasPrefix(n.Label, "(") { // the count comes first, so a long name is the part that is cut
-			t.Errorf("box %q shows no package count", n.Label)
+		if !strings.HasSuffix(n.Sub, "package") && !strings.HasSuffix(n.Sub, "packages") { // the count is its own line, so a long name is the part that is cut
+			t.Errorf("box %q shows no package count: %q", n.Label, n.Sub)
 		}
 	}
 	if all[top.Nodes[0].Opens].ID == "" {
@@ -97,7 +97,7 @@ func TestDocsGenOverviewShapes(t *testing.T) {
 	all := checkOverviews(t, v)
 	to := map[string]string{}
 	for _, n := range v.Overviews[0].Nodes {
-		to[strings.SplitN(n.Label, ") ", 2)[1]] = n.Opens
+		to[n.Label] = n.Opens
 	}
 	if to["tiny1"] == "" || to["tiny1"] != to["tiny2"] {
 		t.Errorf("two small namespaces share one diagram: %v", to)
@@ -110,7 +110,7 @@ func TestDocsGenOverviewShapes(t *testing.T) {
 		t.Errorf("a namespace of one directory has one box per slice, got %d", len(sliced.Nodes))
 	}
 	for _, n := range sliced.Nodes {
-		if !strings.HasPrefix(n.Opens, "arch_only_part") {
+		if !strings.HasPrefix(n.Opens, "arch_only_top_level_") {
 			t.Errorf("slice box opens %q", n.Opens)
 		}
 	}
@@ -142,8 +142,13 @@ func TestDocsGenOverviewPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := out.HTML["architecture.html"]
-	if !strings.Contains(page, `id="v-ov__top-d"`) || !strings.Contains(page, `data-opens=`) {
-		t.Error("the architecture page lacks the overview or its links")
+	// the page opens on the graph of every package, whose nodes open the
+	// diagrams; the overviews stay in the wiki page and the assets
+	if !strings.Contains(page, `id="v-all-d"`) || !strings.Contains(page, `data-opens=`) {
+		t.Error("the architecture page lacks the graph or its links")
+	}
+	if !strings.Contains(out.Pages["generated/architecture.md"], "Architecture overview") {
+		t.Error("the wiki page lacks the overview")
 	}
 	if !strings.Contains(out.Pages["generated/architecture.md"], "opens [Architecture: ") {
 		t.Errorf("the wiki page lists no links:\n%s", out.Pages["generated/architecture.md"])
@@ -184,7 +189,7 @@ func TestDocsGenOverviewLongNameKeepsCount(t *testing.T) {
 	for _, s := range v.Overviews {
 		svg := RenderFlowSVG(s, DocFlow{ID: "d", Title: s.Title})
 		for _, n := range s.Nodes {
-			if !strings.Contains(svg, ">("+strings.SplitN(n.Label[1:], ")", 2)[0]+") ") {
+			if !strings.Contains(svg, ">"+n.Sub+"<") {
 				t.Errorf("%s: the count of %q is not drawn", s.ID, n.Label)
 			}
 		}
@@ -272,9 +277,53 @@ func TestDocsGenOverviewShapesLarge(t *testing.T) {
 	for _, s := range append(append([]DocSpec(nil), b.Overviews...), b.Specs...) {
 		ids[s.ID] = true
 	}
-	for _, want := range []string{"arch_part9", "arch_part10"} {
+	for _, want := range []string{"arch_top_level_9_of_10", "arch_top_level_10_of_10"} {
 		if !ids[want] {
 			t.Errorf("S9: no diagram %s among %v", want, ids)
 		}
+	}
+}
+
+// S6: no box label or diagram title of a generated architecture says "part N"
+// or shows the id "arch"; the parts of a directory of packages are named by
+// their layer and the count is the second line of the box.
+func TestDocsGenNoPartNames(t *testing.T) {
+	var dirs []string
+	for i := 1; i <= 30; i++ {
+		dirs = append(dirs, fmt.Sprintf("only/sub/x%02d", i))
+	}
+	dirs = append(dirs, "tiny/x", "cmd/app")
+	v, err := archViewNamed(archPkgs(dirs...), "syntactic", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := checkOverviews(t, v)
+	specs := append(append([]DocSpec(nil), v.Overviews...), v.Specs...)
+	for _, s := range specs {
+		if strings.Contains(s.Title, "part ") || strings.Contains(s.Title, " arch") {
+			t.Errorf("title %q names a part or the id arch", s.Title)
+		}
+		for _, n := range s.Nodes {
+			if strings.Contains(n.Label, "part ") || n.Label == "arch" {
+				t.Errorf("%s: label %q names a part or the id arch", s.ID, n.Label)
+			}
+		}
+	}
+	if v.Overviews[0].Title != "Architecture overview: shop" {
+		t.Errorf("top overview title %q", v.Overviews[0].Title)
+	}
+	sliced := all[func() string {
+		for _, n := range v.Overviews[0].Nodes {
+			if n.Label == "only" {
+				return n.Opens
+			}
+		}
+		return ""
+	}()]
+	if len(sliced.Nodes) != 3 || sliced.Nodes[0].Label != "Top level 1 of 3" || sliced.Nodes[0].Sub == "" {
+		t.Errorf("slices of one directory: %+v", sliced.Nodes)
+	}
+	if got := packagesText(1); got != "1 package" {
+		t.Errorf("one package reads %q", got)
 	}
 }

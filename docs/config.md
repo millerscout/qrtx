@@ -10,6 +10,7 @@ Optional, at the repository root. Every key is optional.
 | `quick_check` | shell command | `change archive --quick-check` | unset; the flag fails |
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
+| `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `pr_sync` | `off`, `rebase` or `merge` | `change sync-base` | `off` |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
@@ -22,6 +23,9 @@ Optional, at the repository root. Every key is optional.
 | `docs.llm.timeout` | whole seconds per call, 1 to 3600 | `docs gen` | `60` |
 | `docs.callgraph.auto` | `on` or `off` | `docs gen` | `on` |
 | `docs.callgraph.window_days` | positive whole number of days | `docs gen` | `30` |
+| `docs.exclude` | list of globs relative to the repository root (`*` within a directory, `**` across directories) | `docs gen`, `docs preview` | none |
+
+The architecture scan never enters dot directories, `vendor`, `node_modules`, `testdata`, `third_party` or `bower_components`, and it leaves out every path `docs.exclude` matches (a glob that matches a directory leaves out what is below it). Go code under no `go.mod` is not the repository's own: it is left out and `docs gen` prints how many directories it skipped, so a vendored sample in a C# repo no longer makes an architecture page. When nothing is left, no architecture page is written. `docs gen --emit-specs <dir>` writes every diagram as `<view>__<id>.json` for `docs lint` (files of hand-written views, `spec-*`, are linted with `--hand`).
 
 `docs.llm.command` adds prose to the generated wiki pages with a program you supply; qrtx ships only an example, [examples/docs-llm](../examples/docs-llm/README.md), a shell script that wraps any model command and runs in a stub mode with no model. Once per view (`architecture`, `workflow` and each change's `bdd-<slug>`) `docs gen` runs it, writes one JSON request to its stdin and reads one JSON reply, `{"text": "..."}`, from its stdout. The request is `{"task": "prose", "view": "<view>", "specs": [...]}` (the diagram specs of that page), or `{"task": "name_component", "view": "<view>", "scenario": {"id", "when", "then"}, "packages": [...]}` for a scenario that no task maps to a package; the reply to that one is a single package directory. Only generated spec text and scenario clauses are sent, never file contents, and what you send onward depends on your program, so check it before turning this on. A reply over 8 KiB, with no text, not JSON, or holding a `<!-- qrtx:` marker is rejected. The prose goes in its own chunk, `<view>-prose`, beside the generated one, and the BDD page's chunk also lists `Suggested component (LLM) for S<n>` lines for packages that exist; neither touches text outside the markers, the diagrams or the local HTML. Replies are cached per view in `docs-llm-cache.json` in the state directory, so an unchanged view makes no new call; delete that file to ask again. A failing, slow or malformed call prints a warning and leaves that page's prose chunk as it is; `docs gen` still succeeds. `docs gen --no-llm` skips the command for one run.
 
@@ -33,7 +37,7 @@ A `docs.wiki` block also turns on publishing at archive: `change archive` then q
 
 ### `pr_sync`
 
-Unstable until v1. `qrtx change sync-base` brings the current branch up to date with the default branch before a PR opens, and the `sdd-archive` skill runs it after the archive commit (constitution Rule 7 in this repository).
+Unstable until v1. `qrtx change sync-base` brings the current branch up to date with the default branch before a PR opens, and the `sdd-archive` skill runs it after the archive commit (constitution Rule 9 in this repository).
 
 | Value | Meaning |
 |---|---|
@@ -46,6 +50,17 @@ The base is the remote-tracking default branch (`origin/HEAD`, else `main` or `m
 ### Deferred questions
 
 `qrtx change defer --change <slug> <question>` appends an unchecked `<id> ask later: <question>` task after the last task in the change's `## Tasks` section. `qrtx change status` lists open ones as `deferred_questions`, and `finish-apply` and `archive` fail while one is unchecked. Answer it and tick the task. A change whose tasks live only in `phases/` files has no task in `change.sdd.md` to follow, and the command refuses it.
+### `pr_mode`
+
+`change` puts every phase of a change in one pull request. `phase` opens one pull request per phase, so `/sdd-propose` plans each phase to be mergeable on its own and `/sdd-apply` pushes and opens a PR as each phase completes; the archive travels in the last phase's PR. `propose-context` prints the resolved value as `pr_mode:` (and `pr_mode` in `--json`); any other value is a warning there. A repository whose constitution puts a change's plan, code and archive in one pull request (this one does, Rule 2) keeps `change`.
+
+### Refreshing skills and asking for new options
+
+`qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode`). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
+
+- `skills install` and `init` write `.claude/skills/.qrtx-skills.json`: the qrtx version and a hash of each skill as written. A skill whose hash still matches is an untouched older copy and is replaced. One that differs was edited and is kept (`skills install --force` replaces it). A symlinked skill is never written through, and a skill that is not installed is not created.
+- A skill installed before the stamp existed has no hash. On a terminal `refresh` asks before replacing it, and a "no" is remembered so it is not asked again; without a terminal it keeps it. When the stamp is missing or names another version, qrtx commands print one `note:` line suggesting `skills refresh` until it runs (a background auto-update never refreshes by itself).
+- The question is asked once: the answer, even the default, is appended to `.sdd.yaml` as `key: value`, and comments and key order stay as they were. Without a terminal, or with `--no-prompt`, nothing is written and each missing option is listed instead.
 
 ### `diff_check`
 
@@ -84,6 +99,7 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 - `sdd/changes/<slug>/` — new changes; `sdd/changes/archive/<date>-<slug>/` after archive.
 - `<package>/contract.sdd.md` — `## Behaviour` appended on archive; exports rewritten by `sync-from-code`.
 - `.sdd-graph.json` — written by `qrtx graph` and `propose-context --refresh-graph`.
-- `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`.
+- `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`, `init` and `skills refresh`; `.claude/skills/.qrtx-skills.json` beside them records the version and a hash of each.
+- `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; nothing else in it is touched.
 - `sdd/constitution.md` — written by `qrtx constitution init`.
 - The user's Claude Code settings and the telemetry store — written by `qrtx telemetry enable`; see [telemetry](telemetry.md).
