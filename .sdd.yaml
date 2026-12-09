@@ -1,0 +1,16 @@
+tracker:
+  backend: kaneo
+  config:
+    project: ntirw5678bfjp7za5rq4577o
+    url: http://localhost:5173
+  previous:
+    - backend: file
+      mode: copy
+  timeout: 90
+  applied:
+    backend: kaneo
+    scope: localhost:5173/ntirw5678bfjp7za5rq4577o
+    config:
+      project: ntirw5678bfjp7za5rq4577o
+      url: http://localhost:5173
+    previous_count: 1
