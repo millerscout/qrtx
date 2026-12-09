@@ -2,11 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **Wider retrieval bench** (change `rank-bench-wider`): `rank_bench` has 52 rows (the 10 old ones first) and a cost column. Under a rule fixed before the run, graph and `fill` found the same 75 edited files in the top 3 as ranked-only, `replace` 69, hash embeddings 64 and 63, so all stay off (model embeddings were not measured: no server). No shipped behaviour changed.
+
 ## v0.11.30 — 2026-12-09
 
 ### Changed
 
 - **First bearer-probe result recorded** (change `kaneo-verify-run1`): Kaneo 2.50.0 behind an identity proxy is `rejected` for an IdP token, so the docs still say Kaneo does not accept one. The Kaneo runbook now has a control step (send the token to `/api/auth/get-session`) so a proxy-served pass is not read as `accepted`.
+
 
 ## v0.11.29 — 2026-12-09
 

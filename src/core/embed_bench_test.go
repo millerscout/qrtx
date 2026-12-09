@@ -154,13 +154,7 @@ func TestEmbedBench(t *testing.T) {
 	if model == "" {
 		model = "bge-small-en-v1.5"
 	}
-	rows, err := readRankRows(rankBenchRows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != rankBenchRowsLen {
-		t.Fatalf("%d rows, want %d", len(rows), rankBenchRowsLen)
-	}
+	rows := oldRankRows(t)
 	off := []int{}
 	arms := map[string][]int{}
 	builds := map[string]time.Duration{}
