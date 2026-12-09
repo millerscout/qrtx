@@ -1,0 +1,3 @@
+### Added
+
+- **`qrtx tracker next`** (change `tracker-next-task`): prints the open issue to do next, or the first `--count <n>`: not started, not a phase or domain parent, not blocked by an open issue, not assigned and not claimed by another live session in this project, highest priority first. `--session <id>` (or `QRTX_SESSION`) names you so your own claim does not hide an issue; `--json` prints the `tracker list --json` shape. It adds no write of its own. An empty queue exits 0 and says `no ready task` on stderr; a tracker that cannot be read exits non-zero. `/sdd-propose` with no argument offers that issue and claims it only after you say yes.
