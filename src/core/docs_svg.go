@@ -186,8 +186,41 @@ func badgePoint(sx, sy, cx, cy, ex, ey int, boxes []slot, placed [][2]int) (int,
 		}
 	}
 	// A curve too short for two badges (a step repeated between close boxes):
-	// hang the badge below the middle of the curve, clear of the others.
+	// hang the badge above or below the middle of the curve, nearest first,
+	// clear of every box and of the badges already placed, and inside the
+	// canvas, below the title.
 	mx, my := mid(8)
+	ymin, ymax := 40+svgBadgeR, 0
+	for _, p := range boxes {
+		ymax = max(ymax, p.y+svgBoxH+svgBadgeR)
+	}
+	for n := 0; n <= 2*len(placed)+2; n++ {
+		d := (n + 1) / 2 * 2 * r
+		if n%2 == 1 {
+			d = -d
+		}
+		y := my + d
+		if len(boxes) > 0 && (y < ymin || y > ymax) {
+			continue
+		}
+		clear := true
+		for _, q := range placed {
+			if iabs(mx-q[0]) < 2*r && iabs(y-q[1]) < 2*r {
+				clear = false
+				break
+			}
+		}
+		for _, p := range boxes {
+			if clear && mx+svgBadgeR > p.x && mx-svgBadgeR < p.x+svgBoxW && y+svgBadgeR > p.y && y-svgBadgeR < p.y+svgBoxH {
+				clear = false
+			}
+		}
+		if clear {
+			return mx, y
+		}
+	}
+	// No such position: hang the badge below the middle, clear of the badges
+	// only, so no flow loses a badge.
 	for n := 0; n <= len(placed); n++ {
 		y := my + 2*r*n
 		clear := true

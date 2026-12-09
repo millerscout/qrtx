@@ -191,6 +191,42 @@ func TestBadgePlacement(t *testing.T) {
 			}
 		}
 	}
+	// S1: a pair repeated on a row wrap leaves no badge over a box and none
+	// above the title band
+	wrap := bigSpec(8)
+	wf := DocFlow{ID: "wrap", Title: "Wrap"}
+	for i := 0; i < 4; i++ {
+		wf.Steps = append(wf.Steps, DocStep{From: wrap.Nodes[i].ID, To: wrap.Nodes[i+1].ID})
+	}
+	wf.Steps = append(wf.Steps, DocStep{From: "n04", To: "n03"}, DocStep{From: "n03", To: "n04"})
+	wrap.Flows = []DocFlow{wf}
+	if p := LintSpec(wrap); len(p) != 0 {
+		t.Fatalf("repeated-step spec on a wrap rejected: %v", p)
+	}
+	wrapSVG := RenderFlowSVG(wrap, wf)
+	checkBadges(t, "wrap", wrapSVG)
+	for _, m := range badgeRE.FindAllStringSubmatch(wrapSVG, -1) {
+		var y int
+		fmt.Sscanf(m[2], "%d", &y)
+		if y < 40+svgBadgeR {
+			t.Errorf("wrap: a badge at y=%d sits in the title band", y)
+		}
+	}
+	// S2: when boxes cover every candidate the old fallback still gives a
+	// position clear of the placed badges (below the middle)
+	var cover []slot
+	for x := -svgBoxW; x <= 200; x += svgBoxW {
+		for y := -200; y <= 400; y += svgBoxH {
+			cover = append(cover, slot{x: x, y: y})
+		}
+	}
+	var crowd [][2]int // badges all along the wire, so no point on it is free
+	for x := 0; x <= 200; x += 20 {
+		crowd = append(crowd, [2]int{x, 0})
+	}
+	if x, y := badgePoint(0, 0, 100, 0, 200, 0, cover, crowd); x != 100 || y != 30 {
+		t.Errorf("covered wire: want the old fallback (100,30), got (%d,%d)", x, y)
+	}
 	// the helper itself: the middle of a long free wire is kept
 	if x, y := badgePoint(0, 0, 100, 0, 200, 0, nil, nil); x != 100 || y != 0 {
 		t.Errorf("free wire: want the middle (100,0), got (%d,%d)", x, y)
