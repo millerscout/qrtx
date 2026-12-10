@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "test-evidence",
+  "scenario": "S4",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "17b4d16168eed53720a224c688140a230074b31dd40d47c8c1649f16a8fb16f9",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestEvidenceCLI' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d0bdc9079f179272fafa093f982666b7c4cdc978",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}

@@ -3,10 +3,15 @@ package qrtx
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"  // registers the GIF decoder for imageHeaderOK
+	_ "image/jpeg" // registers the JPEG decoder
+	_ "image/png"  // registers the PNG decoder
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +20,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // Evidence is what a scenario's check left behind: one small JSON file per
@@ -42,6 +48,7 @@ const EvidenceListSchema = "qrtx.evidence.list"
 var (
 	evidenceScenarioRE = regexp.MustCompile(`^S\d+$`)
 	evidenceLineRE     = regexp.MustCompile(`^V\d+(?:\.\d+)*`)
+	evidenceLineIDRE   = regexp.MustCompile(`^V\d+(?:\.\d+)*$`)
 )
 
 // EvidenceTest is the recorded result of one command.
@@ -126,11 +133,16 @@ func ReadEvidenceFile(path string) (EvidenceFile, error) {
 func writeEvidenceFile(path string, ef EvidenceFile) error {
 	ef.Schema, ef.Version = EvidenceSchema, EvidenceVersion
 	sort.Slice(ef.Attachments, func(i, j int) bool { return ef.Attachments[i].File < ef.Attachments[j].File })
-	text, err := json.MarshalIndent(ef, "", "  ")
-	if err != nil {
+	// No HTML escaping: the stored command reads `TOKEN=<value> go test`, not
+	// `<value>`, and the encoder ends the document with a newline.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(ef); err != nil {
 		return err
 	}
-	text = append(text, '\n')
+	text := buf.Bytes()
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, text) {
 		return nil
 	}
@@ -310,7 +322,7 @@ func RecordEvidence(repoRoot, slug, scenarioList, cmd, line string, stdout, stde
 	if cmd == "" {
 		return 0, fmt.Errorf("pass the command to run after --")
 	}
-	if line != "" && !evidenceLineRE.MatchString(line) {
+	if line != "" && !evidenceLineIDRE.MatchString(line) {
 		return 0, fmt.Errorf("--line %q is not a Validate id (want V<n>.<n>)", line)
 	}
 	cfg, err := LoadRepoConfig(repoRoot)
@@ -332,9 +344,22 @@ func RecordEvidence(repoRoot, slug, scenarioList, cmd, line string, stdout, stde
 		if !errors.As(err, &ee) {
 			return 0, fmt.Errorf("run command: %w", err)
 		}
-		exit = ee.ExitCode()
+		exit = commandExitStatus(ee)
 	}
 	return exit, writeEvidence(repoRoot, slug, byID, scenarios, cmd, line, exit)
+}
+
+// commandExitStatus is the exit status of a command that ran and failed. A
+// command killed by a signal has no exit code (ExitCode is -1); it is reported
+// the way a shell does, as 128 plus the signal number.
+func commandExitStatus(ee *exec.ExitError) int {
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	if code := ee.ExitCode(); code >= 0 {
+		return code
+	}
+	return 255
 }
 
 // recordValidateEvidence stores the result of a Validate line that
@@ -427,9 +452,13 @@ func AttachEvidence(repoRoot, slug, scenario, file, note string) (string, error)
 	if len(head) > 512 {
 		head = head[:512]
 	}
-	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[http.DetectContentType(head)]
+	ctype := http.DetectContentType(head)
+	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[ctype]
 	if ext == "" {
-		return "", fmt.Errorf("%s is %s, not a PNG, JPEG, GIF or WebP image", file, http.DetectContentType(head))
+		return "", fmt.Errorf("%s is %s, not a PNG, JPEG, GIF or WebP image", file, ctype)
+	}
+	if !imageHeaderOK(ctype, data) {
+		return "", fmt.Errorf("%s starts like a %s image but its header is truncated or damaged", file, strings.TrimPrefix(ctype, "image/"))
 	}
 	sum := sha256.Sum256(data)
 	hexSum := hex.EncodeToString(sum[:])
@@ -453,6 +482,19 @@ func AttachEvidence(repoRoot, slug, scenario, file, note string) (string, error)
 	}
 	ef.Attachments = append(ef.Attachments, EvidenceAttachment{File: rel, SHA256: hexSum, Bytes: len(data), Note: strings.TrimSpace(note)})
 	return rel, writeEvidenceFile(path, ef)
+}
+
+// imageHeaderOK reports whether data has a readable image header for its
+// detected type: the PNG, JPEG or GIF decoder reads its dimensions, or the WebP
+// container's length fits the file. A file that only begins with the right
+// signature fails.
+func imageHeaderOK(ctype string, data []byte) bool {
+	if ctype == "image/webp" {
+		return len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP" &&
+			int(binary.LittleEndian.Uint32(data[4:8]))+8 <= len(data)
+	}
+	_, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil
 }
 
 // EvidenceStatus is one scenario's evidence as `evidence list` reports it.
@@ -480,6 +522,9 @@ type EvidenceList struct {
 // ListEvidence reports the evidence of every scenario of one change, active or
 // archived, in the order the scenarios appear.
 func ListEvidence(repoRoot, slug string) ([]EvidenceStatus, error) {
+	if !ValidChangeSlug(slug) {
+		return nil, fmt.Errorf("invalid change slug %q", slug)
+	}
 	dir, err := findChangeDir(repoRoot, slug)
 	if err != nil {
 		if os.IsNotExist(err) {

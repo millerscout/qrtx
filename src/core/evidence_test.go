@@ -2,11 +2,17 @@ package qrtx
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -237,6 +243,32 @@ func TestEvidenceRecord(t *testing.T) {
 		if bytes.Contains(raw, []byte("abcsecret")) || readEvidence(t, root, "S1").Test.Command != "TOKEN=<value> true" {
 			t.Fatalf("file = %s", raw)
 		}
+		if !bytes.Contains(raw, []byte(`"command": "TOKEN=<value> true"`)) {
+			t.Fatalf("the file must read <value>, not an HTML escape: %s", raw)
+		}
+	})
+
+	t.Run("a command killed by a signal is recorded as 128 plus the signal", func(t *testing.T) {
+		root := evidenceRepo(t, evidenceManifest)
+		exit, err := RecordEvidence(root, "ev", "S1", "sh -c 'kill -9 $$'", "", os.Stderr, os.Stderr)
+		if err != nil || exit != 137 {
+			t.Fatalf("exit=%d err=%v", exit, err)
+		}
+		if ef := readEvidence(t, root, "S1"); ef.Test.Exit != 137 || ef.Test.Result != "fail" {
+			t.Fatalf("test = %+v", ef.Test)
+		}
+	})
+
+	t.Run("a line id must be exactly a Validate id", func(t *testing.T) {
+		root := evidenceRepo(t, evidenceManifest)
+		for _, line := range []string{"V1.1 ; x", "V1.1abc", "v1.1", "V", "V1."} {
+			if _, err := RecordEvidence(root, "ev", "S1", "true", line, os.Stderr, os.Stderr); err == nil || !strings.Contains(err.Error(), "not a Validate id") {
+				t.Errorf("%q: %v", line, err)
+			}
+		}
+		if _, err := RecordEvidence(root, "ev", "S1", "true", "V12.3.4", os.Stderr, os.Stderr); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	t.Run("an unreadable file is left alone and the command does not run", func(t *testing.T) {
@@ -449,6 +481,11 @@ func TestEvidenceList(t *testing.T) {
 	if _, err := ListEvidence(root, "nope"); err == nil || !strings.Contains(err.Error(), "no change named") {
 		t.Fatalf("unknown change: %v", err)
 	}
+	for _, slug := range []string{"", "x/../../changes/ev", "ev/../ev", "../ev", ".", "a b"} {
+		if _, err := ListEvidence(root, slug); err == nil || !strings.Contains(err.Error(), "invalid change slug") {
+			t.Errorf("%q: %v", slug, err)
+		}
+	}
 }
 
 // S13: evidence moves with the change and is still listed afterwards.
@@ -561,6 +598,32 @@ func evidenceImage(prefix string, size int) []byte {
 	return b
 }
 
+// testImage returns a tiny real image of the given kind: png, jpeg, gif or
+// webp (a RIFF container whose length matches; no decoder is needed for it).
+func testImage(t *testing.T, kind string) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	var b bytes.Buffer
+	var err error
+	switch kind {
+	case "png":
+		err = png.Encode(&b, img)
+	case "jpeg":
+		err = jpeg.Encode(&b, img, nil)
+	case "gif":
+		err = gif.Encode(&b, img, nil)
+	case "webp":
+		body := append([]byte("WEBPVP8 "), 0, 0, 0, 0, 1, 2, 3, 4)
+		b.WriteString("RIFF")
+		_ = binary.Write(&b, binary.LittleEndian, uint32(len(body)))
+		b.Write(body)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 // S10, S11, S15, and the screenshots a record keeps (S8).
 func TestEvidenceAttach(t *testing.T) {
 	write := func(t *testing.T, name string, data []byte) string {
@@ -571,7 +634,7 @@ func TestEvidenceAttach(t *testing.T) {
 		}
 		return p
 	}
-	png := evidenceImage("\x89PNG\r\n\x1a\n", 64)
+	png := testImage(t, "png")
 
 	t.Run("a png is stored by content and attaching it again changes nothing", func(t *testing.T) {
 		root := evidenceRepo(t, evidenceManifest)
@@ -609,8 +672,8 @@ func TestEvidenceAttach(t *testing.T) {
 
 	t.Run("each image type is accepted by content", func(t *testing.T) {
 		root := evidenceRepo(t, evidenceManifest)
-		for ext, prefix := range map[string]string{".jpg": "\xFF\xD8\xFF", ".gif": "GIF89a", ".webp": "RIFF\x00\x00\x00\x00WEBPVP8 "} {
-			rel, err := AttachEvidence(root, "ev", "S2", write(t, "x.bin", evidenceImage(prefix, 40)), "")
+		for kind, ext := range map[string]string{"jpeg": ".jpg", "gif": ".gif", "webp": ".webp"} {
+			rel, err := AttachEvidence(root, "ev", "S2", write(t, "x.bin", testImage(t, kind)), "")
 			if err != nil || !strings.HasSuffix(rel, ext) {
 				t.Fatalf("%s: rel=%q err=%v", ext, rel, err)
 			}
@@ -634,15 +697,35 @@ func TestEvidenceAttach(t *testing.T) {
 		noEvidenceFolder(t, root)
 	})
 
+	t.Run("a file that only starts like an image is refused", func(t *testing.T) {
+		root := evidenceRepo(t, evidenceManifest)
+		full := testImage(t, "png")
+		for name, data := range map[string][]byte{
+			"signature.png": []byte("\x89PNG\r\n\x1a\n"),
+			"cut.png":       full[:20],
+			"gif.gif":       []byte("GIF89a"),
+			"jpeg.jpg":      []byte("\xFF\xD8\xFF"),
+			"riff.webp":     []byte("RIFF\xff\xff\xff\x7fWEBPVP8 "),
+		} {
+			if _, err := AttachEvidence(root, "ev", "S1", write(t, name, data), ""); err == nil || !strings.Contains(err.Error(), "truncated or damaged") {
+				t.Errorf("%s: err = %v", name, err)
+			}
+		}
+		noEvidenceFolder(t, root)
+	})
+
 	t.Run("a file over the cap is refused", func(t *testing.T) {
 		root := evidenceRepo(t, evidenceManifest)
 		big := write(t, "big.png", evidenceImage("\x89PNG\r\n\x1a\n", DefaultEvidenceMaxBytes+1))
 		if _, err := AttachEvidence(root, "ev", "S1", big, ""); err == nil || !strings.Contains(err.Error(), "over the cap of 2097152") {
 			t.Fatalf("default cap: %v", err)
 		}
-		okSize := write(t, "ok.png", evidenceImage("\x89PNG\r\n\x1a\n", DefaultEvidenceMaxBytes))
-		if _, err := AttachEvidence(root, "ev", "S1", okSize, ""); err != nil {
-			t.Fatalf("a file at the cap is allowed: %v", err)
+		exact := []byte("evidence_max_bytes: " + strconv.Itoa(len(png)) + "\n")
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), exact, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := AttachEvidence(root, "ev", "S1", write(t, "ok.png", png), ""); err != nil {
+			t.Fatalf("a file exactly at the cap is allowed: %v", err)
 		}
 		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte("evidence_max_bytes: 10\n"), 0o644); err != nil {
 			t.Fatal(err)

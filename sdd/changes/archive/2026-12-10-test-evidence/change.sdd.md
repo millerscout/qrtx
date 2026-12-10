@@ -1,6 +1,6 @@
 ```change
 name: test-evidence
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:lfutvrj6d2a9wy3hgurofi9y"]
 ```
@@ -67,7 +67,7 @@ Tracker: `kaneo:lfutvrj6d2a9wy3hgurofi9y`
 - D12 The stored command has the value of each leading `NAME=value` assignment replaced by `<value>`, so `TOKEN=abc go test ./x` is stored as `TOKEN=<value> go test ./x`. `allowedValidateCommand` lets such an assignment through, so without this a credential passed that way would be committed. Rejected: refusing every command with an assignment, because Validate lines legitimately use one (`QRTX_REPO=… go run …`); and storing the command as given. A credential in an argument (`--token abc`) is not caught; the Risks name it.
 - D6 Staleness is the sha256 of the scenario's WHEN and THEN text compared with the one recorded. Rejected: comparing commits, because every later commit would make all evidence stale.
 - D7 `evidence record` uses `run-validate`'s allowlist (`allowedValidateCommand`, with `validate_allow` and the `QRTX_RUN_VALIDATE=1` escape). Rejected: running any typed command, because an agent calls this command and the allowlist is the rule that bounds what an agent may run.
-- D8 Screenshots are copied to `evidence/<S>/<12 hex of sha256>.<ext>`, accept only PNG, JPEG, GIF and WebP by detected content, and are capped at 2 MiB (`evidence_max_bytes` in `.sdd.yaml`). Rejected: SVG, because it can carry script; trusting the file extension; and Git LFS or external storage, which the user did not ask for.
+- D8 Screenshots are copied to `evidence/<S>/<12 hex of sha256>.<ext>`, accept only PNG, JPEG, GIF and WebP by detected content and a readable header (the decoder reads its size, or the WebP container length fits), and are capped at 2 MiB (`evidence_max_bytes` in `.sdd.yaml`). Rejected: SVG, because it can carry script; trusting the file extension; and Git LFS or external storage, which the user did not ask for.
 - D9 `qrtx evidence list --json` is the read contract for `wiki-evidence-links`. Rejected: that change reading the files directly, because the layout would then be a public format.
 - D10 `finish-apply` does not require evidence. Rejected: a gate, because it is a product the user did not name.
 - D11 The command is `qrtx evidence` with `record`, `attach` and `list`. Rejected: putting them under `qrtx change`, because `change` subcommands take a `--change` slug of an active change and `list` also reads archived ones.
@@ -133,11 +133,11 @@ Rollback: n/a (revert the commit; committed evidence files stay as inert JSON an
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestEvidenceFile|TestEvidenceRecord' -count=1` covers S1,S2,S3,S4,S5,S8,S15,S16
-- [ ] V1.2 `go test ./src/core -run 'TestRunValidateEvidence' -count=1` covers S6,S7,S14
-- [ ] V1.3 `go test ./src/core -run 'TestEvidenceList|TestEvidenceArchive' -count=1` covers S9,S12,S13
-- [ ] V1.4 `go test ./src/core/cli -run 'TestEvidenceCLI' -count=1` covers S1,S2,S4,S10,S11,S12
-- [ ] V1.5 `go test ./src/core -run 'TestEvidenceAttach|TestEvidenceFolderIgnored' -count=1` covers S10,S11,S14
+- [x] V1.1 `go test ./src/core -run 'TestEvidenceFile|TestEvidenceRecord' -count=1` covers S1,S2,S3,S4,S5,S8,S15,S16
+- [x] V1.2 `go test ./src/core -run 'TestRunValidateEvidence' -count=1` covers S6,S7,S14
+- [x] V1.3 `go test ./src/core -run 'TestEvidenceList|TestEvidenceArchive' -count=1` covers S9,S12,S13
+- [x] V1.4 `go test ./src/core/cli -run 'TestEvidenceCLI' -count=1` covers S1,S2,S4,S10,S11,S12
+- [x] V1.5 `go test ./src/core -run 'TestEvidenceAttach|TestEvidenceFolderIgnored' -count=1` covers S10,S11,S14
 
 ## Constitution
 
@@ -148,6 +148,7 @@ Rollback: n/a (revert the commit; committed evidence files stay as inert JSON an
 - C5 Rule 5 → the test filters are short; a longer run goes in the background.
 - C6 Rule 6 → the worktree `qrtx-test-evidence` is removed after the merge, after changing directory out of it, and `git worktree list` is checked.
 - C7 Rule 7 → one go-ahead covers scope, the implementation session, push, the pull request and accepting every phase; it has not been given yet.
+- C9 Rule 9 → `pr_sync` is not set in `.sdd.yaml`, so the rule does not apply; the branch was rebased onto `origin/main` before the push anyway.
 - C8 Rule 8 → the record stores a command as a Validate line does and no output or credential value; D4 and the Risks name what the scanner does and does not cover.
 
 ## Review

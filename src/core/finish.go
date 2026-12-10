@@ -204,7 +204,7 @@ func RunValidateTasks(repoRoot, slug string, stdout, stderr io.Writer) error {
 		exit := 0
 		var ee *exec.ExitError
 		if runErr != nil && errors.As(runErr, &ee) {
-			exit = ee.ExitCode()
+			exit = commandExitStatus(ee)
 		}
 		// A line that ran leaves its result with the scenarios it covers, for a
 		// pass and for a fail; a line that could not start left none.

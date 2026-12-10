@@ -63,6 +63,9 @@ func evidenceFlags(args []string, bools ...string) (vals map[string]string, set 
 				return nil, nil, nil, fmt.Errorf("%s needs a value", a)
 			}
 			i++
+			if _, dup := vals[a]; dup {
+				return nil, nil, nil, fmt.Errorf("%s is given twice; join scenario ids with commas, for example S1,S2", a)
+			}
 			vals[a] = args[i]
 		default:
 			return nil, nil, nil, fmt.Errorf("unexpected argument %q", a)
@@ -133,7 +136,10 @@ func evidenceList(root string, args []string, stdout io.Writer) error {
 		}
 	}
 	slugs := []string{}
-	if s := vals["--change"]; s != "" {
+	if s, named := vals["--change"]; named {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("evidence list: --change needs a change slug")
+		}
 		slugs = append(slugs, s)
 	} else if slugs, err = qrtx.ListChanges(root); err != nil {
 		return err

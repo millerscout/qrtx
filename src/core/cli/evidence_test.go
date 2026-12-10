@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	pngenc "image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +77,8 @@ func TestEvidenceCLI(t *testing.T) {
 			{[]string{"evidence", "record", "--scenario", "S1", "--", "true"}, "pass --change"},
 			{[]string{"evidence", "record", "--change", "ev", "--scenario", "S1", "--bogus", "x", "--", "true"}, "unknown flag --bogus"},
 			{[]string{"evidence", "record", "--change"}, "needs a value"},
+			{[]string{"evidence", "record", "--change", "ev", "--scenario", "S1", "--scenario", "S2", "--", "true"}, "given twice"},
+			{[]string{"evidence", "record", "--change", "ev", "--scenario", "S1", "--line", "V1.1 ; x", "--", "true"}, "not a Validate id"},
 			{[]string{"evidence", "record", "stray"}, "unexpected argument"},
 			{[]string{"evidence", "nope"}, "unknown evidence subcommand"},
 			{[]string{"evidence"}, "missing evidence subcommand"},
@@ -90,7 +95,11 @@ func TestEvidenceCLI(t *testing.T) {
 	t.Run("attach stores an image and refuses what is not one", func(t *testing.T) {
 		root := evidenceCLIRepo(t)
 		png := filepath.Join(t.TempDir(), "shot.png")
-		if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n0123456789"), 0o644); err != nil {
+		var img bytes.Buffer
+		if err := pngenc.Encode(&img, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(png, img.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		out, _, err := run(t, "evidence", "attach", "--change", "ev", "--scenario", "S1", "--file", png, "--note", "home page")
@@ -176,6 +185,11 @@ func TestEvidenceCLI(t *testing.T) {
 		}
 		if _, _, err := run(t, "evidence", "list", "--bogus", "x"); err == nil {
 			t.Fatal("an unknown flag should fail")
+		}
+		for _, slug := range []string{"", "x/../../changes/ev", "ev/../ev"} {
+			if _, _, err := run(t, "evidence", "list", "--change", slug); err == nil {
+				t.Errorf("--change %q should fail", slug)
+			}
 		}
 	})
 
