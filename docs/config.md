@@ -90,12 +90,14 @@ Outside git, with no default branch, or with no changes against it, `finish-appl
 
 ### Which `Validate` commands run
 
-`run-validate` executes an unchecked `- [ ] V… <command>` line only when the command, after any leading `VAR=value` assignments, starts with one of:
+`run-validate` executes an unchecked `- [ ] V… <command>` line only when the command is one plain command and, after any leading `VAR=value` assignments, starts with one of:
 
 - `go test `, `go run `
 - `python3 -m unittest `, `python3 scripts/`
 - `qrtx ` or `./qrtx ` (the CLI name)
 - a `validate_allow` prefix
+
+One plain command means none of `;`, `&&`, `||`, `|`, `&`, `<`, `>` or a newline outside quotes, no `$(...)`, backtick, `<(...)` or `>(...)` outside single quotes (a leading `VAR=$(...)` counts), and no quote left open. Operators inside single quotes are fine, so `go test ./src/core -run 'TestA|TestB' -count=1` runs. A line that needs two commands goes on two Validate lines. A `validate_allow` prefix does not lift this, and a refusal says which operator it found and prints a leading `VAR=value` as `VAR=<value>`. `qrtx evidence record` refuses the same lines.
 
 Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command. Manifests are trusted input, like a Makefile; see [SECURITY.md](../SECURITY.md).
 

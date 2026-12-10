@@ -1,0 +1,3 @@
+### Changed
+
+- **`run-validate` and `evidence record` run one plain command** (change `validate-allowlist-strict`): the allowlist used to test only the start of the line, so `go test ./x; touch file` and `X=$(cmd) go test ./x` ran the second command too. A command with `;`, `&&`, `||`, `|`, `&`, a redirect or a newline outside quotes, or a `$(...)`, backtick or process substitution outside single quotes, or a quote left open, is now refused and nothing in it runs. The message names the operator; put each command on its own Validate line. `-run 'A|B'` and a leading `FOO=1` still work, `QRTX_RUN_VALIDATE=1` still runs anything, and a refusal prints a leading `NAME=value` as `NAME=<value>`. See `docs/config.md`.
