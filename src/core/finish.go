@@ -195,8 +195,8 @@ func RunValidateTasks(repoRoot, slug string, stdout, stderr io.Writer) error {
 		if cmd == "" {
 			return fmt.Errorf("run-validate: no command in validate task: %s", truncateRunes(box.text, 120))
 		}
-		if !allowedValidateCommand(cmd, escape, cfg.ValidateAllow) {
-			return fmt.Errorf("run-validate: command not allowlisted (set "+EnvRunValidate+"=1 to override): %s", cmd)
+		if why := validateCommandProblem(cmd, escape, cfg.ValidateAllow); why != "" {
+			return fmt.Errorf("run-validate: command %s: %s", why, redactAssignments(cmd))
 		}
 		_, _ = fmt.Fprintf(stderr, "run-validate: %s\n", cmd)
 		c := exec.Command("bash", "-lc", cmd)
@@ -273,12 +273,116 @@ func stripScenarioCoverage(taskText string) string {
 	return strings.TrimSpace(scenarioCoverageRE.ReplaceAllString(taskText, ""))
 }
 
+// shellOperator scans cmd once, as bash would read its quotes, and names the
+// first thing that makes it more than one plain command: an operator (; & &&
+// || | < > or a newline) outside quotes, a command or process substitution
+// ($( ` <( >() outside single quotes, $' or $" outside quotes, or a quote that
+// is not closed. It returns "" for a plain command. A backslash escapes the
+// next character outside quotes and inside double quotes, and means nothing
+// inside single quotes.
+func shellOperator(cmd string) string {
+	const (
+		outside = iota
+		single
+		double
+	)
+	state := outside
+	for i := 0; i < len(cmd); i++ {
+		c := cmd[i]
+		next := byte(0)
+		if i+1 < len(cmd) {
+			next = cmd[i+1]
+		}
+		switch state {
+		case single:
+			if c == '\'' {
+				state = outside
+			}
+			continue
+		case double:
+			switch {
+			case c == '\\':
+				i++
+			case c == '"':
+				state = outside
+			case c == '`':
+				return "a backtick outside single quotes"
+			case c == '$' && next == '(':
+				return "`$(` outside single quotes"
+			}
+			continue
+		}
+		switch c {
+		case '\\':
+			i++
+		case '\'':
+			state = single
+		case '"':
+			state = double
+		case '`':
+			return "a backtick outside single quotes"
+		case '\n':
+			return "a newline outside quotes"
+		case ';':
+			return "`;` outside quotes"
+		case '&':
+			if next == '&' {
+				return "`&&` outside quotes"
+			}
+			return "`&` outside quotes"
+		case '|':
+			if next == '|' {
+				return "`||` outside quotes"
+			}
+			return "`|` outside quotes"
+		case '<', '>':
+			if next == '(' {
+				return "`" + string(c) + "(` outside quotes"
+			}
+			return "`" + string(c) + "` outside quotes"
+		case '$':
+			switch next {
+			case '(':
+				return "`$(` outside single quotes"
+			case '\'', '"':
+				return "`$" + string(next) + "` outside quotes"
+			}
+		}
+	}
+	if state != outside {
+		return "a quote that is not closed"
+	}
+	return ""
+}
+
+// validateCommandProblem says why run-validate and evidence record may not run
+// cmd, or returns "" when they may. escape (QRTX_RUN_VALIDATE=1) admits every
+// command. Otherwise the command must be one plain command (shellOperator) and
+// start, after any leading NAME=value words, with a built-in or validate_allow
+// prefix. extra holds the repo's validate_allow prefixes.
+func validateCommandProblem(cmd string, escape bool, extra []string) string {
+	if escape {
+		return ""
+	}
+	cmd = strings.TrimSpace(cmd)
+	if what := shellOperator(cmd); what != "" {
+		return "has " + what + ", so it is not one plain command; give each command its own Validate line (set " + EnvRunValidate + "=1 to run it anyway)"
+	}
+	if !validatePrefixAllowed(cmd, extra) {
+		return "not allowlisted (set " + EnvRunValidate + "=1 to override)"
+	}
+	return ""
+}
+
 // allowedValidateCommand reports whether run-validate may execute cmd.
 // extra holds the repo's validate_allow prefixes.
 func allowedValidateCommand(cmd string, escape bool, extra []string) bool {
-	if escape {
-		return true
-	}
+	return validateCommandProblem(cmd, escape, extra) == ""
+}
+
+// validatePrefixAllowed is the prefix rule: after leading NAME=value words the
+// command starts with a built-in or validate_allow prefix.
+func validatePrefixAllowed(cmd string, extra []string) bool {
 	cmd = strings.TrimSpace(cmd)
 	// Strip leading env assignments for prefix check.
 	check := cmd
@@ -309,11 +413,11 @@ func allowedValidateCommand(cmd string, escape bool, extra []string) bool {
 	}
 	for _, name := range RepoEnv {
 		if strings.HasPrefix(cmd, name+"=") {
-			return allowedValidateCommand(check, false, extra)
+			return validatePrefixAllowed(check, extra)
 		}
 	}
 	if strings.HasPrefix(cmd, "PYTHONPATH=") {
-		return allowedValidateCommand(check, false, extra)
+		return validatePrefixAllowed(check, extra)
 	}
 	return false
 }

@@ -329,8 +329,8 @@ func RecordEvidence(repoRoot, slug, scenarioList, cmd, line string, stdout, stde
 	if err != nil {
 		return 0, err
 	}
-	if !allowedValidateCommand(cmd, firstEnv(RunValidateEnv) == "1", cfg.ValidateAllow) {
-		return 0, fmt.Errorf("command not allowlisted (set %s=1 to override): %s", EnvRunValidate, cmd)
+	if why := validateCommandProblem(cmd, firstEnv(RunValidateEnv) == "1", cfg.ValidateAllow); why != "" {
+		return 0, fmt.Errorf("command %s: %s", why, redactAssignments(cmd))
 	}
 	if err := checkEvidenceWritable(repoRoot, slug, scenarios); err != nil {
 		return 0, err

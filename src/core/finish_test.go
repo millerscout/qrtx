@@ -50,8 +50,140 @@ func TestAllowedValidateCommand(t *testing.T) {
 	os.Unsetenv(EnvRunValidate)
 }
 
+// S2, S3, S4, S5, S10, S11: what counts as one plain command.
+func TestShellOperator(t *testing.T) {
+	plain := []string{
+		"go test ./src/core -run 'TestA|TestB' -count=1",
+		"go test ./src/core -run '^$' -count=1",
+		`go test ./src/core -run "TestA|TestB"`,
+		`grep -n "a\|b" docs/x.md`,
+		"FOO=1 QRTX_X=a go test ./x",
+		"go test ./x -run=A -v",
+		`go test ./x -run A\;B`,
+		"go test ./x '\\' -count=1",
+		"go test ./x 'a;b && c $(d) `e`'",
+		`go test ./x "a;b && c"`,
+		"go test -run '^TestA$' ./x",
+	}
+	for _, c := range plain {
+		if got := shellOperator(c); got != "" {
+			t.Errorf("%q should be plain, got %q", c, got)
+		}
+	}
+	refused := []struct{ cmd, want string }{
+		{"go test ./x ; touch m", "`;`"},
+		{"go test ./x;touch m", "`;`"},
+		{"go test ./x && go vet ./x", "`&&`"},
+		{"go test ./x || true", "`||`"},
+		{"go test ./x | cat", "`|`"},
+		{"go test ./x &", "`&`"},
+		{"go test ./x > out", "`>`"},
+		{"go test ./x 2>&1", "`>`"},
+		{"go test ./x < in", "`<`"},
+		{"go test ./x <<EOF", "`<`"},
+		{"go test ./x\ntouch m", "newline"},
+		{"go test ./x $(touch m)", "`$(`"},
+		{"go test ./x `touch m`", "backtick"},
+		{`go test ./x "$(touch m)"`, "`$(`"},
+		{"go test ./x \"`touch m`\"", "backtick"},
+		{"X=$(touch m) go test ./x", "`$(`"},
+		{"go test ./x <(echo a)", "`<(`"},
+		{"go test ./x >(cat)", "`>(`"},
+		{"go test ./x '\\'; touch m ''", "`;`"},
+		{"go test ./x $'a'", "`$'`"},
+		{`go test ./x $"a"`, "`$\"`"},
+		{"go test ./x 'a", "not closed"},
+		{`go test ./x "a`, "not closed"},
+	}
+	for _, c := range refused {
+		if got := shellOperator(c.cmd); got == "" || !strings.Contains(got, c.want) {
+			t.Errorf("%q: got %q, want a reason with %q", c.cmd, got, c.want)
+		}
+	}
+}
+
+// S1, S4, S7, S8, S9, S12: run-validate and evidence record refuse a line that
+// is not one plain command, run nothing, and write no evidence.
+func TestValidateCommandRefusals(t *testing.T) {
+	cases := []struct{ name, tmpl, want string }{
+		{"semicolon", "go test ./nothing ; touch MARK", "`;`"},
+		{"and", "go test ./nothing && touch MARK", "`&&`"},
+		{"assignment substitution", "X=$(touch MARK) go test ./nothing", "`$(`"},
+		{"single quote backslash", "go test ./nothing '\\'; touch MARK ''", "`;`"},
+	}
+	for _, c := range cases {
+		t.Run("run-validate refuses "+c.name, func(t *testing.T) {
+			mark := filepath.Join(t.TempDir(), "marker")
+			cmd := strings.ReplaceAll(c.tmpl, "MARK", mark)
+			root := evidenceRepo(t, strings.Replace(evidenceManifest, "`true` covers S1", "`"+cmd+"` covers S1", 1))
+			t.Setenv(EnvRunValidate, "")
+			err := RunValidateTasks(root, "ev", &bytes.Buffer{}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "its own Validate line") {
+				t.Fatalf("err = %v", err)
+			}
+			if _, serr := os.Stat(mark); !os.IsNotExist(serr) {
+				t.Fatal("the second command ran")
+			}
+			noEvidenceFolder(t, root)
+		})
+		t.Run("evidence record refuses "+c.name, func(t *testing.T) {
+			mark := filepath.Join(t.TempDir(), "marker")
+			root := evidenceRepo(t, evidenceManifest)
+			t.Setenv(EnvRunValidate, "")
+			_, err := RecordEvidence(root, "ev", "S1", strings.ReplaceAll(c.tmpl, "MARK", mark), "", os.Stderr, os.Stderr)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v", err)
+			}
+			if _, serr := os.Stat(mark); !os.IsNotExist(serr) {
+				t.Fatal("the second command ran")
+			}
+			noEvidenceFolder(t, root)
+		})
+	}
+
+	t.Run("the escape variable still runs them", func(t *testing.T) {
+		mark := filepath.Join(t.TempDir(), "marker")
+		root := evidenceRepo(t, evidenceManifest) // sets QRTX_RUN_VALIDATE=1
+		if _, err := RecordEvidence(root, "ev", "S1", "go test ./nothing ; touch "+mark, "", os.Stderr, os.Stderr); err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if _, serr := os.Stat(mark); serr != nil {
+			t.Fatal("the command did not run under the escape variable")
+		}
+	})
+
+	t.Run("a prefix miss keeps its wording", func(t *testing.T) {
+		root := evidenceRepo(t, evidenceManifest)
+		t.Setenv(EnvRunValidate, "")
+		_, err := RecordEvidence(root, "ev", "S1", "echo hi", "", os.Stderr, os.Stderr)
+		want := "command not allowlisted (set " + EnvRunValidate + "=1 to override): echo hi"
+		if err == nil || err.Error() != want {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
+	})
+
+	t.Run("a refusal does not print a leading assignment value", func(t *testing.T) {
+		root := evidenceRepo(t, evidenceManifest)
+		t.Setenv(EnvRunValidate, "")
+		_, err := RecordEvidence(root, "ev", "S1", "TOKEN=abcsecret go test ./x ; true", "", os.Stderr, os.Stderr)
+		if err == nil || strings.Contains(err.Error(), "abcsecret") || !strings.Contains(err.Error(), "TOKEN=<value>") {
+			t.Fatalf("err = %v", err)
+		}
+		manifest := strings.Replace(evidenceManifest, "`true` covers S1", "`TOKEN=abcsecret echo hi` covers S1", 1)
+		root = evidenceRepo(t, manifest)
+		t.Setenv(EnvRunValidate, "")
+		err = RunValidateTasks(root, "ev", &bytes.Buffer{}, &bytes.Buffer{})
+		if err == nil || strings.Contains(err.Error(), "abcsecret") || !strings.Contains(err.Error(), "TOKEN=<value>") {
+			t.Fatalf("run-validate err = %v", err)
+		}
+	})
+}
+
 func TestAllowedValidateCommandRepoPrefixes(t *testing.T) {
 	extra := []string{"scripts/check.sh"}
+	if !allowedValidateCommand("scripts/check.sh --quick", false, extra) || allowedValidateCommand("scripts/check.sh --quick; other", false, extra) || allowedValidateCommand("scripts/check.sh --quick && other", false, extra) {
+		t.Fatal("a validate_allow prefix admits a plain command and not a chain")
+	}
 	if allowedValidateCommand("scripts/check.sh --quick", false, nil) {
 		t.Fatal("unlisted script should be rejected")
 	}
