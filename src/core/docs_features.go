@@ -20,15 +20,64 @@ const FeaturesDir = "features"
 // read. Nothing is guessed from the prose: WHEN is one When step and THEN one
 // Then step, verbatim.
 func BuildFeature(repoRoot, slug string) (text string, n int, unparsed []string, err error) {
+	text, n, unparsed, _, err = buildFeatureNotes(repoRoot, slug)
+	return text, n, unparsed, err
+}
+
+// evidenceTags are the tags a scenario's evidence adds after its @Q tags: the
+// result when there is one, @evidence-stale when the scenario text changed
+// since the recording, and @evidence-unreadable for a file that cannot be
+// read. A scenario with no evidence gets none, so a file exported before
+// evidence existed is still current.
+func evidenceTags(st EvidenceStatus) []string {
+	if st.Unreadable != "" {
+		return []string{"@evidence-unreadable"}
+	}
+	var tags []string
+	switch st.Result {
+	case "pass":
+		tags = append(tags, "@evidence-pass")
+	case "fail":
+		tags = append(tags, "@evidence-fail")
+	}
+	if st.Stale {
+		tags = append(tags, "@evidence-stale")
+	}
+	return tags
+}
+
+// evidenceOf reads the evidence of a change by scenario id. A read error never
+// fails the caller: it is returned as a note and the change counts as having
+// no evidence. An unreadable file is a note too.
+func evidenceOf(repoRoot, slug string) (map[string]EvidenceStatus, []string) {
+	sts, err := ListEvidence(repoRoot, slug)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("evidence of %s not read: %v", slug, err)}
+	}
+	var notes []string
+	by := map[string]EvidenceStatus{}
+	for _, st := range sts {
+		by[st.Scenario] = st
+		if st.Unreadable != "" {
+			notes = append(notes, fmt.Sprintf("evidence of %s/%s is unreadable: %s", slug, st.Scenario, st.Unreadable))
+		}
+	}
+	return by, notes
+}
+
+// buildFeatureNotes is BuildFeature plus the notes about evidence it could not
+// read.
+func buildFeatureNotes(repoRoot, slug string) (text string, n int, unparsed, notes []string, err error) {
 	manifest, _, err := readChangeText(repoRoot, slug)
 	if err != nil {
-		return "", 0, nil, err
+		return "", 0, nil, nil, err
 	}
 	scs := ParseScenarios(manifest)
 	unparsed = UnparsedScenarioLines(manifest)
 	if len(scs) == 0 {
-		return "", 0, unparsed, nil
+		return "", 0, unparsed, nil, nil
 	}
+	evidence, notes := evidenceOf(repoRoot, slug)
 	var b strings.Builder
 	b.WriteString(FeatureMarker + "\n")
 	fmt.Fprintf(&b, "Feature: %s\n", slug)
@@ -45,9 +94,12 @@ func BuildFeature(repoRoot, slug string) (text string, n int, unparsed []string,
 		for _, q := range strings.Split(sc.Req, ",") {
 			tags = append(tags, "@"+strings.TrimSpace(q))
 		}
+		if st, ok := evidence[sc.ID]; ok {
+			tags = append(tags, evidenceTags(st)...)
+		}
 		fmt.Fprintf(&b, "\n  %s\n  Scenario: %s\n    When %s\n    Then %s\n", strings.Join(tags, " "), sc.ID, sc.When, sc.Then)
 	}
-	return b.String(), written, unparsed, nil
+	return b.String(), written, unparsed, notes, nil
 }
 
 // WriteFeatures exports the named changes to features/<slug>.feature. With
@@ -61,7 +113,7 @@ func WriteFeatures(repoRoot string, slugs []string, check bool, stdout io.Writer
 			failed = append(failed, fmt.Sprintf("%s: not a change name", slug))
 			continue
 		}
-		text, n, unparsed, err := BuildFeature(repoRoot, slug)
+		text, n, unparsed, notes, err := buildFeatureNotes(repoRoot, slug)
 		if err != nil {
 			if os.IsNotExist(err) {
 				err = fmt.Errorf("no change named %q", slug)
@@ -71,6 +123,9 @@ func WriteFeatures(repoRoot string, slugs []string, check bool, stdout io.Writer
 		}
 		for _, line := range unparsed {
 			fmt.Fprintf(stdout, "features: %s: not exported (not a plain scenario line): %s\n", slug, line)
+		}
+		for _, note := range notes {
+			fmt.Fprintf(stdout, "features: %s: %s\n", slug, note)
 		}
 		if n == 0 {
 			fmt.Fprintf(stdout, "features: %s: no scenarios; nothing written\n", slug)

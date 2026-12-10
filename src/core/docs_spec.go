@@ -220,6 +220,10 @@ type DocSpec struct {
 	// Note is one line under the heading of the page section, such as how the
 	// picture was found.
 	Note string `json:"note,omitempty"`
+	// Evidence is the one-line result of the scenario a page section draws,
+	// such as "pass · stale". Empty prints nothing. It is not part of the JSON
+	// that goes to the LLM command.
+	Evidence string `json:"-"`
 	// View is layered (the default) or nodes: the whole picture of the HTML
 	// page drawn as cards with ports and curved links, with no words on the
 	// lines.

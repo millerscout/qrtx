@@ -22,6 +22,9 @@ func RenderSpecMarkdown(spec DocSpec) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "### %s\n\n", spec.Title)
+	if spec.Evidence != "" {
+		fmt.Fprintf(&b, "Evidence: %s\n\n", spec.Evidence)
+	}
 	b.WriteString("| Node | Role | Source |\n|---|---|---|\n")
 	for _, n := range spec.Nodes {
 		src := ""

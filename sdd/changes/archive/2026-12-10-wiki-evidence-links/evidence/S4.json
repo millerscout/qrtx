@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "wiki-evidence-links",
+  "scenario": "S4",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "cc5ab60eeb75c01100f98f84c90e742290e69e78d488ccf0fe63ebd7ac51662e",
+  "test": {
+    "command": "go test ./src/core -run 'TestFeatureEvidenceTags|TestFeatureEvidenceBadName|TestFeatureBuildGolden' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1a323a8f89fe6d861aeecedeb523ba172e60fe71",
+    "dirty": false,
+    "line": "V1.1"
+  }
+}
