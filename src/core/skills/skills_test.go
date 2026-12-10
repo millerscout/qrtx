@@ -221,6 +221,69 @@ func TestHooksInstallKeepsSddHooks(t *testing.T) {
 	}
 }
 
+// S3, S18: RemoveHooks takes out the qrtx sync hooks only, prunes what it
+// empties, and leaves every other key and the legacy sdd hooks alone.
+func TestRemoveHooks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	orig := `{"model":"sonnet","permissions":{"allow":["Bash(go test:*)"]},"hooks":{` +
+		`"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo pre"}]}],` +
+		`"SessionStart":[{"hooks":[{"type":"command","command":"sdd sync begin --hook"}]}],` +
+		`"UserPromptSubmit":[{"hooks":[{"type":"command","command":"\"/x/sdd\" sync heartbeat --hook --quiet"}]}]}}`
+	if err := os.WriteFile(path, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || !changed {
+		t.Fatalf("install: %v %v", changed, err)
+	}
+	changed, err := RemoveHooks(path)
+	if err != nil || !changed {
+		t.Fatalf("remove: %v %v", changed, err)
+	}
+	raw, _ := os.ReadFile(path)
+	got := string(raw)
+	if strings.Contains(got, "qrtx sync") {
+		t.Fatalf("qrtx hooks left:\n%s", got)
+	}
+	for _, want := range []string{`"model": "sonnet"`, "Bash(go test:*)", "echo pre", `"sdd sync begin --hook"`, `\"/x/sdd\" sync heartbeat --hook --quiet`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("lost %s:\n%s", want, got)
+		}
+	}
+	for _, event := range []string{"PostToolUse", "SessionEnd"} {
+		if strings.Contains(got, event) {
+			t.Fatalf("empty event %s not pruned:\n%s", event, got)
+		}
+	}
+	if changed, err := RemoveHooks(path); err != nil || changed {
+		t.Fatalf("second remove: %v %v", changed, err)
+	}
+	if again, _ := os.ReadFile(path); string(again) != got {
+		t.Fatal("second remove rewrote the file")
+	}
+}
+
+func TestRemoveHooksOnlyQrtx(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"qrtx sync end --hook"}]}]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := RemoveHooks(path); err != nil || !changed {
+		t.Fatalf("%v %v", changed, err)
+	}
+	raw, _ := os.ReadFile(path)
+	if strings.Contains(string(raw), "hooks") {
+		t.Fatalf("empty hooks object not dropped:\n%s", raw)
+	}
+	if changed, err := RemoveHooks(filepath.Join(t.TempDir(), "missing.json")); err != nil || changed {
+		t.Fatalf("missing file: %v %v", changed, err)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	_ = os.WriteFile(bad, []byte("{nope"), 0o644)
+	if changed, err := RemoveHooks(bad); err == nil || changed {
+		t.Fatalf("invalid JSON must fail: %v %v", changed, err)
+	}
+}
+
 func TestHasSyncHooks(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]bool{
@@ -339,6 +402,8 @@ func TestSkillProposePlanMode(t *testing.T) {
 		"writers":           "`change new`, `tracker start`, `sync claim`, `docs gen`, `propose-context --refresh-graph`",
 		"gen not planning":  "so it is not for planning",
 		"skip plan mode":    "Skip plan mode when the request names one file and one check",
+		"install rules":     "`qrtx install` lets `change list`",
+		"inbox not safe":    "`sync inbox` consumes events",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)

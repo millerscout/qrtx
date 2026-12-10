@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "qrtx-install-remove",
+  "scenario": "S6",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "b005da3be6181671371a1f3d07868cc5193812b59ff0b49ee7ac53ead0ec06e8",
+  "test": {
+    "command": "go test ./src/core/settingsfile -run TestSettingsWrite",
+    "exit": 0,
+    "result": "pass",
+    "base": "eb71f186323e144cd31508274b8714aa04956125",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

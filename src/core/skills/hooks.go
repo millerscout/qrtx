@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/millerscout/qrtx/src/core/settingsfile"
 )
 
 // hookSpec is one qrtx hook: the Claude Code event, its matcher (or ""), the
@@ -31,16 +33,22 @@ var syncHooks = []hookSpec{
 // qrtx ("qrtx", or a quoted absolute path). It returns changed=false, leaving
 // the file untouched, when every hook is already there.
 func InstallHooks(path, qrtxCmd string) (bool, error) {
-	settings := map[string]any{}
-	raw, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return false, err
-	}
-	if len(bytes.TrimSpace(raw)) > 0 {
-		if err := json.Unmarshal(raw, &settings); err != nil {
-			return false, fmt.Errorf("%s: %v", path, err)
-		}
-	}
+	return InstallHooksWith(path, qrtxCmd, settingsfile.Options{})
+}
+
+// InstallHooksWith is InstallHooks with the write options of the settings
+// file: `qrtx install` asks for a backup, the older `skills install` path does
+// not.
+func InstallHooksWith(path, qrtxCmd string, opt settingsfile.Options) (bool, error) {
+	return settingsfile.Update(path, opt, func(settings map[string]any) (bool, error) {
+		return MergeSyncHooks(settings, qrtxCmd), nil
+	})
+}
+
+// MergeSyncHooks adds each qrtx sync hook that settings lacks and reports
+// whether it added any. It is InstallHooks on a parsed settings object, for a
+// caller that edits more than the hooks in one write.
+func MergeSyncHooks(settings map[string]any, qrtxCmd string) bool {
 	hooks, _ := settings["hooks"].(map[string]any)
 	if hooks == nil {
 		hooks = map[string]any{}
@@ -63,23 +71,76 @@ func InstallHooks(path, qrtxCmd string) (bool, error) {
 		hooks[h.event] = append(groups, group)
 		changed = true
 	}
-	if !changed {
+	if changed {
+		settings["hooks"] = hooks
+	}
+	return changed
+}
+
+// RemoveSyncHooks is RemoveHooks on a parsed settings object.
+func RemoveSyncHooks(settings map[string]any) bool {
+	changed, _ := removeSyncHooks(settings)
+	return changed
+}
+
+// RemoveHooks deletes the qrtx sync hooks from the Claude Code settings file
+// at path and keeps every other key and hook, legacy sdd hooks included. A
+// matcher group left with no hook is dropped, and so is an event left with no
+// group, and a hooks object left empty. It returns changed=false, leaving the
+// file untouched, when no qrtx sync hook is there. A missing file has none.
+func RemoveHooks(path string) (bool, error) {
+	return RemoveHooksWith(path, settingsfile.Options{})
+}
+
+// RemoveHooksWith is RemoveHooks with the write options of the settings file.
+func RemoveHooksWith(path string, opt settingsfile.Options) (bool, error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return false, nil
 	}
-	settings["hooks"] = hooks
-	out, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return false, err
+	return settingsfile.Update(path, opt, removeSyncHooks)
+}
+
+func removeSyncHooks(settings map[string]any) (bool, error) {
+	hooks, _ := settings["hooks"].(map[string]any)
+	changed := false
+	for event, v := range hooks {
+		groups, _ := v.([]any)
+		var keptGroups []any
+		touched := false
+		for _, g := range groups {
+			gm, _ := g.(map[string]any)
+			entries, _ := gm["hooks"].([]any)
+			var kept []any
+			for _, h := range entries {
+				hm, _ := h.(map[string]any)
+				if cmd, _ := hm["command"].(string); isSyncCommand(cmd) {
+					changed, touched = true, true
+					continue
+				}
+				kept = append(kept, h)
+			}
+			if len(kept) == len(entries) {
+				keptGroups = append(keptGroups, g)
+				continue
+			}
+			if len(kept) > 0 {
+				gm["hooks"] = kept
+				keptGroups = append(keptGroups, gm)
+			}
+		}
+		if !touched {
+			continue
+		}
+		if len(keptGroups) == 0 {
+			delete(hooks, event)
+			continue
+		}
+		hooks[event] = keptGroups
 	}
-	out = append(out, '\n')
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
+	if changed && len(hooks) == 0 {
+		delete(settings, "hooks")
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, path)
+	return changed, nil
 }
 
 func hasCommand(groups []any, command string) bool {
@@ -129,6 +190,82 @@ func HasSyncHooks(path string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// CountSyncHooks returns how many of the qrtx sync hooks the settings file at
+// path holds, and how many there are in all. A missing file holds none.
+func CountSyncHooks(path string) (have, want int, err error) {
+	want = len(syncHooks)
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) || (err == nil && len(bytes.TrimSpace(raw)) == 0) {
+		return 0, want, nil
+	}
+	if err != nil {
+		return 0, want, err
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return 0, want, fmt.Errorf("%s: %v", path, err)
+	}
+	hooks, _ := settings["hooks"].(map[string]any)
+	for _, h := range syncHooks {
+		groups, _ := hooks[h.event].([]any)
+		found := false
+		for _, g := range groups {
+			gm, _ := g.(map[string]any)
+			entries, _ := gm["hooks"].([]any)
+			for _, e := range entries {
+				em, _ := e.(map[string]any)
+				if cmd, _ := em["command"].(string); isSyncCommand(cmd) && strings.HasSuffix(cmd, " "+h.args) {
+					found = true
+				}
+			}
+		}
+		if found {
+			have++
+		}
+	}
+	return have, want, nil
+}
+
+// SyncHookPrograms returns the program each qrtx sync hook in the settings file
+// runs ("qrtx", or a path, unquoted), one per hook found. A heal pass uses it to
+// see that a hook points at a binary that is gone.
+func SyncHookPrograms(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) || (err == nil && len(bytes.TrimSpace(raw)) == 0) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return nil, fmt.Errorf("%s: %v", path, err)
+	}
+	var out []string
+	hooks, _ := settings["hooks"].(map[string]any)
+	for _, groups := range hooks {
+		list, _ := groups.([]any)
+		for _, g := range list {
+			gm, _ := g.(map[string]any)
+			entries, _ := gm["hooks"].([]any)
+			for _, h := range entries {
+				hm, _ := h.(map[string]any)
+				cmd, _ := hm["command"].(string)
+				if !isSyncCommand(cmd) {
+					continue
+				}
+				for _, s := range syncHooks {
+					if prog, ok := strings.CutSuffix(cmd, " "+s.args); ok {
+						out = append(out, strings.Trim(prog, `"`))
+						break
+					}
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 func isSyncCommand(cmd string) bool {

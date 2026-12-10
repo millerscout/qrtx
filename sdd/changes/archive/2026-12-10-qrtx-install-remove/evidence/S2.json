@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "qrtx-install-remove",
+  "scenario": "S2",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "aa8c84a90e4f8549be9cd26134a7703d4c35ed688a97f72a44e2243606cbaaca",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestInstall|TestRemoveWithoutManifest|TestHeal'",
+    "exit": 0,
+    "result": "pass",
+    "base": "eb71f186323e144cd31508274b8714aa04956125",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}
