@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.11.39 — 2026-12-10
+
+### Added
+
+- **Evidence shown in the feature files and the wiki** (change `wiki-evidence-links`): `qrtx docs features` tags a scenario that has evidence with `@evidence-pass` or `@evidence-fail`, adds `@evidence-stale` when its text changed since the recording, and `@evidence-unreadable` for a broken evidence file; a scenario with none keeps its tags. `qrtx docs gen` adds an `Evidence:` line under each scenario of `generated/bdd-<slug>.md` (and its HTML page) with the result, `stale` and a screenshot count. Recording evidence now makes `docs features --check` fail until `docs features` is run again. See `docs/tracker-protocol.md`.
+
+- **Shared rules for several repositories** (change `workspace-constitution-hub`): a `workspace:` block in `.sdd.yaml` makes qrtx read a lock file in the repo (`sdd/workspace-constitution.lock.md`) as a second constitution. Its rules are named `<name>/Rule N`, and plans cite them that way; `finish-propose` fails when the lock is missing and warns when a lock with a header was edited by hand or is stale. See `docs/workspace-lock.md`.
+
+### Fixed
+
+- **Rule citations pick the longest name**: when a plan's Constitution line matched several rules, the choice compared the rule's full title length instead of the matched name's, so a longer name did not always win.
+
 ## v0.11.38 — 2026-12-10
 
 ### Added

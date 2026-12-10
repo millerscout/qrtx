@@ -1,3 +1,0 @@
-### Added
-
-- **Evidence shown in the feature files and the wiki** (change `wiki-evidence-links`): `qrtx docs features` tags a scenario that has evidence with `@evidence-pass` or `@evidence-fail`, adds `@evidence-stale` when its text changed since the recording, and `@evidence-unreadable` for a broken evidence file; a scenario with none keeps its tags. `qrtx docs gen` adds an `Evidence:` line under each scenario of `generated/bdd-<slug>.md` (and its HTML page) with the result, `stale` and a screenshot count. Recording evidence now makes `docs features --check` fail until `docs features` is run again. See `docs/tracker-protocol.md`.
