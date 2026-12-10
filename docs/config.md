@@ -9,6 +9,7 @@ Optional, at the repository root. Every key is optional.
 | `validate_allow` | list of command prefixes | `change run-validate`, `finish-apply`, `archive --run-validate` | none beyond the built-ins |
 | `quick_check` | shell command | `change archive --quick-check` | unset; the flag fails |
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
+| `workspace.name`, `workspace.lock`, `workspace.max_age` | name prefix, lock file, duration | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose`; see [workspace lock](workspace-lock.md) | no workspace; with `workspace: {}`: `W`, `sdd/workspace-constitution.lock.md`, `720h` |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
 | `evidence_max_bytes` | integer, bytes | `evidence attach` | `2097152` (2 MiB) |
 | `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |

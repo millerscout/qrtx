@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var validateCmdBacktickRE = regexp.MustCompile("`([^`]+)`")
@@ -50,6 +51,9 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	}
 	if err := validateConstitutionSection(repoRoot, slug, string(raw)); err != nil {
 		return err
+	}
+	for _, w := range WorkspaceLockWarnings(repoRoot, time.Now()) {
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	sc, err := ScoreChangeManifest(repoRoot, slug)
 	if err != nil {

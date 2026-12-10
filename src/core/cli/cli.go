@@ -243,6 +243,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "created sdd/changes/%s/\n", strings.TrimSpace(args[1]))
+		warnWorkspaceLock(root, stderr)
 		// A hosted tracker gets a card now, started; it only ever warns.
 		qrtx.EnsureCardAfter(root, strings.TrimSpace(args[1]), stdout, stderr)
 		return nil
@@ -352,6 +353,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		warnWorkspaceLock(root, stderr)
 		if asJSON {
 			return json.NewEncoder(stdout).Encode(pkt)
 		}
@@ -410,6 +412,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		warnWorkspaceLock(root, stderr)
 		for _, w := range rep.Warnings {
 			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 		}
@@ -658,6 +661,7 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		warnWorkspaceLock(root, stderr)
 		if asJSON {
 			if docs == nil {
 				docs = []qrtx.ConstitutionDoc{}
@@ -669,7 +673,11 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 			return nil
 		}
 		for _, d := range docs {
-			_, _ = fmt.Fprintln(stdout, d.Path)
+			if d.Scope != "" {
+				_, _ = fmt.Fprintf(stdout, "%s (%s)\n", d.Path, d.Scope)
+			} else {
+				_, _ = fmt.Fprintln(stdout, d.Path)
+			}
 			for _, r := range d.Rules {
 				_, _ = fmt.Fprintf(stdout, "  - %s\n", r)
 			}
@@ -870,4 +878,12 @@ func ensureGitignored(root, entry string) (bool, error) {
 	}
 	b = append(b, entry+"\n"...)
 	return true, os.WriteFile(path, b, 0o644)
+}
+
+// warnWorkspaceLock prints a warning for a missing, edited or stale workspace
+// lock. It never fails the command.
+func warnWorkspaceLock(root string, stderr io.Writer) {
+	for _, w := range qrtx.WorkspaceLockWarnings(root, time.Now()) {
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
 }
