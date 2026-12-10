@@ -59,9 +59,20 @@ The base is the remote-tracking default branch (`origin/HEAD`, else `main` or `m
 
 `qrtx skills refresh [--no-prompt]` updates the sdd skills already installed under `.claude/skills` to the ones bundled with the running binary, then asks about each option in the table above that `.sdd.yaml` does not set yet (today `pr_mode` and `pr_sync`, the latter defaulting to `off` on a blank answer). A foreground `qrtx self-update` runs it with the new binary, also when already up to date; `--check`, `--quiet` and `--auto` do not.
 
-- `skills install` and `init` write `.claude/skills/.qrtx-skills.json`: the qrtx version and a hash of each skill as written. A skill whose hash still matches is an untouched older copy and is replaced. One that differs was edited and is kept (`skills install --force` replaces it). A symlinked skill is never written through, and a skill that is not installed is not created.
+- `skills install` and `init` write `.claude/skills/.qrtx-skills.json`: the qrtx version and a hash of each skill as written. A skill whose hash still matches is an untouched older copy and is replaced. One that differs was edited and is kept (`skills install --force` replaces it). A skill that is a symlink is written where it really lives when that is a regular file inside the project; a link that leads outside the project, or nowhere, is skipped and the line says so. A skill that is not installed is not created. The stamp is rewritten only when its content changes.
 - A skill installed before the stamp existed has no hash. On a terminal `refresh` asks before replacing it, and a "no" is remembered so it is not asked again; without a terminal it keeps it. When the stamp is missing or names another version, qrtx commands print one `note:` line suggesting `skills refresh` until it runs (a background auto-update never refreshes by itself).
 - The question is asked once: the answer, even the default, is appended to `.sdd.yaml` as `key: value`, and comments and key order stay as they were. Without a terminal, or with `--no-prompt`, nothing is written and each missing option is listed instead.
+
+### Updating every project: `qrtx update`
+
+`qrtx update [<dir>...] [--all] [--list] [--dry-run] [--no-prompt] [--no-plugins]` brings projects up to date after a release. For each project it does what `skills refresh` does (skills, then the options `.sdd.yaml` does not set yet) and prints one line: `<path>: updated 3, unchanged 0, kept 0, options set 1, unset 1`. Then it runs `plugin update` once.
+
+- With no `<dir>` it covers the current project; `<dir>...` names projects; `--all` covers every project qrtx remembers. A remembered path that no longer exists is reported as `gone` and dropped.
+- qrtx remembers a project when `init`, `skills install`, `skills refresh` or `update` runs in it (so a foreground `self-update` adds the current project too). The list is `projects.json` in the qrtx config directory, or `$QRTX_PROJECTS_FILE`. A linked git worktree is remembered like any project, and one you delete is pruned by `update --all`. A list that is not valid JSON is left as it is.
+- `--list` shows each remembered project with the version that wrote its skills and `behind` or `current`; it writes nothing. A build that is not a release shows none as behind.
+- `--dry-run` prints `would update`, `would keep` and `would set option` lines and the plugin step, asks nothing and writes nothing. `--no-prompt` still updates skills but asks nothing and sets no option.
+- A project whose `.claude/skills` leads outside it is skipped. One that fails does not stop the others, and the exit code is non-zero. `update` never runs git: it ends with a reminder that the changed files are uncommitted, and each project decides whether they go through a pull request (`pr_mode`).
+- After a foreground `self-update`, one line says how many other remembered projects are behind: `2 other projects have older sdd skills; run: qrtx update --all`. A background update, `--quiet` and `--check` print nothing and write into no project.
 
 ### `diff_check`
 
@@ -91,6 +102,7 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 | Variable | Effect |
 |---|---|
 | `QRTX_REPO` | Repository root. Otherwise the nearest directory with `go.mod`, else the working directory. |
+| `QRTX_PROJECTS_FILE` | The list of projects `qrtx update --all` walks. Otherwise `projects.json` in the qrtx config directory. |
 | `QRTX_RUN_VALIDATE=1` | `run-validate` runs commands that are not allowlisted. |
 | `QRTX_TELEMETRY_DIR` | Where [local telemetry](telemetry.md) is stored. `telemetry enable` also writes it into the Claude Code settings. |
 | `QRTX_PACKET_PLANS`, `QRTX_PACKET_OUT` | Test-only: `TestReviewPacketSnapshot` writes review packets for a glob of plans, to compare two builds. |
@@ -101,6 +113,7 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 - `<package>/contract.sdd.md` — `## Behaviour` appended on archive; exports rewritten by `sync-from-code`.
 - `.sdd-graph.json` — written by `qrtx graph` and `propose-context --refresh-graph`.
 - `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`, `init` and `skills refresh`; `.claude/skills/.qrtx-skills.json` beside them records the version and a hash of each.
+- `projects.json` (in the qrtx config directory, or `$QRTX_PROJECTS_FILE`) — the projects `init`, `skills install`, `skills refresh` and `update` have run in, which `qrtx update --all` walks.
 - `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; nothing else in it is touched.
 - `sdd/constitution.md` — written by `qrtx constitution init`.
 - The user's Claude Code settings and the telemetry store — written by `qrtx telemetry enable`; see [telemetry](telemetry.md).

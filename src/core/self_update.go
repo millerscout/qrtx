@@ -99,6 +99,10 @@ var (
 		return cmd.Run()
 	}
 
+	// countBehind counts the remembered projects, other than the one at except,
+	// whose skills are behind version. Tests replace it.
+	countBehind = ProjectsBehind
+
 	// runPluginUpdate runs `plugin update --quiet` with the new binary.
 	runPluginUpdate = func(exe string, w io.Writer) error {
 		ctx, cancel := context.WithTimeout(context.Background(), pluginUpdateStale)
@@ -312,7 +316,7 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 	// Leftovers of an earlier update go whether or not there is a newer release.
 	clearStaleStaging(installDir, selfStagingPrefix)
 	_ = os.Remove(exe + ".old")
-	refreshSkills := func(bin string) {
+	refreshSkills := func(bin, version string) {
 		// Only a foreground run refreshes: a background one (--auto, --quiet)
 		// must not ask questions or write into whatever directory it started in.
 		if opts.Quiet || opts.Chain {
@@ -321,10 +325,19 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 		if err := runSkillsRefresh(bin, w); err != nil {
 			fmt.Fprintf(w, "self-update: skills refresh failed: %v (run: qrtx skills refresh)\n", err)
 		}
+		// The other remembered projects are only counted, never refreshed here.
+		here, _ := RepoRoot()
+		if n := countBehind(here, version); n > 0 {
+			noun := "projects have"
+			if n == 1 {
+				noun = "project has"
+			}
+			fmt.Fprintf(w, "%d other %s older sdd skills; run: qrtx update --all\n", n, noun)
+		}
 	}
 	if !newer {
 		say("qrtx %s is up to date", cur)
-		refreshSkills(exe)
+		refreshSkills(exe, cur)
 		return nil
 	}
 
@@ -419,7 +432,7 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 	say("qrtx updated %s -> %s at %s", cur, latest, exe)
 	// The running process still holds the old skills and options, so the new
 	// binary does the refresh.
-	refreshSkills(exe)
+	refreshSkills(exe, latest)
 
 	if opts.Chain {
 		if err := runPluginUpdate(exe, w); err != nil {

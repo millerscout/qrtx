@@ -16,7 +16,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|plugin|self-update|auto|init|sync|telemetry [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|plugin|self-update|update|auto|init|sync|telemetry [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | archive <slug> [--run-validate] [--quick-check]\n"
@@ -58,6 +58,7 @@ var subUsage = map[string]string{
 	"docs":           docsUsage,
 	"plugin":         pluginUsage,
 	"self-update":    selfUpdateUsage,
+	"update":         updateUsage,
 	"auto":           autoUsage,
 }
 
@@ -122,6 +123,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "self-update" {
 		return runSelfUpdate(args[1:], stdout, stderr)
+	}
+	if args[0] == "update" {
+		return runUpdate(args[1:], stdout, stderr)
 	}
 	if args[0] == "auto" {
 		return runAuto(args[1:], stdout, stderr)
@@ -566,6 +570,7 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 				return fmt.Errorf("unknown flag: %s", args[i])
 			}
 		}
+		projectRoot := "" // the project the skills land in, when --dir is not given
 		if global {
 			switch {
 			case !hooks:
@@ -583,6 +588,7 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			dir = filepath.Join(root, ".claude", "skills")
+			projectRoot = root
 		}
 		results, err := skills.Install(dir, force)
 		for _, r := range results {
@@ -590,6 +596,9 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 		}
 		if err == nil {
 			err = skills.RecordStamp(dir, qrtx.CurrentVersion())
+		}
+		if err == nil && projectRoot != "" {
+			rememberProject(projectRoot, stdout)
 		}
 		if err != nil || !hooks {
 			return err

@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	binDir = dir
+	// No test adds its temp projects to the developer's list of projects.
+	os.Setenv("QRTX_PROJECTS_FILE", filepath.Join(dir, "projects.json"))
 	for name, pkg := range map[string]string{
 		"qrtx":                "github.com/millerscout/qrtx/src/qrtx",
 		"qrtx-tracker-github": "github.com/millerscout/qrtx/src/qrtx-tracker-github",
