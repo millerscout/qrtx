@@ -11,8 +11,8 @@
     "command": "go test ./src/core -run 'TestFeatureEvidenceTags|TestFeatureEvidenceBadName|TestFeatureBuildGolden' -count=1",
     "exit": 0,
     "result": "pass",
-    "base": "1d48a3c84e1a5d5a3d9facdf4afc1845dfd5501d",
-    "dirty": true,
+    "base": "1a323a8f89fe6d861aeecedeb523ba172e60fe71",
+    "dirty": false,
     "line": "V1.1"
   }
 }

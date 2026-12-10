@@ -2,17 +2,17 @@
   "schema": "qrtx.evidence",
   "version": 1,
   "change": "wiki-evidence-links",
-  "scenario": "S4",
+  "scenario": "S3",
   "requirements": [
-    "Q4"
+    "Q1"
   ],
-  "scenario_sha": "cc5ab60eeb75c01100f98f84c90e742290e69e78d488ccf0fe63ebd7ac51662e",
+  "scenario_sha": "34d327b23cb35461d4f4083e34c199717c5e7c9e78749ef1378ff22ae0ec12de",
   "test": {
     "command": "go test ./src/core -run 'TestFeatureEvidenceTags|TestFeatureEvidenceBadName|TestFeatureBuildGolden' -count=1",
     "exit": 0,
     "result": "pass",
-    "base": "1d48a3c84e1a5d5a3d9facdf4afc1845dfd5501d",
-    "dirty": true,
+    "base": "1a323a8f89fe6d861aeecedeb523ba172e60fe71",
+    "dirty": false,
     "line": "V1.1"
   }
 }

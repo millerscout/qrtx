@@ -1,6 +1,6 @@
 ```change
 name: wiki-evidence-links
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:focpm8o56lgi8wbkhi65vplr"]
 ```
@@ -112,10 +112,10 @@ Rollback: n/a (revert the change and run `qrtx docs features` and `qrtx docs gen
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestFeatureEvidenceTags|TestFeatureEvidenceBadName|TestFeatureBuildGolden' -count=1` covers S1,S2,S3,S4,S5,S11,S12,S14
-- [ ] V1.2 `go test ./src/core ./src/core/cli -run 'TestFeatureEvidenceCheck|TestDocsFeaturesCLI' -count=1` covers S6,S10
-- [ ] V2.1 `go test ./src/core -run 'TestSpecEvidenceRender' -count=1` covers S7
-- [ ] V2.2 `go test ./src/core -run 'TestBDDEvidence' -count=1` covers S7,S8,S9,S10,S11,S12,S13,S14
+- [x] V1.1 `go test ./src/core -run 'TestFeatureEvidenceTags|TestFeatureEvidenceBadName|TestFeatureBuildGolden' -count=1` covers S1,S2,S3,S4,S5,S11,S12,S14
+- [x] V1.2 `go test ./src/core ./src/core/cli -run 'TestFeatureEvidenceCheck|TestDocsFeaturesCLI' -count=1` covers S6,S10
+- [x] V2.1 `go test ./src/core -run 'TestSpecEvidenceRender' -count=1` covers S7
+- [x] V2.2 `go test ./src/core -run 'TestBDDEvidence' -count=1` covers S7,S8,S9,S10,S11,S12,S13,S14
 
 ## Constitution
 
@@ -127,7 +127,7 @@ Rollback: n/a (revert the change and run `qrtx docs features` and `qrtx docs gen
 - C6 Rule 6 → the change adds no folder of its own, and the worktree `qrtx-wiki-evidence-links` is removed after the merge, after changing directory out of it, with `git worktree list` checked.
 - C7 Rule 7 → one go-ahead covers the implementation session, push, the pull request and accepting every phase; it has not been given yet.
 - C8 Rule 8 → the tag and the line carry a result and a flag only, so no credential and no command value reaches a committed feature file or the wiki (D6).
-- C9 Rule 9 → the branch is rebased onto `origin/main` before the push.
+- C9 Rule 9 → the base is synced before the PR: `origin/main` had not moved since this branch was made, and if it moves again the branch takes it by merge, not rebase, so the `base` commit in the evidence files stays reachable.
 
 ## Review
 
