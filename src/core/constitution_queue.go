@@ -138,7 +138,14 @@ func ProposeRule(repoRoot, title, body, evidence string, now time.Time) (Constit
 		}
 		for _, d := range docs {
 			for _, r := range d.Rules {
-				if normTitle(ruleTitlePrefixRE.ReplaceAllString(r, "")) == key || normTitle(r) == key {
+				bare := r
+				if d.Scope == "workspace" {
+					// A workspace rule is stored as "<name>/<title>"; a name never holds "/".
+					if _, title, ok := strings.Cut(r, "/"); ok {
+						bare = title
+					}
+				}
+				if normTitle(ruleTitlePrefixRE.ReplaceAllString(bare, "")) == key || normTitle(bare) == key {
 					return false, fmt.Errorf("propose: %q matches the existing rule %q in %s", title, r, d.Path)
 				}
 			}

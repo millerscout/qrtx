@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // DefaultConstitutionFile is used when .sdd.yaml lists no constitution.
@@ -15,7 +16,10 @@ const DefaultConstitutionFile = "sdd/constitution.md"
 
 // ConstitutionDoc is one constitution file and the rules it defines.
 type ConstitutionDoc struct {
-	Path  string   `json:"path"`
+	Path string `json:"path"`
+	// Scope is "workspace" for the shared rules of a workspace lock and empty
+	// for the repository's own files.
+	Scope string   `json:"scope,omitempty"`
 	Rules []string `json:"rules"`
 }
 
@@ -63,6 +67,13 @@ func LoadConstitution(repoRoot string) ([]ConstitutionDoc, error) {
 		}
 		out = append(out, ConstitutionDoc{Path: filepath.ToSlash(rel), Rules: constitutionRules(string(raw))})
 	}
+	ws, err := loadWorkspaceDoc(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if ws != nil {
+		out = append(out, *ws)
+	}
 	return out, nil
 }
 
@@ -108,13 +119,15 @@ func ruleKey(title string) string {
 // names none. A bullet cites a rule by its full title or its ruleKey.
 func citedRule(bullet string, docs []ConstitutionDoc) string {
 	lower := strings.ToLower(bullet)
-	best := ""
+	best, bestLen := "", 0
 	for _, d := range docs {
 		for _, r := range d.Rules {
 			for _, name := range []string{r, ruleKey(r)} {
 				n := strings.ToLower(name)
-				if n != "" && containsWord(lower, n) && len(name) > len(best) {
-					best = r
+				// The longest matching name wins, so "acme/Rule 1" beats the
+				// "Rule 1" it contains.
+				if n != "" && containsWord(lower, n) && len(name) > bestLen {
+					best, bestLen = r, len(name)
 				}
 			}
 		}
@@ -148,6 +161,13 @@ func isWordByte(b byte) bool {
 // `C<n> <rule> → <how the plan complies>` naming a real rule, or a single
 // `None: <why no rule applies>`.
 func validateConstitutionSection(repoRoot, slug, text string) error {
+	// A repository that says it has a workspace but holds no lock cannot be
+	// checked against the shared rules, even when it has no rules of its own.
+	if info, declared, err := WorkspaceLockStatus(repoRoot, time.Now()); err != nil {
+		return err
+	} else if declared && info.State == LockMissing {
+		return fmt.Errorf("%s: %s", slug, info.Message)
+	}
 	docs, err := LoadConstitution(repoRoot)
 	if err != nil {
 		return err

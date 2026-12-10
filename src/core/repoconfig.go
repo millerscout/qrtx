@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -24,6 +26,10 @@ type RepoConfig struct {
 	// Constitution lists the project's rule files, repository-relative.
 	// Empty means sdd/constitution.md when it exists.
 	Constitution []string `yaml:"constitution"`
+	// Workspace says this repository belongs to a workspace whose shared
+	// rules sit in a lock file in the repository. Nil means no workspace.
+	// Unstable until v1.
+	Workspace *WorkspaceConfig `yaml:"workspace"`
 	// QuickCheck is a shell command run by `change archive --quick-check`.
 	QuickCheck string `yaml:"quick_check"`
 	// DiffCheck is what finish-apply does when the git diff and the tasks
@@ -45,6 +51,45 @@ type RepoConfig struct {
 	// Docs configures `qrtx docs`: where generated pages and diagrams are
 	// published, and how the architecture view finds calls. Unstable until v1.
 	Docs DocsConfig `yaml:"docs"`
+}
+
+// WorkspaceConfig is the `workspace:` block of .sdd.yaml. Every field is
+// optional: Name prefixes the shared rules ("W" when empty), Lock is the
+// repository-relative lock file (DefaultWorkspaceLockFile when empty) and
+// MaxAge is a Go duration after which a lock with a header is stale (30 days
+// when empty).
+type WorkspaceConfig struct {
+	Name   string `yaml:"name"`
+	Lock   string `yaml:"lock"`
+	MaxAge string `yaml:"max_age"`
+}
+
+// workspaceNameRE is what a workspace name may hold. A "/" is left out on
+// purpose: it separates the name from the rule title.
+var workspaceNameRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// validateWorkspace fills the defaults of a workspace block and rejects a
+// bad name, lock path or age.
+func validateWorkspace(w *WorkspaceConfig) error {
+	if w.Name == "" {
+		w.Name = DefaultWorkspaceName
+	}
+	if !workspaceNameRE.MatchString(w.Name) {
+		return fmt.Errorf("%s: workspace.name %q may hold only letters, digits, underscore and hyphen", RepoConfigFile, w.Name)
+	}
+	if w.Lock == "" {
+		w.Lock = DefaultWorkspaceLockFile
+	}
+	if filepath.IsAbs(w.Lock) || strings.HasPrefix(filepath.Clean(w.Lock), "..") {
+		return fmt.Errorf("%s: workspace.lock %q must be a path inside the repository", RepoConfigFile, w.Lock)
+	}
+	if w.MaxAge == "" {
+		w.MaxAge = DefaultWorkspaceMaxAge.String()
+	}
+	if d, err := time.ParseDuration(w.MaxAge); err != nil || d <= 0 {
+		return fmt.Errorf("%s: workspace.max_age %q must be a positive duration such as 720h", RepoConfigFile, w.MaxAge)
+	}
+	return nil
 }
 
 // SyncConfig is the `sync:` block of .sdd.yaml; durations as Go strings.
@@ -137,6 +182,11 @@ func LoadRepoConfig(repoRoot string) (RepoConfig, error) {
 	}
 	if err := yaml.Unmarshal(raw, &cfg); err != nil {
 		return cfg, fmt.Errorf("%s: %w", RepoConfigFile, err)
+	}
+	if cfg.Workspace != nil {
+		if err := validateWorkspace(cfg.Workspace); err != nil {
+			return cfg, err
+		}
 	}
 	return cfg, nil
 }
