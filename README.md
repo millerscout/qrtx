@@ -108,6 +108,7 @@ An optional `.sdd.yaml` at the repository root:
 validate_allow:            # extra command prefixes run-validate may execute
   - scripts/check.sh
 quick_check: make test     # run by `change archive --quick-check`
+evidence_max_bytes: 2097152  # size cap of a screenshot attached with `evidence attach`
 verify_packages:           # default packages for verify-ast and sync-from-code
   - internal/store
 constitution:              # rule files plans must comply with (default: sdd/constitution.md)

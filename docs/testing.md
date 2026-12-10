@@ -14,6 +14,10 @@ qrtx is tested in layers. Each catches what the previous one can't.
 
 CI (`.github/workflows/ci.yml`) runs the unit tests on Ubuntu, macOS and Windows. It also runs the race detector, a 10-second fuzz of each target, and the e2e suite on Ubuntu and macOS. The nightly workflow runs the real-GitHub check and the soak.
 
+## Recording evidence
+
+A passing test is only evidence if it is kept with the scenario it proves. `qrtx evidence record --change <slug> --scenario S1 -- go test ./src/core -run TestX` runs the command and writes `sdd/changes/<slug>/evidence/S1.json`: the command, its exit status, `base` and `dirty`, never the output or a time. `change run-validate` does the same for each unchecked Validate line that says `covers S<n>`; a line you ran and ticked by hand is recorded with `evidence record`. `qrtx evidence attach` adds a screenshot (PNG, JPEG, GIF or WebP, 2 MiB at most; `evidence_max_bytes` in `.sdd.yaml` changes the cap), and `qrtx evidence list` shows what each scenario has. Pass a credential by reference, never in the command: a leading `NAME=value` is stored as `<value>`, but an argument is stored as typed, and the `secrets` workflow scans the committed files, not the images. The file format and the JSON of `list` are in [tracker-protocol.md](tracker-protocol.md#evidence-per-scenario).
+
 ## Updating goldens
 
 A golden failure means the JSON contract changed. If that is on purpose, regenerate the goldens and review the diff:

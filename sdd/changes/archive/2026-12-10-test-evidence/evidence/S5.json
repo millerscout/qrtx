@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "test-evidence",
+  "scenario": "S5",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "a803819612c06b6c72382a9d7386b907525ffc4b9ecd3b9b23875f8a689c0efe",
+  "test": {
+    "command": "go test ./src/core -run 'TestEvidenceFile|TestEvidenceRecord' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d0bdc9079f179272fafa093f982666b7c4cdc978",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}
