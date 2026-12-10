@@ -364,6 +364,9 @@ func viewHeading(s DocSpec) string {
 	if s.Note != "" {
 		out += "<p class=\"note\">" + html.EscapeString(s.Note) + "</p>\n"
 	}
+	if s.Evidence != "" {
+		out += "<p class=\"note\">Evidence: " + html.EscapeString(s.Evidence) + "</p>\n"
+	}
 	return out
 }
 

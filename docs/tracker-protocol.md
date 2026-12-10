@@ -238,6 +238,22 @@ Scenario: S1
 
 `--check` writes nothing and fails for a file that is missing or differs from the scenarios, so a CI step can keep the files current.
 
+A scenario that has evidence (see below) also carries tags for it, after its `@Q<n>` tags:
+
+| Tag | Means |
+|---|---|
+| `@evidence-pass` | the recorded check passed |
+| `@evidence-fail` | the recorded check failed |
+| `@evidence-stale` | the scenario's `WHEN` or `THEN` text changed after the recording (it comes after the result tag) |
+| `@evidence-unreadable` | the scenario's evidence file cannot be read; the export names it and goes on |
+
+```gherkin
+@S1 @Q1 @evidence-pass @evidence-stale
+Scenario: S1
+```
+
+A scenario with no evidence gets none of these, so a file exported before the evidence existed is still current. Recording evidence changes the tags, so `docs features --check` fails after an `evidence record` until `docs features` is run again. A change name that `evidence list` refuses (it takes lowercase words joined by hyphens) still exports, with no evidence tags and one line naming the reason.
+
 The export does not write `@sdd:`, `@req:`, `@issue:` or `@project:` tags. Tracing a scenario back to issues is still planned.
 
 ### Evidence per scenario
@@ -250,4 +266,4 @@ The export does not write `@sdd:`, `@req:`, `@issue:` or `@project:` tags. Traci
 
 A file holds the command, its exit status, `base` (the commit `HEAD` pointed at when it ran, so the commit that carries the file is its child), `dirty` (uncommitted changes outside the change folder), the id of the Validate line that ran it, a hash of the scenario's `WHEN` and `THEN` text, and the screenshots. It never holds command output or a time, so recording the same result again leaves it byte-identical. The value of a leading `NAME=value` in the command is stored as `<value>`; pass a credential by reference, never in the command line.
 
-Joining the evidence to the `.feature` files and the wiki is still planned (`wiki-evidence-links`).
+The evidence reaches the `.feature` files as the tags above, and the wiki scenario page `generated/bdd-<slug>.md` (and its HTML page) as one `Evidence:` line under each scenario: `pass`, `fail` or `none`, then `stale` when the scenario text changed, then the number of screenshots. The screenshots are counted, not shown or copied to the wiki (`wiki-evidence-screenshots` would do that). Both commands only read the evidence; a broken file or a change name the reader refuses is named once and never stops the export or the generation.

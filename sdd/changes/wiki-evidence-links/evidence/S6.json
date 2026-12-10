@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "wiki-evidence-links",
+  "scenario": "S6",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "07417ef294421a524693a31fc223f45be916908b0fcacbee8e2a9da51f96f4e2",
+  "test": {
+    "command": "go test ./src/core ./src/core/cli -run 'TestFeatureEvidenceCheck|TestDocsFeaturesCLI' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1d48a3c84e1a5d5a3d9facdf4afc1845dfd5501d",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

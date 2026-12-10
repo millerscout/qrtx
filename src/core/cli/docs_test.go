@@ -487,6 +487,31 @@ func TestDocsFeaturesCLI(t *testing.T) {
 	if _, err := run("features", "--bogus"); err == nil {
 		t.Fatal("unknown flag accepted")
 	}
+	// evidence recorded after the export makes --check fail until the next export
+	t.Setenv(qrtx.EnvRunValidate, "1")
+	if out, _, err := runEvidenceCmd(t, "evidence", "record", "--change", "demo", "--scenario", "S1", "--", "true"); err != nil {
+		t.Fatalf("record: %v %s", err, out)
+	}
+	if _, err := run("features", "--check"); err == nil || !strings.Contains(err.Error(), "differs from the scenarios") {
+		t.Fatalf("--check after recording: %v", err)
+	}
+	if out, err := run("features"); err != nil || !strings.Contains(out, "written") {
+		t.Fatalf("features after recording: %v %s", err, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "features", "demo.feature")); !strings.Contains(string(b), "@S1 @Q1 @evidence-pass") {
+		t.Fatalf("feature file lacks the tag:\n%s", b)
+	}
+	if _, err := run("features", "--check"); err != nil {
+		t.Fatalf("--check after the second export: %v", err)
+	}
+}
+
+// runEvidenceCmd runs a command line through Run, like the tests of evidence.go.
+func runEvidenceCmd(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	err := Run(args, &out, &errb)
+	return out.String(), errb.String(), err
 }
 
 func TestDocsCallgraphStatusCLI(t *testing.T) {

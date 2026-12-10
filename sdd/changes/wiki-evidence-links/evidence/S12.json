@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "wiki-evidence-links",
+  "scenario": "S12",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "497c3e38111676aaab8ddce7083f155106e2e1c41ae116eaf0829fa9e3afea62",
+  "test": {
+    "command": "go test ./src/core -run 'TestBDDEvidence' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1d48a3c84e1a5d5a3d9facdf4afc1845dfd5501d",
+    "dirty": true,
+    "line": "V2.2"
+  }
+}

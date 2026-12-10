@@ -43,6 +43,8 @@ type BDDTask struct {
 // BDDView is the BDD diagrams of one change.
 type BDDView struct {
 	Specs []DocSpec
+	// IDs is the scenario id of each spec, in the same order.
+	IDs []string
 	// Unmapped counts scenarios whose flow has no package between its ends.
 	Unmapped int
 	// UnmappedScenarios are those scenarios, in file order.
@@ -195,8 +197,30 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 		flow.Steps = append(flow.Steps, DocStep{From: prev, To: "then", Label: last})
 		spec.Flows = []DocFlow{flow}
 		v.Specs = append(v.Specs, spec)
+		v.IDs = append(v.IDs, sc.ID)
 	}
 	return v
+}
+
+// evidenceLine is the text of the Evidence line of a scenario page section:
+// the result (pass, fail or none), then " · stale" when the scenario text
+// changed since the recording, then the number of screenshots. A file that
+// cannot be read says so. Screenshots are counted, not shown.
+func evidenceLine(st EvidenceStatus) string {
+	if st.Unreadable != "" {
+		return "unreadable"
+	}
+	res := st.Result
+	if res == "" {
+		res = "none"
+	}
+	if st.Stale {
+		res += " · stale"
+	}
+	if n := len(st.Attachments); n > 0 {
+		res += fmt.Sprintf(" · %d screenshot(s) in the change folder", n)
+	}
+	return res
 }
 
 // readChangeText returns the manifest text and the text that holds the tasks:

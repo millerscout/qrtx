@@ -1,0 +1,4 @@
+# Phase docs and changelog
+
+- [x] 3.1 In `docs/tracker-protocol.md` list the four evidence tags in the "Gherkin export and evidence tags" section (replace the sentence that says tracing is still planned and the closing line that says the join is still planned), say that recording evidence makes `docs features --check` fail until the export is run again, and say the wiki scenario page shows an `Evidence:` line per scenario with screenshots counted and not shown. verify: `git grep -n 'evidence-pass' docs/tracker-protocol.md` prints the section and `git grep -n 'still planned (' docs/tracker-protocol.md` prints nothing.
+- [x] 3.2 Add `changelog.d/wiki-evidence-links.md` with an `### Added` entry naming the four tags, the page line and the `--check` effect after recording. verify: `qrtx change lint-active` exits 0 and the changelog check in CI reads the fragment.

@@ -137,6 +137,178 @@ func TestFeatureCheck(t *testing.T) {
 	}
 }
 
+// treeBytes reads every file under dir, keyed by its relative path, so a test
+// can show that a command changed nothing.
+func treeBytes(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		b, rerr := os.ReadFile(p)
+		rel, _ := filepath.Rel(dir, p)
+		out[rel] = string(b)
+		return rerr
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// scenarioTags returns the tag line printed above "Scenario: <id>".
+func scenarioTags(text, id string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if strings.TrimSpace(l) == "Scenario: "+id && i > 0 {
+			return strings.TrimSpace(lines[i-1])
+		}
+	}
+	return ""
+}
+
+// S1, S2, S3, S4, S5, S11, S12, S14: what evidence adds to the tags.
+func TestFeatureEvidenceTags(t *testing.T) {
+	t.Setenv(EnvRunValidate, "1")
+	root := t.TempDir()
+	featureChange(t, root, "sdd/changes/demo", featureManifest)
+	text, _, _, err := BuildFeature(root, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scenarioTags(text, "S1") != "@S1 @Q1" || scenarioTags(text, "S2") != "@S2 @Q1 @Q2" {
+		t.Fatalf("no evidence must leave the tags as they were:\n%s", text)
+	}
+	if _, err := RecordEvidence(root, "demo", "S1", "true", "", os.Stderr, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RecordEvidence(root, "demo", "S2", "false", "", os.Stderr, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	before := treeBytes(t, filepath.Join(root, "sdd", "changes", "demo"))
+	text, _, _, err = BuildFeature(root, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := scenarioTags(text, "S1"); got != "@S1 @Q1 @evidence-pass" {
+		t.Errorf("S1 tags = %q", got)
+	}
+	if got := scenarioTags(text, "S2"); got != "@S2 @Q1 @Q2 @evidence-fail" {
+		t.Errorf("S2 tags = %q", got)
+	}
+	var out bytes.Buffer
+	if err := WriteFeatures(root, []string{"demo"}, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	after := treeBytes(t, filepath.Join(root, "sdd", "changes", "demo"))
+	if len(before) != len(after) {
+		t.Fatalf("files under the change: %d before, %d after", len(before), len(after))
+	}
+	for k, v := range before {
+		if after[k] != v {
+			t.Errorf("%s changed", k)
+		}
+	}
+
+	// the scenario text changes after the recording
+	p := filepath.Join(root, "sdd", "changes", "demo", "change.sdd.md")
+	raw, _ := os.ReadFile(p)
+	os.WriteFile(p, []byte(strings.Replace(string(raw), "two packages show", "three packages show", 1)), 0o644)
+	text, _, _, _ = BuildFeature(root, "demo")
+	if got := scenarioTags(text, "S1"); got != "@S1 @Q1 @evidence-pass @evidence-stale" {
+		t.Errorf("stale S1 tags = %q", got)
+	}
+	if got := scenarioTags(text, "S2"); strings.Contains(got, "stale") {
+		t.Errorf("S2 did not change: %q", got)
+	}
+
+	// one unreadable file marks only its scenario, and the export goes on
+	if err := os.WriteFile(filepath.Join(root, "sdd", "changes", "demo", "evidence", "S2.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := WriteFeatures(root, []string{"demo"}, false, &out); err != nil {
+		t.Fatalf("an unreadable file stopped the export: %v", err)
+	}
+	if !strings.Contains(out.String(), "demo/S2 is unreadable") {
+		t.Errorf("the unreadable file is not named: %s", out.String())
+	}
+	written, _ := os.ReadFile(filepath.Join(root, "features", "demo.feature"))
+	if got := scenarioTags(string(written), "S2"); got != "@S2 @Q1 @Q2 @evidence-unreadable" {
+		t.Errorf("S2 tags = %q", got)
+	}
+	if got := scenarioTags(string(written), "S1"); !strings.Contains(got, "@evidence-pass") {
+		t.Errorf("S1 lost its tag: %q", got)
+	}
+
+	// archived: evidence is read from the archived folder
+	arch := filepath.Join(root, "sdd", "changes", "archive", "2026-01-02-demo")
+	if err := os.MkdirAll(filepath.Dir(arch), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "sdd", "changes", "demo"), arch); err != nil {
+		t.Fatal(err)
+	}
+	text, _, _, err = BuildFeature(root, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := scenarioTags(text, "S1"); !strings.Contains(got, "@evidence-pass") {
+		t.Errorf("archived S1 tags = %q", got)
+	}
+}
+
+// S14: a change name the evidence reader refuses still exports.
+func TestFeatureEvidenceBadName(t *testing.T) {
+	root := t.TempDir()
+	featureChange(t, root, "sdd/changes/Demo_X", featureManifest)
+	var out bytes.Buffer
+	if err := WriteFeatures(root, []string{"Demo_X"}, false, &out); err != nil {
+		t.Fatalf("export failed: %v", err)
+	}
+	if strings.Count(out.String(), "evidence of Demo_X not read") != 1 {
+		t.Errorf("want one note, got: %s", out.String())
+	}
+	b, err := os.ReadFile(filepath.Join(root, "features", "Demo_X.feature"))
+	if err != nil || scenarioTags(string(b), "S1") != "@S1 @Q1" {
+		t.Fatalf("file: %v\n%s", err, b)
+	}
+}
+
+// S6, S10: recording after an export makes --check fail until the export runs
+// again; a change with no evidence folder says nothing about evidence.
+func TestFeatureEvidenceCheck(t *testing.T) {
+	t.Setenv(EnvRunValidate, "1")
+	root := t.TempDir()
+	featureChange(t, root, "sdd/changes/demo", featureManifest)
+	var out bytes.Buffer
+	if err := WriteFeatures(root, []string{"demo"}, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "evidence") {
+		t.Errorf("no evidence folder, yet the output mentions it: %s", out.String())
+	}
+	if _, err := RecordEvidence(root, "demo", "S1", "true", "", os.Stderr, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	err := WriteFeatures(root, []string{"demo"}, true, &out)
+	if err == nil || !strings.Contains(err.Error(), "differs from the scenarios") {
+		t.Fatalf("check after recording: %v", err)
+	}
+	out.Reset()
+	if err := WriteFeatures(root, []string{"demo"}, false, &out); err != nil || !strings.Contains(out.String(), "written") {
+		t.Fatalf("export: %v %s", err, out.String())
+	}
+	if err := WriteFeatures(root, []string{"demo"}, true, &out); err != nil {
+		t.Fatalf("check after export: %v", err)
+	}
+	out.Reset()
+	if err := WriteFeatures(root, []string{"demo"}, false, &out); err != nil || !strings.Contains(out.String(), "unchanged") {
+		t.Fatalf("second export: %v %s", err, out.String())
+	}
+}
+
 func TestFeatureCriticCases(t *testing.T) {
 	root := t.TempDir()
 	m := "```change\nname: demo\n```\n\n## Scenarios\n\n" +

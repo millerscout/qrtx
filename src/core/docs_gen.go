@@ -137,6 +137,11 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 			out.Warnings = append(out.Warnings, fmt.Sprintf("bdd view of %s skipped: no scenarios; add `- S1 (Q1) WHEN … THEN …` lines to its change.sdd.md to draw it", slug))
 			continue
 		}
+		evidence, notes := evidenceOf(repoRoot, slug)
+		out.Warnings = append(out.Warnings, notes...)
+		for i, id := range v.IDs {
+			v.Specs[i].Evidence = evidenceLine(evidence[id]) // a missing id reads as none
+		}
 		out.Unmapped += v.Unmapped
 		out.Scenarios += len(v.Specs)
 		if err := out.addView("bdd-"+slug, "Scenarios of "+slug, v.Specs); err != nil {
