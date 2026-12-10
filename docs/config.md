@@ -10,6 +10,7 @@ Optional, at the repository root. Every key is optional.
 | `quick_check` | shell command | `change archive --quick-check` | unset; the flag fails |
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
+| `evidence_max_bytes` | integer, bytes | `evidence attach` | `2097152` (2 MiB) |
 | `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `pr_sync` | `off`, `rebase` or `merge` | `change sync-base` | `off` |

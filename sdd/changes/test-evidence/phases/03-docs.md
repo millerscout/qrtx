@@ -1,0 +1,5 @@
+# Phase docs and changelog
+
+- [x] 3.1 Doc check. In `docs/tracker-protocol.md` rewrite the evidence paragraph of "Gherkin export and evidence tags": say what `qrtx evidence` records, where (one JSON file per scenario in an evidence folder inside the change folder), what the file holds and what it never holds, and that joining it to the `.feature` files is the later `wiki-evidence-links`. verify: `git grep -n -F "qrtx evidence record" -- docs/tracker-protocol.md` prints a line. covers S1
+- [x] 3.2 Doc check. Add `evidence_max_bytes` to `docs/config.md` and `README.md`, and in `docs/testing.md` write a short section on recording evidence (the three subcommands, the 2 MiB cap, that a credential is passed by reference and a leading assignment of a value to a name is redacted). verify: `git grep -n -F "evidence_max_bytes" -- docs/config.md README.md docs/testing.md` prints a line in each. covers S11,S16
+- [x] 3.3 Add `changelog.d/test-evidence.md` under `### Added`. verify: `scripts/changelog-collect.sh --check`

@@ -26,6 +26,9 @@ type RepoConfig struct {
 	Constitution []string `yaml:"constitution"`
 	// QuickCheck is a shell command run by `change archive --quick-check`.
 	QuickCheck string `yaml:"quick_check"`
+	// EvidenceMaxBytes caps one screenshot attached with `evidence attach`.
+	// Zero or negative means 2 MiB.
+	EvidenceMaxBytes int `yaml:"evidence_max_bytes"`
 	// DiffCheck is what finish-apply does when the git diff and the tasks
 	// disagree: warn (the default), fail or off. Unstable until v1.
 	DiffCheck string `yaml:"diff_check"`

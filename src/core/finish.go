@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -199,8 +200,19 @@ func RunValidateTasks(repoRoot, slug string, stdout, stderr io.Writer) error {
 		c.Stdout = stdout
 		c.Stderr = stderr
 		c.Env = os.Environ()
-		if err := c.Run(); err != nil {
-			return fmt.Errorf("run-validate: %w", err)
+		runErr := c.Run()
+		exit := 0
+		var ee *exec.ExitError
+		if runErr != nil && errors.As(runErr, &ee) {
+			exit = ee.ExitCode()
+		}
+		// A line that ran leaves its result with the scenarios it covers, for a
+		// pass and for a fail; a line that could not start left none.
+		if runErr == nil || exit != 0 {
+			recordValidateEvidence(repoRoot, slug, box.text, cmd, exit, stderr)
+		}
+		if runErr != nil {
+			return fmt.Errorf("run-validate: %w", runErr)
 		}
 		ran++
 	}
