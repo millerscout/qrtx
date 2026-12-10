@@ -88,6 +88,16 @@ func PluginInstallDir() string {
 	if p := strings.TrimSpace(os.Getenv("QRTX_PLUGIN_DIR")); p != "" {
 		return p
 	}
+	dir := qrtxConfigDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "plugins")
+}
+
+// qrtxConfigDir is qrtx/ under the user config directory ($XDG_CONFIG_HOME,
+// ~/.config, or %AppData% on Windows). Empty when none can be found.
+func qrtxConfigDir() string {
 	var dir string
 	switch x := os.Getenv("XDG_CONFIG_HOME"); {
 	case runtime.GOOS == "windows":
@@ -105,7 +115,7 @@ func PluginInstallDir() string {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "qrtx", "plugins")
+	return filepath.Join(dir, "qrtx")
 }
 
 // catalogName maps wiki-s3, qrtx-wiki-s3 or WIKI-S3 to the catalog name.

@@ -1,10 +1,15 @@
 package skills
 
 import (
+	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, dir, name, body string) string {
@@ -153,4 +158,158 @@ func TestRefreshRemembersNo(t *testing.T) {
 	if got, _ := os.ReadFile(p); string(got) != "customised\n" {
 		t.Fatal("kept skill was changed")
 	}
+}
+
+// stampedStale installs an old, untouched copy of every bundled skill under
+// dir, with a stamp that says qrtx wrote it.
+func stampedStale(t *testing.T, dir string) {
+	t.Helper()
+	st := stamp{Version: "v0.1.0", Skills: map[string]string{}}
+	for _, name := range Names {
+		write(t, dir, name, "old "+name+"\n")
+		st.Skills[name] = hashOf([]byte("old " + name + "\n"))
+	}
+	if err := writeStampFile(dir, st); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S9: a skill reached through a link that stays inside the project is updated
+// where it really lives; links that leave the project, or lead nowhere, are
+// skipped with a reason.
+func TestRefreshWritesThroughInProjectSymlink(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".claude", "skills")
+	stampedStale(t, dir)
+
+	real := filepath.Join(root, ".agents", "skills", "sdd-apply")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realFile := filepath.Join(real, "SKILL.md")
+	if err := os.WriteFile(realFile, []byte("old sdd-apply\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "sdd-apply")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(dir, "sdd-apply")); err != nil { // directory link
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	outFile := filepath.Join(outside, "SKILL.md")
+	if err := os.WriteFile(outFile, []byte("old sdd-propose\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "sdd-propose", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outFile, filepath.Join(dir, "sdd-propose", "SKILL.md")); err != nil { // file link, leaves the project
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(filepath.Join(dir, "sdd-archive", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "missing.md"), filepath.Join(dir, "sdd-archive", "SKILL.md")); err != nil { // dangling
+		t.Fatal(err)
+	}
+
+	res, err := RefreshWith(dir, RefreshOptions{Root: root, Version: "v0.2.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]RefreshResult{}
+	for _, r := range res {
+		by[r.Name] = r
+	}
+	if by["sdd-apply"].Action != "updated" {
+		t.Fatalf("in-project link: %+v", by["sdd-apply"])
+	}
+	want, _ := Read("sdd-apply")
+	if got, _ := os.ReadFile(realFile); !bytes.Equal(got, want) {
+		t.Fatal("link target was not updated")
+	}
+	if r := by["sdd-propose"]; r.Action != "skipped" || !strings.Contains(r.Note, "outside the project") {
+		t.Fatalf("outside link: %+v", r)
+	}
+	if got, _ := os.ReadFile(outFile); string(got) != "old sdd-propose\n" {
+		t.Fatalf("wrote outside the project: %q", got)
+	}
+	if r := by["sdd-archive"]; r.Action != "skipped" || r.Note != "dangling symlink" {
+		t.Fatalf("dangling link: %+v", r)
+	}
+	// The stamp holds the updated hash, so the next run sees it as current.
+	if got := readStamp(dir).Skills["sdd-apply"]; got != hashOf(want) {
+		t.Fatalf("stamp hash = %q", got)
+	}
+}
+
+// S2: a run that changes nothing leaves the skill files and the stamp alone;
+// an older stamp version is the only thing rewritten.
+func TestRefreshWritesStampOnlyWhenChanged(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range Names {
+		b, _ := Read(name)
+		write(t, dir, name, string(b))
+	}
+	if err := RecordStamp(dir, "v0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	stampPath := filepath.Join(dir, StampFile)
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(stampPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshWith(dir, RefreshOptions{Version: "v0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(stampPath); fi.ModTime().After(old.Add(time.Minute)) {
+		t.Fatalf("stamp rewritten with nothing changed: %v", fi.ModTime())
+	}
+	if _, err := RefreshWith(dir, RefreshOptions{Version: "v0.3.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if v := StampVersion(dir); v != "v0.3.0" {
+		t.Fatalf("version = %q", v)
+	}
+}
+
+// S15: a dry run reports what it would do and writes nothing.
+func TestRefreshDryRunWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	stampedStale(t, dir)
+	edited := filepath.Join(dir, "sdd-apply", "SKILL.md")
+	if err := os.WriteFile(edited, []byte("my local rule\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, dir)
+	res, err := RefreshWith(dir, RefreshOptions{DryRun: true, Version: "v0.2.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range res {
+		got[r.Name] = r.Action
+	}
+	if got["sdd-propose"] != "would update" || got["sdd-apply"] != "would keep" {
+		t.Fatalf("actions = %v", got)
+	}
+	if after := snapshot(t, dir); !reflect.DeepEqual(before, after) {
+		t.Fatalf("dry run changed files:\n%v\n%v", before, after)
+	}
+}
+
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			b, _ := os.ReadFile(p)
+			out[p] = hashOf(b)
+		}
+		return nil
+	})
+	return out
 }

@@ -590,6 +590,71 @@ func TestSelfUpdateRefreshesSkills(t *testing.T) {
 	}
 }
 
+// remembered makes a project dir holding one sdd skill and a stamp for version,
+// and lists it in the projects file.
+func remembered(t *testing.T, list *[]string, version string) {
+	t.Helper()
+	root := t.TempDir()
+	skill := filepath.Join(root, ".claude", "skills", "sdd-propose")
+	if err := os.MkdirAll(skill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stamp := `{"version":"` + version + `","skills":{}}`
+	if err := os.WriteFile(filepath.Join(root, ".claude", "skills", ".qrtx-skills.json"), []byte(stamp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	*list = append(*list, root)
+}
+
+// S10, S17: a foreground self-update counts the other remembered projects that
+// are behind the qrtx now installed and refreshes none; a background run and
+// --check print nothing, and a stamp that is newer than the install is not counted.
+func TestSelfUpdateBehind(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "projects.json")
+	t.Setenv("QRTX_PROJECTS_FILE", file)
+	var roots []string
+	remembered(t, &roots, "v0.11.0")
+	remembered(t, &roots, "v0.11.0")
+	remembered(t, &roots, "v0.99.0")
+	for _, r := range roots {
+		if err := RememberProject(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
+	var out bytes.Buffer
+	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "2 other projects have older sdd skills; run: qrtx update --all") {
+		t.Fatalf("after install: %q", out.String())
+	}
+	if len(*e.refreshed) != 1 {
+		t.Fatalf("refreshed %v", *e.refreshed)
+	}
+
+	// Already current: the stamps (v0.11.0) are not behind v0.11.0.
+	newSelfEnv(t, "v0.11.0", "v0.11.0")
+	out.Reset()
+	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil || strings.Contains(out.String(), "older sdd skills") {
+		t.Fatalf("current: %v %q", err, out.String())
+	}
+
+	for _, o := range []SelfUpdateOpts{{Check: true}, {Quiet: true}, {Chain: true, Quiet: true}} {
+		newSelfEnv(t, "v0.11.0", "v0.12.0")
+		out.Reset()
+		if err := SelfUpdate(&out, o); err != nil || strings.Contains(out.String(), "older sdd skills") {
+			t.Fatalf("%+v: %v %q", o, err, out.String())
+		}
+	}
+
+	// A build that is not a release counts nothing as behind.
+	if StampBehind("v0.11.0", "(devel)") {
+		t.Fatal("dev build counted a project as behind")
+	}
+}
+
 // S12: a failing refresh is reported with the command to run by hand, and the
 // update still succeeds because the binary was already replaced.
 func TestSelfUpdateRefreshFails(t *testing.T) {
