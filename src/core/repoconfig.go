@@ -80,7 +80,7 @@ func validateWorkspace(w *WorkspaceConfig) error {
 	if w.Lock == "" {
 		w.Lock = DefaultWorkspaceLockFile
 	}
-	if filepath.IsAbs(w.Lock) || strings.HasPrefix(filepath.Clean(w.Lock), "..") {
+	if clean := filepath.Clean(w.Lock); filepath.IsAbs(w.Lock) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("%s: workspace.lock %q must be a path inside the repository", RepoConfigFile, w.Lock)
 	}
 	if w.MaxAge == "" {
@@ -186,6 +186,11 @@ func LoadRepoConfig(repoRoot string) (RepoConfig, error) {
 	if cfg.Workspace != nil {
 		if err := validateWorkspace(cfg.Workspace); err != nil {
 			return cfg, err
+		}
+		for _, rel := range cfg.Constitution {
+			if filepath.Clean(rel) == filepath.Clean(cfg.Workspace.Lock) {
+				return cfg, fmt.Errorf("%s: %s is the workspace lock; do not also list it under constitution", RepoConfigFile, rel)
+			}
 		}
 	}
 	return cfg, nil

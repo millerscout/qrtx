@@ -26,11 +26,14 @@ const (
 // Lock states. A lock with no header is a hand-kept file: it is never
 // checked, so it never warns.
 const (
-	LockOK        = "ok"
-	LockMissing   = "missing"
-	LockModified  = "modified"
-	LockStale     = "stale"
-	LockUnchecked = "unchecked"
+	LockOK      = "ok"
+	LockMissing = "missing"
+	// LockUnreadable is a lock that exists but cannot be read: a directory, or
+	// a link that leaves the repository.
+	LockUnreadable = "unreadable"
+	LockModified   = "modified"
+	LockStale      = "stale"
+	LockUnchecked  = "unchecked"
 )
 
 // WorkspaceLock is a parsed lock file. The first line may be a header, an
@@ -104,14 +107,16 @@ func WorkspaceLockStatus(repoRoot string, now time.Time) (WorkspaceLockInfo, boo
 	}
 	rel := filepath.ToSlash(cfg.Workspace.Lock)
 	info := WorkspaceLockInfo{Path: rel}
-	raw, err := os.ReadFile(filepath.Join(repoRoot, cfg.Workspace.Lock))
+	raw, err := readWorkspaceLock(repoRoot, cfg.Workspace.Lock)
 	if errors.Is(err, os.ErrNotExist) {
 		info.State = LockMissing
 		info.Message = fmt.Sprintf("workspace lock %s is missing, but %s sets `workspace:`; write it by hand or refresh it with the tool that manages it", rel, RepoConfigFile)
 		return info, true, nil
 	}
 	if err != nil {
-		return info, true, err
+		info.State = LockUnreadable
+		info.Message = fmt.Sprintf("workspace lock %s cannot be read: %v", rel, err)
+		return info, true, nil
 	}
 	lock := ParseWorkspaceLock(string(raw))
 	if !lock.HasHeader {
@@ -158,12 +163,11 @@ func loadWorkspaceDoc(repoRoot string) (*ConstitutionDoc, error) {
 	if cfg.Workspace == nil {
 		return nil, nil
 	}
-	raw, err := os.ReadFile(filepath.Join(repoRoot, cfg.Workspace.Lock))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	// A missing or unreadable lock adds no document; WorkspaceLockStatus
+	// reports why.
+	raw, err := readWorkspaceLock(repoRoot, cfg.Workspace.Lock)
 	if err != nil {
-		return nil, err
+		return nil, nil
 	}
 	body := ParseWorkspaceLock(string(raw)).Body
 	var rules []string
@@ -171,4 +175,22 @@ func loadWorkspaceDoc(repoRoot string) (*ConstitutionDoc, error) {
 		rules = append(rules, cfg.Workspace.Name+"/"+r)
 	}
 	return &ConstitutionDoc{Path: filepath.ToSlash(cfg.Workspace.Lock), Scope: "workspace", Rules: rules}, nil
+}
+
+// readWorkspaceLock reads the lock file after resolving links, and refuses a
+// lock that resolves to somewhere outside the repository. A lock that does not
+// exist returns an error that satisfies errors.Is(err, os.ErrNotExist).
+func readWorkspaceLock(repoRoot, lock string) ([]byte, error) {
+	resolved, err := filepath.EvalSymlinks(filepath.Join(repoRoot, lock))
+	if err != nil {
+		return nil, err
+	}
+	top, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if rel, err := filepath.Rel(top, resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, errors.New("it resolves to a path outside the repository")
+	}
+	return os.ReadFile(resolved)
 }

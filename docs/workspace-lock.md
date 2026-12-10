@@ -13,7 +13,7 @@ workspace:
   max_age: 720h                               # when a lock with a header counts as stale; default 30 days
 ```
 
-`name` may hold letters, digits, underscore and hyphen. Every key is optional, so `workspace: {}` turns the feature on with the defaults.
+`name` may hold letters, digits, underscore and hyphen. `lock` must be a path inside the repository, and it must not also be listed under `constitution:`. Every key is optional, so `workspace: {}` turns the feature on with the defaults.
 
 ## The lock file
 
@@ -45,7 +45,7 @@ The shared rules are listed after the repository's own, each with the workspace 
 
 | State | `finish-propose` | `change new`, `constitution show`, `change propose-context`, `change review-packet` |
 |---|---|---|
-| Lock file missing | fails, naming the lock path | print a `warning:` and carry on |
+| Lock file missing, or present but unreadable (a directory, or a link that leaves the repository) | fails, naming the lock path | print a `warning:` and carry on |
 | Header present, body edited after the hash was written | passes with a `warning:` | `constitution show` and the others print the same `warning:` |
 | Header present, `fetched` older than `max_age` | passes with a `warning:` | same |
 | No header | passes, no warning | no warning |

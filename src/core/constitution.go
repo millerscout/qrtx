@@ -144,7 +144,9 @@ func containsWord(s, sub string) bool {
 			return false
 		}
 		start, end := from+i, from+i+len(sub)
-		if (start == 0 || !isWordByte(s[start-1])) && (end == len(s) || !isWordByte(s[end])) {
+		// A "/" in front means the name is the tail of "<workspace>/<name>",
+		// which cites a shared rule, not the repo rule of the same name.
+		if (start == 0 || !isWordByte(s[start-1]) && s[start-1] != '/') && (end == len(s) || !isWordByte(s[end])) {
 			return true
 		}
 		from = start + 1
@@ -165,7 +167,7 @@ func validateConstitutionSection(repoRoot, slug, text string) error {
 	// checked against the shared rules, even when it has no rules of its own.
 	if info, declared, err := WorkspaceLockStatus(repoRoot, time.Now()); err != nil {
 		return err
-	} else if declared && info.State == LockMissing {
+	} else if declared && (info.State == LockMissing || info.State == LockUnreadable) {
 		return fmt.Errorf("%s: %s", slug, info.Message)
 	}
 	docs, err := LoadConstitution(repoRoot)
