@@ -788,6 +788,7 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 		if err := skills.RecordStamp(filepath.Join(root, ".claude", "skills"), qrtx.CurrentVersion()); err != nil {
 			return err
 		}
+		rememberProject(root, stdout)
 		for _, r := range res {
 			what := "skill " + r.Name
 			if r.Action == "skipped" {

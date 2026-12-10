@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // StampFile records, next to the installed skills, the qrtx version that wrote
@@ -43,6 +45,8 @@ func readStamp(dir string) stamp {
 // writes nothing when no skill directory exists under dir.
 func RecordStamp(dir, version string) error { return writeStamp(dir, version, readStamp(dir)) }
 
+// writeStamp rewrites the stamp only when its content changes, so a run that
+// changes nothing leaves the file's modification time alone.
 func writeStamp(dir, version string, st stamp) error {
 	any := false
 	for _, name := range Names {
@@ -67,7 +71,12 @@ func writeStamp(dir, version string, st stamp) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, StampFile), append(out, '\n'), 0o644)
+	out = append(out, '\n')
+	path := filepath.Join(dir, StampFile)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, out) {
+		return nil
+	}
+	return os.WriteFile(path, out, 0o644)
 }
 
 // StampVersion is the qrtx version that last installed or refreshed the skills
@@ -97,23 +106,68 @@ func Installed(dir string) bool {
 	return false
 }
 
-// Refresh brings the skills already installed under dir up to the bundled
-// text and records the stamp. It never creates a skill that is absent, never
-// writes through a symlink, and never replaces a file that differs from what
-// the stamp says qrtx wrote ("skipped"). A copy with no stamp entry that
-// differs from the bundle (installed before stamps existed) is replaced only
-// when ask returns Replace; Keep records the choice so it is not asked again;
-// NoAnswer (input ended) and a nil ask skip it without recording anything.
+// RefreshResult is a Result with the reason a skill was skipped or kept.
+type RefreshResult struct {
+	Result
+	Note string
+}
+
+// RefreshOptions tune RefreshWith.
+type RefreshOptions struct {
+	// Root is the project root. With it, a skill reached through a symlink is
+	// written when SKILL.md resolves to a regular file under Root; without it
+	// every symlinked skill is skipped.
+	Root string
+	// DryRun reports what would happen and writes nothing, not even the stamp.
+	// Actions are "would update" and "would keep" in place of "updated" and
+	// "skipped" for local edits.
+	DryRun bool
+	// Version is recorded in the stamp.
+	Version string
+	// Ask decides an unstamped, differing skill (see Answer). Nil skips it.
+	Ask func(name, path string) Answer
+}
+
+// Refresh is RefreshWith with no project root: it never writes through a
+// symlink.
 func Refresh(dir, version string, ask func(name, path string) Answer) ([]Result, error) {
+	rr, err := RefreshWith(dir, RefreshOptions{Version: version, Ask: ask})
+	out := make([]Result, len(rr))
+	for i, r := range rr {
+		out[i] = r.Result
+	}
+	return out, err
+}
+
+// within reports whether path is root or lies under it. Both must be resolved.
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// RefreshWith brings the skills already installed under dir up to the bundled
+// text and records the stamp. It never creates a skill that is absent and
+// never replaces a file that differs from what the stamp says qrtx wrote
+// ("skipped"). A copy with no stamp entry that differs from the bundle
+// (installed before stamps existed) is replaced only when Ask returns Replace;
+// Keep records the choice so it is not asked again; NoAnswer (input ended) and
+// a nil Ask skip it without recording anything.
+func RefreshWith(dir string, opt RefreshOptions) ([]RefreshResult, error) {
 	st := readStamp(dir)
-	var out []Result
+	var out []RefreshResult
+	rootReal := ""
+	if opt.Root != "" {
+		if r, err := filepath.EvalSymlinks(opt.Root); err == nil {
+			rootReal = r
+		}
+	}
 	for _, name := range Names {
 		want, err := Read(name)
 		if err != nil {
 			return out, err
 		}
 		skillDir := filepath.Join(dir, name)
-		info, err := os.Lstat(skillDir)
+		dirInfo, err := os.Lstat(skillDir)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -121,48 +175,88 @@ func Refresh(dir, version string, ask func(name, path string) Answer) ([]Result,
 			return out, err
 		}
 		path := filepath.Join(skillDir, "SKILL.md")
-		if info.Mode()&fs.ModeSymlink != 0 {
-			out = append(out, Result{name, skillDir, "skipped"})
-			continue
-		}
+		target := path
+		linked := dirInfo.Mode()&fs.ModeSymlink != 0
 		if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-			out = append(out, Result{name, path, "skipped"})
-			continue
+			linked = true
 		}
-		have, err := os.ReadFile(path)
+		if linked {
+			skip := func(note string) {
+				out = append(out, RefreshResult{Result{name, path, "skipped"}, note})
+			}
+			resolved, err := filepath.EvalSymlinks(path)
+			switch {
+			case rootReal == "":
+				if err != nil {
+					skip("dangling symlink")
+				} else {
+					skip("a symlink; not written through")
+				}
+				continue
+			case err != nil:
+				skip("dangling symlink")
+				continue
+			case !within(rootReal, resolved):
+				skip(fmt.Sprintf("symlink to %s, outside the project", resolved))
+				continue
+			}
+			if fi, err := os.Stat(resolved); err != nil || !fi.Mode().IsRegular() {
+				skip(fmt.Sprintf("symlink to %s, not a regular file", resolved))
+				continue
+			}
+			target = resolved
+		}
+		have, err := os.ReadFile(target)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return out, err
 		}
+		add := func(action, note string) {
+			out = append(out, RefreshResult{Result{name, path, action}, note})
+		}
+		kept := func(note string) {
+			if opt.DryRun {
+				add("would keep", note)
+			} else {
+				add("skipped", note)
+			}
+		}
 		recorded, stamped := st.Skills[name]
 		switch {
 		case bytes.Equal(have, want):
-			out = append(out, Result{name, path, "unchanged"})
+			add("unchanged", "")
 			continue
 		case stamped && (recorded == keptMark || recorded != hashOf(have)):
-			out = append(out, Result{name, path, "skipped"})
+			kept("local edits")
 			continue
-		case !stamped && ask == nil:
-			out = append(out, Result{name, path, "skipped"})
+		case !stamped && (opt.Ask == nil || opt.DryRun):
+			kept("local edits")
 			continue
 		case !stamped:
-			switch ask(name, path) {
+			switch opt.Ask(name, path) {
 			case Replace:
 			case Keep:
 				st.Skills[name] = keptMark
-				out = append(out, Result{name, path, "skipped"})
+				kept("local edits")
 				continue
 			default:
-				out = append(out, Result{name, path, "skipped"})
+				kept("local edits")
 				continue
 			}
 		}
-		if err := os.WriteFile(path, want, 0o644); err != nil {
+		if opt.DryRun {
+			add("would update", "")
+			continue
+		}
+		if err := os.WriteFile(target, want, 0o644); err != nil {
 			return out, err
 		}
-		out = append(out, Result{name, path, "updated"})
+		add("updated", "")
 	}
-	return out, writeStamp(dir, version, st)
+	if opt.DryRun {
+		return out, nil
+	}
+	return out, writeStamp(dir, opt.Version, st)
 }

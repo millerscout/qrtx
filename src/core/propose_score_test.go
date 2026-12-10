@@ -23,6 +23,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("QRTX_PLUGIN_DIR", pluginDir)
+	// No test adds its temp projects to the developer's list of projects.
+	os.Setenv("QRTX_PROJECTS_FILE", filepath.Join(pluginDir, "projects.json"))
 	querySymbolHits = func(string, string, int) []CodeHit { return nil }
 	queryEmbeddingHits = func(string, string, int) []CodeHit { return nil }
 	os.Exit(m.Run())
