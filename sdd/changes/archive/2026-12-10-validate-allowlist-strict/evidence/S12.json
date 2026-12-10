@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "validate-allowlist-strict",
+  "scenario": "S12",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "45754e7531276c699b2af8427daa6dff4a16d32a801328fe5a6673ae45374dd9",
+  "test": {
+    "command": "go test ./src/core -run 'TestValidateCommandRefusals|TestEvidenceRecord' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1c17b3cf2a139998c7ca93985ab8d9dfc1479e8f",
+    "dirty": false,
+    "line": "V1.2"
+  }
+}

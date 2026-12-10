@@ -1,6 +1,6 @@
 ```change
 name: validate-allowlist-strict
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:jb65pbkhupleal6ah9bavs7u"]
 ```
@@ -100,8 +100,8 @@ Rollback: n/a (revert the change; no data or file format changes).
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core -run 'TestShellOperator|TestAllowedValidateCommand' -count=1` covers S2,S3,S4,S5,S6,S10,S11
-- [ ] V1.2 `go test ./src/core -run 'TestValidateCommandRefusals|TestEvidenceRecord' -count=1` covers S1,S7,S8,S9,S12
+- [x] V1.1 `go test ./src/core -run 'TestShellOperator|TestAllowedValidateCommand' -count=1` covers S2,S3,S4,S5,S6,S10,S11
+- [x] V1.2 `go test ./src/core -run 'TestValidateCommandRefusals|TestEvidenceRecord' -count=1` covers S1,S7,S8,S9,S12
 
 ## Constitution
 
