@@ -254,7 +254,7 @@ qrtx docs gen --local-only --no-llm --gif
   flow plays in sequence: a dim picture that holds for a second, then each step in turn with its
   wire and its two boxes lit and its line of text white. The loop is the one of the animated SVG
   (`motionTiming`, at most 11 s). The architecture view and a flow of more than 100 steps play as
-  four frames of running dashes instead, so their size does not grow with the steps.
+  four frames of running dashes instead, so the number of frames does not grow with the steps.
 - Files go to `docs/generated/anim/<name>.gif` and, unless `--local-only` is given, to the wiki as
   assets next to the SVGs (`generated/<name>.gif`).
 - The wiki page shows the GIF in place of the SVG picture, as a markdown image whose title lists
@@ -277,7 +277,7 @@ Two more formats draw the same frames, and the three can be asked for together:
 
 | Flag | Format | When to use it |
 |---|---|---|
-| `--gif` | GIF, 32 colours | plays everywhere: README, PR, chat, e-mail |
+| `--gif` | GIF, at most 256 colours | plays everywhere: README, PR, chat, e-mail |
 | `--apng` | animated PNG | the same pixels as the GIF in a PNG that most current browsers play; not e-mail clients |
 | `--webp` | animated WebP, lossless | the smallest of the three for these flat pictures; needs a browser or wiki that plays animated WebP |
 
