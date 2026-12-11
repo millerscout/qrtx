@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -51,6 +52,16 @@ type DocsOutput struct {
 	// animateWiki is set by WithAnimateWiki: the Mermaid block of each flow
 	// animates its edges, which needs Mermaid 11 or later.
 	animateWiki bool
+	// animFormats and animMaxKB are set by WithAnimation.
+	animFormats []string
+	animMaxKB   int
+
+	// Animations maps the wiki asset path of each animated image drawn to the
+	// image; it is empty unless WithAnimation was given. The images are also in
+	// Assets, so PublishDocs writes them like the SVGs.
+	Animations map[string]AnimFile
+	// AnimRows says, for the report, what became of each image asked for.
+	AnimRows []AnimRow
 	// relLinks is set when the wiki driver is fs: its pages are files under
 	// pages/generated and its assets under assets/generated, so a link is
 	// relative to the page. Other drivers resolve links from the wiki root.
@@ -86,7 +97,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 		}
 	}
 	var views []llmView
-	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal, animateWiki: o.animateWiki, relLinks: wikiIsFS(repoRoot)}
+	out := DocsOutput{Pages: map[string]string{}, Assets: map[string][]byte{}, HTML: map[string]string{}, Prose: map[string]string{}, animateLocal: o.animateLocal, animateWiki: o.animateWiki, animFormats: o.anim, animMaxKB: cmp.Or(o.animMaxKB, DefaultAnimMaxKB), relLinks: wikiIsFS(repoRoot)}
 	arch, aerr := BuildArchViewWith(repoRoot, finder)
 	if aerr != nil && !errors.Is(aerr, ErrNoComponents) {
 		return DocsOutput{}, aerr
@@ -216,7 +227,12 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 		case KindSequence:
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
 			o.Assets[asset] = []byte(RenderSequenceSVG(s))
-			fmt.Fprintf(&body, "\n![%s](%s)\n\n```mermaid\n%s```\n\n", strings.NewReplacer("[", "(", "]", ")").Replace(s.Title), pl.asset(asset), RenderSequenceMermaid(s))
+			alt := strings.NewReplacer("[", "(", "]", ")").Replace(s.Title)
+			pic := fmt.Sprintf("![%s](%s)", alt, pl.asset(asset))
+			if img := o.animateSequence(s, asset, alt, pl); img != "" {
+				pic = img
+			}
+			fmt.Fprintf(&body, "\n%s\n\n```mermaid\n%s```\n\n", pic, RenderSequenceMermaid(s))
 			continue
 		case KindUseCase:
 			asset := "generated/" + lim.prefix + s.ID + ".svg"
@@ -242,7 +258,12 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 				svgFlow.Motion = viewMotion(view)
 			}
 			o.Assets[asset] = []byte(RenderFlowSVG(s, svgFlow))
-			fmt.Fprintf(&body, "\n![%s](%s)\n\n```mermaid\n%s```\n", strings.NewReplacer("[", "(", "]", ")").Replace(f.Title), pl.asset(asset), RenderFlowMermaidWith(s, f, o.animateWiki))
+			alt := strings.NewReplacer("[", "(", "]", ")").Replace(f.Title)
+			pic := fmt.Sprintf("![%s](%s)", alt, pl.asset(asset))
+			if img := o.animate(s, svgFlow, asset, alt, pl); img != "" {
+				pic = img
+			}
+			fmt.Fprintf(&body, "\n%s\n\n```mermaid\n%s```\n", pic, RenderFlowMermaidWith(s, f, o.animateWiki))
 			body.WriteString(nav.outsideFlowLinks(view, s, f, flowAnchor, pl))
 		}
 		if len(s.Flows) > 0 {
@@ -257,6 +278,12 @@ func (o *DocsOutput) addViewWith(view, title string, specs []DocSpec, lim viewLi
 	htmlSpecs := specs
 	if lim.html != nil {
 		htmlSpecs = lim.html
+	}
+	if links := o.animLinks(lim.prefix, htmlSpecs); len(links) > 0 {
+		if nav == nil {
+			nav = &htmlNav{self: lim.self, page: view}
+		}
+		nav.animLinks = links
 	}
 	o.HTML[view+".html"] = renderHTMLNav(title, htmlSpecs, o.animateLocal, nav)
 	return nil
