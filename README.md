@@ -14,9 +14,12 @@ The tool is qrtx. The files, the `.sdd.yaml` config and the `sdd-*` skills keep 
 
 ```bash
 go install github.com/millerscout/qrtx/src/qrtx@latest
+qrtx install                 # once per machine: skills, sync hooks and a plan-with-qrtx note for Claude Code
 cd your-project
 qrtx init                    # skills, a starter sdd/constitution.md, the issues merge driver
 ```
+
+`qrtx install` makes Claude Code use qrtx in every project on the machine; run it again to repair, `qrtx install --check` to see what is missing, and `qrtx remove` to take it all out again. See [docs/install.md](docs/install.md).
 
 `qrtx init` is safe to re-run. Add `--tracker github --repo owner/name --token-command "gh auth token"` (or `--tracker jira …`) to connect a tracker as well. For a board that follows a change from To Do through In Progress and In Review to Done, use Kaneo: see [Kaneo](docs/providers.md#kaneo) and its [board flow](docs/providers.md#board-flow-to-do--in-progress--in-review--done). To use Kaneo behind Google SSO with no key on anyone's machine, see [docs/kaneo-sso.md](docs/kaneo-sso.md). The default stays the `file` backend, which needs no server.
 
@@ -64,6 +67,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx graph` | Write `.sdd-graph.json`: import edges between packages that have contracts |
 | `qrtx verify-ast [--package <dir>]` | Compare `contract.sdd.md` exports with the Go code |
 | `qrtx sync-from-code [--package <dir>] [--drifted-only]` | Rewrite contract exports from the code |
+| `qrtx install` / `remove` | Wire qrtx into Claude Code for the whole machine (skills, sync hooks, a plan-with-qrtx note) and take it out again; `install --check`, `--dry-run` and `--heal` described in [docs/install.md](docs/install.md) |
 | `qrtx skills list` / `install [--dir <dir>] [--force]` | Install the bundled agent skills |
 | `qrtx constitution show [--json]` / `init [--force]` | List the project's rules; write a starter `sdd/constitution.md` |
 | `qrtx constitution propose "<title>" --evidence "<text>"` / `list [--pending] [--json]` / `accept <id> --answer "<reply>"` / `reject <id> --why "<reason>"` | Queue a proposed rule (kept in `constitution-proposals.json` in the shared state directory); only an accept with the user's answer writes it as the next rule |
