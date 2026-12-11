@@ -1,0 +1,7 @@
+### Added
+
+- **`docs gen` options and a report** (change `docs-gen-output-fixes`): `qrtx docs gen --local-only` writes `docs/generated` and the docs state and leaves the wiki alone; `--open` opens each page in the browser; on a terminal `docs gen` asks which diagram a page with several opens on and remembers the answer in the docs state (`--default-diagram <page>=<view id>` sets it without asking, and `docs.default_diagram` in `.sdd.yaml` is a hand-written choice that `docs gen` only reads). After a run it prints one line per page with its path, size, number of diagrams and `file://` address. `qrtx version` and `qrtx --version` print the version. `docs lint` lists the participants and messages of a sequence spec, and its help shows where `terms` goes. The sdd skills tell an agent to check diagrams with `docs gen --local-only` and to show the user the files.
+
+### Fixed
+
+- **Generated pages** (change `docs-gen-output-fixes`): the page heading no longer reads `%!s(MISSING)` and the pulse keyframes of `--animate-local` pages keep their percent signs, because the page head is no longer a format string. A scenario viewer fits its graph when the page loads, when it becomes visible and when its box is resized, takes the height of its graph instead of a fixed 560 pixels, keeps the box of an edge label inside the picture, and shows scenario text up to 120 characters whole (cut at a word, not at 60). The Mermaid of a scenario with a backtick or parentheses in its text parses: backticks become quotes and an edge label with brackets or parentheses is quoted.

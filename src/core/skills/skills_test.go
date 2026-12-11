@@ -457,3 +457,21 @@ func TestSkillProposeFromCode(t *testing.T) {
 		}
 	}
 }
+
+// S26: the propose and apply skills tell an agent to check diagrams with
+// `docs gen --local-only` and to show the user the files it reports, while the
+// plan-mode rule that docs gen is a writer stays.
+func TestSkillDocsGenLocalOnly(t *testing.T) {
+	for _, name := range []string{"sdd-propose", "sdd-apply"} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, want := range []string{"qrtx docs gen --local-only --no-llm", "`file://` address", "leaves the wiki alone"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+	}
+}

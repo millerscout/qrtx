@@ -347,22 +347,28 @@ func isNotFound(err error) bool {
 // WriteDocsHTML writes the local HTML pages under repoRoot/docs/generated. It
 // leaves a file alone when its content already matches.
 func WriteDocsHTML(repoRoot string, out DocsOutput) (int, error) {
+	names, err := WriteDocsHTMLNames(repoRoot, out)
+	return len(names), err
+}
+
+// WriteDocsHTMLNames is WriteDocsHTML, and says which file names it wrote.
+func WriteDocsHTMLNames(repoRoot string, out DocsOutput) (map[string]bool, error) {
 	dir := filepath.Join(repoRoot, "docs", "generated")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	written := map[string]bool{}
 	for name, page := range out.HTML {
 		path := filepath.Join(dir, name)
 		if cur, err := os.ReadFile(path); err == nil && string(cur) == page {
 			continue
 		}
 		if err := os.WriteFile(path, []byte(page), 0o644); err != nil {
-			return n, err
+			return written, err
 		}
-		n++
+		written[name] = true
 	}
-	return n, nil
+	return written, nil
 }
 
 // viewMotion is the default motion of a view's wiki SVGs: the architecture
