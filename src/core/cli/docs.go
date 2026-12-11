@@ -13,10 +13,37 @@ import (
 	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
-const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
+const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] [--local-only] [--open] [--default-diagram <page>=<view id>] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one. - reads the spec from stdin.\n" +
-	"  preview shows what gen would write, or one diagram, and writes nothing.\n"
+	"  preview shows what gen would write, or one diagram, and writes nothing.\n" +
+	"  gen --local-only writes docs/generated and the docs state, and leaves the wiki alone;\n" +
+	"  --open opens each page in the browser; on a terminal gen asks which diagram a page\n" +
+	"  with several opens on and remembers it (--default-diagram sets it without asking).\n" +
+	"  terms goes at the top level of a hand-written spec and explains an id that a box\n" +
+	"  mentions, so gen stops warning that the id has no entry in terms:\n" +
+	"    {\"id\":\"x\",\"nodes\":[{\"id\":\"oq\",\"label\":\"Open question OQ-15\",\"role\":\"ext\"}],\"terms\":{\"OQ-15\":\"one sentence on what it asks\"}}\n"
+
+// specSummary lists what a sequence spec holds, since its counts of nodes and
+// flows are 0 and read as an empty result.
+func specSummary(spec qrtx.DocSpec) []string {
+	if qrtx.KindOf(spec) != qrtx.KindSequence {
+		return nil
+	}
+	out := []string{fmt.Sprintf("  participants (%d):", len(spec.Participants))}
+	for _, p := range spec.Participants {
+		out = append(out, fmt.Sprintf("    %s: %s", p.ID, p.Label))
+	}
+	out = append(out, fmt.Sprintf("  messages (%d):", len(spec.Messages)))
+	for i, m := range spec.Messages {
+		arrow := "->"
+		if m.Reply {
+			arrow = "-->"
+		}
+		out = append(out, fmt.Sprintf("    %d. %s %s %s: %s", i+1, m.From, arrow, m.To, m.Label))
+	}
+	return out
+}
 
 func runDocs(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -108,6 +135,9 @@ func runDocsLint(args []string, stdout io.Writer) error {
 	}
 	if len(problems) == 0 {
 		fmt.Fprintf(stdout, "spec %s: OK (%d nodes, %d flows)\n", spec.ID, len(spec.Nodes), len(spec.Flows))
+		for _, l := range specSummary(spec) {
+			fmt.Fprintln(stdout, l)
+		}
 		if opensUnchecked && files[0] == "-" {
 			fmt.Fprintln(stdout, "opens: not checked (the spec came from stdin, which has no path to resolve them against)")
 		}
@@ -178,6 +208,9 @@ func runDocsPreview(args []string, stdout io.Writer) error {
 			return fmt.Errorf("docs preview: %d problem(s): %s", len(problems), strings.SplitN(problems[0], "\n", 2)[0])
 		}
 		fmt.Fprintf(stdout, "spec %s: OK (%d nodes, %d flows)\n", spec.ID, len(spec.Nodes), len(spec.Flows))
+		for _, l := range specSummary(spec) {
+			fmt.Fprintln(stdout, l)
+		}
 		if opensUnchecked && specArg == "-" {
 			fmt.Fprintln(stdout, "opens: not checked (the spec came from stdin, which has no path to resolve them against)")
 		}
@@ -247,6 +280,8 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	callgraph := ""
 	animateWiki := false
 	emitDir := ""
+	localOnly, openPages := false, false
+	flagDefaults := map[string]string{}
 	var opts []qrtx.DocsOption
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -275,6 +310,20 @@ func runDocsGen(args []string, stdout io.Writer) error {
 		case "--animate-wiki":
 			opts = append(opts, qrtx.WithAnimateWiki())
 			animateWiki = true
+		case "--local-only":
+			localOnly = true
+		case "--open":
+			openPages = true
+		case "--default-diagram":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs gen: --default-diagram needs <page>=<view id>")
+			}
+			i++
+			page, id, ok := strings.Cut(args[i], "=")
+			if !ok || page == "" || id == "" {
+				return fmt.Errorf("docs gen: --default-diagram wants <page>=<view id>, not %q", args[i])
+			}
+			flagDefaults[page] = id
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
@@ -288,35 +337,48 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			return err
 		}
 	}
-	store, wikiRoot, err := qrtx.OpenDocsWiki(root)
-	if err != nil {
-		return err
-	}
-	mode, err := qrtx.WikiMode(root)
-	if err != nil {
-		return err
-	}
-	if mode == qrtx.WikiModePR {
-		fmt.Fprintf(stdout, "docs: wiki mode is pr: the publish queue is left alone (run `%s docs publish --retry` to open its pull requests)\n", qrtx.CLIName)
-	} else if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
-		fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
+	// --local-only never opens the wiki: nothing under it is read or written
+	var store wiki.Store
+	wikiRoot := ""
+	if !localOnly {
+		var mode string
+		store, wikiRoot, err = qrtx.OpenDocsWiki(root)
+		if err != nil {
+			return err
+		}
+		mode, err = qrtx.WikiMode(root)
+		if err != nil {
+			return err
+		}
+		if mode == qrtx.WikiModePR {
+			fmt.Fprintf(stdout, "docs: wiki mode is pr: the publish queue is left alone (run `%s docs publish --retry` to open its pull requests)\n", qrtx.CLIName)
+		} else if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
+			fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
+		}
 	}
 	out, err := qrtx.GenerateDocsCallgraph(root, slugs, callgraph, time.Now(), stdout, opts...)
 	if err != nil {
 		return err
 	}
-	rep, err := qrtx.PublishDocs(store, out)
-	if err != nil {
-		var ae *qrtx.AdapterError
-		if errors.As(err, &ae) {
-			return fmt.Errorf("docs gen: %w", err)
+	var rep qrtx.PublishReport
+	if !localOnly {
+		rep, err = qrtx.PublishDocs(store, out)
+		if err != nil {
+			var ae *qrtx.AdapterError
+			if errors.As(err, &ae) {
+				return fmt.Errorf("docs gen: %w", err)
+			}
+			return fmt.Errorf("docs gen: %w (nothing in the wiki was changed by the page that failed; fix the markers and run it again)", err)
 		}
-		return fmt.Errorf("docs gen: %w (nothing in the wiki was changed by the page that failed; fix the markers and run it again)", err)
 	}
-	html, err := qrtx.WriteDocsHTML(root, out)
+	if err := chooseDefaultDiagrams(root, out, flagDefaults, stdout); err != nil {
+		return err
+	}
+	written, err := qrtx.WriteDocsHTMLNames(root, out)
 	if err != nil {
 		return err
 	}
+	html := len(written)
 	if err := qrtx.RecordDocsState(root, out); err != nil {
 		fmt.Fprintf(stdout, "docs: warning: could not record docs state: %v\n", err)
 	}
@@ -327,9 +389,27 @@ func runDocsGen(args []string, stdout io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "docs: %d spec file(s) written to %s (lint them with `%s docs lint <file>`, hand-written ones spec-*__*.json with --hand)\n", len(files), emitDir, qrtx.CLIName)
 	}
-	rel := qrtx.WikiLabel(root, wikiRoot)
-	fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", rel, rep.Pages, rep.Assets, rep.Unchanged)
+	if localOnly {
+		fmt.Fprintln(stdout, "wiki: not touched (--local-only)")
+	} else {
+		rel := qrtx.WikiLabel(root, wikiRoot)
+		fmt.Fprintf(stdout, "wiki %s: %d page(s) and %d asset(s) written, %d unchanged\n", rel, rep.Pages, rep.Assets, rep.Unchanged)
+	}
 	fmt.Fprintf(stdout, "docs/generated: %d html page(s) written (local only, not published)\n", html)
+	files := qrtx.DocsHTMLReport(root, out, written)
+	for _, f := range files {
+		state := "unchanged"
+		if f.Written {
+			state = "written"
+		}
+		fmt.Fprintf(stdout, "  docs/generated/%s  %d bytes  %d diagram(s)  %s  %s\n", f.Name, f.Size, f.Views, state, f.URL)
+	}
+	if len(files) == 0 {
+		fmt.Fprintln(stdout, "  no html page was generated")
+	}
+	if openPages {
+		openGeneratedPages(files, stdout)
+	}
 	if out.Arch.Finder != "" {
 		fmt.Fprintf(stdout, "docs: call graph: %s finder\n", out.Arch.Finder)
 	}
@@ -347,8 +427,10 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	}
 	if errors.Is(out.ArchErr, qrtx.ErrNoComponents) { // no first-party package: no architecture page, and not a failure
 		fmt.Fprintln(stdout, "docs: no architecture page: "+out.ArchErr.Error())
-		if _, gerr := store.GetPage("generated/architecture.md"); gerr == nil {
-			fmt.Fprintln(stdout, "docs: warning: generated/architecture.md from an earlier run is still in the wiki and is now stale; delete it if it should go")
+		if store != nil {
+			if _, gerr := store.GetPage("generated/architecture.md"); gerr == nil {
+				fmt.Fprintln(stdout, "docs: warning: generated/architecture.md from an earlier run is still in the wiki and is now stale; delete it if it should go")
+			}
 		}
 		return nil
 	}

@@ -6,7 +6,21 @@ import (
 )
 
 func mermaidText(s string) string {
-	s = strings.NewReplacer(`"`, "'", "\n", " ", "|", "/").Replace(s)
+	// A backtick right after `["` opens a Mermaid markdown string that the cut
+	// label never closes, so it is written as the plain quote.
+	s = strings.NewReplacer(`"`, "'", "`", "'", "\n", " ", "|", "/").Replace(s)
+	return s
+}
+
+// mermaidEdgeLabel is the text between the bars of an edge: an unquoted label
+// cannot hold a bracket, brace or parenthesis, so a label with one is quoted
+// (mermaidText has already taken the double quotes out). Any other label is
+// returned as it was, so a plain scenario keeps its text.
+func mermaidEdgeLabel(s string) string {
+	s = mermaidText(s)
+	if strings.ContainsAny(s, "()[]{}<>") {
+		return `"` + s + `"`
+	}
 	return s
 }
 
@@ -57,9 +71,10 @@ func RenderFlowMermaidWith(spec DocSpec, flow DocFlow, animate bool) string {
 		}
 	}
 	for i, st := range flow.Steps {
-		lbl := fmt.Sprintf("%d", i+1)
+		num := fmt.Sprintf("%d", i+1)
+		lbl := num
 		if st.Label != "" {
-			lbl += " " + mermaidText(st.Label)
+			lbl = mermaidEdgeLabel(num + " " + st.Label)
 		}
 		edge := "-->"
 		if animate {

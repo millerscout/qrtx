@@ -544,7 +544,13 @@ func renderLayered(full DocSpec, flow DocFlow, o svgOpts) string {
 			var lastCand [][3]int
 			var lastPW, lastPH int
 			// the words are wrapped wide first; where no spot is free for them, narrower
-			for _, ww := range [...]int{layEdgeLbl, 12} {
+			// and a spot inside the picture, above and below, is tried before one that
+			// leaves the picture, since the part outside is clipped
+			for _, pass := range [...]struct {
+				ww      int
+				bounded bool
+			}{{layEdgeLbl, true}, {12, true}, {layEdgeLbl, false}, {12, false}} {
+				ww := pass.ww
 				lines := 2
 				if ww < layEdgeLbl {
 					lines = 3
@@ -580,7 +586,7 @@ func renderLayered(full DocSpec, flow DocFlow, o svgOpts) string {
 				search:
 					for _, spot := range cand {
 						px, py := spot[0], spot[1]
-						if px-pw/2 < 2 || px+pw/2 > w-2 { // the words must lie inside the picture
+						if px-pw/2 < 2 || px+pw/2 > w-2 || (pass.bounded && (py-ph/2 < 2 || py+ph/2 > h-2)) { // the words must lie inside the picture
 							continue
 						}
 						hit := func(x, y, w, h, g int) bool {

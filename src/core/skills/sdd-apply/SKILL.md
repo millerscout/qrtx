@@ -36,4 +36,6 @@ Implement tasks from `sdd/changes/<slug>/change.sdd.md`.
 
 **Questions:** when you need an answer from the user and the work can go on without it, offer to defer it: `qrtx change defer --change <slug> "<question>"` adds an unchecked `ask later:` task, which `qrtx change status` lists and `finish-apply` refuses to pass while open. Do not defer a question whose answer decides how you implement the next task: ask it now.
 
+**Diagrams:** to check the diagrams of a change while you build it, run `qrtx docs gen --local-only --no-llm`, which writes `docs/generated` and leaves the wiki alone. Show the user the files it lists (path and `file://` address), or add `--open`, so they can review the pages; do not report only that it wrote them.
+
 **Guardrails:** stay scoped to the manifest; the project's constitution is binding; follow the project's own docs (README, CONTRIBUTING, AGENTS.md, CLAUDE.md) for build, test and deploy.

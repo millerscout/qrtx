@@ -16,7 +16,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|self-update|update|auto|init|install|remove|sync|telemetry [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|self-update|update|auto|init|install|remove|sync|telemetry|version [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | archive <slug> [--run-validate] [--quick-check]\n"
@@ -97,6 +97,15 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	switch args[0] {
 	case "help", "-h", "--help":
 		fmt.Fprintf(stdout, topUsage, qrtx.CLIName)
+		return nil
+	}
+	switch args[0] {
+	case "version", "--version":
+		v := qrtx.CurrentVersion()
+		if v == "" {
+			v = "unknown"
+		}
+		fmt.Fprintf(stdout, "%s %s\n", qrtx.CLIName, v)
 		return nil
 	}
 	if usage, ok := subUsage[args[0]]; ok && helpRequested(args[1:]) {

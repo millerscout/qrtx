@@ -161,7 +161,7 @@ func skipMaintenance(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "plugin", "sync", "self-update", "update", "auto", "help", "-h", "--help":
+	case "plugin", "sync", "self-update", "update", "auto", "help", "-h", "--help", "version", "--version":
 		return true
 	}
 	for _, a := range args {

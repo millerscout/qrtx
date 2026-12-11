@@ -17,7 +17,7 @@ const htmlHead = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
-<title>%s</title>
+<title>{{title}}</title>
 <style>
 :root{--bg:#0b1220;--fg:#e2e8f0;--mut:#94a3b8;--card:#111a2e;--line:#243049;--acc:#38bdf8}
 :root.light{--bg:#f8fafc;--fg:#0f172a;--mut:#475569;--card:#ffffff;--line:#cbd5e1;--acc:#0369a1}
@@ -29,7 +29,7 @@ button.on{border-color:var(--acc);color:var(--acc)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 20px 10px}
 .view{margin:0 20px 20px;display:none}.view.show{display:block}
 .stage{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
-.vp{position:relative;overflow:hidden;flex:2;min-width:320px;height:560px;border:1px solid var(--line);border-radius:8px;cursor:grab;touch-action:none;user-select:none}
+.vp{position:relative;overflow:hidden;flex:2;min-width:320px;height:560px;min-height:200px;max-height:560px;border:1px solid var(--line);border-radius:8px;cursor:grab;touch-action:none;user-select:none}
 .vp.drag{cursor:grabbing}
 .pz{position:absolute;left:0;top:0;transform-origin:0 0}
 .pz svg{display:block;max-width:none}
@@ -60,7 +60,7 @@ html.plain svg .lbl text.bt{paint-order:stroke;stroke:var(--q-bg,#0f172a);stroke
 <noscript><style>.view{display:block}</style></noscript>
 </head>
 <body>
-<header><h1>%s</h1><button id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark">◐</button><button id="lblmode" type="button" aria-pressed="false" title="Draw the words of the arrows with or without a box">Labels: boxed</button></header>
+<header><h1>{{title}}</h1><button id="theme" type="button" aria-label="Switch light or dark" title="Switch light or dark">◐</button><button id="lblmode" type="button" aria-pressed="false" title="Draw the words of the arrows with or without a box">Labels: boxed</button></header>
 <nav class="crumbs" id="crumbs" aria-label="Breadcrumb" hidden><ol id="trail"></ol></nav>
 `
 
@@ -78,7 +78,7 @@ var sel={};
 function gid(i){return i.split('-')[1]}
 function show(id){curId=id;var top=!(id in par);if(top)sel[gid(id)]=id;
 document.querySelectorAll('.view').forEach(function(v){var on=v.id===id||(top&&!(v.id in par)&&sel[gid(v.id)]===v.id);v.classList.toggle('show',on);
-if(on){if(!(v.id in st))st[v.id]=0;paint(v.id);var vp=v.querySelector('.vp');if(vp&&!vp._z)fit(vp)}})}
+if(on){if(!(v.id in st))st[v.id]=0;paint(v.id);var vp=v.querySelector('.vp');if(vp&&!vp._u)fit(vp)}})}
 var nviews=document.querySelectorAll('.view').length;
 function chain(id){var out=[id],seen={};seen[id]=1;var p=upOf(id);while(p&&!seen[p]&&out.length<nviews){seen[p]=1;out.unshift(p);p=upOf(p)}return out}
 function trail(){var t=document.getElementById('trail');t.textContent='';var ids=chain(curId);ids.forEach(function(id,i){var li=document.createElement('li'),v=document.getElementById(id),name=v?v.dataset.title:id;
@@ -90,22 +90,24 @@ function upOf(id){if(par[id])return par[id];var s=id.split('-')[1],f=s&&document
 function up(){var p=upOf(curId);if(p)go(p,true)}
 function land(id,push){show(id);try{if(push)history.pushState({v:id},'','#'+id);else history.replaceState({v:id},'','#'+id)}catch(e){if(push)location.hash=id}trail()}
 function go(h,keep){if(h.indexOf('.html#')>0){location.href=h;return}
-var vp=document.getElementById(h).querySelector('.vp');if(!keep)vp._z=null;land(h,true)}
+var vp=document.getElementById(h).querySelector('.vp');if(!keep){vp._z=null;vp._u=0}land(h,true)}
 window.addEventListener('popstate',function(e){var id=(e.state&&e.state.v)||location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')){show(id);trail()}});
 function zs(vp){return vp._z||(vp._z={k:1,x:0,y:0})}
 function put(vp){var z=zs(vp);vp.querySelector('.pz').style.transform='translate('+z.x+'px,'+z.y+'px) scale('+z.k+')'}
-function fit(vp){var s=vp.querySelector('svg'),w=+s.getAttribute('width'),h=+s.getAttribute('height'),z=zs(vp),k=Math.min(vp.clientWidth/w,vp.clientHeight/h);
-z.k=k;z.x=(vp.clientWidth-w*k)/2;z.y=(vp.clientHeight-h*k)/2;put(vp)}
-function zoomAt(vp,f,cx,cy){var z=zs(vp),k=Math.max(.1,Math.min(8,z.k*f)),r=k/z.k;z.x=cx-(cx-z.x)*r;z.y=cy-(cy-z.y)*r;z.k=k;put(vp)}
+function fit(vp){if(!vp.clientWidth||!vp.clientHeight)return;var s=vp.querySelector('svg'),w=+s.getAttribute('width'),h=+s.getAttribute('height'),z=zs(vp),k=Math.min(vp.clientWidth/w,vp.clientHeight/h);
+z.k=k;z.x=(vp.clientWidth-w*k)/2;z.y=(vp.clientHeight-h*k)/2;vp._u=0;put(vp)}
+function zoomAt(vp,f,cx,cy){var z=zs(vp),k=Math.max(.1,Math.min(8,z.k*f)),r=k/z.k;z.x=cx-(cx-z.x)*r;z.y=cy-(cy-z.y)*r;z.k=k;vp._u=1;put(vp)}
 function mid(vp){return[vp.clientWidth/2,vp.clientHeight/2]}
 document.querySelectorAll('.vp').forEach(function(vp){var drag=null;
 vp.addEventListener('pointerdown',function(e){if(e.button!==0||e.target.closest('.zoom')||e.target.closest('svg.q-nodes .node'))return;
 var z=zs(vp);drag={x:e.clientX,y:e.clientY,ox:z.x,oy:z.y,hit:e.target.closest('.opens'),moved:0};vp.setPointerCapture(e.pointerId);vp.classList.add('drag')});
-vp.addEventListener('pointermove',function(e){if(!drag)return;drag.moved=Math.max(drag.moved,Math.hypot(e.clientX-drag.x,e.clientY-drag.y));var z=zs(vp);z.x=drag.ox+e.clientX-drag.x;z.y=drag.oy+e.clientY-drag.y;put(vp)});
+vp.addEventListener('pointermove',function(e){if(!drag)return;drag.moved=Math.max(drag.moved,Math.hypot(e.clientX-drag.x,e.clientY-drag.y));var z=zs(vp);z.x=drag.ox+e.clientX-drag.x;z.y=drag.oy+e.clientY-drag.y;if(drag.moved>4)vp._u=1;put(vp)});
 function end(){drag=null;vp.classList.remove('drag')}
 vp.addEventListener('pointerup',function(e){var d=drag;end();if(d&&d.hit&&Math.max(d.moved,Math.hypot(e.clientX-d.x,e.clientY-d.y))<=4)go(d.hit.dataset.go)});vp.addEventListener('pointercancel',end);
 vp.addEventListener('wheel',function(e){e.preventDefault();var b=vp.getBoundingClientRect();zoomAt(vp,Math.exp(-e.deltaY*.0015),e.clientX-b.left,e.clientY-b.top)},{passive:false});
-vp.addEventListener('dblclick',function(e){if(!e.target.closest('.zoom'))fit(vp)})});
+vp.addEventListener('dblclick',function(e){if(!e.target.closest('.zoom'))fit(vp)});
+var sv=vp.querySelector('svg');if(sv){vp.style.height='auto';vp.style.aspectRatio=sv.getAttribute('width')+'/'+sv.getAttribute('height')}
+if(window.ResizeObserver)new ResizeObserver(function(){if(!vp._u)fit(vp)}).observe(vp)});
 function paint(id){var v=document.getElementById(id),n=+v.dataset.steps,k=st[id];
 v.querySelectorAll('.wire').forEach(function(w){var m=w.getAttribute('class').match(/\bs(\d+)\b/);if(!m)return;var s=+m[1];w.classList.toggle('cur',s===k);w.classList.toggle('done',k>0&&s<k)});
 v.querySelectorAll('.node').forEach(function(nd){nd.classList.remove('hot')});
@@ -131,7 +133,7 @@ document.addEventListener('keydown',function(e){var t=e.target;if(e.altKey&&e.ke
 window.addEventListener('hashchange',function(){var id=location.hash.slice(1),v=document.getElementById(id);if(v&&v.classList.contains('view')&&id!==curId){show(id);trail()}});
 if(document.querySelector('[data-opens]'))document.getElementById('crumbs').hidden=false;
 if(!document.querySelector('svg .lbl'))document.getElementById('lblmode').hidden=true;
-var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.querySelector('.view');
+var first=document.getElementById(location.hash.slice(1));if(!first||!first.classList.contains('view'))first=document.getElementById(document.body.dataset.first||'')||document.querySelector('.view');
 if(first)land(first.id,false)})();
 </script>
 ` + htmlHoverScript + cardScript + `</body>
@@ -416,7 +418,9 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 	if animate {
 		head = strings.Replace(head, "</style>", htmlMotion+"</style>", 1)
 	}
-	fmt.Fprintf(&b, head, t, t)
+	// The head holds CSS full of `%`, so it is never a format string; the title
+	// goes in by one pass of a replacer that does not look at its own output.
+	b.WriteString(strings.NewReplacer("{{title}}", t).Replace(head))
 	for _, s := range specs {
 		if k := KindOf(s); k == KindSequence || k == KindUseCase || k == KindC4 || len(s.Flows) == 0 {
 			writeKindView(&b, s, nav)

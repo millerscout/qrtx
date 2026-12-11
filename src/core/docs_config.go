@@ -22,6 +22,10 @@ type DocsConfig struct {
 	// architecture scan leaves out (`**` crosses directories), for example a
 	// vendored sample under Content/plugins.
 	Exclude []string `yaml:"exclude"`
+	// DefaultDiagram is a hand-written choice of the diagram a generated HTML
+	// page opens on: page name (architecture, bdd-<slug>) to view id. `docs gen`
+	// reads it and never writes it; it wins over the answer saved in the state.
+	DefaultDiagram map[string]string `yaml:"default_diagram"`
 }
 
 // DocsCallgraphConfig is the `docs.callgraph:` block of .sdd.yaml.

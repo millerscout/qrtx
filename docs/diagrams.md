@@ -147,6 +147,20 @@ and the lines after the block say how many edges were left out and how many pack
 are called by none. The first line counts the edges and packages drawn. Paste the block into the wiki or any Mermaid viewer. It writes nothing.
 `docs status` without the flag prints what it always did.
 
+## What `docs gen` does after it builds the pages
+
+- `--local-only` writes `docs/generated` and the docs state and does not open, read or write the wiki
+  (so `docs.wiki.mode: direct` leaves `docs/wiki` untouched). A run without it writes the wiki as before.
+- `--open` opens each HTML page in the default browser; without it nothing opens. On Linux it needs a display.
+- A page with several diagrams that nothing else opens (the scenario page of a change, not the drill-down
+  views of the architecture page) asks, on a terminal, which one it opens on, listing at most 12. The answer is
+  saved in the docs state (not in `.sdd.yaml`) and the question is not asked again. Without a terminal the
+  saved answer is used, or the first diagram. `--default-diagram <page>=<view id>` sets it without asking, and
+  `docs.default_diagram` in `.sdd.yaml` (page name to view id) is a hand-written choice that wins and is never
+  rewritten. An answer whose diagram is gone falls back to the first one and is asked again.
+- It ends with one line per page: `docs/generated/<name>.html`, its size, its number of diagrams, `written`
+  or `unchanged`, and its `file://` address.
+
 ## Previewing without writing
 
 `qrtx docs gen` writes the wiki, `docs/generated` and the docs state, so it cannot run while a

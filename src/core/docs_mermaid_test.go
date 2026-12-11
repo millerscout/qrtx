@@ -126,3 +126,75 @@ func TestDocsAnimateWikiPages(t *testing.T) {
 		t.Errorf("the flag changed a page that has only a sequence diagram")
 	}
 }
+
+func mmFlow(label, nodeLabel string) (DocSpec, DocFlow) {
+	spec := DocSpec{ID: "m", Nodes: []DocNode{{ID: "a", Label: nodeLabel}, {ID: "b", Label: "B"}}}
+	flow := DocFlow{ID: "f", Steps: []DocStep{{From: "a", To: "b", Label: label}}}
+	return spec, flow
+}
+
+// S8: backticks, parentheses, quotes and pipes never reach Mermaid as written.
+func TestMermaidLabelEscapes(t *testing.T) {
+	spec, flow := mmFlow("WHEN `docs/x.md` is read (hard bounce, \"complaint\") | done", "`docs/x.md` is read")
+	out := RenderFlowMermaid(spec, flow)
+	if strings.Contains(out, "`") {
+		t.Errorf("a backtick is left:\n%s", out)
+	}
+	if strings.Contains(out, `["'`) == false && !strings.Contains(out, `["'docs/x.md' is read"]`) {
+		t.Errorf("node label not escaped:\n%s", out)
+	}
+	if !strings.Contains(out, `-->|"1 WHEN 'docs/x.md' is read (hard bounce, 'complaint') / done"| b`) {
+		t.Errorf("edge label with parentheses is not quoted:\n%s", out)
+	}
+}
+
+// S10: a label with nothing to escape keeps its text, and its edge stays unquoted.
+func TestMermaidPlainLabelsUnchanged(t *testing.T) {
+	spec, flow := mmFlow("the reader opens a page", "plain label")
+	out := RenderFlowMermaid(spec, flow)
+	want := "flowchart LR\n  a[\"plain label\"]\n  b[\"B\"]\n  a -->|1 the reader opens a page| b\n"
+	if out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// S21: the sequence Mermaid, written by the same escape, loses its backticks
+// and keeps plain text as it was.
+func TestMermaidSharedCallers(t *testing.T) {
+	spec := DocSpec{ID: "s", Participants: []DocParticipant{{ID: "u", Label: "User `x`"}, {ID: "v", Label: "Plain"}}, Messages: []DocMessage{{From: "u", To: "v", Label: "call `f` (now)"}, {From: "v", To: "u", Label: "ok", Reply: true}}}
+	out := RenderSequenceMermaid(spec)
+	if strings.Contains(out, "`") {
+		t.Errorf("a backtick is left:\n%s", out)
+	}
+	if !strings.Contains(out, "participant v as Plain\n") || !strings.Contains(out, "v-->>u: ok\n") {
+		t.Errorf("plain text changed:\n%s", out)
+	}
+	if got := mermaidText("plain (text)"); got != "plain (text)" {
+		t.Errorf("mermaidText changed plain text: %q", got)
+	}
+}
+
+// S9: a long text is cut at a word, and a backtick the cut leaves open goes too.
+func TestBDDTruncWords(t *testing.T) {
+	long := "WHEN the reader loads `architecture.html#code` from a link and goes on"
+	got := truncWords(long, 40)
+	if strings.Count(got, "`")%2 != 0 || !strings.HasSuffix(got, "…") {
+		t.Errorf("half escape or no ellipsis: %q", got)
+	}
+	if got != "WHEN the reader loads…" {
+		t.Errorf("got %q", got)
+	}
+	if got := truncWords("a short one", 40); got != "a short one" {
+		t.Errorf("short text changed: %q", got)
+	}
+	if got := truncWords("alpha beta gamma delta", 12); got != "alpha beta…" {
+		t.Errorf("not cut at a word: %q", got)
+	}
+	// a space early in the text is still a word boundary; a text with none is cut where it is
+	if got := truncWords("ab "+strings.Repeat("x", 40), 20); got != "ab…" {
+		t.Errorf("early space not used: %q", got)
+	}
+	if got := truncWords(strings.Repeat("x", 40), 20); got != strings.Repeat("x", 19)+"…" {
+		t.Errorf("no-space text: %q", got)
+	}
+}

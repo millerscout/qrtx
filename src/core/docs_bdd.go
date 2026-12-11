@@ -11,11 +11,11 @@ import (
 )
 
 // The BDD view: each scenario of a change is one flow. Its first step is the
-// WHEN clause and its last step the THEN clause, each verbatim and cut at 60
-// characters. The steps between are the Go packages of the files named by the
+// WHEN clause and its last step the THEN clause, each verbatim and cut at a word
+// boundary at 120 characters. The steps between are the Go packages of the files named by the
 // tasks that cover the scenario. Nothing is guessed from the scenario's prose.
 
-const bddClauseMax = 60
+const bddClauseMax = 120
 
 var (
 	scenarioRE = regexp.MustCompile("^- (S\\d+) \\((Q\\d+(?:, ?Q\\d+)*)\\) WHEN (.+?) THEN (.+)$")
@@ -172,7 +172,7 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 		}
 		sid := strings.ToLower(sc.ID)
 		spec := DocSpec{ID: "bdd_" + docNodeID(slug) + "_" + sid, Title: sc.ID + " (" + sc.Req + ")"}
-		spec.Nodes = append(spec.Nodes, DocNode{ID: "when", Label: truncRunes(sc.When, bddClauseMax), Role: "user"})
+		spec.Nodes = append(spec.Nodes, DocNode{ID: "when", Label: truncWords(sc.When, bddClauseMax), Role: "user"})
 		prev := "when"
 		flow := DocFlow{ID: sid, Title: sc.ID + " (" + sc.Req + ")"}
 		for i, d := range chain {
@@ -184,15 +184,15 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 			spec.Nodes = append(spec.Nodes, DocNode{ID: id, Label: label, Role: "compute", Source: d})
 			lbl := ""
 			if i == 0 {
-				lbl = "WHEN " + truncRunes(sc.When, bddClauseMax)
+				lbl = "WHEN " + truncWords(sc.When, bddClauseMax)
 			}
 			flow.Steps = append(flow.Steps, DocStep{From: prev, To: id, Label: lbl})
 			prev = id
 		}
-		spec.Nodes = append(spec.Nodes, DocNode{ID: "then", Label: truncRunes(sc.Then, bddClauseMax), Role: "seed"})
-		last := "THEN " + truncRunes(sc.Then, bddClauseMax)
+		spec.Nodes = append(spec.Nodes, DocNode{ID: "then", Label: truncWords(sc.Then, bddClauseMax), Role: "seed"})
+		last := "THEN " + truncWords(sc.Then, bddClauseMax)
 		if len(chain) == 0 {
-			last = "WHEN " + truncRunes(sc.When, bddClauseMax) + " → THEN " + truncRunes(sc.Then, bddClauseMax)
+			last = "WHEN " + truncWords(sc.When, bddClauseMax) + " → THEN " + truncWords(sc.Then, bddClauseMax)
 		}
 		flow.Steps = append(flow.Steps, DocStep{From: prev, To: "then", Label: last})
 		spec.Flows = []DocFlow{flow}
@@ -200,6 +200,31 @@ func bddViewOf(slug string, scs []BDDScenario, tasks []BDDTask, dirs map[string]
 		v.IDs = append(v.IDs, sc.ID)
 	}
 	return v
+}
+
+// truncWords is truncRunes that cuts at a word boundary: a text longer than n
+// runes ends at its last space, never inside a word unless it has no space, and
+// a backtick left open by the cut is dropped with it.
+func truncWords(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	cut := r[:n-1]
+	if r[n-1] != ' ' {
+		for i := len(cut) - 1; i > 0; i-- {
+			if cut[i] == ' ' {
+				cut = cut[:i]
+				break
+			}
+		}
+	}
+	t := strings.TrimRight(string(cut), " ,;:")
+	if strings.Count(t, "`")%2 == 1 {
+		t = t[:strings.LastIndex(t, "`")]
+		t = strings.TrimRight(t, " ,;:")
+	}
+	return t + "…"
 }
 
 // evidenceLine is the text of the Evidence line of a scenario page section:

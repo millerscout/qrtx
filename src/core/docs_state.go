@@ -21,6 +21,49 @@ type DocsState struct {
 	// counts toward the window. The next due date is derived, never stored.
 	CallgraphTypesAt     string `json:"callgraph_types_at,omitempty"`
 	CallgraphTypesResult string `json:"callgraph_types_result,omitempty"`
+	// DefaultDiagram is the answer to "which diagram does a page open on":
+	// page name to view id. It is local, like the rest of the state.
+	DefaultDiagram map[string]string `json:"default_diagram,omitempty"`
+}
+
+// SaveDefaultDiagrams merges answers (page name to view id) into the state.
+func SaveDefaultDiagrams(repoRoot string, answers map[string]string) error {
+	if len(answers) == 0 {
+		return nil
+	}
+	if _, err := ensureTrackerStateDir(repoRoot); err != nil {
+		return err
+	}
+	st, _, err := LoadDocsState(repoRoot)
+	if err != nil {
+		return err
+	}
+	if st.DefaultDiagram == nil {
+		st.DefaultDiagram = map[string]string{}
+	}
+	for k, v := range answers {
+		st.DefaultDiagram[k] = v
+	}
+	raw, _ := json.MarshalIndent(st, "", "  ")
+	tmp := docsStatePath(repoRoot) + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, docsStatePath(repoRoot))
+}
+
+// DefaultDiagrams is what the next run opens each page on: the saved answers,
+// overridden by `docs.default_diagram` of .sdd.yaml, which is only ever read.
+func DefaultDiagrams(repoRoot string) (saved, hand map[string]string, err error) {
+	st, _, err := LoadDocsState(repoRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	return st.DefaultDiagram, cfg.Docs.DefaultDiagram, nil
 }
 
 func docsStatePath(repoRoot string) string {
@@ -39,6 +82,7 @@ func RecordDocsState(repoRoot string, out DocsOutput) error {
 		Packages:      out.Arch.Packages, WithContract: out.Arch.WithContract,
 		Scenarios: out.Scenarios, Unmapped: out.Unmapped, DroppedFlows: out.Arch.DroppedFlows,
 		CallgraphTypesAt: prev.CallgraphTypesAt, CallgraphTypesResult: prev.CallgraphTypesResult,
+		DefaultDiagram: prev.DefaultDiagram,
 	}
 	raw, _ := json.MarshalIndent(st, "", "  ")
 	tmp := docsStatePath(repoRoot) + ".tmp"
