@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "qrtx-install-remove",
+  "scenario": "S3",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "08b845b2630560bbdd136840e218cca09ed989cce67f28aacec86819dfbdaa3e",
+  "test": {
+    "command": "go test ./src/core/skills -run 'TestRemoveHooks|TestSkillProposePlanMode'",
+    "exit": 0,
+    "result": "pass",
+    "base": "eb71f186323e144cd31508274b8714aa04956125",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

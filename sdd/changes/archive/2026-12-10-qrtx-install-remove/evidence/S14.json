@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "qrtx-install-remove",
+  "scenario": "S14",
+  "requirements": [
+    "Q9"
+  ],
+  "scenario_sha": "e9b1a181681fc8d2c4a9915c1fe4421f72b78416eba30dfbb1ee301f601aae66",
+  "test": {
+    "command": "go test ./src/core/skills -run 'TestRemoveHooks|TestSkillProposePlanMode'",
+    "exit": 0,
+    "result": "pass",
+    "base": "eb71f186323e144cd31508274b8714aa04956125",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

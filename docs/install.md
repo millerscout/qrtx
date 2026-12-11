@@ -1,0 +1,45 @@
+# Install qrtx into your AI tool
+
+`go install` gives you the `qrtx` binary and nothing else. Claude Code does not plan with qrtx until it has the skills, the hooks and an instruction to use them. Two commands do that and undo it:
+
+```bash
+qrtx install   # skills, sync hooks and the plan-with-qrtx block
+qrtx remove    # takes out only what qrtx owns
+```
+
+## What `qrtx install` does
+
+It works in the Claude Code config dir: `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`.
+
+| Part | Where | What |
+|---|---|---|
+| Skills | `skills/sdd-propose`, `sdd-apply`, `sdd-archive` | Created when missing, refreshed when they are an untouched copy of an older bundle, kept when you edited them |
+| Hooks | `settings.json` | The five `qrtx sync … --hook` hooks, merged beside your other hooks |
+| Block | `CLAUDE.md` | A `<!-- qrtx:begin -->` … `<!-- qrtx:end -->` block that says to use `/sdd-propose`, `/sdd-apply` and `/sdd-archive` inside a qrtx project and to ignore it elsewhere |
+| Manifest | `qrtx-install.json` | What was installed, and whether you removed it |
+
+A file it changes is backed up first, next to it, as `<file>.qrtx-bak-<time>` (the last five are kept). `settings.json` is written with its keys sorted and everything else in it kept; its mode is kept, a symlink is followed instead of replaced, and invalid JSON, or a file another program saved while qrtx was editing, makes the command stop without writing.
+
+Run `qrtx install` again whenever something broke or after upgrading qrtx. A healthy install reports `unchanged` for every part and writes nothing.
+
+## Check and preview
+
+```bash
+qrtx install --check     # changes nothing; exit 1 when a skill, hook or the block is missing or stale
+qrtx install --dry-run   # prints what would change and writes nothing
+qrtx remove --dry-run
+```
+
+## What `qrtx remove` does
+
+It deletes the qrtx sync hooks, the marker block and the bundled skills that are still as qrtx wrote them. It keeps your other hooks (legacy `sdd sync` hooks included), your settings, skills you edited and skills you wrote. It records that you removed qrtx in `qrtx-install.json`.
+
+It works the same on a machine set up before these commands existed, because it recognises what qrtx owns from the files, not from the manifest.
+
+## Tools
+
+`--tools claude` is the only tool today and the default.
+
+## See also
+
+`qrtx init` sets up one project (skills, constitution, tracker). `qrtx skills install --hooks` is the lower-level command `qrtx install` builds on. [Sync](sync.md) describes the hooks.

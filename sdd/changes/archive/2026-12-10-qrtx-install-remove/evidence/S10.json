@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "qrtx-install-remove",
+  "scenario": "S10",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "0093e5a1b3a90e7de6b8df1ae373345853f6f084079692cdec4ee579d9adf20f",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestInstall|TestRemoveWithoutManifest|TestHeal'",
+    "exit": 0,
+    "result": "pass",
+    "base": "eb71f186323e144cd31508274b8714aa04956125",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

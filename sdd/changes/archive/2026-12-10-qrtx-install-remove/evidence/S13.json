@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "qrtx-install-remove",
+  "scenario": "S13",
+  "requirements": [
+    "Q8"
+  ],
+  "scenario_sha": "07c6518d034315524ce36dc530037c24291c1370c3951e8d48af691d4690556c",
+  "test": {
+    "command": "go test ./src/core/settingsfile -run TestSettingsWrite",
+    "exit": 0,
+    "result": "pass",
+    "base": "eb71f186323e144cd31508274b8714aa04956125",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

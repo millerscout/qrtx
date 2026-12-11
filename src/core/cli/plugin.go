@@ -132,6 +132,7 @@ func runPluginCmd(args []string, stdout, stderr io.Writer) error {
 // background install of qrtx itself it leaves the plugins to that child, which
 // updates them with the new binary.
 func Maintain(args []string, stderr io.Writer) {
+	maintainHeal(args, stderr)
 	if skipMaintenance(args) {
 		return
 	}
