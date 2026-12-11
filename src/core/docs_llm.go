@@ -74,7 +74,13 @@ func LLMSettings(repoRoot string) (command []string, timeout time.Duration, err 
 // DocsOption tunes one generation.
 type DocsOption func(*docsOpts)
 
-type docsOpts struct{ noLLM, animateLocal, animateWiki bool }
+type docsOpts struct {
+	noLLM, animateLocal, animateWiki bool
+	// anim lists the animated image formats asked for, in the order given, and
+	// animMaxKB is the size limit of one image (0 means DefaultAnimMaxKB).
+	anim      []string
+	animMaxKB int
+}
 
 // WithAnimateLocal makes the local HTML pages animate their flow arrows. It is
 // off by default: a local page stays still unless this is asked for.

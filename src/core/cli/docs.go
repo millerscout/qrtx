@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
-const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] [--local-only] [--open] [--default-diagram <page>=<view id>] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
+const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] [--gif] [--apng] [--webp] [--anim-max-kb <KiB>] [--local-only] [--open] [--default-diagram <page>=<view id>] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one. - reads the spec from stdin.\n" +
 	"  preview shows what gen would write, or one diagram, and writes nothing.\n" +
@@ -281,6 +282,8 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	animateWiki := false
 	emitDir := ""
 	localOnly, openPages := false, false
+	var animFormats []string // the animated image formats asked for, in order
+	animMaxKB := 0
 	flagDefaults := map[string]string{}
 	var opts []qrtx.DocsOption
 	for i := 0; i < len(args); i++ {
@@ -312,6 +315,18 @@ func runDocsGen(args []string, stdout io.Writer) error {
 			animateWiki = true
 		case "--local-only":
 			localOnly = true
+		case "--gif", "--apng", "--webp":
+			animFormats = append(animFormats, strings.TrimPrefix(args[i], "--"))
+		case "--anim-max-kb":
+			if i+1 >= len(args) {
+				return fmt.Errorf("docs gen: --anim-max-kb needs a size in KiB")
+			}
+			i++
+			n, perr := strconv.Atoi(args[i])
+			if perr != nil || n <= 0 {
+				return fmt.Errorf("docs gen: --anim-max-kb wants a whole number of KiB above 0, not %q", args[i])
+			}
+			animMaxKB = n
 		case "--open":
 			openPages = true
 		case "--default-diagram":
@@ -327,6 +342,9 @@ func runDocsGen(args []string, stdout io.Writer) error {
 		default:
 			return fmt.Errorf("docs gen: unknown argument %q", args[i])
 		}
+	}
+	for _, f := range animFormats {
+		opts = append(opts, qrtx.WithAnimation(f, animMaxKB))
 	}
 	root, err := qrtx.RepoRoot()
 	if err != nil {
@@ -406,6 +424,11 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	}
 	if len(files) == 0 {
 		fmt.Fprintln(stdout, "  no html page was generated")
+	}
+	if len(animFormats) > 0 {
+		if err := reportAnimations(root, out, stdout); err != nil {
+			return err
+		}
 	}
 	if openPages {
 		openGeneratedPages(files, stdout)
@@ -634,4 +657,29 @@ func printCallgraphStatus(root string, st qrtx.DocsState, stdout io.Writer) {
 	default:
 		fmt.Fprintf(stdout, "  call graph: next type-checked run: due %s\n", next.UTC().Format(time.RFC3339))
 	}
+}
+
+// reportAnimations writes the animated images of out under docs/generated/anim
+// and says what became of each: written, unchanged, or left out with the reason.
+func reportAnimations(root string, out qrtx.DocsOutput, stdout io.Writer) error {
+	rows, err := qrtx.WriteDocsAnimations(root, out)
+	if err != nil {
+		return fmt.Errorf("docs gen: animated images: %w", err)
+	}
+	for _, r := range rows {
+		state := "unchanged"
+		if r.Written {
+			state = "written"
+		}
+		fmt.Fprintf(stdout, "  docs/generated/anim/%s  %s  %d bytes  %d frame(s)  %s  %s\n", r.Name, r.Format, r.Size, r.Frames, state, r.URL)
+	}
+	for _, r := range out.AnimRows {
+		if r.Skip != "" {
+			fmt.Fprintf(stdout, "  docs/generated/anim/%s  skipped: %s\n", r.Name, r.Skip)
+		}
+	}
+	if len(out.AnimRows) == 0 {
+		fmt.Fprintln(stdout, "docs: no animation written: no diagram has steps")
+	}
+	return nil
 }

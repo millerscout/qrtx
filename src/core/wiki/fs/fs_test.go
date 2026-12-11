@@ -125,3 +125,17 @@ func TestWikiAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWikiAnimatedAssetRoundTrip(t *testing.T) {
+	s := newStore(t)
+	for path, mt := range map[string]string{"gen/a.gif": "image/gif", "gen/a.apng": "image/apng", "gen/a.webp": "image/webp"} {
+		data := []byte("GIF89a\x00\x01\xff\x00 not xml <script>")
+		if _, err := s.PutAsset(path, mt, data, ""); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		got, err := s.GetAsset(path)
+		if err != nil || string(got.Data) != string(data) || got.MediaType != mt {
+			t.Fatalf("%s: got %+v err %v", path, got, err)
+		}
+	}
+}

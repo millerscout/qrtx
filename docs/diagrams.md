@@ -240,6 +240,63 @@ The second is `sdd/changes/<slug>/diagrams/build_steps.json`:
 the overview's boxes after what the reader does, and keep the inner diagram to the commands or
 steps of that one box.
 
+## Animated images
+
+The animated SVG and the animated Mermaid graph need a viewer that runs CSS or Mermaid 11. An
+animated image plays anywhere an image shows: a README, a pull request, a chat, a wiki that strips
+CSS. `qrtx docs gen --gif` draws one for each flow that has steps, with no tool other than qrtx:
+
+```bash
+qrtx docs gen --local-only --no-llm --gif
+```
+
+- The frames are drawn from the same SVG the wiki gets, so the picture is the one you know. A
+  flow plays in sequence: a dim picture that holds for a second, then each step in turn with its
+  wire and its two boxes lit and its line of text white. The loop is the one of the animated SVG
+  (`motionTiming`, at most 11 s). The architecture view and a flow of more than 100 steps play as
+  four frames of running dashes instead, so the number of frames does not grow with the steps.
+- Files go to `docs/generated/anim/<name>.gif` and, unless `--local-only` is given, to the wiki as
+  assets next to the SVGs (`generated/<name>.gif`).
+- The wiki page shows the GIF in place of the SVG picture, as a markdown image whose title lists
+  the steps, so hovering it shows them: `![Flow](x.gif "1. A → B: label&#10;2. B → C")`. The SVG
+  asset, the draw.io link and the Mermaid block stay. A host that drops the `title` attribute loses
+  only the tooltip.
+- Images are drawn at twice the size of the SVG, so they stay sharp on high-density screens (a wiki
+  scales them to its column). A file has at most 512 KiB; `--anim-max-kb <KiB>` changes the limit.
+  One over it is drawn again at 150%, 100%, 75% and at 50% of the SVG size; a flow that plays step by step is then tried as four running-dash
+  frames, and if it is still over, no file is written, `docs gen` warns with the
+  diagram, the size and the limit, and the page keeps its SVG picture. The run still succeeds.
+- The first frame is the whole picture, so a viewer that does not animate shows a complete
+  diagram. Running `docs gen` again writes the same bytes and leaves the files alone.
+- `docs gen` lists each file with its size, frames and state, like it does for the pages.
+  Without `--gif` nothing changes: no file, no folder and no change to a page.
+- The local HTML view of a flow or sequence that got an image in the run shows an "Animated copy"
+  link to `anim/<file>` (the first format named). It is only a link: the page still loads no image.
+
+Two more formats draw the same frames, and the three can be asked for together:
+
+| Flag | Format | When to use it |
+|---|---|---|
+| `--gif` | GIF, at most 256 colours | plays everywhere: README, PR, chat, e-mail |
+| `--apng` | animated PNG | the same pixels as the GIF in a PNG that most current browsers play; not e-mail clients |
+| `--webp` | animated WebP, lossless | the smallest of the three for these flat pictures; needs a browser or wiki that plays animated WebP |
+
+```bash
+qrtx docs gen --webp --gif   # the page embeds the WebP, the GIF is published beside it
+```
+
+- Every format gets its own file and its own size check against `--anim-max-kb`: a picture that is
+  too big as GIF can still fit as WebP.
+- The wiki page embeds one image, the format named **first** on the command line; the others are
+  written to `docs/generated/anim/` and published as assets only. If the first one cannot be written
+  (it failed, or it is over the limit), the page embeds the first of the others that was.
+- A format that fails costs a warning that names it; the other formats and the SVG are not affected.
+- Which wikis play APNG and animated WebP was not confirmed; GIF is the one every viewer plays.
+- A sequence diagram gets the same images: message *i* is lit in frame *i* (its arrow, and the
+  heads of the two lifelines it joins), the lifelines and activation bars stay drawn, and the
+  hover title lists the numbered messages. Use-case and C4 diagrams have no steps, so they get no
+  image.
+
 ## Local pages
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the

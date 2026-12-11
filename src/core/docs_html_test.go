@@ -229,3 +229,36 @@ func TestWrapLabel(t *testing.T) {
 		}
 	}
 }
+
+// S1, S3, S5, S6: a view with an image has one link to it and the page loads
+// nothing from it; a view with none has no link.
+func TestRenderHTMLAnimatedLink(t *testing.T) {
+	s, f := gifTestSpec(3)
+	seq := gifSequenceSpec()
+	nav := &htmlNav{animLinks: map[string]string{s.ID + "/" + f.ID: "x__" + f.ID + ".gif", seq.ID: "q.webp"}}
+	page := renderHTMLNav("T", []DocSpec{s, seq}, false, nav)
+	if n := strings.Count(page, ">Animated copy</a>"); n != 2 {
+		t.Fatalf("%d links, want 2", n)
+	}
+	for _, href := range []string{`href="anim/x__` + f.ID + `.gif"`, `href="anim/q.webp"`} {
+		if strings.Count(page, href) != 1 {
+			t.Errorf("want one %s", href)
+		}
+	}
+	// the link is the last thing of the view, below the diagram and the panel
+	i, j, k := strings.Index(page, `id="v-`+s.ID+`-`+f.ID), strings.Index(page, "Animated copy"), strings.Index(page, `class="panel"`)
+	if !(i < k && k < j) || !strings.Contains(page[j:], "</section>") || strings.Contains(page[j:strings.Index(page[j:], "</section>")+j], "<section") {
+		t.Errorf("link out of place: view %d, link %d, panel %d", i, j, k)
+	}
+	if !strings.Contains(page, "img-src data:") || strings.Contains(page, "<img") {
+		t.Error("the page policy changed or the page loads an image")
+	}
+	// a view with no image, and a page with no links at all
+	other := renderHTMLNav("T", []DocSpec{s, seq}, false, &htmlNav{animLinks: map[string]string{"ghost/none": "g.gif"}})
+	if strings.Contains(other, "Animated copy") {
+		t.Error("a link for a view that has no image")
+	}
+	if renderHTMLNav("T", []DocSpec{s, seq}, false, nil) != other {
+		t.Error("a page with no links differs from one with unmatched links")
+	}
+}

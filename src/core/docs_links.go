@@ -279,6 +279,20 @@ type htmlNav struct {
 	self    string               // slug of the change this page belongs to; "" for the architecture page
 	page    string               // name of this page, without extension
 	targets map[string]navTarget // "<slug>/<id>" of every diagram that can be opened
+	// animLinks names the animated image written for a view: the key is the spec
+	// id and the flow id joined by a slash, or the spec id alone for a sequence;
+	// the value is the file name under anim/.
+	animLinks map[string]string
+}
+
+// animLink is the "Animated copy" link of the view key, or "" when no image was
+// written for it. It is a plain link: the page loads nothing from the file.
+func (n *htmlNav) animLink(key string) string {
+	if n == nil || n.animLinks[key] == "" {
+		return ""
+	}
+	return `<p class="animcopy" style="margin:.4rem 0;font-size:.85rem"><a style="color:var(--acc)" href="anim/` +
+		html.EscapeString(n.animLinks[key]) + `">Animated copy</a></p>`
 }
 
 // firstView is the view a link to s lands on: the picture of a spec drawn

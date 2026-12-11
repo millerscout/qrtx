@@ -102,6 +102,12 @@ func MediaTypeFor(p string) string {
 		return "image/svg+xml"
 	case ".png":
 		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".apng":
+		return "image/apng"
+	case ".webp":
+		return "image/webp"
 	case ".md":
 		return "text/markdown; charset=utf-8"
 	case ".mmd":
