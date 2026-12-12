@@ -52,6 +52,9 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	if err := validateConstitutionSection(repoRoot, slug, string(raw)); err != nil {
 		return err
 	}
+	if w := gapCheckWarning(string(raw), len(rep.Overlaps) > 0); w != "" {
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
 	for _, w := range WorkspaceLockWarnings(repoRoot, time.Now()) {
 		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
@@ -70,6 +73,20 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	EnsureCardAfter(repoRoot, slug, stderr, stderr)
 	MirrorAfterChange(repoRoot, slug, stderr)
 	return nil
+}
+
+// gapCheckWarning asks for the gap check to be recorded when the plan has no
+// `## Gaps` section. The simple band skips the check, so it gets no warning.
+// It reads as a next step: the first finish-propose always runs before the check.
+func gapCheckWarning(text string, overlap bool) string {
+	if hasSection(text, "Gaps") {
+		return ""
+	}
+	req := sectionMarkdown(text, "User request")
+	if proposeBand(req, groundedAcceptanceBullets(req, sectionMarkdown(text, "Acceptance")), overlap) == "simple" {
+		return ""
+	}
+	return "gap check not recorded: run the gap check, then add ## Gaps and re-run finish-propose"
 }
 
 func proposePhasesReady(repoRoot, slug string, overlap bool) error {
