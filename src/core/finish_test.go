@@ -462,7 +462,7 @@ func TestGapsValidate(t *testing.T) {
 		{"no arrow", "## Gaps\n\n- G1 Scenarios no case for an empty input\n", "needs `→ applied`"},
 		{"no kind", "## Gaps\n\n- G1 Scenarios no case → fixed it\n", "needs `→ applied`"},
 		{"none lookalike", "## Gaps\n\n- nonce check → applied: x\n", "must start with G<n>"},
-		{"no id","## Gaps\n\n- Scenarios no case → applied: x\n", "must start with G<n>"},
+		{"no id", "## Gaps\n\n- Scenarios no case → applied: x\n", "must start with G<n>"},
 		{"placeholder", "## Gaps\n\n- (TBD — record the findings)\n", "still contains TBD"},
 		{"empty", "## Gaps\n\n", "no bullet"},
 	}
