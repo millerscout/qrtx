@@ -411,6 +411,28 @@ func TestSkillProposePlanMode(t *testing.T) {
 	}
 }
 
+// S8: the propose skill has the gap check write `## Gaps`, re-run finish-propose,
+// and re-run review-packet when a fix adds a claim.
+func TestSkillProposeGaps(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"section":      "a `## Gaps` section placed after `## Review`",
+		"line format":  "`- G<n> <section> <finding> → applied:",
+		"warning":      "`gap check not recorded`",
+		"rerun":        "run `qrtx change finish-propose --change <slug>` again",
+		"review again": "running `qrtx change review-packet --change <slug>` again",
+		"summary":      "the `## Gaps` lines",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
+	}
+}
+
 // A diagram of existing code is drawn from the code, and reported items say so.
 // S10: the propose skill's no-argument path asks before it claims and falls
 // back to asking for a slug.

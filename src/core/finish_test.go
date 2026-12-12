@@ -447,3 +447,102 @@ func TestFinishApplyDiff(t *testing.T) {
 		t.Fatalf("agree: err %v stderr %q", err, stderr.String())
 	}
 }
+
+// S1-S4, S7: `## Gaps` is validated when present and ignored when absent.
+func TestGapsValidate(t *testing.T) {
+	cases := []struct {
+		name    string
+		section string
+		want    string
+	}{
+		{"absent", "", ""},
+		{"finding", "## Gaps\n\n- G1 Scenarios no case for an empty input → applied: added S9\n", ""},
+		{"deferred finding", "## Gaps\n\n- G1 Deferred a mechanical hint → deferred: propose-gap-packet\n", ""},
+		{"none", "## Gaps\n\n- None: re-read every section, no finding\n", ""},
+		{"no arrow", "## Gaps\n\n- G1 Scenarios no case for an empty input\n", "needs `→ applied`"},
+		{"no kind", "## Gaps\n\n- G1 Scenarios no case → fixed it\n", "needs `→ applied`"},
+		{"none lookalike", "## Gaps\n\n- nonce check → applied: x\n", "must start with G<n>"},
+		{"no id", "## Gaps\n\n- Scenarios no case → applied: x\n", "must start with G<n>"},
+		{"placeholder", "## Gaps\n\n- (TBD — record the findings)\n", "still contains TBD"},
+		{"empty", "## Gaps\n\n", "no bullet"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := validateGapsSection("s", "## Review\n\n- None: x\n\n"+c.section)
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// S1, S3: a bad `## Gaps` line fails finish-propose and names the line; a good one passes.
+func TestGapsFinish(t *testing.T) {
+	root := t.TempDir()
+	slug := "gaps-finish"
+	if err := NewChange(root, slug); err != nil {
+		t.Fatal(err)
+	}
+	path := changeFilePath(root, slug)
+	raw, _ := os.ReadFile(path)
+	text := string(raw)
+	text = strings.Replace(text, "(TBD — what the user wanted to accomplish or experience, from the conversation arc.)", "Fix the comment in internal/sdd/finish.go.", 1)
+	text = strings.Replace(text, "- (TBD — user-visible checks that satisfy the requester.)", "- Verify passes.", 1)
+	text = RemovePlaceholderSpecSections(text)
+	text = strings.Replace(text, "- [ ] V1.1 (TBD — e.g. go test ./… -run Test…)", "- [x] V1.1 go test ./internal/sdd/", 1)
+	text = strings.Replace(text, "- [ ] V1.2 (optional) golden row in scripts/fixtures/ if behavior is user-visible", "- [x] V1.2 manual: ok", 1)
+	_ = os.MkdirAll(filepath.Join(root, "sdd"), 0o755)
+	run := func(gaps string) (string, error) {
+		if err := os.WriteFile(path, []byte(text+"\n"+gaps), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		err := FinishPropose(root, slug, &out, &errOut)
+		return errOut.String(), err
+	}
+	// S6 through the pipeline: the fixture is in the simple band, so no warning.
+	if errText, err := run(""); err != nil || strings.Contains(errText, "gap check") {
+		t.Fatalf("simple band without Gaps: err = %v, stderr = %q", err, errText)
+	}
+	if _, err := run("## Gaps\n\n- G1 Tasks no check for the empty case → applied: added a task\n"); err != nil {
+		t.Fatalf("valid Gaps: %v", err)
+	}
+	_, err := run("## Gaps\n\n- G1 Tasks no check for the empty case\n")
+	if err == nil || !strings.Contains(err.Error(), "G1 Tasks no check for the empty case") {
+		t.Fatalf("bad line: err = %v, want it to name the line", err)
+	}
+	_, err = run("## Gaps\n\n- (TBD)\n")
+	if err == nil || !strings.Contains(err.Error(), "record each finding") {
+		t.Fatalf("placeholder: err = %v", err)
+	}
+}
+
+// S5, S6: the warning appears for a plan without `## Gaps` outside the simple band.
+func TestGapsWarning(t *testing.T) {
+	simple := "## User request\n\nFix the comment in internal/sdd/finish.go.\n\n## Acceptance\n\n- Verify passes.\n"
+	if w := gapCheckWarning(simple, false); w != "" {
+		t.Fatalf("simple band warned: %q", w)
+	}
+	broad := "## User request\n\nMake the planner stop losing the answers of the user.\n\n## Acceptance\n\n- The answers stay.\n"
+	if w := gapCheckWarning(broad, false); !strings.Contains(w, "gap check not recorded") {
+		t.Fatalf("broad plan: warning = %q", w)
+	}
+	if w := gapCheckWarning(broad+"\n## Gaps\n\n- None: checked\n", false); w != "" {
+		t.Fatalf("recorded plan warned: %q", w)
+	}
+}
+
+// A scaffold placeholder in `## Gaps` is dropped by an automated propose, as for Review.
+func TestGapsRemovePlaceholder(t *testing.T) {
+	text := "## Review\n\n- None: x\n\n## Gaps\n\n- (TBD — record the findings)\n"
+	got := RemovePlaceholderSpecSections(text)
+	if strings.Contains(got, "## Gaps") || !strings.Contains(got, "## Review") {
+		t.Fatalf("got %q", got)
+	}
+}
