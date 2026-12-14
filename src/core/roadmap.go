@@ -714,7 +714,7 @@ func replaceSection(text, heading, body string) string {
 }
 
 func stampSectionIDs(text string) string {
-	for _, heading := range []string{"Why", "User request", "Acceptance", "Requirements", "Scenarios", "Decisions", "Risks", "Observed", "Assumptions", "Tasks", "Validate", "Non-goals", "Deferred", "Review"} {
+	for _, heading := range []string{"Why", "User request", "Acceptance", "Requirements", "Scenarios", "Decisions", "Risks", "Observed", "Assumptions", "Tasks", "Validate", "Non-goals", "Deferred", "Review", "Gaps"} {
 		if !strings.Contains(text, "## "+heading) {
 			continue
 		}
@@ -744,6 +744,8 @@ func sectionID(heading string) string {
 		return "risks"
 	case "Review":
 		return "review"
+	case "Gaps":
+		return "gaps"
 	case "Observed":
 		return "observed"
 	case "Assumptions":

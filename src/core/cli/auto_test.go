@@ -54,6 +54,10 @@ func TestAutoCommand(t *testing.T) {
 // a release, whatever the command, so the stable outputs stay stable.
 func TestMaintainStartsNothingForDevBuild(t *testing.T) {
 	dir, _ := pluginCLIEnv(t)
+	// The skills heal reads the user's home and the repo it runs in: keep the machine's own, possibly older, skills out of both.
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
 	var errOut strings.Builder
 	for _, args := range [][]string{{"change", "list"}, {"change", "list", "--json"}, {"self-update"}, {"auto", "on"}, {"plugin", "list"}} {
 		Maintain(args, &errOut)

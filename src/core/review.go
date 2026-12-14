@@ -587,6 +587,40 @@ func reviewFindings(text string) int {
 	return n
 }
 
+var (
+	gapBulletIDRE = regexp.MustCompile(`^G(\d+)\b`)
+	gapKindRE     = regexp.MustCompile(`(?i)(?:→|->)\s*(applied|deferred|none)\b`)
+)
+
+// validateGapsSection checks `## Gaps` when present: the findings of the gap
+// check run after the first finish-propose. Each line is `G<n> … → applied|deferred|none`,
+// or `None: <what was checked>`. Only the format is checked, not the finding.
+func validateGapsSection(slug, text string) error {
+	if !hasSection(text, "Gaps") {
+		return nil
+	}
+	section := sectionMarkdown(text, "Gaps")
+	if strings.Contains(section, "(TBD") {
+		return fmt.Errorf("%s: Gaps still contains TBD (run the gap check and record each finding as `G<n> … → applied|deferred|none`, or `None: <what was checked>`)", slug)
+	}
+	bullets := sectionBullets(section)
+	if len(bullets) == 0 {
+		return fmt.Errorf("%s: Gaps has no bullet (`- G1 … → applied: …` or `- None: <what was checked>`)", slug)
+	}
+	for _, b := range bullets {
+		if strings.HasPrefix(strings.ToLower(b), "none:") {
+			continue
+		}
+		if !gapBulletIDRE.MatchString(b) {
+			return fmt.Errorf("%s: gap finding must start with G<n>: %s", slug, truncateRunes(b, 100))
+		}
+		if !gapKindRE.MatchString(b) {
+			return fmt.Errorf("%s: gap finding needs `→ applied`, `→ deferred` or `→ none`: %s", slug, truncateRunes(b, 100))
+		}
+	}
+	return nil
+}
+
 // validateReviewSection checks `## Review` when present: R bullets carry a fix,
 // and every mechanical hint is answered by a bullet naming one of its claims.
 func validateReviewSection(repoRoot, slug, text string) error {

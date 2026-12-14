@@ -209,7 +209,10 @@ func validateSpecSections(repoRoot, slug, text string) error {
 			return fmt.Errorf("%s: Risks needs a `Deploy:` line before `Rollback:` (the order binaries, scripts and data move in, and which old version keeps working meanwhile)", slug)
 		}
 	}
-	return validateReviewSection(repoRoot, slug, text)
+	if err := validateReviewSection(repoRoot, slug, text); err != nil {
+		return err
+	}
+	return validateGapsSection(slug, text)
 }
 
 // computeSpecDepth reports spec-section counts for the score JSON.
@@ -241,7 +244,7 @@ func computeSpecDepth(repoRoot, slug, text string) SpecDepth {
 }
 
 // specSectionHeadings are validated only when present.
-var specSectionHeadings = []string{"Requirements", "Scenarios", "Decisions", "Risks", "Review"}
+var specSectionHeadings = []string{"Requirements", "Scenarios", "Decisions", "Risks", "Review", "Gaps"}
 
 // RemovePlaceholderSpecSections drops spec sections that still hold only the
 // scaffold placeholder. Automated proposes (the IDE local-model path and
