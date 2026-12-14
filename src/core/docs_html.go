@@ -355,7 +355,7 @@ func writeKindView(b *strings.Builder, s DocSpec, nav *htmlNav) {
 		}
 		fmt.Fprintf(b, "<li data-nodes=\"%s %s\" data-say=\"%s\">%s</li>", m.From, m.To, html.EscapeString(stepSay(from, to, m.Label)), html.EscapeString(line))
 	}
-	b.WriteString("</ol></div></div></section>\n")
+	b.WriteString("</ol></div></div>" + nav.animLink(s.ID) + "</section>\n")
 }
 
 // viewHeading is the heading and the note of a spec. They sit inside the
@@ -460,7 +460,8 @@ func renderHTMLNav(title string, specs []DocSpec, animate bool, nav *htmlNav) st
 				}
 				fmt.Fprintf(&b, "<li data-nodes=\"%s %s\" data-say=\"%s\">%s</li>", st.From, st.To, html.EscapeString(stepSay(label[st.From], label[st.To], st.Label)), html.EscapeString(line))
 			}
-			b.WriteString("</ol></div></div></section>\n")
+			// the link goes below the stage, which holds the diagram and the panel side by side
+			b.WriteString("</ol></div></div>" + nav.animLink(s.ID+"/"+f.ID) + "</section>\n")
 		}
 	}
 	if strings.Contains(b.String(), `class="q-flow q-nodes"`) {

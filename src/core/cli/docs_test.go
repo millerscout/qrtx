@@ -785,3 +785,87 @@ func TestDocsLintStdin(t *testing.T) {
 		t.Fatalf("20 nodes on stdin with --hand: %q %v", out, err)
 	}
 }
+
+// S6, S9, S10, S12, S16: the flags of the animated images.
+func TestDocsGenGIFFlags(t *testing.T) {
+	root := docsFixture(t)
+	demoChange(t, root)
+	for _, args := range [][]string{{"--anim-max-kb"}, {"--anim-max-kb", "x"}, {"--anim-max-kb", "0"}} {
+		out, err := genOut(t, append([]string{"--local-only", "--gif"}, args...)...)
+		if err == nil || !strings.Contains(err.Error(), "--anim-max-kb") {
+			t.Errorf("%v: err %v out %s", args, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs", "generated")); err == nil {
+		t.Error("a bad flag wrote docs/generated")
+	}
+
+	// without the flag: no anim folder
+	if out, err := genOut(t, "--local-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs", "generated", "anim")); err == nil {
+		t.Error("an anim folder without --gif")
+	}
+
+	out, err := genOut(t, "--local-only", "--gif")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	files, _ := filepath.Glob(filepath.Join(root, "docs", "generated", "anim", "*.gif"))
+	if len(files) == 0 {
+		if !strings.Contains(out, "no animation written: no diagram has steps") {
+			t.Fatalf("no gif and no reason:\n%s", out)
+		}
+		t.Skip("the fixture has no flow with steps")
+	}
+	if !strings.Contains(out, "docs/generated/anim/") || !strings.Contains(out, "frame(s)  written") {
+		t.Errorf("report lacks the gif rows:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs", "wiki")); !os.IsNotExist(err) {
+		t.Error("--local-only touched the wiki")
+	}
+	out, err = genOut(t, "--local-only", "--gif")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "frame(s)  written") || !strings.Contains(out, "frame(s)  unchanged") {
+		t.Errorf("second run rewrote a gif:\n%s", out)
+	}
+
+	// published: the wiki holds the gif next to the svg
+	if out, err = genOut(t, "--gif"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	pub, _ := filepath.Glob(filepath.Join(root, "docs", "wiki", "assets", "generated", "*.gif"))
+	if len(pub) == 0 {
+		t.Error("the wiki has no gif asset")
+	}
+	// a tiny limit skips with a reason and still succeeds
+	out, err = genOut(t, "--local-only", "--gif", "--anim-max-kb", "1")
+	if err != nil {
+		t.Fatalf("a skipped image failed the run: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "skipped:") {
+		t.Errorf("no skipped row:\n%s", out)
+	}
+}
+
+// S19: --webp and --gif together write both, and --apng writes a third.
+func TestDocsGenGIFFlagsFormats(t *testing.T) {
+	root := docsFixture(t)
+	demoChange(t, root)
+	out, err := genOut(t, "--local-only", "--webp", "--gif", "--apng")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, ext := range []string{"gif", "apng", "webp"} {
+		files, _ := filepath.Glob(filepath.Join(root, "docs", "generated", "anim", "*."+ext))
+		if len(files) == 0 {
+			t.Errorf("no .%s file written:\n%s", ext, out)
+		}
+	}
+	if !strings.Contains(out, "  webp  ") || !strings.Contains(out, "  apng  ") {
+		t.Errorf("report lacks the formats:\n%s", out)
+	}
+}

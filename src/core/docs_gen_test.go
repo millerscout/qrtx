@@ -1,10 +1,12 @@
 package qrtx
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -528,5 +530,322 @@ func TestProposeContextComponents(t *testing.T) {
 	WriteProposeContextHuman(&buf, rep)
 	if len(rep.Components) != 0 || strings.Contains(buf.String(), "components:") {
 		t.Errorf("components shown for a change that touches no Go package:\n%s", buf.String())
+	}
+}
+
+// gifPageFlows runs the generator on the shop fixture with an animation format.
+func gifPageFlows(t *testing.T, opts ...DocsOption) DocsOutput {
+	t.Helper()
+	out, err := GenerateDocsWith(opensChanges(t), []string{"shop", "billing"}, SyntacticFinder, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// S4: the page embeds the GIF with the steps as its title and keeps the SVG
+// asset, the draw.io link and the Mermaid block.
+func TestDocsGenGIFPage(t *testing.T) {
+	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0))
+	if len(out.Animations) == 0 {
+		t.Fatal("no animated image was drawn")
+	}
+	page := out.Pages["generated/spec-shop.md"]
+	var gifs int
+	for path, a := range out.Animations {
+		if !strings.HasSuffix(path, ".gif") || a.Format != AnimGIF || !bytes.HasPrefix(a.Data, []byte("GIF89a")) {
+			t.Errorf("%s: bad animated file (%s)", path, a.Format)
+		}
+		if string(out.Assets[path]) != string(a.Data) {
+			t.Errorf("%s is not in Assets, so it would not be published", path)
+		}
+		svg := strings.TrimSuffix(path, ".gif") + ".svg"
+		if _, ok := out.Assets[svg]; !ok {
+			t.Errorf("the SVG asset %s is gone", svg)
+		}
+		if strings.HasPrefix(path, "generated/shop__") {
+			gifs++
+		}
+	}
+	if gifs == 0 {
+		t.Fatal("no GIF for the shop spec")
+	}
+	if !strings.Contains(page, ".gif \"1. ") || !strings.Contains(page, "```mermaid") || !strings.Contains(page, "Edit in draw.io") {
+		t.Errorf("page lacks the GIF title, the Mermaid block or the draw.io link:\n%s", page)
+	}
+	for _, line := range strings.Split(page, "\n") {
+		if strings.HasPrefix(line, "![") && strings.Contains(line, ".gif") && (strings.Count(line, "\"") != 2 || !strings.HasSuffix(line, "\")")) {
+			t.Errorf("the image line is not one valid markdown image: %s", line)
+		}
+	}
+}
+
+// S5: a step label with a quote, a bracket or a line break cannot break the
+// title of the image.
+func TestAnimTitleEscapes(t *testing.T) {
+	s := DocSpec{Nodes: []DocNode{{ID: "a", Label: `A "x" [1]`}, {ID: "b", Label: "B"}}}
+	f := DocFlow{Steps: []DocStep{{From: "a", To: "b", Label: "say \"hi\"\nnext ] [ \\"}}}
+	title := AnimTitle(s, f)
+	if strings.ContainsAny(title, "\"[]\\\n\r") {
+		t.Fatalf("title %q keeps a character that breaks the markdown", title)
+	}
+	if !strings.HasPrefix(title, "1. A ”x” (1) → B: say") {
+		t.Fatalf("title %q lost its text", title)
+	}
+}
+
+// S7, S11: an image over the limit is skipped with a warning that names it, the
+// run goes on, and the page keeps the SVG picture.
+func TestDocsGenGIFFallback(t *testing.T) {
+	plain := gifPageFlows(t, WithoutLLM())
+	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 1))
+	if len(out.Animations) != 0 {
+		t.Fatalf("%d images written over a 1 KiB limit", len(out.Animations))
+	}
+	var skipped int
+	for _, r := range out.AnimRows {
+		if r.Skip == "" || !strings.Contains(r.Skip, "limit 1024") {
+			t.Errorf("row %+v has no reason", r)
+		}
+		skipped++
+	}
+	if skipped == 0 {
+		t.Fatal("no row in the report")
+	}
+	warned := false
+	for _, w := range out.Warnings {
+		warned = warned || (strings.Contains(w, "gif image of") && strings.Contains(w, "skipped") && strings.Contains(w, "limit 1024"))
+	}
+	if !warned {
+		t.Errorf("no warning names the skipped image: %v", out.Warnings)
+	}
+	if out.Pages["generated/spec-shop.md"] != plain.Pages["generated/spec-shop.md"] {
+		t.Error("a skipped image changed the page")
+	}
+}
+
+// S9: with no animation flag nothing is drawn; with one, the HTML pages and
+// every asset that is not an image are the same.
+func TestDocsGenNoGIFUnchanged(t *testing.T) {
+	plain := gifPageFlows(t, WithoutLLM())
+	if len(plain.Animations) != 0 || len(plain.AnimRows) != 0 {
+		t.Fatal("images drawn without a flag")
+	}
+	for name := range plain.Assets {
+		if strings.HasSuffix(name, ".gif") || strings.HasSuffix(name, ".apng") || strings.HasSuffix(name, ".webp") {
+			t.Errorf("asset %s without a flag", name)
+		}
+	}
+	with := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0))
+	for name, want := range plain.Assets {
+		if string(with.Assets[name]) != string(want) {
+			t.Errorf("asset %s changed by the flag", name)
+		}
+	}
+	for name, want := range plain.HTML {
+		// the flag adds the "Animated copy" links and nothing else
+		cut := regexp.MustCompile(`<p class="animcopy"[^>]*><a [^>]*>Animated copy</a></p>`).ReplaceAllString(with.HTML[name], "")
+		if cut != want {
+			t.Errorf("html %s changed by the flag", name)
+		}
+	}
+	root := t.TempDir()
+	if rows, err := WriteDocsAnimations(root, plain); err != nil || rows != nil {
+		t.Fatalf("rows %v err %v", rows, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs", "generated", "anim")); err == nil {
+		t.Error("an anim folder was made with no image")
+	}
+}
+
+// S10: a second run writes nothing new.
+func TestDocsGenGIFWriteTwice(t *testing.T) {
+	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0))
+	root := t.TempDir()
+	first, err := WriteDocsAnimations(root, out)
+	if err != nil || len(first) == 0 {
+		t.Fatalf("rows %v err %v", first, err)
+	}
+	for _, r := range first {
+		if !r.Written || !strings.HasSuffix(r.Path, filepath.Join("docs", "generated", "anim", r.Name)) {
+			t.Errorf("first run row %+v", r)
+		}
+	}
+	again := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0))
+	second, err := WriteDocsAnimations(root, again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range second {
+		if r.Written {
+			t.Errorf("second run rewrote %s", r.Name)
+		}
+	}
+}
+
+// S19, S20, S21: several formats at once. The page embeds the first one asked
+// for that was written, a format that fails does not stop the others, and each
+// format is held to the size limit on its own.
+func TestDocsGenAnimationFormats(t *testing.T) {
+	embedded := func(out DocsOutput) string {
+		for _, line := range strings.Split(out.Pages["generated/spec-shop.md"], "\n") {
+			if strings.HasPrefix(line, "![") && strings.Contains(line, "shop__") && strings.Contains(line, "\"1. ") {
+				return line[strings.Index(line, "(")+1 : strings.Index(line, " \"")]
+			}
+		}
+		return ""
+	}
+	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimWebP, 0), WithAnimation(AnimGIF, 0), WithAnimation(AnimAPNG, 0))
+	got := embedded(out)
+	if !strings.HasSuffix(got, ".webp") {
+		t.Fatalf("the page embeds %q, want the webp asked for first", got)
+	}
+	for _, ext := range []string{".webp", ".gif", ".apng"} {
+		key := "generated/" + strings.TrimSuffix(filepath.Base(got), ".webp") + ext
+		if _, ok := out.Animations[key]; !ok {
+			t.Errorf("no %s file beside the embedded image", key)
+		}
+		if _, ok := out.Assets[key]; !ok {
+			t.Errorf("no %s asset to publish", key)
+		}
+	}
+	if got := embedded(gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0), WithAnimation(AnimWebP, 0))); !strings.HasSuffix(got, ".gif") {
+		t.Errorf("gif asked for first but the page embeds %q", got)
+	}
+
+	// S20: the webp encoder fails; the others are written and the page embeds the first written
+	old := animEncoders[AnimWebP]
+	animEncoders[AnimWebP] = func(animation) ([]byte, error) { return nil, fmt.Errorf("boom") }
+	t.Cleanup(func() { animEncoders[AnimWebP] = old })
+	out = gifPageFlows(t, WithoutLLM(), WithAnimation(AnimWebP, 0), WithAnimation(AnimGIF, 0), WithAnimation(AnimAPNG, 0))
+	if got := embedded(out); !strings.HasSuffix(got, ".gif") {
+		t.Errorf("with webp failing the page embeds %q, want the gif", got)
+	}
+	var warned, apng bool
+	for _, w := range out.Warnings {
+		warned = warned || (strings.Contains(w, "webp image of") && strings.Contains(w, "boom"))
+	}
+	for p := range out.Animations {
+		apng = apng || strings.HasSuffix(p, ".apng")
+		if strings.HasSuffix(p, ".webp") {
+			t.Errorf("%s was written although the encoder failed", p)
+		}
+	}
+	if !warned || !apng {
+		t.Errorf("warned %v, apng written %v, warnings %v", warned, apng, out.Warnings)
+	}
+	animEncoders[AnimWebP] = old
+
+	// S21: a limit the webp fits under at full size and the gif does not
+	s, f := gifTestSpec(5)
+	w, err := RenderFlowAnimation(s, f, AnimWebP, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := RenderFlowAnimation(s, f, AnimGIF, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Data) >= len(g.Data) {
+		t.Skipf("webp %d bytes is not smaller than gif %d", len(w.Data), len(g.Data))
+	}
+	limit := len(w.Data)
+	if r, err := RenderFlowAnimation(s, f, AnimWebP, limit); err != nil || r.Percent != animScales[0] {
+		t.Errorf("webp under its limit: %v at %d%%", err, r.Percent)
+	}
+	if r, err := RenderFlowAnimation(s, f, AnimGIF, limit); err == nil && r.Percent == animScales[0] {
+		t.Errorf("gif of %d bytes fit a %d byte limit at full size", len(g.Data), limit)
+	}
+}
+
+// S22, S23: a sequence diagram gets an image with its messages as the title; a
+// use-case and a C4 diagram have no steps and get none.
+func TestDocsGenGIFSequence(t *testing.T) {
+	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
+	uc := DocSpec{ID: "who", Title: "Who", Kind: KindUseCase,
+		Actors:   []DocActor{{ID: "who", Label: "Who"}},
+		UseCases: []DocUseCase{{ID: "do", Label: "Do"}}, Links: []DocLink{{Actor: "who", UseCase: "do"}}}
+	c4 := DocSpec{ID: "ctx", Title: "Ctx", Kind: KindC4, Level: "container",
+		Elements: []DocC4Element{{ID: "sys", Name: "System", Type: C4System}, {ID: "api", Name: "API", Type: C4Box, Boundary: "sys"}}}
+	handChange(t, root, "shop", map[string]string{
+		"a.json": specJSON(t, gifSequenceSpec()), "b.json": specJSON(t, uc), "c.json": specJSON(t, c4),
+	})
+	plain, err := GenerateDocsWith(root, []string{"shop"}, SyntacticFinder, WithoutLLM())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := GenerateDocsWith(root, []string{"shop"}, SyntacticFinder, WithoutLLM(), WithAnimation(AnimGIF, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok := out.Animations["generated/shop__q.gif"]
+	if !ok || a.Frames != 6 {
+		t.Fatalf("sequence image: %+v ok %v (have %d images)", a.Frames, ok, len(out.Animations))
+	}
+	page := out.Pages["generated/spec-shop.md"]
+	if !strings.Contains(page, "shop__q.gif \"1. User → API: place order&#10;2. API → Database: insert") {
+		t.Errorf("the page lacks the sequence image and its title:\n%s", page)
+	}
+	if !strings.Contains(page, "```mermaid") {
+		t.Error("the sequence Mermaid block is gone")
+	}
+	for p := range out.Animations {
+		if strings.Contains(p, "shop__who") || strings.Contains(p, "shop__ctx") {
+			t.Errorf("an image for a diagram with no steps: %s", p)
+		}
+	}
+	for _, id := range []string{"who", "ctx"} {
+		if !strings.Contains(page, "shop__"+id+".svg") {
+			t.Errorf("the page line of %s lost its SVG", id)
+		}
+	}
+	for name, want := range plain.Assets {
+		if !strings.HasSuffix(name, ".gif") && string(out.Assets[name]) != string(want) {
+			t.Errorf("asset %s changed", name)
+		}
+	}
+}
+
+// S2, S4, S5: with an image flag the HTML views of a flow and a sequence link
+// to their images, in the format named first; a view with no image has no link
+// and a run without a flag writes no link at all.
+func TestDocsGenHTMLAnimLink(t *testing.T) {
+	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
+	flow, f := gifTestSpec(3)
+	flow.ID = "fl"
+	uc := DocSpec{ID: "who", Title: "Who", Kind: KindUseCase,
+		Actors:   []DocActor{{ID: "who", Label: "Who"}},
+		UseCases: []DocUseCase{{ID: "do", Label: "Do"}}, Links: []DocLink{{Actor: "who", UseCase: "do"}}}
+	handChange(t, root, "shop", map[string]string{
+		"a.json": specJSON(t, flow), "b.json": specJSON(t, gifSequenceSpec()), "c.json": specJSON(t, uc),
+	})
+	htmlOf := func(opts ...DocsOption) string {
+		out, err := GenerateDocsWith(root, []string{"shop"}, SyntacticFinder, append([]DocsOption{WithoutLLM()}, opts...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, ok := out.HTML["spec-shop.html"]
+		if !ok {
+			t.Fatalf("no spec-shop.html in %v", len(out.HTML))
+		}
+		return page
+	}
+	plain := htmlOf()
+	if strings.Contains(plain, "Animated copy") {
+		t.Error("a link without an image flag")
+	}
+	page := htmlOf(WithAnimation(AnimWebP, 0), WithAnimation(AnimGIF, 0))
+	for _, href := range []string{`href="anim/shop__fl__` + f.ID + `.webp"`, `href="anim/shop__q.webp"`} {
+		if strings.Count(page, href) != 1 {
+			t.Errorf("want one %s in the page", href)
+		}
+	}
+	if strings.Count(page, ">Animated copy</a>") != 2 || strings.Contains(page, ".gif\"") {
+		t.Errorf("want two links, both to webp, got %d", strings.Count(page, ">Animated copy</a>"))
+	}
+	// the page is the plain one plus the links: take them out and compare
+	cut := regexp.MustCompile(`<p class="animcopy"[^>]*><a [^>]*>Animated copy</a></p>`).ReplaceAllString(page, "")
+	if cut != plain {
+		t.Error("a page with links differs from the plain page by more than the links")
 	}
 }
