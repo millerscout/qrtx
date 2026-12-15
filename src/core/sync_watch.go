@@ -32,6 +32,7 @@ type worktree struct {
 func worktreesOf(root string) []worktree {
 	cmd := exec.Command("git", "worktree", "list", "--porcelain")
 	cmd.Dir = root
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return []worktree{{Path: canonicalRoot(root)}}

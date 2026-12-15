@@ -106,6 +106,34 @@ func (s *settings) save() error {
 	return writeFile(s.path, buf.Bytes(), s.mode)
 }
 
+// hookArgs ends every telemetry SessionStart hook command.
+const hookArgs = " telemetry start --hook"
+
+// qrtxProgram reports whether prog, as written in a hook command, runs qrtx:
+// plain, by path (either separator, quoted or not) or through the Windows hook
+// launcher.
+func qrtxProgram(prog string) bool {
+	prog = strings.Trim(prog, `"`)
+	if i := strings.LastIndexAny(prog, `/\`); i >= 0 {
+		prog = prog[i+1:]
+	}
+	return prog == "qrtx" || prog == "qrtx.exe" || prog == "qrtx-hook.exe"
+}
+
+// sameHook reports whether the settings command cmd is the telemetry hook
+// want, in the same form or in another form of the program: the hook written
+// before the launcher existed, and the one written after, are one hook.
+func sameHook(cmd, want string) bool {
+	if cmd == want {
+		return true
+	}
+	a, okA := strings.CutSuffix(cmd, hookArgs)
+	b, okB := strings.CutSuffix(want, hookArgs)
+	return okA && okB && qrtxProgram(a) && qrtxProgram(b)
+}
+
+// hasHook reports whether the SessionStart hook command is in the settings, in
+// any form of the qrtx program.
 func (s *settings) hasHook(command string) bool {
 	hooks, _ := s.all["hooks"].(map[string]any)
 	groups, _ := hooks["SessionStart"].([]any)
@@ -113,7 +141,7 @@ func (s *settings) hasHook(command string) bool {
 		gm, _ := g.(map[string]any)
 		list, _ := gm["hooks"].([]any)
 		for _, h := range list {
-			if hm, _ := h.(map[string]any); hm["command"] == command {
+			if hm, _ := h.(map[string]any); sameHook(fmt.Sprint(hm["command"]), command) {
 				return true
 			}
 		}
@@ -121,11 +149,26 @@ func (s *settings) hasHook(command string) bool {
 	return false
 }
 
+// addHook adds the SessionStart hook command. A hook that is already there in
+// another form of the program is rewritten in place, so enable after a launcher
+// install leaves one hook; it reports whether anything changed.
 func (s *settings) addHook(command string) bool {
-	if s.hasHook(command) {
-		return false
-	}
 	hooks, _ := s.all["hooks"].(map[string]any)
+	if s.hasHook(command) {
+		changed := false
+		groups, _ := hooks["SessionStart"].([]any)
+		for _, g := range groups {
+			gm, _ := g.(map[string]any)
+			list, _ := gm["hooks"].([]any)
+			for _, h := range list {
+				if hm, _ := h.(map[string]any); hm["command"] != command && sameHook(fmt.Sprint(hm["command"]), command) {
+					hm["command"] = command
+					changed = true
+				}
+			}
+		}
+		return changed
+	}
 	if hooks == nil {
 		hooks = map[string]any{}
 		s.all["hooks"] = hooks
@@ -149,7 +192,7 @@ func (s *settings) removeHook(command string) bool {
 		list, _ := gm["hooks"].([]any)
 		var keep []any
 		for _, h := range list {
-			if hm, _ := h.(map[string]any); hm["command"] != command {
+			if hm, _ := h.(map[string]any); !sameHook(fmt.Sprint(hm["command"]), command) {
 				keep = append(keep, h)
 			}
 		}
