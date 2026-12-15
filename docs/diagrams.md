@@ -269,7 +269,8 @@ qrtx docs gen --local-only --no-llm --gif
 - The first frame is the whole picture, so a viewer that does not animate shows a complete
   diagram. Running `docs gen` again writes the same bytes and leaves the files alone.
 - `docs gen` lists each file with its size, frames and state, like it does for the pages.
-  Without `--gif` nothing changes: no file, no folder and no change to a page.
+  Without `--gif`, or `gif` in [`docs.animate`](#animating-by-default), nothing changes: no file,
+  no folder and no change to a page.
 - The local HTML view of a flow or sequence that got an image in the run shows an "Animated copy"
   link to `anim/<file>` (the first format named). It is only a link: the page still loads no image.
 
@@ -287,7 +288,8 @@ qrtx docs gen --webp --gif   # the page embeds the WebP, the GIF is published be
 
 - Every format gets its own file and its own size check against `--anim-max-kb`: a picture that is
   too big as GIF can still fit as WebP.
-- The wiki page embeds one image, the format named **first** on the command line; the others are
+- The wiki page embeds one image, the format named **first**: on the command line, or in
+  `docs.animate` when the command line names none; the others are
   written to `docs/generated/anim/` and published as assets only. If the first one cannot be written
   (it failed, or it is over the limit), the page embeds the first of the others that was.
 - A format that fails costs a warning that names it; the other formats and the SVG are not affected.
@@ -301,8 +303,34 @@ qrtx docs gen --webp --gif   # the page embeds the WebP, the GIF is published be
 
 The pages under `docs/generated/` can be panned and zoomed: drag with the left button, use the
 wheel to zoom toward the cursor, double click to fit, or use the `+`, `−`, `Fit` and `100%`
-buttons. They stay still by default. `qrtx docs gen --animate-local` makes the arrows run;
-nothing moves for a reader who has asked for reduced motion.
+buttons. They stay still by default. `qrtx docs gen --animate-local`, or `local` in
+[`docs.animate`](#animating-by-default), makes the arrows run; nothing moves for a reader who has
+asked for reduced motion.
+
+## Animating by default
+
+The flags above apply to one run. To animate every run, list what you want in `.sdd.yaml`:
+
+```yaml
+docs:
+  animate: [local, wiki, gif]
+```
+
+| Name | Same as |
+|---|---|
+| `local` | `--animate-local` |
+| `wiki` | `--animate-wiki` (needs Mermaid 11.4, and `docs gen` warns about it) |
+| `gif`, `apng`, `webp` | `--gif`, `--apng`, `--webp`; the first one listed is embedded |
+
+`docs gen` applies the list, and so do the publishes of `change archive` and `docs publish --retry`,
+which have no flags. A flag adds to the list for one run, an image format named on the command line
+comes before the listed ones, and `--anim-max-kb` applies to both; a publish has the default limit,
+and names an image it leaves out. `docs gen --no-animate` leaves the list out for one run, and then
+does not send a publish waiting in the queue: `docs publish --retry` sends it, animated.
+`docs preview` ignores the list.
+
+A name that is not in the table, or a value that is not a list, stops `docs gen` before it writes
+anything and leaves a queued publish in the queue. Other commands are not affected.
 
 ## Animating the Mermaid graph in the wiki
 
@@ -321,7 +349,8 @@ E1@{ animate: true }
 - It needs a wiki that renders Mermaid 11.4 or later: that is the version it was checked on, older
   11.x minors are untested and Mermaid 10 does not draw the graph. `docs gen` warns about it when
   you pass the flag. Without the flag the text has no edge ids and any version draws it.
-- It is not remembered: the next `docs gen` without the flag writes the pages without animation.
+- The flag is not remembered: the next `docs gen` without it writes the pages without animation,
+  unless [`docs.animate`](#animating-by-default) lists `wiki`.
   `--animate-local` only moves the local pages and leaves the Mermaid text alone.
 - A node whose id is a Mermaid keyword, such as `end`, is written with an `n_` prefix in the Mermaid
   text, with or without the flag, because a graph that names it does not draw. Its label is unchanged.

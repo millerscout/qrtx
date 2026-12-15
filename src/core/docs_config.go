@@ -26,6 +26,66 @@ type DocsConfig struct {
 	// page opens on: page name (architecture, bdd-<slug>) to view id. `docs gen`
 	// reads it and never writes it; it wins over the answer saved in the state.
 	DefaultDiagram map[string]string `yaml:"default_diagram"`
+	// Animate lists the animations docs are generated with: local, wiki, gif,
+	// apng, webp. Decoded loosely so a bad value can name its key.
+	Animate any `yaml:"animate"`
+}
+
+// DocsAnimation is the docs.animate block of .sdd.yaml.
+type DocsAnimation struct {
+	Local, Wiki bool
+	// Formats are the image formats, in the order listed; the first is the one
+	// the wiki page embeds.
+	Formats []string
+}
+
+// Options are the generation options that apply a. maxKB limits one image; 0
+// keeps DefaultAnimMaxKB.
+func (a DocsAnimation) Options(maxKB int) []DocsOption {
+	var opts []DocsOption
+	if a.Local {
+		opts = append(opts, WithAnimateLocal())
+	}
+	if a.Wiki {
+		opts = append(opts, WithAnimateWiki())
+	}
+	for _, f := range a.Formats {
+		opts = append(opts, WithAnimation(f, maxKB))
+	}
+	return opts
+}
+
+// AnimateSettings reads docs.animate from .sdd.yaml. A value that is not a list
+// of known names is an error naming the key.
+func AnimateSettings(repoRoot string) (DocsAnimation, error) {
+	var a DocsAnimation
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return a, err
+	}
+	if cfg.Docs.Animate == nil {
+		return a, nil
+	}
+	bad := func(v any) (DocsAnimation, error) {
+		return DocsAnimation{}, fmt.Errorf("%s: docs.animate %v must be a list of local, wiki, gif, apng or webp", RepoConfigFile, v)
+	}
+	list, ok := cfg.Docs.Animate.([]any)
+	if !ok {
+		return bad(cfg.Docs.Animate)
+	}
+	for _, v := range list {
+		switch name, _ := v.(string); name {
+		case "local":
+			a.Local = true
+		case "wiki":
+			a.Wiki = true
+		case AnimGIF, AnimAPNG, AnimWebP:
+			a.Formats = append(a.Formats, name)
+		default:
+			return bad(v)
+		}
+	}
+	return a, nil
 }
 
 // DocsCallgraphConfig is the `docs.callgraph:` block of .sdd.yaml.

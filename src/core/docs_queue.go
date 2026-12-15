@@ -147,10 +147,15 @@ func publishOne(repoRoot, slug string, w io.Writer, res *RetryResult) (tickPendi
 	if err != nil {
 		return false, err
 	}
+	// a bad docs.animate keeps the entry queued, before anything is written
+	setting, err := AnimateSettings(repoRoot)
+	if err != nil {
+		return false, err
+	}
 	var out DocsOutput
 	var rep PublishReport
 	if mode == WikiModePR {
-		if out, err = GenerateDocs(repoRoot, []string{slug}); err != nil {
+		if out, err = GenerateDocsWith(repoRoot, []string{slug}, SyntacticFinder, setting.Options(0)...); err != nil {
 			return false, err
 		}
 		pr, err := PublishDocsPR(repoRoot, slug, out, w)
@@ -169,7 +174,7 @@ func publishOne(repoRoot, slug string, w io.Writer, res *RetryResult) (tickPendi
 		if err != nil {
 			return false, err
 		}
-		if out, err = GenerateDocs(repoRoot, []string{slug}); err != nil {
+		if out, err = GenerateDocsWith(repoRoot, []string{slug}, SyntacticFinder, setting.Options(0)...); err != nil {
 			return false, err
 		}
 		if rep, err = PublishDocs(store, out); err != nil {
@@ -178,6 +183,15 @@ func publishOne(repoRoot, slug string, w io.Writer, res *RetryResult) (tickPendi
 	}
 	if _, err := WriteDocsHTML(repoRoot, out); err != nil {
 		return false, err
+	}
+	// the local pages link to these images
+	if _, err := WriteDocsAnimations(repoRoot, out); err != nil {
+		return false, fmt.Errorf("animated images: %w", err)
+	}
+	for _, r := range out.AnimRows {
+		if r.Skip != "" {
+			fmt.Fprintf(w, "docs: warning: %s: %s skipped: %s\n", slug, r.Name, r.Skip)
+		}
 	}
 	if err := RecordDocsState(repoRoot, out); err != nil {
 		fmt.Fprintf(w, "docs: warning: could not record docs state: %v\n", err)

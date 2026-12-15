@@ -26,6 +26,8 @@ Optional, at the repository root. Every key is optional.
 | `docs.callgraph.auto` | `on` or `off` | `docs gen` | `on` |
 | `docs.callgraph.window_days` | positive whole number of days | `docs gen` | `30` |
 | `docs.exclude` | list of globs relative to the repository root (`*` within a directory, `**` across directories) | `docs gen`, `docs preview` | none |
+| `docs.animate` | list of `local`, `wiki`, `gif`, `apng`, `webp`; see [animating by default](diagrams.md#animating-by-default) (`wiki` needs Mermaid 11.4) | `docs gen`, publishing | none (off) |
+| `docs.default_diagram` | map of page name (`architecture`, `bdd-<slug>`) to view id: the diagram a local page opens on | `docs gen` | the answer saved by `docs gen`, else the first diagram |
 
 The architecture scan never enters dot directories, `vendor`, `node_modules`, `testdata`, `third_party` or `bower_components`, and it leaves out every path `docs.exclude` matches (a glob that matches a directory leaves out what is below it). Go code under no `go.mod` is not the repository's own: it is left out and `docs gen` prints how many directories it skipped, so a vendored sample in a C# repo no longer makes an architecture page. When nothing is left, no architecture page is written. `docs gen --emit-specs <dir>` writes every diagram as `<view>__<id>.json` for `docs lint` (files of hand-written views, `spec-*`, are linted with `--hand`).
 

@@ -14,7 +14,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/wiki"
 )
 
-const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] [--gif] [--apng] [--webp] [--anim-max-kb <KiB>] [--local-only] [--open] [--default-diagram <page>=<view id>] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
+const docsUsage = "Usage: %s docs lint [--hand] <spec.json|-> | gen [--change <slug>] [--callgraph types|syntactic] [--emit-specs <dir>] [--no-llm] [--animate-local] [--animate-wiki] [--gif] [--apng] [--webp] [--anim-max-kb <KiB>] [--no-animate] [--local-only] [--open] [--default-diagram <page>=<view id>] | preview [--change <slug>] [--callgraph types|syntactic] [--page <name> [--full] | --diagram <id> | --spec <file|-> [--hand]] | features [--change <slug>] [--check] | publish --retry | status [--graph]\n" +
 	"  lint checks a diagram spec (nodes and linear flows) and prints each problem with its\n" +
 	"  flow and step; it exits 1 when there is one. - reads the spec from stdin.\n" +
 	"  preview shows what gen would write, or one diagram, and writes nothing.\n" +
@@ -279,7 +279,7 @@ func runDocsPreview(args []string, stdout io.Writer) error {
 func runDocsGen(args []string, stdout io.Writer) error {
 	var slugs []string
 	callgraph := ""
-	animateWiki := false
+	animateWiki, noAnimate := false, false
 	emitDir := ""
 	localOnly, openPages := false, false
 	var animFormats []string // the animated image formats asked for, in order
@@ -313,6 +313,8 @@ func runDocsGen(args []string, stdout io.Writer) error {
 		case "--animate-wiki":
 			opts = append(opts, qrtx.WithAnimateWiki())
 			animateWiki = true
+		case "--no-animate":
+			noAnimate = true
 		case "--local-only":
 			localOnly = true
 		case "--gif", "--apng", "--webp":
@@ -350,6 +352,20 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// docs.animate is checked before anything is written; its formats come after
+	// the flags', so a format named on the command line is the embedded one
+	setting, err := qrtx.AnimateSettings(root)
+	if err != nil {
+		return fmt.Errorf("docs gen: %w", err)
+	}
+	// a queued publish applies the list, so --no-animate does not send it
+	holdQueue := false
+	if noAnimate {
+		holdQueue = len(setting.Options(0)) > 0
+		setting = qrtx.DocsAnimation{}
+	}
+	opts = append(opts, setting.Options(animMaxKB)...)
+	animFormats = append(animFormats, setting.Formats...)
 	if len(slugs) == 0 {
 		if slugs, err = qrtx.ListChanges(root); err != nil {
 			return err
@@ -370,6 +386,10 @@ func runDocsGen(args []string, stdout io.Writer) error {
 		}
 		if mode == qrtx.WikiModePR {
 			fmt.Fprintf(stdout, "docs: wiki mode is pr: the publish queue is left alone (run `%s docs publish --retry` to open its pull requests)\n", qrtx.CLIName)
+		} else if holdQueue {
+			if q, _ := qrtx.ListDocsQueue(root); len(q) > 0 {
+				fmt.Fprintf(stdout, "docs: --no-animate: the publish queue is left alone (run `%s docs publish --retry` to send it)\n", qrtx.CLIName)
+			}
 		} else if _, rerr := qrtx.RetryDocsQueue(root, stdout); rerr != nil {
 			fmt.Fprintf(stdout, "docs: could not read the publish queue: %v\n", rerr)
 		}
@@ -445,8 +465,12 @@ func runDocsGen(args []string, stdout io.Writer) error {
 	for _, w := range out.LLMWarnings {
 		fmt.Fprintf(stdout, "docs: warning: %s\n", w)
 	}
-	if animateWiki {
-		fmt.Fprintln(stdout, "docs: warning: --animate-wiki animates the Mermaid edges of the wiki pages, which was checked on Mermaid 11.4 (older 11.x is untested, and Mermaid 10 does not draw them)")
+	if animateWiki || setting.Wiki {
+		source := "--animate-wiki"
+		if !animateWiki {
+			source = "docs.animate wiki"
+		}
+		fmt.Fprintf(stdout, "docs: warning: %s animates the Mermaid edges of the wiki pages, which was checked on Mermaid 11.4 (older 11.x is untested, and Mermaid 10 does not draw them)\n", source)
 	}
 	if errors.Is(out.ArchErr, qrtx.ErrNoComponents) { // no first-party package: no architecture page, and not a failure
 		fmt.Fprintln(stdout, "docs: no architecture page: "+out.ArchErr.Error())
