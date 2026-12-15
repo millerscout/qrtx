@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/millerscout/qrtx/src/core/settingsfile"
@@ -58,6 +57,18 @@ func MergeSyncHooks(settings map[string]any, qrtxCmd string) bool {
 		command := qrtxCmd + " " + h.args
 		groups, _ := hooks[h.event].([]any)
 		if hasCommand(groups, command) {
+			continue
+		}
+		// A qrtx hook with the same arguments is already there in another
+		// form (plain, absolute path, launcher): rewrite it in place so the
+		// event does not run it twice.
+		if old := findSyncEntry(groups, h.args); old != nil {
+			prev, _ := old["command"].(string)
+			if keepSyncCommand(prev, qrtxCmd) {
+				continue
+			}
+			old["command"] = command
+			changed = true
 			continue
 		}
 		entry := map[string]any{"type": "command", "command": command}
@@ -268,16 +279,69 @@ func SyncHookPrograms(path string) ([]string, error) {
 	return out, nil
 }
 
+// HookShimName is the file name of the Windows launcher the hooks call so no
+// console window opens.
+const HookShimName = "qrtx-hook.exe"
+
 func isSyncCommand(cmd string) bool {
 	for _, h := range syncHooks {
 		prog, ok := strings.CutSuffix(cmd, " "+h.args)
 		if !ok {
 			continue
 		}
-		base := filepath.Base(strings.Trim(prog, `"`))
-		if base == "qrtx" || base == "qrtx.exe" {
+		switch programBase(prog) {
+		case "qrtx", "qrtx.exe", HookShimName:
 			return true
 		}
+	}
+	return false
+}
+
+// programBase is the file name of the program in a hook command, unquoted.
+// It splits on both separators: a Windows path in a settings file must be read
+// the same on every platform, and filepath.Base only knows its own.
+func programBase(prog string) string {
+	prog = strings.Trim(prog, `"`)
+	if i := strings.LastIndexAny(prog, `/\`); i >= 0 {
+		prog = prog[i+1:]
+	}
+	return prog
+}
+
+// findSyncEntry returns the hook entry whose command is a qrtx sync command
+// ending in args, or nil.
+func findSyncEntry(groups []any, args string) map[string]any {
+	for _, g := range groups {
+		gm, _ := g.(map[string]any)
+		list, _ := gm["hooks"].([]any)
+		for _, h := range list {
+			hm, _ := h.(map[string]any)
+			if cmd, _ := hm["command"].(string); isSyncCommand(cmd) && strings.HasSuffix(cmd, " "+args) {
+				return hm
+			}
+		}
+	}
+	return nil
+}
+
+// keepSyncCommand reports whether an existing hook command stays as it is
+// although it differs from the wanted program: a launcher hook whose file is
+// still there is kept when the wanted program is not a launcher, which is what
+// an installer that could not build the launcher asks for.
+func keepSyncCommand(existing, wantedProg string) bool {
+	if programBase(wantedProg) == HookShimName {
+		return false
+	}
+	for _, h := range syncHooks {
+		prog, ok := strings.CutSuffix(existing, " "+h.args)
+		if !ok {
+			continue
+		}
+		if programBase(prog) != HookShimName {
+			return false
+		}
+		_, err := os.Stat(strings.Trim(prog, `"`))
+		return err == nil
 	}
 	return false
 }

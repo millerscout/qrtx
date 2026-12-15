@@ -106,6 +106,7 @@ func runTelemetry(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		ensureHookShim(stdout)
 		command := hookCommand()
 		if command != qrtx.CLIName && isTempBuild(strings.Trim(command, `"`)) {
 			return fmt.Errorf("telemetry enable: %s is not on PATH and this binary is a temporary build; install it first", qrtx.CLIName)

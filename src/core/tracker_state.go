@@ -17,6 +17,7 @@ import (
 func trackerStateDir(repoRoot string) (dir string, inGit bool) {
 	cmd := exec.Command("git", "rev-parse", "--git-common-dir")
 	cmd.Dir = repoRoot
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err == nil {
 		common := strings.TrimSpace(string(out))

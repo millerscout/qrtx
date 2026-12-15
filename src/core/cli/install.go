@@ -184,6 +184,10 @@ func runInstall(args []string, stdout, stderr io.Writer) error {
 	if env.QrtxCmd != qrtx.CLIName && isTempBuild(strings.TrimFunc(env.QrtxCmd, func(r rune) bool { return r == '"' })) {
 		return fmt.Errorf("install: %s is not on PATH and this binary is a temporary build; install it first (go install github.com/millerscout/qrtx/src/qrtx@latest)", qrtx.CLIName)
 	}
+	if !f.dryRun {
+		ensureHookShim(stderr)
+		env.QrtxCmd = hookCommand()
+	}
 	items, err := install.InstallClaude(env)
 	printItems(stdout, items)
 	return err

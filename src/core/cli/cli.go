@@ -636,6 +636,7 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 			name = "settings.json"
 		}
 		path := filepath.Join(root, ".claude", name)
+		ensureHookShim(stdout)
 		changed, err := skills.InstallHooks(path, hookCommand())
 		if err != nil {
 			return err
@@ -790,6 +791,7 @@ func installGlobalHooks(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	ensureHookShim(stdout)
 	command := hookCommand()
 	if command != qrtx.CLIName && isTempBuild(strings.Trim(command, `"`)) {
 		return fmt.Errorf("skills install --global: %s is not on PATH and this binary is a temporary build; install it first (go install github.com/millerscout/qrtx/src/qrtx@latest)", qrtx.CLIName)
@@ -863,9 +865,14 @@ func canonical(p string) string {
 	return p
 }
 
-// hookCommand is how installed hooks call qrtx: by name when it is on PATH,
-// else by this binary's absolute path.
+// hookCommand is how installed hooks call qrtx: through the Windows launcher
+// when it has been built, else by name when qrtx is on PATH, else by this
+// binary's absolute path. It writes nothing: the commands that write hooks call
+// ensureHookShim first.
 func hookCommand() string {
+	if shim := existingHookShim(); shim != "" {
+		return fmt.Sprintf("%q", shim)
+	}
 	if p, err := exec.LookPath(qrtx.CLIName); err == nil && p != "" {
 		return qrtx.CLIName
 	}

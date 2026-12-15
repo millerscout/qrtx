@@ -14,6 +14,7 @@ import (
 func RepoName(repoRoot string) string {
 	cmd := exec.Command("git", "remote", "get-url", "origin")
 	cmd.Dir = repoRoot
+	hideWindow(cmd)
 	if out, err := cmd.Output(); err == nil {
 		if n := normalizeRemote(strings.TrimSpace(string(out))); n != "" {
 			return n
@@ -46,6 +47,7 @@ func normalizeRemote(u string) string {
 func gitBranch(repoRoot string) string {
 	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
 	cmd.Dir = repoRoot
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
