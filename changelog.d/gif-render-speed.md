@@ -1,3 +1,0 @@
-### Changed
-
-- **Animated diagram images draw about four times faster** (change `gif-render-speed`): the GIF, APNG and WebP renderer filled every rounded rectangle one pixel at a time and searched the whole palette for every pixel of text. It now fills rectangles by rows and remembers the palette answers for the frame it is drawing. Drawing the frames of an eight step flow took 2.12 s of CPU before and 0.56 s after (3.8 times, median of six alternating runs on one machine). The files written are byte for byte the same: the frames of the test diagrams and the encoded GIF, APNG and WebP are pinned by hash in `TestGIFFramesPinned`. The encoders (WebP frame preparation in particular) are now most of what is left and are not changed here.
