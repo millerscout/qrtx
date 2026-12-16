@@ -29,11 +29,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux runs every Go and cgo combination. macOS runs one (current Go
-        # with cgo), because a Go-version or cgo difference is not an OS one
-        # and macOS minutes cost about ten times Linux ones.
+        # Latest Go only. The floor stays in go.mod (`go 1.24.0`), which the
+        # toolchain enforces for language features; a second Go version only
+        # doubled the jobs and made tests that pin library output (the
+        # deflate bytes of an APNG differ between Go versions) fail for the
+        # wrong reason. Linux runs both cgo settings, because they build
+        # different code (tree-sitter code index with cgo, a pure-Go fallback
+        # without) and `go install` users get either. macOS runs one (cgo),
+        # because a cgo difference is not an OS one and macOS minutes cost
+        # about ten times Linux ones.
         os: [ubuntu-latest]
-        go: ["1.24.x", "stable"]
+        go: ["stable"]
         cgo: ["0", "1"]
         include:
           - os: macos-latest
