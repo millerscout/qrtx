@@ -134,9 +134,20 @@ func runOIDCHelper(argv []string, host, scope string) (string, error) {
 	// Only the helper's name appears in messages: its arguments may carry an
 	// audience, an account or a secret (Rule 8), and oidc.yaml has them.
 	name := argv[0]
+	// A leading ~, $HOME, ${HOME} and %USERPROFILE% in any argument expand to
+	// the home directory now, so one oidc.yaml works on every OS and user;
+	// other variables stay literal and the file keeps its text.
+	args := make([]string, len(argv))
+	for i, a := range argv {
+		e, err := kit.ExpandHome(a)
+		if err != nil {
+			return "", oidcAuthErr("oidc helper %q for host %s did not run: %v; set HOME (or USERPROFILE on Windows), or write the helper path without ~", name, host, err)
+		}
+		args[i] = e
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, argv[1:]...)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Env = append(os.Environ(), "QRTX_CRED_HOST="+host, "QRTX_CRED_SCOPE="+scope)
 	cmd.WaitDelay = time.Second
 	var out, errb bytes.Buffer

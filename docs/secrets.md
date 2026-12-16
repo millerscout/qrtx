@@ -44,6 +44,8 @@ hosts:
 
 `qrtx tracker check` prints a `WARN` for a key that has expired or expires within 14 days, and for a minted token that lives more than 24 hours. It never fails or blocks a request because of a date: the date is your note, not a lock. Choose the shortest expiry the service allows.
 
+A Google Desktop OAuth client secret named by `client_secret_file` in `login.yaml` is the one exception: it is documented by Google as not confidential and is shared by file between people, so it carries no `owner` or `expires` key. Where the file lives, who owns the client and how to rotate it are in [Kaneo behind Google IAP](providers.md#kaneo-behind-google-iap-a-new-pc).
+
 ## When something leaks
 
 1. Revoke the key at the service first; a leaked key is only safe once it stops working.

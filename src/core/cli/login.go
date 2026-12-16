@@ -166,6 +166,9 @@ func describeLogin(b kit.LoginBinding) string {
 	if b.ClientSecretEnv != "" {
 		parts = append(parts, "client_secret_env: "+b.ClientSecretEnv)
 	}
+	if b.ClientSecretFile != "" {
+		parts = append(parts, "client_secret_file: "+b.ClientSecretFile)
+	}
 	if len(b.LoginScopes) > 0 {
 		parts = append(parts, "login_scopes: ["+strings.Join(b.LoginScopes, ", ")+"]")
 	}

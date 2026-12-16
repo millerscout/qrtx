@@ -67,6 +67,10 @@ type fakeIssuer struct {
 	rtSeq         int
 	currentRT     string
 	errDesc       string
+	needSecret    string // when set, code and refresh grants must carry this client_secret
+	refreshNoRT   bool   // the refresh answer carries no refresh_token
+	omitEmail     bool   // the ID token has no email claim
+	emailClaim    string // overrides the ID token's email claim
 
 	// token exchange (RFC 8693) knobs
 	exchForms  []url.Values
@@ -163,6 +167,12 @@ func (f *fakeIssuer) idToken(nonce string) string {
 		aud = f.audClaim
 	}
 	claims := map[string]any{"iss": iss, "aud": aud, "sub": "u1", "email": "me@example.com", "exp": time.Now().Add(f.idLife).Unix()}
+	if f.omitEmail {
+		delete(claims, "email")
+	}
+	if f.emailClaim != "" {
+		claims["email"] = f.emailClaim
+	}
 	if nonce != "" {
 		claims["nonce"] = nonce
 	}
@@ -192,7 +202,14 @@ func (f *fakeIssuer) token(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": code, "error_description": f.errDesc})
 	}
-	switch form.Get("grant_type") {
+	if g := form.Get("grant_type"); f.needSecret != "" && (g == "authorization_code" || g == "refresh_token") && form.Get("client_secret") != f.needSecret {
+		// Google answers a desktop client without its secret like this; the
+		// description echoes the request, as a careless issuer might.
+		f.errDesc = "client_secret is missing or wrong: " + form.Get("client_secret")
+		fail("invalid_client")
+		return
+	}
+	switch g := form.Get("grant_type"); g {
 	case "authorization_code":
 		f.mu.Lock()
 		f.codeForms = append(f.codeForms, form)
@@ -237,7 +254,11 @@ func (f *fakeIssuer) token(w http.ResponseWriter, r *http.Request) {
 			fail(bad)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"id_token": f.idToken(""), "access_token": f.accessToken(), "refresh_token": next, "expires_in": 3600})
+		ans := map[string]any{"id_token": f.idToken(""), "access_token": f.accessToken(), "refresh_token": next, "expires_in": 3600}
+		if f.refreshNoRT {
+			delete(ans, "refresh_token") // Google does not rotate: the answer has none
+		}
+		_ = json.NewEncoder(w).Encode(ans)
 	case grantTokenExchange:
 		f.mu.Lock()
 		f.exchForms = append(f.exchForms, form)

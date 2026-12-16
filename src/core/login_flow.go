@@ -249,6 +249,16 @@ func postToken(endpoint string, form url.Values, secrets ...string) (tokenRespon
 	return tr, nil
 }
 
+// googleIssuer is the issuer URL of Google sign-in. Google's token endpoint
+// only returns a refresh token when the authorization request carries
+// access_type=offline and prompt=consent, and refuses the offline_access
+// scope, so core treats this issuer specially. A variable so tests can point
+// it at a loopback fake (D9).
+var googleIssuer = "https://accounts.google.com"
+
+// isGoogleIssuer reports whether issuer is Google sign-in.
+func isGoogleIssuer(issuer string) bool { return issuer == googleIssuer }
+
 // checkIDToken checks iss, aud, exp and, when nonce is set, nonce of an ID
 // token. The signature is not verified: the token came straight from the token
 // endpoint over TLS (D6).
@@ -257,7 +267,9 @@ func checkIDToken(tok, issuer, clientID, nonce string, now time.Time) error {
 	if !ok {
 		return fmt.Errorf("the id token is not a JWT")
 	}
-	if iss, _ := claims["iss"].(string); iss != issuer {
+	iss, _ := claims["iss"].(string)
+	// Google documents two spellings of its issuer in an ID token.
+	if iss != issuer && !(isGoogleIssuer(issuer) && iss == "accounts.google.com") {
 		return fmt.Errorf("the id token's iss %q is not the issuer %q", iss, issuer)
 	}
 	var aud []string
@@ -284,6 +296,28 @@ func checkIDToken(tok, issuer, clientID, nonce string, now time.Time) error {
 		return fmt.Errorf("the id token has already expired")
 	}
 	return nil
+}
+
+// idTokenAccount is the email claim of an ID token that checkIDToken has
+// already accepted, for the line login prints; "" when it has none or when it
+// would not print on one line (a control character, or an unreasonable length).
+// It is read from nowhere else and is never stored.
+func idTokenAccount(tok string) string {
+	claims, ok := jwtClaims(tok)
+	if !ok {
+		return ""
+	}
+	email, _ := claims["email"].(string)
+	email = strings.TrimSpace(email)
+	if email == "" || len(email) > 254 {
+		return ""
+	}
+	for _, r := range email {
+		if r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	return email
 }
 
 // pickToken chooses the token a binding mints from a token response, checks its
@@ -383,8 +417,18 @@ func (l *loopbackListener) Close() {
 	}
 }
 
-// clientSecret reads the secret a binding names, from core's own environment.
+// clientSecret reads the secret a binding names: from core's own environment
+// (client_secret_env) or from a file (client_secret_file). The value is
+// remembered so every error core prints replaces it with [redacted].
 func clientSecret(b kit.LoginBinding) (string, error) {
+	if b.ClientSecretFile != "" {
+		s, err := readClientSecretFile(b.ClientSecretFile)
+		if err != nil {
+			return "", err
+		}
+		rememberLoginSecrets(s)
+		return s, nil
+	}
 	if b.ClientSecretEnv == "" {
 		return "", nil
 	}
@@ -395,6 +439,85 @@ func clientSecret(b kit.LoginBinding) (string, error) {
 	return s, nil
 }
 
+var (
+	secretFileWarnMu sync.Mutex
+	secretFileWarned = map[string]bool{}
+	// secretFileWarnOut is where the looser-than-0600 warning goes (tests swap it).
+	secretFileWarnOut io.Writer = os.Stderr
+)
+
+// readClientSecretFile reads the client secret from path (after expanding ~,
+// $HOME and %USERPROFILE%). The file is an OAuth client JSON (installed, web
+// or top-level client_secret) or a one-line secret. Errors name the path,
+// never the contents. A Unix file looser than 0600 works and warns once: a
+// shared desktop client secret is not confidential and often arrives copied
+// with a wider mode.
+func readClientSecretFile(raw string) (string, error) {
+	path, err := kit.ExpandHome(raw)
+	if err != nil {
+		return "", fmt.Errorf("client_secret_file %s: %v", raw, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("client_secret_file %s cannot be read (%s)", raw, pathErrReason(err))
+	}
+	if info.IsDir() || info.Size() > 1<<20 {
+		return "", fmt.Errorf("client_secret_file %s is not a client secret file", raw)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("client_secret_file %s cannot be read (%s)", raw, pathErrReason(err))
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		secretFileWarnMu.Lock()
+		if !secretFileWarned[path] {
+			secretFileWarned[path] = true
+			fmt.Fprintf(secretFileWarnOut, "warning: client_secret_file %s is readable by other users (mode %04o); `chmod 600` it when you can\n", raw, info.Mode().Perm())
+		}
+		secretFileWarnMu.Unlock()
+	}
+	text := strings.TrimSpace(string(body))
+	if text == "" {
+		return "", fmt.Errorf("client_secret_file %s is empty", raw)
+	}
+	if strings.HasPrefix(text, "{") {
+		var doc struct {
+			Installed *struct {
+				ClientSecret string `json:"client_secret"`
+			} `json:"installed"`
+			Web *struct {
+				ClientSecret string `json:"client_secret"`
+			} `json:"web"`
+			ClientSecret string `json:"client_secret"`
+		}
+		if json.Unmarshal([]byte(text), &doc) != nil {
+			return "", fmt.Errorf("client_secret_file %s is not valid JSON", raw)
+		}
+		switch {
+		case doc.Installed != nil && doc.Installed.ClientSecret != "":
+			return doc.Installed.ClientSecret, nil
+		case doc.Web != nil && doc.Web.ClientSecret != "":
+			return doc.Web.ClientSecret, nil
+		case doc.ClientSecret != "":
+			return doc.ClientSecret, nil
+		}
+		return "", fmt.Errorf("client_secret_file %s has no client_secret", raw)
+	}
+	if strings.ContainsAny(text, "\r\n \t") {
+		return "", fmt.Errorf("client_secret_file %s must hold one line or an OAuth client JSON", raw)
+	}
+	return text, nil
+}
+
+// pathErrReason is the OS reason of a file error without the path.
+func pathErrReason(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return "unreadable"
+}
+
 // buildAuthURL is the authorization request URL.
 func buildAuthURL(d oidcDiscovery, b kit.LoginBinding, redirect, state, nonce, challenge string) (string, error) {
 	u, err := url.Parse(d.AuthorizationEndpoint)
@@ -403,6 +526,10 @@ func buildAuthURL(d oidcDiscovery, b kit.LoginBinding, redirect, state, nonce, c
 	}
 	scopes := []string{"openid"}
 	for _, s := range b.LoginScopes {
+		// Google refuses offline_access; it gets access_type=offline below.
+		if isGoogleIssuer(b.Issuer) && s == "offline_access" {
+			continue
+		}
 		if s != "" && !containsString(scopes, s) {
 			scopes = append(scopes, s)
 		}
@@ -416,6 +543,10 @@ func buildAuthURL(d oidcDiscovery, b kit.LoginBinding, redirect, state, nonce, c
 	q.Set("nonce", nonce)
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
+	if isGoogleIssuer(b.Issuer) {
+		q.Set("access_type", "offline")
+		q.Set("prompt", "consent")
+	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
@@ -430,11 +561,11 @@ func loginHint(host string) string { return "run `qrtx tracker login " + host + 
 func RunLogin(host string, b kit.LoginBinding, stdout io.Writer) error {
 	host = strings.ToLower(host)
 	if err := vaultProbe(); err != nil {
-		return fmt.Errorf("login needs an OS keychain to hold the refresh token, and none answered (%v); qrtx writes no fallback file. On this machine use a `helper` or `source` binding in oidc.yaml instead", err)
+		return fmt.Errorf("login needs an OS keychain to hold the refresh token, and none answered (%v). %s", err, keychainHint(runtime.GOOS))
 	}
 	secret, err := clientSecret(b)
 	if err != nil {
-		return err
+		return fmt.Errorf("login for %s: %v", host, err)
 	}
 	d, err := discoverIssuer(b.Issuer)
 	if err != nil {
@@ -511,6 +642,9 @@ func RunLogin(host string, b kit.LoginBinding, stdout io.Writer) error {
 		return fmt.Errorf("%v (nothing was stored)", err)
 	}
 	if tr.RefreshToken == "" {
+		if isGoogleIssuer(b.Issuer) {
+			return fmt.Errorf("Google returned no refresh token; sign in again and accept the consent screen (Google refuses the offline_access scope; qrtx asks for offline access itself)")
+		}
 		return fmt.Errorf("the issuer returned no refresh token; add offline_access (or the issuer's equivalent) to login_scopes")
 	}
 	var tok string
@@ -536,7 +670,11 @@ func RunLogin(host string, b kit.LoginBinding, stdout io.Writer) error {
 	if err := storeLoginEntry(host, e); err != nil {
 		return fmt.Errorf("storing the login in the keychain failed: %v", scrubSecrets(err.Error(), tr.RefreshToken, tr.IDToken, tr.AccessToken))
 	}
-	fmt.Fprintf(stdout, "logged in to %s\n", host)
+	if who := idTokenAccount(tr.IDToken); who != "" {
+		fmt.Fprintf(stdout, "logged in to %s as %s\n", host, who)
+	} else {
+		fmt.Fprintf(stdout, "logged in to %s\n", host)
+	}
 	return nil
 }
 

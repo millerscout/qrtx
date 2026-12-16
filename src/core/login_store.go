@@ -169,6 +169,22 @@ func vaultDelete(host string) error {
 	return err
 }
 
+// keychainHint says what to do on goos when no keychain answers. Every
+// variant ends with the way on that writes no file: a `helper` or `source`
+// binding in oidc.yaml (for example the gcloud-id-token preset).
+func keychainHint(goos string) string {
+	const way = "qrtx writes no fallback file; to go on without a keychain bind the host with a `helper` or `source` in oidc.yaml (for example `--oidc-helper gcloud-id-token`)"
+	switch goos {
+	case "linux":
+		return "On Linux login needs a Secret Service session (gnome-keyring or KeePassXC with its Secret Service integration, on a desktop login or under `dbus-run-session`); a headless machine has none. " + way
+	case "darwin":
+		return "On macOS login stores the token in the login keychain; unlock it (Keychain Access, or `security unlock-keychain`) and run login again. " + way
+	case "windows":
+		return "On Windows login stores the token in Credential Manager, which did not answer; sign in to an interactive Windows session and run login again. " + way
+	}
+	return way
+}
+
 // vaultProbe checks that a keychain answers, before login opens anything
 // (Q7). A missing probe key is the good answer.
 func vaultProbe() error {

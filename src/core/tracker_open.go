@@ -187,6 +187,21 @@ func projectName(repoRoot string, cfg RepoConfig) string {
 // The file backend is checked on a temporary copy. Other backends are only
 // read unless allowWrites is set.
 func CheckTracker(repoRoot, backend string, allowWrites bool) ([]CheckResult, error) {
+	return checkTracker(repoRoot, backend, allowWrites, false)
+}
+
+// CheckTrackerReadOnly is CheckTracker that never writes, on any backend: the
+// file backend does not even get its temporary copy written to. It reports
+// capabilities and list_issues, and a `read-only` line saying so.
+func CheckTrackerReadOnly(repoRoot, backend string) ([]CheckResult, error) {
+	res, err := checkTracker(repoRoot, backend, false, true)
+	if err != nil {
+		return nil, err
+	}
+	return append(res, CheckResult{Op: "read-only", OK: true, Detail: "no issue was created, updated or transitioned"}), nil
+}
+
+func checkTracker(repoRoot, backend string, allowWrites, readOnly bool) ([]CheckResult, error) {
 	t, err := OpenTracker(repoRoot)
 	if err != nil {
 		return nil, err
@@ -201,7 +216,10 @@ func CheckTracker(repoRoot, backend string, allowWrites bool) ([]CheckResult, er
 		}
 	}
 	var impl IssueTracker
-	if backend == fileBackendName && (hostTracker == nil || backend != t.Backend) {
+	if backend == fileBackendName && readOnly && (hostTracker == nil || backend != t.Backend) {
+		// Read-only: no temporary copy at all; the checks only read the file.
+		impl = newFileTracker(repoRoot)
+	} else if backend == fileBackendName && (hostTracker == nil || backend != t.Backend) {
 		tmp, err := os.MkdirTemp("", "qrtx-tracker-check-")
 		if err != nil {
 			return nil, err
@@ -217,7 +235,7 @@ func CheckTracker(repoRoot, backend string, allowWrites bool) ([]CheckResult, er
 			}
 		}
 		impl = newFileTracker(tmp)
-		allowWrites = true
+		allowWrites = !readOnly
 	} else if impl, err = t.For(backend, ""); err != nil {
 		return nil, err
 	}

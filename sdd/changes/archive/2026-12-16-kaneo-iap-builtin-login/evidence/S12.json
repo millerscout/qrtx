@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S12",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "6ad570e03344b29aff3bc9f7a86d53e1d194a13f0b9c40269f9857e28c2e1c0c",
+  "test": {
+    "command": "go test ./src/core -run 'TestOIDCHelperPathExpansion'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}
