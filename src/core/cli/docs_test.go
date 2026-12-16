@@ -651,6 +651,7 @@ func TestDocsGenNoLLMFlag(t *testing.T) {
 // the next plain run writes the pages without animation again. The flag is
 // named in the usage.
 func TestDocsAnimateWiki(t *testing.T) {
+	skipUnderRace(t)
 	root := docsFixture(t)
 	read := func() string {
 		b, err := os.ReadFile(filepath.Join(root, "docs", "wiki", "pages", "generated", "workflow.md"))
@@ -788,6 +789,7 @@ func TestDocsLintStdin(t *testing.T) {
 
 // S6, S9, S10, S12, S16: the flags of the animated images.
 func TestDocsGenGIFFlags(t *testing.T) {
+	skipUnderRace(t)
 	root := docsFixture(t)
 	demoChange(t, root)
 	for _, args := range [][]string{{"--anim-max-kb"}, {"--anim-max-kb", "x"}, {"--anim-max-kb", "0"}} {
@@ -853,6 +855,7 @@ func TestDocsGenGIFFlags(t *testing.T) {
 
 // S19: --webp and --gif together write both, and --apng writes a third.
 func TestDocsGenGIFFlagsFormats(t *testing.T) {
+	skipUnderRace(t)
 	root := docsFixture(t)
 	demoChange(t, root)
 	out, err := genOut(t, "--local-only", "--webp", "--gif", "--apng")

@@ -546,6 +546,7 @@ func gifPageFlows(t *testing.T, opts ...DocsOption) DocsOutput {
 // S4: the page embeds the GIF with the steps as its title and keeps the SVG
 // asset, the draw.io link and the Mermaid block.
 func TestDocsGenGIFPage(t *testing.T) {
+	skipUnderRace(t)
 	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0))
 	if len(out.Animations) == 0 {
 		t.Fatal("no animated image was drawn")
@@ -597,6 +598,7 @@ func TestAnimTitleEscapes(t *testing.T) {
 // S7, S11: an image over the limit is skipped with a warning that names it, the
 // run goes on, and the page keeps the SVG picture.
 func TestDocsGenGIFFallback(t *testing.T) {
+	skipUnderRace(t)
 	plain := gifPageFlows(t, WithoutLLM())
 	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 1))
 	if len(out.Animations) != 0 {
@@ -627,6 +629,7 @@ func TestDocsGenGIFFallback(t *testing.T) {
 // S9: with no animation flag nothing is drawn; with one, the HTML pages and
 // every asset that is not an image are the same.
 func TestDocsGenNoGIFUnchanged(t *testing.T) {
+	skipUnderRace(t)
 	plain := gifPageFlows(t, WithoutLLM())
 	if len(plain.Animations) != 0 || len(plain.AnimRows) != 0 {
 		t.Fatal("images drawn without a flag")
@@ -660,6 +663,7 @@ func TestDocsGenNoGIFUnchanged(t *testing.T) {
 
 // S10: a second run writes nothing new.
 func TestDocsGenGIFWriteTwice(t *testing.T) {
+	skipUnderRace(t)
 	out := gifPageFlows(t, WithoutLLM(), WithAnimation(AnimGIF, 0))
 	root := t.TempDir()
 	first, err := WriteDocsAnimations(root, out)
@@ -687,6 +691,7 @@ func TestDocsGenGIFWriteTwice(t *testing.T) {
 // for that was written, a format that fails does not stop the others, and each
 // format is held to the size limit on its own.
 func TestDocsGenAnimationFormats(t *testing.T) {
+	skipUnderRace(t)
 	embedded := func(out DocsOutput) string {
 		for _, line := range strings.Split(out.Pages["generated/spec-shop.md"], "\n") {
 			if strings.HasPrefix(line, "![") && strings.Contains(line, "shop__") && strings.Contains(line, "\"1. ") {
@@ -761,6 +766,7 @@ func TestDocsGenAnimationFormats(t *testing.T) {
 // S22, S23: a sequence diagram gets an image with its messages as the title; a
 // use-case and a C4 diagram have no steps and get none.
 func TestDocsGenGIFSequence(t *testing.T) {
+	skipUnderRace(t)
 	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
 	uc := DocSpec{ID: "who", Title: "Who", Kind: KindUseCase,
 		Actors:   []DocActor{{ID: "who", Label: "Who"}},
@@ -810,6 +816,7 @@ func TestDocsGenGIFSequence(t *testing.T) {
 // to their images, in the format named first; a view with no image has no link
 // and a run without a flag writes no link at all.
 func TestDocsGenHTMLAnimLink(t *testing.T) {
+	skipUnderRace(t)
 	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
 	flow, f := gifTestSpec(3)
 	flow.ID = "fl"

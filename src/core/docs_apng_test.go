@@ -13,6 +13,7 @@ import (
 // chunk counts the frames, the fcTL delays add up to the loop, and the sequence
 // numbers run 0, 1, 2 … across fcTL and fdAT.
 func TestEncodeAPNG(t *testing.T) {
+	skipUnderRace(t)
 	s, f := gifTestSpec(4)
 	a, err := RenderFlowFrames(s, f, 100)
 	if err != nil {

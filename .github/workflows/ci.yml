@@ -130,7 +130,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      - run: go test -race ./...
+      # The default ten minute limit is too tight for a race build of the core
+      # packages. The heavy single-goroutine tests (image encoding, sqlite
+      # churn) skip themselves under -race (they run without it on every pull
+      # request); the limit is the safety margin.
+      - run: go test -race -timeout 30m ./...
         env:
           # Race-enabled test binaries also run as plugins; without this they
           # sleep 1s at exit and miss plugin deadlines.

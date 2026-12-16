@@ -88,6 +88,7 @@ func TestRenderFlowMermaidKeywordID(t *testing.T) {
 // and a sequence diagram keeps its text; without it nothing animates, and the
 // run after one with the animation is the same as before.
 func TestDocsAnimateWikiPages(t *testing.T) {
+	skipUnderRace(t)
 	root := smallFixture(t)
 	seq, err := os.ReadFile(filepath.Join("testdata", "docs", "ticket-sequence.json"))
 	if err != nil {
