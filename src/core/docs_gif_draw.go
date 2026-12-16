@@ -163,6 +163,7 @@ type gifDraw struct {
 	pal      gifPalette
 	num, den int // scale
 	faces    map[string]font.Face
+	memo     palMemo // per frame: see palMemo
 }
 
 func newGIFDraw(w, h int, pal gifPalette, percent int) *gifDraw {
@@ -318,23 +319,69 @@ func inRR(px, py, x, y, w, h, r int) bool {
 	return (px-cx)*(px-cx)+(py-cy)*(py-cy) <= r*r
 }
 
+// rrSpan is the run of pixels in row py that inRR accepts for the same box:
+// [lo, hi), and false when the row has none. The run is one piece: the straight
+// part of the row is always inside, and in a corner row the circle of radius r
+// reaches s = sqrt(r*r - dy*dy) pixels past the corner centre. A negative r
+// behaves as 0, as it does in inRR.
+func rrSpan(py, x, y, w, h, r int) (lo, hi int, ok bool) {
+	if w <= 0 || h <= 0 || py < y || py >= y+h {
+		return 0, 0, false
+	}
+	r = max(min(r, min(w, h)/2), 0)
+	dy := 0
+	switch {
+	case py < y+r:
+		dy = py - (y + r)
+	case py >= y+h-r:
+		dy = py - (y + h - r - 1)
+	}
+	s := isqrt(r*r - dy*dy)
+	return x + r - s, x + w - r + s, true
+}
+
+// fillRow paints the pixels [lo, hi) of row py with c, clipped to the image.
+func (d *gifDraw) fillRow(py, lo, hi int, c uint8) {
+	b := d.img.Rect
+	if py < b.Min.Y || py >= b.Max.Y {
+		return
+	}
+	lo, hi = max(lo, b.Min.X), min(hi, b.Max.X)
+	if lo >= hi {
+		return
+	}
+	row := d.img.Pix[d.img.PixOffset(lo, py) : d.img.PixOffset(hi-1, py)+1]
+	for i := range row {
+		row[i] = c
+	}
+}
+
 func (d *gifDraw) rect(x, y, w, h, r int, fill, stroke int, sw int) {
 	e1, e2 := sw/2, sw-sw/2
 	if fill >= 0 {
 		for py := y; py < y+h; py++ {
-			for px := x; px < x+w; px++ {
-				if inRR(px, py, x, y, w, h, r) {
-					d.set(px, py, uint8(fill))
-				}
+			if lo, hi, ok := rrSpan(py, x, y, w, h, r); ok {
+				d.fillRow(py, lo, hi, uint8(fill))
 			}
 		}
 	}
 	if stroke >= 0 && sw > 0 {
+		// the ring is the outer rounded rectangle without the inner one
 		for py := y - e1; py < y+h+e1; py++ {
-			for px := x - e1; px < x+w+e1; px++ {
-				if inRR(px, py, x-e1, y-e1, w+2*e1, h+2*e1, r+e1) && !inRR(px, py, x+e2, y+e2, w-2*e2, h-2*e2, max(r-e2, 0)) {
-					d.set(px, py, uint8(stroke))
-				}
+			olo, ohi, ok := rrSpan(py, x-e1, y-e1, w+2*e1, h+2*e1, r+e1)
+			if !ok {
+				continue
+			}
+			ilo, ihi, inner := rrSpan(py, x+e2, y+e2, w-2*e2, h-2*e2, max(r-e2, 0))
+			if !inner {
+				d.fillRow(py, olo, ohi, uint8(stroke))
+				continue
+			}
+			if ilo > olo {
+				d.fillRow(py, olo, min(ohi, ilo), uint8(stroke))
+			}
+			if ihi < ohi {
+				d.fillRow(py, max(olo, ihi), ohi, uint8(stroke))
 			}
 		}
 	}
@@ -390,9 +437,52 @@ func (d *gifDraw) text(e gifEl, fill string) error {
 	if e.a("text-anchor") == "middle" {
 		x -= font.MeasureString(f, e.text) / 2
 	}
-	dr := font.Drawer{Dst: d.img, Src: image.NewUniform(mustColour(fill)), Face: f, Dot: fixed.Point26_6{X: x, Y: fixed.I(d.s(e.num("y")))}}
+	dr := font.Drawer{Dst: &memoPaletted{Paletted: d.img, memo: &d.memo}, Src: image.NewUniform(mustColour(fill)), Face: f, Dot: fixed.Point26_6{X: x, Y: fixed.I(d.s(e.num("y")))}}
 	dr.DrawString(e.text)
 	return nil
+}
+
+// palMemo remembers the answers of Palette.Index for one frame. Drawing text
+// blends a glyph over the picture and asks the palette for the nearest colour
+// of every covered pixel, a search through the whole palette each time, and
+// the same few colours come back over and over. The memo is direct-mapped: a
+// colour that finds another in its slot just asks the palette again, so an
+// answer is always the one Palette.Index gives.
+type palMemo struct {
+	key [1024]color.RGBA64
+	idx [1024]uint8
+	set [1024]bool
+}
+
+func (m *palMemo) index(p color.Palette, c color.RGBA64) uint8 {
+	k := uint64(c.R)<<48 | uint64(c.G)<<32 | uint64(c.B)<<16 | uint64(c.A)
+	h := (k * 0x9E3779B97F4A7C15) >> 54 // the top 10 bits: a slot of 1024
+	if m.set[h] && m.key[h] == c {
+		return m.idx[h]
+	}
+	i := uint8(p.Index(c))
+	m.key[h], m.idx[h], m.set[h] = c, i, true
+	return i
+}
+
+// memoPaletted is the paletted frame with a memoizing Set, for font.Drawer. It
+// keeps every other method of image.Paletted, so draw.DrawMask takes the same
+// path through it as it took for the image itself.
+type memoPaletted struct {
+	*image.Paletted
+	memo *palMemo
+}
+
+func (m *memoPaletted) SetRGBA64(x, y int, c color.RGBA64) {
+	if !(image.Point{X: x, Y: y}.In(m.Rect)) {
+		return
+	}
+	m.Pix[m.PixOffset(x, y)] = m.memo.index(m.Palette, c)
+}
+
+func (m *memoPaletted) Set(x, y int, c color.Color) {
+	r, g, b, a := c.RGBA()
+	m.SetRGBA64(x, y, color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)})
 }
 
 func mustColour(hex string) color.RGBA {
