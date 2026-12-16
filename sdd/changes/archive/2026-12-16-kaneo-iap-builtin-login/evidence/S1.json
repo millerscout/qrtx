@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "9dcf3a571a227f06c0f4e8343e5c188b23b02a4c65c0e4a5b4fd153180b800ba",
+  "test": {
+    "command": "go test ./src/qrtx-kit -run 'TestLoginClientSecretFile'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

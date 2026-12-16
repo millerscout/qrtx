@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S22",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "461b4ead15a9677e7abd2ce727b86894f3f9e8026b8d802dd1b9e83c2ea34f11",
+  "test": {
+    "command": "go test ./src/core -run 'TestGoogleIssForms|TestGoogleRefreshNoRotation'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

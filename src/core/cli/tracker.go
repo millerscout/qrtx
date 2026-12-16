@@ -14,7 +14,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--read-only | --allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -610,7 +610,16 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		qrtx.ReportMirror(root, slug, stderr)
 		return nil
 	case "check":
-		results, err := qrtx.CheckTracker(root, flagValue(args, "--backend"), hasFlag(args, "--allow-writes"))
+		var results []qrtx.CheckResult
+		var err error
+		switch {
+		case hasFlag(args, "--read-only") && hasFlag(args, "--allow-writes"):
+			return fmt.Errorf("tracker check: --read-only and --allow-writes cannot be combined")
+		case hasFlag(args, "--read-only"):
+			results, err = qrtx.CheckTrackerReadOnly(root, flagValue(args, "--backend"))
+		default:
+			results, err = qrtx.CheckTracker(root, flagValue(args, "--backend"), hasFlag(args, "--allow-writes"))
+		}
 		if err != nil {
 			return err
 		}

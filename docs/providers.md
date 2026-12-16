@@ -244,6 +244,7 @@ hosts:
     client_id: qrtx-cli                    # required; a public client registered at the issuer
     login_scopes: [offline_access]         # asked at sign-in, besides openid; most issuers need offline_access to return a refresh token
     # client_secret_env: IDP_CLIENT_SECRET # only for an issuer that insists on a secret; names an environment variable
+    # client_secret_file: ~/.config/qrtx/client.json # or a file: an OAuth client JSON or one line; ~, $HOME and %USERPROFILE% expand; not both
     # audience: api://tracker              # default: client_id
     # token: id                            # id (default) | access
     # expect: { email: me@example.com }
@@ -266,7 +267,7 @@ hosts:
     scopes: [PROJECT_ID]
 ```
 
-Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; for another audience (an IAP-style gateway) see the token exchange below.
+Then `qrtx tracker login kaneo.example.com` and `qrtx tracker check`. The plugin must declare `gateway` in `auth_schemes`, else the call fails with the `qrtx plugin update` hint before the keychain is read. A 401 cannot say whether the proxy or the tracker refused it, so core refreshes once, replays once, and on a second refusal tells you to sign in again without naming a party. The same replay now applies to an `oidc.yaml` host with only a `gateway:` slot; `qrtx plugin update` brings the kit side. Update core on a machine before using `--login-as gateway` there: an older core refuses a `login.yaml` that holds an `as` key. The token's audience must be the login's `client_id` or `audience`; for Google IAP see [Kaneo behind Google IAP](#kaneo-behind-google-iap-a-new-pc), and for another audience see the token exchange below.
 
 **Another audience by token exchange (`exchange`).** A gateway that wants a token whose `aud` is its own audience, not the login's `client_id`, can be served by an issuer that implements RFC 8693 token exchange. Add an `exchange` block to the host:
 
@@ -289,7 +290,7 @@ Each refresh at the margin is a refresh plus one exchange: core posts the fresh 
 
 If the exchange fails (the issuer refuses the audience, does not support RFC 8693, or answers a token that fails the checks), the error says the token exchange for that audience failed, the rotated refresh token stays in the keychain, and the next call works as soon as the binding or the issuer is fixed, with no new `qrtx tracker login`. Only a refusal of the refresh itself means the login was revoked. Logout removes the entry and revokes the refresh token; the exchanged token is not revoked.
 
-Issuer requirements and caveats: the issuer must implement RFC 8693 on its token endpoint and allow this client to exchange an ID token for the audience (Keycloak with token exchange enabled, Okta with a token-exchange policy and Auth0 custom exchange are examples to verify against your own tenant; qrtx was tested against a fake issuer only). Google IAP does not exchange an end-user Google ID token for an IAP audience through RFC 8693, so this does not make a Google login work for IAP. Update core on a machine before writing `exchange` there: an older core refuses the whole `login.yaml`. To roll back, remove the `exchange` block first, then downgrade.
+Issuer requirements and caveats: the issuer must implement RFC 8693 on its token endpoint and allow this client to exchange an ID token for the audience (Keycloak with token exchange enabled, Okta with a token-exchange policy and Auth0 custom exchange are examples to verify against your own tenant; qrtx was tested against a fake issuer only). Google IAP does not exchange an end-user Google ID token for an IAP audience through RFC 8693, so `exchange` does not make a Google login work for IAP; a Google login works for IAP when the IAP allowlists the login's own client, which needs no exchange (see [Kaneo behind Google IAP](#kaneo-behind-google-iap-a-new-pc)). Update core on a machine before writing `exchange` there: an older core refuses the whole `login.yaml`. To roll back, remove the `exchange` block first, then downgrade.
 
 **What is stored where.** This is the one place qrtx keeps a long-lived credential. The refresh token (and, when it fits, the last short-lived token and its expiry) lives only in the operating system's keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), under the service `qrtx-login` and the host. Only core reads it. It is never in a file, an environment, a plugin request, a log, stderr, stdout or the outbox, and qrtx replaces it, and every token it minted, with `[redacted]` in the errors it prints. A plugin receives only the short-lived token, in the `credential` field of each request except `capabilities`. A plugin that returns that token inside a successful result is outside what qrtx scrubs, as with `oidc` bindings.
 
@@ -301,15 +302,64 @@ Issuer requirements and caveats: the issuer must implement RFC 8693 on its token
 
 **Tokens.** The minted token is the ID token by default, checked against `audience` (default `client_id`). `token: access` is accepted only when the issuer returns a JWT access token, because an opaque one cannot be checked against the audience; set `audience` to what that token carries. Refreshing runs under `login.lock` beside `login.yaml`, waiting at most 40 seconds, and re-reads the keychain after taking it, so two processes never present the same rotated-out refresh token. When the token the service refuses is rejected, qrtx drops the cached token (in memory and in the keychain entry, keeping the refresh token), refreshes once and replays once.
 
-**Headless machines.** Login needs a keychain. On a machine without one (headless Linux with no Secret Service session) `login` refuses before it opens anything and points to a `helper` or `source` binding in `oidc.yaml`. Nothing is written to disk as a fallback.
+**Headless machines.** Login needs a keychain. On a machine without one (headless Linux with no Secret Service session) `login` refuses before it opens anything, says what that OS needs (a Secret Service on Linux, an unlocked login keychain on macOS, Credential Manager on Windows) and points to a `helper` or `source` binding in `oidc.yaml`. Nothing is written to disk as a fallback.
+
+**The account and the URL.** A successful login prints `logged in to <host> as <email>` when the verified ID token carries an `email` claim (ask for the `email` scope in `login_scopes`), and plain `logged in to <host>` otherwise. When no browser can be launched (a remote shell, a container) login prints the whole authorization URL and keeps waiting: open it on any device, sign in, and the redirect comes back to the loopback listener (use a port forward if you opened it on another machine).
 
 **Not verified.** No real issuer or keychain was available to test against; the tests use a loopback fake issuer and a fake keychain. In particular:
-- *Google.* Its token endpoint may demand a `client_secret` for a desktop client even with PKCE (reports, no official statement). `client_secret_env` is there for that, and a Google login is unverified, with no promise.
+- *Google.* Its token endpoint demands a `client_secret` for a desktop client even with PKCE; `client_secret_file` (or `client_secret_env`) carries it. CI proves the Google flow (the secret on both grants, `access_type=offline` and `prompt=consent` on the sign-in URL, either spelling of `iss`, no refresh token on refresh) against a fake issuer only; nothing runs against real Google, so after a new setup run `qrtx tracker login <host>` and `qrtx tracker check --read-only` once. A Google app in testing mode may expire its refresh tokens after 7 days: sign in again when `invalid_grant` says so.
 - *A locked keychain from a daemon.* Whether a locked macOS keychain or a missing Secret Service session makes the call fail, prompt or block is unverified; qrtx bounds the call and fails with the login hint.
 - *Issuers that pin the redirect port.* See above.
-- Behaviour on Windows and macOS is built (`CGO_ENABLED=0` cross-compiles) but not run.
+- The real keychain of each OS is exercised by one round-trip test in the CI `keychain` job (Linux under gnome-keyring, macOS, Windows). The rest of the suite does not run on Windows.
 
-**Rolling back.** Run `qrtx tracker logout <host>` for each logged-in host before you go back to an earlier qrtx: it removes the keychain entry and revokes the token at the issuer when the issuer advertises a revocation endpoint. `login.yaml` is harmless without the code, but refresh tokens left in the keychain are used by nothing.
+**Rolling back.** Run `qrtx tracker logout <host>` for each logged-in host before you go back to an earlier qrtx: it removes the keychain entry and revokes the token at the issuer when the issuer advertises a revocation endpoint. `login.yaml` is harmless without the code, but refresh tokens left in the keychain are used by nothing. To go back from `client_secret_file` specifically, remove that key from `login.yaml` (an older core refuses the whole file when it meets it), run `qrtx tracker logout <host>`, put the host's helper binding back in `oidc.yaml` by hand and then downgrade.
+
+### Kaneo behind Google IAP (a new PC)
+
+When Google IAP sits in front of Kaneo and allowlists a Google **Desktop** OAuth client (`iap.programmatic_clients` in the deploy manifest), qrtx signs you in with that client and sends the ID token, whose `aud` is the client id, in `Proxy-Authorization`. The proxy adds the Kaneo key itself, so the host is bound `keyless: true` and no key is stored anywhere. There is no helper script and no absolute path: the same two files work on macOS, Linux and Windows. (This replaces a hand-written `oidc.yaml` `helper:` that ran `iap-token.py`; the helper route still works, see the *Gateway* route in the Kaneo notes above, but it keeps its refresh token wherever the script puts it.)
+
+**What you need.** The OAuth client JSON the team shares (a Desktop client, the file Google lets you download), your Kaneo URL and project id. The client secret in that file is not confidential (Google documents a desktop client's secret as non-secret), but keep the file out of any repository and readable by you only.
+
+**One command writes the whole binding.**
+
+```bash
+qrtx tracker setup kaneo --url https://kaneo.example.com --project "<project id>" \
+  --login-google-iap --oauth-client ~/.config/qrtx/kaneo-iap-client.json --yes
+```
+
+It writes `login.yaml` (issuer `https://accounts.google.com`, the client id from the JSON, `client_secret_file` naming the file as `~/...` when it lies under your home directory so the entry works on another PC, `login_scopes: [email]`, `as: gateway`, `audience` the client id) and `keyless: true` for the host in `credentials.yaml`. `--audience <id>` names the audience the token must carry when it is not the client id. The flag refuses `--login-issuer`, `--oidc-helper`, `--token-env`, `--token-command` and `--token-keychain` (it is a whole setup of its own), and it refuses a host that `oidc.yaml` still binds: remove that `oidc.yaml` entry first, in the same sitting, because a host bound in both files is refused. A rerun changes nothing. If the second file cannot be written the first is put back.
+
+```yaml
+# login.yaml (written for you)
+hosts:
+  kaneo.example.com:
+    issuer: https://accounts.google.com
+    client_id: 123-abc.apps.googleusercontent.com
+    client_secret_file: ~/.config/qrtx/kaneo-iap-client.json
+    login_scopes: [email]
+    audience: 123-abc.apps.googleusercontent.com
+    as: gateway
+    scopes: ["<project id>"]
+```
+
+Then, on every PC:
+
+```bash
+qrtx tracker login kaneo.example.com
+qrtx tracker check --read-only
+```
+
+`login` opens your browser (or prints the URL), asks Google for offline access and consent, and prints `logged in to kaneo.example.com as you@example.com`. `check --read-only` proves the token and Kaneo without creating anything; plain `check` is read-only too, and `--allow-writes` is what creates and cancels a throwaway issue.
+
+**A new PC, per OS.**
+
+- *macOS.* Put the client JSON at `~/.config/qrtx/kaneo-iap-client.json` and `chmod 600` it. Nothing to install: the refresh token goes in the login keychain, under the service `qrtx-login`. If the keychain is locked login says so; unlock it in Keychain Access and run login again.
+- *Linux.* Put the file at `~/.config/qrtx/kaneo-iap-client.json` (or under `$XDG_CONFIG_HOME/qrtx`) and `chmod 600` it. Login needs a Secret Service session: GNOME Keyring (the default on GNOME) or KeePassXC with Secret Service integration, unlocked in your desktop login. On a headless machine there is none, and `login` refuses before it opens anything, naming what is missing and the `helper` route in `oidc.yaml`. A headless machine that must log in can run it under `dbus-run-session` with `gnome-keyring-daemon --unlock`, which is how CI does it. Nothing is written to a file as a fallback.
+- *Windows.* Put the file at `%APPDATA%\qrtx\kaneo-iap-client.json` (the folder that holds `credentials.yaml`) and pass it to `--oauth-client`: setup writes `~/AppData/Roaming/qrtx/kaneo-iap-client.json`, and `~`, `$HOME` and `%USERPROFILE%` all expand to your user profile. The refresh token goes in Windows Credential Manager. Credential Manager refuses a value over about 2.5 KB, so qrtx then stores the refresh token without the cached ID token and refreshes on the next call, which you will not notice. Run qrtx from your normal interactive session; a service account or SSH session may have no Credential Manager.
+
+**Sharing and rotating the OAuth client secret.** The file is one shared Desktop client, so the owner is whoever owns that OAuth client in the Google Cloud project, and each person who uses the feature keeps their own copy; qrtx adds no `owner` or `expires` key for it (a deliberate exemption from the per-secret notes of [secrets.md](secrets.md), because the secret is not confidential and has no single holder). Share it through your team's secret manager or password vault, not chat or a repository. A copy readable by other users makes qrtx print one warning and still work. To rotate, add a new secret to the OAuth client in Google Cloud, replace the file on every PC (keep the same path), then disable the old secret. People are not asked to sign in again unless Google rejects their old refresh token, which depends on your Google project and which qrtx does not verify; if it does, `qrtx tracker login <host>` signs in again.
+
+**What CI proves, and what it does not.** The Google flow is tested against a fake issuer, and a real keychain round trip runs in CI on Linux, macOS and Windows. Nothing runs against real Google or your IAP: after the first setup on a machine, `qrtx tracker login` and `qrtx tracker check --read-only` are the check.
 
 ## GitHub
 
@@ -470,6 +520,7 @@ A tracker that is down or refuses a call never blocks `change new` or `finish-pr
 
 Rules the moves follow:
 - A move never takes a card backwards. `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.
+- `qrtx tracker check --read-only` writes nothing on any backend, the file backend included (which otherwise runs its writes on a temporary copy); it reports `capabilities`, `list_issues` and a `read-only` line, and it cannot be combined with `--allow-writes`. A plain `qrtx tracker check` on a hosted backend is read-only already: only `--allow-writes` creates and cancels a throwaway issue.
 - `qrtx tracker check` reports a `review_status` line. Read-only, it passes only when some issue already holds that status and otherwise says "not verified". With `--allow-writes` it moves a throwaway issue there and cancels it, and fails when the board refuses the status.
 - A card that another active change still links stays where it is.
 - A board without the review status drops that write with a warning naming `tracker.review_status`; it never waits in `qrtx tracker outbox`.

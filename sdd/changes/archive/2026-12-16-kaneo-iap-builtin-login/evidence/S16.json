@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S16",
+  "requirements": [
+    "Q7"
+  ],
+  "scenario_sha": "4548f2a06b22d03dfbe3941caf4364813ef56fd77f22ebbda189844240c54d3d",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestTrackerCheckReadOnly'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.6"
+  }
+}

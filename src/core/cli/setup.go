@@ -82,6 +82,7 @@ type setupPlan struct {
 	bind        kit.Binding
 	oidc        *kit.OIDCBinding  // set by --oidc-helper: bound in oidc.yaml, not credentials.yaml
 	login       *kit.LoginBinding // set by --login-issuer: bound in login.yaml, not credentials.yaml
+	googleIAP   bool              // set by --login-google-iap: login.yaml and a keyless credentials.yaml binding in one call
 	noBind      bool
 	root        string
 	rep         qrtx.SwitchReport
@@ -107,6 +108,15 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.backend = pos[0]
 	}
 	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command"), TokenKeychain: flagValue(args, "--token-keychain")}
+	googleOn := hasFlag(args, "--login-google-iap")
+	if googleOn {
+		// One call writes the Google login (login.yaml) and the keyless host
+		// (credentials.yaml); it replaces the flags that pick another source.
+		if err := checkGoogleIAPFlags(args, p.backend); err != nil {
+			return nil, err
+		}
+		p.bind.Keyless = true
+	}
 	if p.bind.TokenKeychain != "" {
 		// The key lives in the OS keychain (stored with `tracker secret set`),
 		// never in a flag, and is the only key source of the binding.
@@ -265,6 +275,13 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		p.cfg, p.noBind = cfg, true
 	}
 	p.bind.Scopes = []string{p.scope}
+	if googleOn {
+		lb, err := googleIAPFromFlags(args, p.scope, stdout)
+		if err != nil {
+			return nil, err
+		}
+		p.login, p.googleIAP = &lb, true
+	}
 	if oidcOn {
 		if p.noBind {
 			return nil, fmt.Errorf("tracker setup: --oidc-helper needs a backend that binds a host (github, jira, planka or kaneo)")
@@ -487,6 +504,9 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 		}
 		if p.login != nil {
 			bindFn = bindLogin
+		}
+		if p.googleIAP {
+			bindFn = bindGoogleIAP
 		}
 		st, declined, err := bindFn(p, args, stdout)
 		if err != nil {

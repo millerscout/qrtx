@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S13",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "a9a46afe8ff2d5ac4cbd41038712895218025efa2af562a170cbc6a788b4d8d1",
+  "test": {
+    "command": "go test ./src/core -run 'TestLoginStoreHeadless|TestLoginFlowTooBigStillLogsIn|TestLoginStoreNoFile'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.5"
+  }
+}

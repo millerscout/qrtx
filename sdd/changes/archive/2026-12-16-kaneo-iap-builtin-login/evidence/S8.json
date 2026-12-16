@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S8",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "9f322b553008108041fe6722de2548d89e507e4226bf9c9d0b0d67cea5cf9212",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSetupLoginGoogleIAP'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

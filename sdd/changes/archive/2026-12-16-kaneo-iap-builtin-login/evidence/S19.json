@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-iap-builtin-login",
+  "scenario": "S19",
+  "requirements": [
+    "Q10"
+  ],
+  "scenario_sha": "c03376dab1736c4dae944381a4508a0a6d0cbe105336dc643f772ea47f38230d",
+  "test": {
+    "command": "go test ./src/core -run 'TestGoogleAuthURL|TestGoogleIAPLogin|TestClientSecretFile|TestLoginAccountPrinted|TestLoginPrintsURL'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bc0b9291b71f5a8067a54d4e3df3bf33a61bbe12",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

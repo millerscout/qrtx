@@ -40,7 +40,8 @@ jobs:
             go: stable
             cgo: "1"
         # Windows is off while Windows releases are deferred (sdd change
-        # disable-windows-ci). Restore it before a Windows release by adding:
+        # disable-windows-ci); the keychain job below is the one Windows job.
+        # Restore the full suite before a Windows release by adding:
         #   include:
         #     - os: windows-latest
         #       go: stable
@@ -68,6 +69,46 @@ jobs:
         run: go run ./src/qrtx change verify --change tic-tac-toe
         env:
           QRTX_REPO: examples/tic-tac-toe
+
+  # The one test that touches a real OS credential store: `qrtx tracker login`
+  # keeps its refresh token there on every OS, so the store itself is proven on
+  # all three (set, get, replace, read by a second process, delete). Windows
+  # runs only this test, not the suite, while the full Windows matrix stays off
+  # (change kaneo-iap-builtin-login, D5). The Linux store is gnome-keyring
+  # behind a private D-Bus session, unlocked with a throwaway password.
+  keychain:
+    name: keychain (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      QRTX_REAL_KEYCHAIN: "1"
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: install gnome-keyring (linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+      - name: real keychain round trip (linux)
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -c '
+            set -e
+            # --login (what PAM runs) creates the "login" keyring on a fresh
+            # runner and makes it the default; --unlock only unlocks one that
+            # already exists, which a new runner has not.
+            echo -n "ci-keyring-pass" | gnome-keyring-daemon --daemonize --login > /dev/null
+            go test ./src/core -run "^TestRealKeychainRoundTrip$" -count=1 -v
+          '
+      - name: real keychain round trip
+        if: runner.os != 'Linux'
+        shell: bash
+        run: go test ./src/core -run '^TestRealKeychainRoundTrip$' -count=1 -v
 
   # A fragment the collector rejects would stop the release of main, so a pull
   # request finds it first. It stays a job of ci: release-tag waits for ci only
