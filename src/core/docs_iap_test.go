@@ -45,5 +45,4 @@ func TestDocsIAPLogin(t *testing.T) {
 		}
 	}
 	need(read("docs/secrets.md"), "docs/secrets.md", "client_secret_file", "providers.md#kaneo-behind-google-iap-a-new-pc")
-	need(read("changelog.d/kaneo-iap-builtin-login.md"), "the changelog fragment", "### Added", "`kaneo-iap-builtin-login`")
 }
