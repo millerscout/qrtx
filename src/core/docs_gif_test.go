@@ -9,7 +9,6 @@ import (
 )
 
 func TestRenderFlowGIF(t *testing.T) {
-	skipUnderRace(t)
 	s, f := gifTestSpec(4)
 	res, err := RenderFlowAnimation(s, f, AnimGIF, 0)
 	if err != nil {
@@ -62,7 +61,6 @@ func TestRenderFlowGIF(t *testing.T) {
 }
 
 func TestRenderFlowGIFDash(t *testing.T) {
-	skipUnderRace(t)
 	s, f := gifTestSpec(150)
 	long, err := RenderFlowAnimation(s, f, AnimGIF, 0)
 	if err != nil {
@@ -91,7 +89,6 @@ func TestRenderFlowGIFDash(t *testing.T) {
 }
 
 func TestRenderFlowGIFDeterministic(t *testing.T) {
-	skipUnderRace(t)
 	s, f := gifTestSpec(6)
 	a, err := RenderFlowAnimation(s, f, AnimGIF, 0)
 	if err != nil {
@@ -104,7 +101,6 @@ func TestRenderFlowGIFDeterministic(t *testing.T) {
 }
 
 func TestRenderFlowGIFShrink(t *testing.T) {
-	skipUnderRace(t)
 	s, f := gifTestSpec(8)
 	size := map[int]int{}
 	for _, p := range animScales {

@@ -616,7 +616,6 @@ func churnTree(t *testing.T, root string, n, round int) {
 
 // S1: the log stays bounded and the database stops growing under churn.
 func TestStoredIndexWALBounded(t *testing.T) {
-	skipUnderRace(t)
 	root := t.TempDir()
 	churnTree(t, root, 30, 0)
 	ix := newTestIndex(root)

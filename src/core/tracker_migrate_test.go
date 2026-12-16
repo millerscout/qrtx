@@ -244,7 +244,6 @@ func TestMigrateCopy(t *testing.T) {
 // A copy of 120 issues loses the answer to the 104th create; the re-run
 // resumes, re-sending only that one with Fresh false, and ends with 120.
 func TestMigrateCopyResume(t *testing.T) {
-	skipUnderRace(t)
 	if testing.Short() {
 		t.Skip("slow: runs in CI and nightly")
 	}

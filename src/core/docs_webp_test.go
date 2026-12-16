@@ -11,7 +11,6 @@ import (
 // S18: RIFF/WEBP with an ANIM chunk and one ANMF per frame, every frame box
 // starts on an even pixel, and the delays add up to the loop.
 func TestEncodeWebP(t *testing.T) {
-	skipUnderRace(t)
 	s, f := gifTestSpec(4)
 	a, err := RenderFlowFrames(s, f, 100)
 	if err != nil {

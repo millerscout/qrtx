@@ -122,6 +122,20 @@ jobs:
 
   # race and fuzz are the slowest and the least likely to fail on a given
   # change, so they run on pushes to main, not on every pull request.
+  #
+  # A race build runs 5 to 20 times slower, and `go test -race ./...` ran past
+  # Go's ten minute limit in src/core and src/core/cli (change
+  # race-job-timeout). A data race needs goroutines or shared state, and those
+  # live in a few places: the sync daemon, the tracker executor and outbox, the
+  # login flow and store, the stored index, the constitution queue and the
+  # plugin installer, plus the small packages below src/core. So the job runs
+  # every other package in full and, in src/core and src/core/cli, only the
+  # tests of those areas (by name prefix). The rest of src/core is image
+  # encoding, text and file work in one goroutine; it runs without -race on
+  # every pull request. Add a new concurrent area to the prefix list below, or
+  # name its tests with one of the prefixes. TestStoredIndexWALBounded and
+  # TestMigrateCopyResume are sqlite and copy churn in one goroutine that took
+  # minutes under -race; they run without it.
   race:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -130,14 +144,19 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      # The default ten minute limit is too tight for a race build of the core
-      # packages. The heavy single-goroutine tests (image encoding, sqlite
-      # churn) skip themselves under -race (they run without it on every pull
-      # request); the limit is the safety margin.
-      - run: go test -race -timeout 30m ./...
+      - name: race, every package but the two big ones
+        run: go test -race -timeout 15m $(go list ./... | grep -v -E '/src/core$|/src/core/cli$')
         env:
           # Race-enabled test binaries also run as plugins; without this they
           # sleep 1s at exit and miss plugin deadlines.
+          GORACE: atexit_sleep_ms=0
+      - name: race, the concurrent tests of src/core and src/core/cli
+        run: >-
+          go test -race -timeout 20m
+          -run 'Test(Sync|Daemon|Login|Exchange|Constitution|Tracker|OIDC|StoredIndex|Stored|Lock|Plugin)'
+          -skip 'TestStoredIndexWALBounded|TestMigrateCopyResume'
+          ./src/core ./src/core/cli
+        env:
           GORACE: atexit_sleep_ms=0
 
   fuzz:
