@@ -1,3 +1,0 @@
-### Fixed
-
-- **The `race` job on `main` no longer times out** (change `race-job-timeout`): `go test -race ./...` ran past Go's ten minute limit in `src/core` and `src/core/cli` since the animated diagram images arrived, which failed `ci` on every push to `main` and so stopped `release-tag` from tagging. The job now runs every other package under `-race` in full, and in those two packages only the tests of the places that start goroutines or share state (the sync daemon, tracker executor, login, stored index, constitution queue and plugin installer). The single-goroutine rest, image encoding included, still runs without `-race` on every pull request.

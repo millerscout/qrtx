@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## v0.11.44 — 2026-12-16
+
+### Added
+
+- **Animation by default** (change `docs-animate-config`): `docs.animate` in `.sdd.yaml`, a list of `local`, `wiki`, `gif`, `apng` and `webp`, makes `qrtx docs gen`, the publish at archive and `docs publish --retry` animate without flags. Flags add to the list, `docs gen --no-animate` leaves it out, and a bad value is reported by its key. `docs/config.md` now lists it and `docs.default_diagram`.
+
+- **Animated GIFs of the diagrams** (change `docs-gif-animation`): `qrtx docs gen --gif` draws an animated GIF for each flow that has steps, in pure Go with no Chrome, ImageMagick or ffmpeg. Each step lights its wire and boxes in turn with the timing of the animated SVG; the architecture view and flows of more than 100 steps play as running dashes. The wiki page embeds the GIF in place of the SVG picture as a markdown image whose title lists the steps, so hovering it shows them; the SVG asset, the draw.io link and the Mermaid block stay. Files go to `docs/generated/anim/` and to the wiki as `generated/<name>.gif` unless `--local-only`. A GIF over 512 KiB (`--anim-max-kb <KiB>`) is redrawn at 75% and 50%, then skipped with a warning and the SVG stays. Without the flag the output is unchanged.
+
+- **APNG and animated WebP** (change `docs-gif-animation`): `docs gen --apng` and `--webp` draw the same frames as an animated PNG (written over `image/png`, no new module) and as a lossless animated WebP (pure Go, with `github.com/HugoSmits86/nativewebp`). The three flags can be combined; each format has its own file and its own `--anim-max-kb` check, and the wiki page embeds the one named first. A format that fails costs a warning, not the run.
+
+- **Animated images of sequence diagrams** (change `docs-gif-animation`): with `--gif`, `--apng` or `--webp` a sequence diagram also gets an animated image in which message *i* is lit in frame *i*, embedded on the wiki page with the numbered messages as its hover title. Use-case and C4 diagrams have no steps and get none.
+
+- **"Animated copy" link on the local pages** (change `docs-gif-html-link`): after `qrtx docs gen --gif`, `--apng` or `--webp`, the HTML view of each flow or sequence that got an animated image links to it under `anim/`. The page still loads no image, and a page without an image flag is unchanged.
+
+- **Sign in to Kaneo behind Google IAP with `qrtx tracker login`** (change `kaneo-iap-builtin-login`): `qrtx tracker setup kaneo --url … --project … --login-google-iap --oauth-client <file> --yes` writes the whole binding (a Google login with `as: gateway` in `login.yaml`, and the host `keyless` in `credentials.yaml`), `qrtx tracker login <host>` signs in with the shared Desktop OAuth client and prints the Google account, and the minted ID token goes in `Proxy-Authorization`. It replaces the `iap-token.py` helper, which kept its refresh token in a plain file off macOS; the refresh token now lives only in the OS keychain on every OS. `login.yaml` takes a new `client_secret_file` (an OAuth client JSON or a one-line file, `~`, `$HOME` and `%USERPROFILE%` expand), used instead of `client_secret_env`, and Google's sign-in now asks for offline access and accepts both spellings of its issuer. A new-PC walk-through for macOS, Linux and Windows, and a note on sharing and rotating the client secret, are in `docs/providers.md`. Update qrtx on every machine before adding `client_secret_file` to its `login.yaml`: an older core refuses the whole file. Nothing here runs against real Google in CI; run `qrtx tracker login` once on a new machine.
+- **`qrtx tracker check --read-only`** (change `kaneo-iap-builtin-login`): checks capabilities and the list without creating, updating or transitioning anything on any backend; it cannot be combined with `--allow-writes`.
+- **`~`, `$HOME` and `%USERPROFILE%` in `oidc.yaml` helper arguments** (change `kaneo-iap-builtin-login`): they expand to your home directory when the helper runs, so one `oidc.yaml` works on every OS; other variables stay literal.
+- **A real-keychain CI job on Linux, macOS and Windows** (change `kaneo-iap-builtin-login`): one round-trip test of the OS credential store, the only Windows job while the full Windows matrix stays off.
+
+### Changed
+
+- **A login with no keychain says what that OS needs** (change `kaneo-iap-builtin-login`): the refusal names a Secret Service on Linux, an unlocked login keychain on macOS, or Credential Manager on Windows, and still points to a `helper` or `source` binding; nothing is written to a file.
+
+### Fixed
+
+- **The `race` job on `main` no longer times out** (change `race-job-timeout`): `go test -race ./...` ran past Go's ten minute limit in `src/core` and `src/core/cli` since the animated diagram images arrived, which failed `ci` on every push to `main` and so stopped `release-tag` from tagging. The job now runs every other package under `-race` in full, and in those two packages only the tests of the places that start goroutines or share state (the sync daemon, tracker executor, login, stored index, constitution queue and plugin installer). The single-goroutine rest, image encoding included, still runs without `-race` on every pull request.
+
+- **No console windows flashing on Windows** (change `windows-hide-console-windows`, issue #216): the `qrtx sync serve` daemon and the other detached helpers (the plugin updater, the telemetry daemon) now start with a hidden console instead of none, so the `git` calls they run no longer open a window each. The git calls on the daemon's tick also ask for no window. Run `qrtx sync stop` once, so the next heartbeat starts the daemon with the new flags.
+- **Hooks no longer open a window on Windows** (change `windows-hide-console-windows`, issue #216): `qrtx install`, `qrtx skills install --hooks [--global]` and `qrtx telemetry enable` build a small launcher, `qrtx-hook.exe`, with `go build` into the plugin directory, and write the hook commands to call it. It runs qrtx under a hidden console and passes stdin, stdout and the exit code through. Older plain `qrtx` hooks are rewritten to it in place, so each event still runs once. Existing users run `qrtx install` once: self-update, `skills refresh` and `install --heal` never build it. If the build fails (no Go on `PATH`) the install says so and keeps the plain `qrtx` hooks. To go back, run `qrtx install` with a qrtx from before this change; it does not know the launcher form, so remove the `qrtx-hook.exe` hook entries from `~/.claude/settings.json` by hand first.
+
 ## v0.11.43 — 2026-12-12
 
 ### Added
