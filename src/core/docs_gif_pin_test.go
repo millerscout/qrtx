@@ -58,10 +58,9 @@ var pinnedFrames = map[string]string{
 	"seq@50":      "d138d32f23be844a91fdcabeb2b8d9e15d1058023ab3714c8d009bf95515f486",
 }
 
-// pinnedEncoded holds the digests of the files encoded from the four step flow at 100%.
+// pinnedEncoded holds the digests of the GIF and WebP encoded from the four step flow at 100%.
 var pinnedEncoded = map[string]string{
 	"gif":  "42a0eeb9f8f7dd8fea365f83f4bac9545a476f2e839aeabff6094bd8a010a163",
-	"apng": "47b2d9fd167f10ea54ceb19462081721e7f1e37546a2c6111838df49bcac9208",
 	"webp": "fb6e4f4e64f82b205505998e19322b2372c2d0ed78d886b4c1722387d00eff78",
 }
 
@@ -114,7 +113,12 @@ func TestGIFFramesPinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc := map[string]func(animation) ([]byte, error){"gif": EncodeGIF, "apng": EncodeAPNG, "webp": EncodeWebP}
+	// No APNG hash: image/png deflates through compress/flate, whose output
+	// differs between Go versions (the Go 1.24 jobs and the latest Go write
+	// different bytes for the same frames), so a pinned file would fail on one
+	// of them with no change to the renderer. The frames pinned above are what
+	// the APNG encoder is given; TestEncodeAPNG checks its structure.
+	enc := map[string]func(animation) ([]byte, error){"gif": EncodeGIF, "webp": EncodeWebP}
 	for name, fn := range enc {
 		data, err := fn(a)
 		if err != nil {
