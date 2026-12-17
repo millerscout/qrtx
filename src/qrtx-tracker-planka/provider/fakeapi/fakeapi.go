@@ -75,11 +75,36 @@ type CardMembership struct {
 	UserID string `json:"userId"`
 }
 
+// Project is a Planka project: it holds boards.
+type Project struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Board is a board the key can see, in a project. Role is the key's user's
+// membership on it ("editor", "viewer") or "" for none, as an admin sees a
+// shared project's boards.
+type Board struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
+	Role      string `json:"-"`
+}
+
+type boardMembership struct {
+	BoardID string `json:"boardId"`
+	Role    string `json:"role"`
+}
+
 // Server is the fake. Lock Mu before touching fields while it serves.
 type Server struct {
 	*httptest.Server
-	Mu         sync.Mutex
-	BoardID    string
+	Mu      sync.Mutex
+	BoardID string
+	// Projects and Boards are what GET /api/projects answers. New adds the
+	// project "Acme" with the served board as "Main", the key's user an editor.
+	Projects   []*Project
+	Boards     []*Board
 	APIKey     string
 	Lists      []*List
 	Cards      []*Card
@@ -104,8 +129,43 @@ func New(apiKey string) *Server {
 	s := &Server{APIKey: apiKey, nextID: 1357158568008091000, clock: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
 	s.BoardID = s.id()
 	s.Lists = append(s.Lists, &List{ID: s.id(), BoardID: s.BoardID, Type: "archive"}, &List{ID: s.id(), BoardID: s.BoardID, Type: "trash"})
+	acme := s.AddProject("Acme")
+	s.Boards = append(s.Boards, &Board{ID: s.BoardID, ProjectID: acme.ID, Name: "Main", Role: "editor"})
 	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
 	return s
+}
+
+// AddProject adds a project to the GET /api/projects answer.
+func (s *Server) AddProject(name string) *Project {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	pr := &Project{ID: s.id(), Name: name}
+	s.Projects = append(s.Projects, pr)
+	return pr
+}
+
+// AddBoard adds a board the key can see to the project, with the key's role on
+// it ("editor", "viewer" or "" for no membership), and returns its id.
+func (s *Server) AddBoard(project *Project, name, role string) string {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	id := s.id()
+	s.Boards = append(s.Boards, &Board{ID: id, ProjectID: project.ID, Name: name, Role: role})
+	return id
+}
+
+// AddBoardID is AddBoard with a chosen id, for ids that are not digits.
+func (s *Server) AddBoardID(project *Project, id, name, role string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.Boards = append(s.Boards, &Board{ID: id, ProjectID: project.ID, Name: name, Role: role})
+}
+
+// RequestLog returns "METHOD path?query" for every request so far.
+func (s *Server) RequestLog() []string {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	return append([]string(nil), s.Requests...)
 }
 
 func (s *Server) id() string { s.nextID++; return strconv.FormatInt(s.nextID, 10) }
@@ -224,6 +284,24 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if r.Method == http.MethodGet && len(parts) == 2 && parts[0] == "api" && parts[1] == "projects" {
+		// Planka v2.3.1 GET /api/projects: the visible projects, with their
+		// boards and the current user's memberships on them.
+		var boards []*Board
+		var members []boardMembership
+		for _, b := range s.Boards {
+			boards = append(boards, b)
+			if b.Role != "" {
+				members = append(members, boardMembership{BoardID: b.ID, Role: b.Role})
+			}
+		}
+		res := encode(map[string]any{"items": nonNil(s.Projects), "included": map[string]any{
+			"boards": nonNil(boards), "boardMemberships": nonNil(members),
+		}})
+		s.Mu.Unlock()
+		write(w, http.StatusOK, res)
+		return
+	}
 	if len(parts) < 3 || parts[0] != "api" {
 		s.Mu.Unlock()
 		fail(w, http.StatusNotFound, "E_NOT_FOUND", "no route")
@@ -253,7 +331,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 func (s *Server) route(route, id string, parts []string, r *http.Request, body map[string]any, stall *time.Duration) (int, any) {
 	switch route {
 	case "GET boards":
-		if id != s.BoardID {
+		// Every board the fake lists answers with the same lists and cards, so
+		// a setup that picked any of them can run its read-only check.
+		known := id == s.BoardID
+		for _, b := range s.Boards {
+			known = known || b.ID == id
+		}
+		if !known {
 			return 404, "Board not found"
 		}
 		var lists []*List

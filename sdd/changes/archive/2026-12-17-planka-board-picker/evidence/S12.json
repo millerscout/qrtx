@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "planka-board-picker",
+  "scenario": "S12",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "835f9ef9508bbe198278c6e62e44d4c882059ceac0ccab93bcdc1378b459d734",
+  "test": {
+    "command": "go test ./src/qrtx-tracker-planka/provider -run 'TestListPlaces|TestEmptyBoardRefused'",
+    "exit": 0,
+    "result": "pass",
+    "base": "10e3b3f9b6db69693bfcf419f32f3788adb0a8b2",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

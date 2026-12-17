@@ -18,18 +18,45 @@ import (
 // placesTimeout bounds the one list_places call.
 const placesTimeout = 30 * time.Second
 
-// pickKaneoProject asks which Kaneo project to use. It runs only on a
-// terminal with no --project. It first settles how the host is bound (key,
+// placeSource says which backend a picker lists and how it words itself.
+type placeSource struct {
+	backend     string // the qrtx-tracker-<backend> plugin
+	noun        string // what the user picks: "project" or "board"
+	tokenPrompt string // asked when no token source is given yet
+	keyless     bool   // whether the backend's setup accepts --keyless
+	login       bool   // whether signing in (`qrtx tracker login`) can make the list work
+	// older is the message a plugin from before list_places gives when
+	// capabilities is asked with no place configured.
+	older string
+}
+
+var (
+	kaneoSource  = placeSource{backend: "kaneo", noun: "project", tokenPrompt: "Environment variable holding your Kaneo API key", keyless: true, login: true, older: "must be a Kaneo project id"}
+	plankaSource = placeSource{backend: "planka", noun: "board", tokenPrompt: "Environment variable holding your Planka API key", older: "must be a Planka board id"}
+)
+
+// pickKaneoProject asks which Kaneo project to use; see pickFromSource.
+func pickKaneoProject(p *setupPlan, args []string, stdout io.Writer, site string) (string, error) {
+	return pickFromSource(kaneoSource, p, args, stdout, site)
+}
+
+// listKaneoPlaces lists the Kaneo projects; see listPlaces.
+func listKaneoPlaces(p *setupPlan, site string) ([]qrtx.Place, error) {
+	return listPlaces(kaneoSource, p, site)
+}
+
+// pickFromSource asks which place (project, board) to use. It runs only on a
+// terminal with no place flag. It first settles how the host is bound (key,
 // OIDC helper, login or keyless), because listing needs the credential, then
-// lists the projects through the plugin and lets the user pick one. Any
+// lists the places through the plugin and lets the user pick one. Any
 // failure to list is one printed line and an empty answer, so the caller asks
 // for the id by hand as before. The bindings it builds are kept in p and get
 // the real scope later.
-func pickKaneoProject(p *setupPlan, args []string, stdout io.Writer, site string) (string, error) {
+func pickFromSource(src placeSource, p *setupPlan, args []string, stdout io.Writer, site string) (string, error) {
 	oidcOn := flagValue(args, "--oidc-helper") != "" || flagValue(args, "--login-issuer") != ""
-	if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn && !p.bind.Keyless {
+	if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn && !(src.keyless && p.bind.Keyless) {
 		var err error
-		if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Kaneo API key", stdout); err != nil {
+		if p.bind.TokenEnv, err = need(args, "--token-env", src.tokenPrompt, stdout); err != nil {
 			return "", fmt.Errorf("missing --token-env or --token-command")
 		}
 	}
@@ -48,30 +75,30 @@ func pickKaneoProject(p *setupPlan, args []string, stdout io.Writer, site string
 			p.oidc = &b
 		}
 	}
-	fmt.Fprintf(stdout, "Looking up the projects on %s ...\n", p.host)
-	places, err := listKaneoPlaces(p, site)
+	fmt.Fprintf(stdout, "Looking up the %ss on %s ...\n", src.noun, p.host)
+	places, err := listPlaces(src, p, site)
 	switch {
 	case err != nil:
 		reason := err.Error()
-		if p.login != nil {
+		if p.login != nil && src.login {
 			reason += fmt.Sprintf("; sign in with `qrtx tracker login %s` and run setup again to pick from a list", p.host)
 		}
-		fmt.Fprintf(stdout, "could not list the projects (%s); enter the project id instead\n", reason)
+		fmt.Fprintf(stdout, "could not list the %ss (%s); enter the %s id instead\n", src.noun, reason, src.noun)
 		return "", nil
 	case len(places) == 0:
-		fmt.Fprintln(stdout, "this key sees no projects; enter the project id instead")
+		fmt.Fprintf(stdout, "this key sees no %ss; enter the %s id instead\n", src.noun, src.noun)
 		return "", nil
 	}
-	id, _ := pickPlace(stdout, "project", places)
+	id, _ := pickPlace(stdout, src.noun, places)
 	return id, nil
 }
 
-// listKaneoPlaces runs the plugin's list_places with the plan's binding kept
+// listPlaces runs the plugin's list_places with the plan's binding kept
 // in a throwaway directory: the real credentials.yaml, oidc.yaml and
 // login.yaml are only read for it (never written), and the directory is removed
 // afterwards, on an interrupt too. It holds the same references the real
 // binding would (a variable name, a command, a keychain name), never a value.
-func listKaneoPlaces(p *setupPlan, site string) (places []qrtx.Place, err error) {
+func listPlaces(src placeSource, p *setupPlan, site string) (places []qrtx.Place, err error) {
 	dir, err := os.MkdirTemp("", "qrtx-places-")
 	if err != nil {
 		return nil, err
@@ -101,20 +128,20 @@ func listKaneoPlaces(p *setupPlan, site string) (places []qrtx.Place, err error)
 	defer restore()
 
 	cfg := map[string]any{"url": site}
-	ok, err := qrtx.PluginListsPlaces("kaneo", cfg, placesTimeout)
+	ok, err := qrtx.PluginListsPlaces(src.backend, cfg, placesTimeout)
 	var ae *tracker.AdapterError
-	if errors.As(err, &ae) && ae.Code == tracker.ErrCodeInvalid && strings.Contains(ae.Message, "must be a Kaneo project id") {
-		// A plugin from before list_places refuses a config with no project
+	if errors.As(err, &ae) && ae.Code == tracker.ErrCodeInvalid && strings.Contains(ae.Message, src.older) {
+		// A plugin from before list_places refuses a config with no place
 		// already when it answers capabilities.
-		return nil, errors.New("this qrtx-tracker-kaneo cannot list projects yet; run `qrtx plugin update`")
+		return nil, fmt.Errorf("this qrtx-tracker-%s cannot list %ss yet; run `qrtx plugin update`", src.backend, src.noun)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, errors.New("this qrtx-tracker-kaneo does not list projects; run `qrtx plugin update`")
+		return nil, fmt.Errorf("this qrtx-tracker-%s does not list %ss; run `qrtx plugin update`", src.backend, src.noun)
 	}
-	return qrtx.ListPlaces("kaneo", cfg, placesTimeout)
+	return qrtx.ListPlaces(src.backend, cfg, placesTimeout)
 }
 
 // writePlacesBindings writes the three throwaway files as the real ones will

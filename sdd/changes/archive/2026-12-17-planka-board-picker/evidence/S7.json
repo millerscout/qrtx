@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "planka-board-picker",
+  "scenario": "S7",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "ffaa3fa4f4ea9c60defea6ef6b27b9e4c99716c09bf50d58ebb8eacb85bb7cca",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSetupPlankaPicker(Fallback|Flag|OldPlugin)'",
+    "exit": 0,
+    "result": "pass",
+    "base": "10e3b3f9b6db69693bfcf419f32f3788adb0a8b2",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}
