@@ -1,0 +1,3 @@
+### Changed
+
+- Animated WebP encoding (`qrtx docs gen`) is faster: each frame is copied onto the canvas as a straight copy of its palette indexes, not through a colour lookup per pixel, when the palette allows it (no colour twice, the same palette in every frame), which the renderer's palettes do. A benchmark of the four step flow went from about 296 ms to 192 ms per encode (median of four alternating runs), and from about 5.5 s to 3.7 s of CPU for the whole benchmark process. The files written are byte for byte the same as before; any other palette keeps the old path (change `webp-frame-prep`).
