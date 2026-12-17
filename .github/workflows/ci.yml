@@ -22,8 +22,18 @@ defaults:
   run:
     shell: bash
 
+# Pull requests run the whole suite; a push to main runs race, fuzz and the
+# changelog check (seconds, and a bad fragment would stop the release). The
+# merged commit is what the pull request ran (squash merge, no branch
+# protection asking for an up-to-date branch), so test, e2e and keychain would
+# only repeat it, and macOS minutes cost about ten times Linux ones.
+# release-tag needs this workflow to succeed on the push, which a skipped job
+# does not stop. The price: two pull requests that merge cleanly but break each
+# other show up on main in race (it compiles and runs most packages), not in
+# test.
 jobs:
   test:
+    if: github.event_name == 'pull_request'
     name: test (${{ matrix.os }}, go ${{ matrix.go }}, cgo ${{ matrix.cgo }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -83,6 +93,7 @@ jobs:
   # (change kaneo-iap-builtin-login, D5). The Linux store is gnome-keyring
   # behind a private D-Bus session, unlocked with a throwaway password.
   keychain:
+    if: github.event_name == 'pull_request'
     name: keychain (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -188,6 +199,7 @@ jobs:
           path: "**/testdata/fuzz/**"
 
   e2e:
+    if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
