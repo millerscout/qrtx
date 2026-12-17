@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.11.47 — 2026-12-17
+
+### Added
+
+- **Pick the Kaneo project from a list** (change `kaneo-project-picker`): `qrtx tracker setup kaneo --url <url>` without `--project`, on a terminal, now lists the projects your key can see as `workspace / project`. Type part of a name to filter, then a number to pick it. It works for a key, `--oidc-helper`, `--login-issuer` (after `qrtx tracker login`) and `--keyless`, and writes nothing until you pick. If the list cannot be fetched, setup says why and asks for the id as before. Run `qrtx plugin update` to get the `list_places` op in `qrtx-tracker-kaneo`.
+
+- **Fetch the login client secret with a command** (change `login-client-secret-command`): `login.yaml` takes a new `client_secret_command`, a shell command that prints the OAuth client JSON or a one-line secret (for example `gcloud secrets versions access latest --secret=kaneo-iap-client --project=<project>`). qrtx runs it at `qrtx tracker login`, at token refresh and at logout, keeps the output in memory only and never writes it to a file, the keychain or a message. It is used instead of `client_secret_file` or `client_secret_env`, not with them. `qrtx tracker setup kaneo ... --login-google-iap --oauth-client-command "<cmd>"` writes it, taking the client id from the JSON the command prints, so a new PC with only `gcloud` signed in needs no copied file. Update qrtx on every machine before adding `client_secret_command` to its `login.yaml`: an older core refuses the whole file. A hook or the sync daemon may not have your program on `PATH`; use its full path in the command. See `docs/providers.md`.
+
 ## v0.11.46 — 2026-12-17
 
 ### Changed
