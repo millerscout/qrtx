@@ -10,6 +10,28 @@ import (
 	"github.com/millerscout/qrtx/src/core/testroot"
 )
 
+// TestDocsKaneoProjectPicker checks the docs tell a reader that setup lists the
+// Kaneo projects, and that the protocol names the op that feeds the list.
+func TestDocsKaneoProjectPicker(t *testing.T) {
+	read := func(p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(testroot.Dir(t), p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for file, want := range map[string]string{
+		"examples/kaneo/README.md": "lists the projects your key can see",
+		"docs/providers.md":        "lists the projects the key can see",
+		"docs/tracker-protocol.md": "list_places",
+	} {
+		if !strings.Contains(read(file), want) {
+			t.Errorf("%s must contain %q", file, want)
+		}
+	}
+}
+
 // TestDocsKaneoSSO checks the Kaneo SSO guide exists, is linked from the three
 // places a reader starts, says the hard parts plainly, and holds no real host,
 // key or address (S19).

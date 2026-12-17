@@ -101,7 +101,9 @@ func (p *Provider) Init(raw json.RawMessage) error {
 	if c.URL == "" {
 		return invalid("tracker.config.url is required (for example http://localhost:5173)")
 	}
-	if !validID(c.Project) {
+	// An empty project is allowed here so list_places can run before one is
+	// chosen; Ready refuses it for every other op.
+	if c.Project != "" && !validID(c.Project) {
 		return invalid(fmt.Sprintf("tracker.config.project %q must be a Kaneo project id", c.Project))
 	}
 	if c.Columns.Unstarted == "" {
@@ -110,13 +112,32 @@ func (p *Provider) Init(raw json.RawMessage) error {
 	if len(c.Columns.Started) == 0 {
 		c.Columns.Started = []string{"in-progress", "in-review"}
 	}
-	client, err := kit.NewClient(c.URL, c.Project, "qrtx-tracker-kaneo", kit.BearerAuth)
+	p.cfg, p.deadline = c, kit.Deadline()
+	if c.Project == "" {
+		// No project yet: no credential is resolved for one. Ready refuses
+		// every op but list_places, which opens its own client.
+		return nil
+	}
+	return p.openClient(c.Project)
+}
+
+// openClient builds the HTTP client whose credential is checked against scope.
+func (p *Provider) openClient(scope string) error {
+	client, err := kit.NewClient(p.cfg.URL, scope, "qrtx-tracker-kaneo", kit.BearerAuth)
 	if err != nil {
 		return err
 	}
 	p.denied = &permissionTransport{next: http.DefaultTransport}
 	client.SetHTTPTransport(p.denied)
-	p.cfg, p.client, p.deadline = c, client, kit.Deadline()
+	p.client = client
+	return nil
+}
+
+// Ready refuses every op that needs a project when the config has none.
+func (p *Provider) Ready() error {
+	if !validID(p.cfg.Project) {
+		return invalid(fmt.Sprintf("tracker.config.project %q must be a Kaneo project id", p.cfg.Project))
+	}
 	return nil
 }
 
@@ -126,7 +147,14 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 	if host := kit.PlaceHost(p.cfg.URL); host != "" && p.cfg.Project != "" {
 		scope = host + "/" + p.cfg.Project
 	}
+	host := ""
+	if p.cfg.Project == "" {
+		// No client was opened, so the kit has no bound host to report; core
+		// needs it to pick the oidc.yaml or login.yaml binding.
+		host = kit.PlaceHost(p.cfg.URL)
+	}
 	return tracker.TrackerCaps{
+		Host:  host,
 		Scope: scope,
 		// The key and a minted OIDC token both travel as Authorization: Bearer
 		// (kit.BearerAuth), and a gateway identity as Proxy-Authorization.
@@ -141,7 +169,7 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		// An assignee is the task's user, set with the task assignee endpoint.
 		Assign: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
-			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
+			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment, tracker.OpListPlaces},
 	}, nil
 }
 

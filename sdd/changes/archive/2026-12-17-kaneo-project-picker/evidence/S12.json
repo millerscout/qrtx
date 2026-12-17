@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-project-picker",
+  "scenario": "S12",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "86be18d56c414c0c427fff65aa5f435eaacef019485d96c81968357404f884a7",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSetupPickerRoutes|TestSetupPickerTempFiles'",
+    "exit": 0,
+    "result": "pass",
+    "base": "e97d4872026664483f94f109e6f7d1f901b64881",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

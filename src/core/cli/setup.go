@@ -243,14 +243,24 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		if err != nil {
 			return nil, err
 		}
-		project, err := need(args, "--project", "Kaneo project id (in the project's URL)", stdout)
-		if err != nil {
-			return nil, err
-		}
-		p.cfg = map[string]any{"url": site, "project": project}
 		if p.host, err = hostOf(site); err != nil {
 			return nil, err
 		}
+		project := flagValue(args, "--project")
+		if project == "" && isTerminal() {
+			// List the projects the key can see and let the user pick one;
+			// any failure leaves project empty and falls through to the
+			// typed prompt below.
+			if project, err = pickKaneoProject(p, args, stdout, site); err != nil {
+				return nil, err
+			}
+		}
+		if project == "" {
+			if project, err = need(args, "--project", "Kaneo project id (in the project's URL)", stdout); err != nil {
+				return nil, err
+			}
+		}
+		p.cfg = map[string]any{"url": site, "project": project}
 		p.scope = project
 		if p.bind.TokenEnv == "" && p.bind.TokenCommand == "" && p.bind.TokenKeychain == "" && !oidcOn && !p.bind.Keyless {
 			if p.bind.TokenEnv, err = need(args, "--token-env", "Environment variable holding your Kaneo API key", stdout); err != nil {
@@ -286,13 +296,18 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		if p.noBind {
 			return nil, fmt.Errorf("tracker setup: --oidc-helper needs a backend that binds a host (github, jira, planka or kaneo)")
 		}
-		if loginOn {
+		switch {
+		case p.login != nil: // built early for the project list, with a placeholder scope
+			p.login.Scopes = []string{p.scope}
+		case p.oidc != nil:
+			p.oidc.Scopes = []string{p.scope}
+		case loginOn:
 			lb, err := loginFromFlags(args, p.scope, stdout)
 			if err != nil {
 				return nil, err
 			}
 			p.login = &lb
-		} else {
+		default:
 			b, err := oidcFromFlags(args, p.scope, stdout)
 			if err != nil {
 				return nil, err

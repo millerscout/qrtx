@@ -33,6 +33,8 @@ qrtx tracker setup kaneo --url http://localhost:5173 --project <project id> \
   --token-env KANEO_API_KEY
 ```
 
+For Kaneo, leave out `--project` on a terminal and setup lists the projects the key can see as `workspace / project` lines: type part of a name to filter, then a number to pick. It works with every way of binding the host (key, `--oidc-helper`, `--login-issuer` once you have run `qrtx tracker login`, `--keyless` with a gateway), and it writes nothing until you pick. If the list cannot be fetched (the key is refused, the server is down, the plugin is older and needs `qrtx plugin update`, or the key sees no project), setup says why and asks for the id.
+
 Setup runs these steps in order:
 1. It writes the `tracker:` block into `.sdd.yaml`, keeping your other keys and comments.
 2. It shows the credentials binding it wants to add, and asks before writing it (`--yes` skips the question).

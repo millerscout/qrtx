@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-project-picker",
+  "scenario": "S10",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "a77fef3bf446391e8fce05cf3b907aae4d3b0607dd658e03e1ace00c2571cb0f",
+  "test": {
+    "command": "go test ./src/core ./src/core/cli -run 'TestListPlacesNotSent'",
+    "exit": 0,
+    "result": "pass",
+    "base": "e97d4872026664483f94f109e6f7d1f901b64881",
+    "dirty": true,
+    "line": "V1.5"
+  }
+}

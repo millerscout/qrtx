@@ -42,6 +42,7 @@ const (
 	OpUpdateIssue     = tracker.OpUpdateIssue
 	OpTransitionIssue = tracker.OpTransitionIssue
 	OpComment         = tracker.OpComment
+	OpListPlaces      = tracker.OpListPlaces
 )
 
 // OpenCategory reports whether work in category c is not finished.

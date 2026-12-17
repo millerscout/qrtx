@@ -21,6 +21,20 @@ type Provider interface {
 	Comment(id, markdown, clientRef string) error
 }
 
+// Placer is implemented by a provider that can list the places (projects,
+// boards) its credential reaches. It is optional: without it the kit answers
+// list_places as unsupported.
+type Placer interface {
+	ListPlaces() ([]tracker.Place, error)
+}
+
+// Readier is implemented by a provider whose Init accepts a config that is not
+// yet complete (for list_places). Ready is checked before every op except
+// capabilities and list_places.
+type Readier interface {
+	Ready() error
+}
+
 // Tracker serves p as the "tracker" kind.
 func Tracker(p Provider) map[string]Handler {
 	return map[string]Handler{"tracker": TrackerHandler(p)}
@@ -34,6 +48,25 @@ func TrackerHandler(p Provider) Handler {
 		}
 		if len(args) == 0 {
 			args = json.RawMessage(`{}`)
+		}
+		if op == tracker.OpListPlaces {
+			pl, ok := p.(Placer)
+			if !ok {
+				return nil, &tracker.AdapterError{Code: tracker.ErrCodeUnsupported, Message: fmt.Sprintf("op %q", op)}
+			}
+			places, err := pl.ListPlaces()
+			if err != nil {
+				return nil, err
+			}
+			if places == nil {
+				places = []tracker.Place{}
+			}
+			return map[string]any{"places": places}, nil
+		}
+		if r, ok := p.(Readier); ok && op != tracker.OpCapabilities {
+			if err := r.Ready(); err != nil {
+				return nil, err
+			}
 		}
 		var a struct {
 			Filter      tracker.IssueFilter `json:"filter"`
