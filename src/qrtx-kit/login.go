@@ -31,6 +31,11 @@ type LoginBinding struct {
 	// %USERPROFILE% are expanded when core reads it. Google's desktop client
 	// secret is not confidential and is shared by file.
 	ClientSecretFile string `yaml:"client_secret_file,omitempty"`
+	// ClientSecretCommand is a shell command that prints the client secret on
+	// stdout, as an OAuth client JSON or one line. Core runs it whenever it
+	// needs the secret (login, refresh, logout) and keeps the output in memory
+	// only. It is a reference, never the secret; not with the other two keys.
+	ClientSecretCommand string `yaml:"client_secret_command,omitempty"`
 	// LoginScopes are the OAuth scopes asked for at sign-in (openid is added).
 	LoginScopes []string `yaml:"login_scopes,omitempty"`
 	// Audience must appear in the minted token's aud; default ClientID.
@@ -75,7 +80,7 @@ func LoginPath() (string, error) {
 }
 
 var loginHostKeys = map[string]bool{
-	"issuer": true, "client_id": true, "client_secret_env": true, "client_secret_file": true, "login_scopes": true,
+	"issuer": true, "client_id": true, "client_secret_env": true, "client_secret_file": true, "client_secret_command": true, "login_scopes": true,
 	"audience": true, "token": true, "as": true, "expect": true, "scopes": true,
 	"exchange": true,
 }
@@ -174,6 +179,12 @@ func (b LoginBinding) Validate(host string) error {
 	if b.ClientSecretFile != "" && b.ClientSecretEnv != "" {
 		return fmt.Errorf("login binding for %s: set client_secret_env or client_secret_file, not both", host)
 	}
+	if b.ClientSecretCommand != "" && (b.ClientSecretFile != "" || b.ClientSecretEnv != "") {
+		return fmt.Errorf("login binding for %s: set one of client_secret_command, client_secret_file or client_secret_env, not several", host)
+	}
+	if b.ClientSecretCommand != "" && strings.TrimSpace(b.ClientSecretCommand) == "" {
+		return fmt.Errorf("login binding for %s: client_secret_command must be a command", host)
+	}
 	if b.ClientSecretFile != "" && strings.TrimSpace(b.ClientSecretFile) == "" {
 		return fmt.Errorf("login binding for %s: client_secret_file must be a path", host)
 	}
@@ -258,8 +269,14 @@ func LoadLogin(path string) (LoginFile, error) {
 				}
 				continue
 			}
+			if k == "client_secret_command" {
+				if s, ok := v.(string); !ok || strings.TrimSpace(s) == "" {
+					return LoginFile{}, fmt.Errorf("%s: host %s: client_secret_command must be a non-empty command string", path, host)
+				}
+				continue
+			}
 			if loginSecretKeys[k] || secretKeys[k] {
-				return LoginFile{}, fmt.Errorf("%s: host %s has %q: literal secrets are not allowed; use client_secret_env to name an environment variable or client_secret_file to name a file", path, host, k)
+				return LoginFile{}, fmt.Errorf("%s: host %s has %q: literal secrets are not allowed; use client_secret_env to name an environment variable, client_secret_file to name a file or client_secret_command to name a command", path, host, k)
 			}
 			if k == "exchange" {
 				m, ok := v.(map[string]any)

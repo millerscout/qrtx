@@ -318,8 +318,17 @@ func ResolveCredentials(hostport, scope string, opt ResolveOptions) (Creds, erro
 	return c, nil
 }
 
-func runTokenCommand(command, host, scope string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+// ClientSecretCommandTimeout is how long client_secret_command may run. It
+// stays under core's login lock wait (40 seconds): the command runs inside
+// login.lock.
+const ClientSecretCommandTimeout = 30 * time.Second
+
+// RunSecretCommand runs a shell command (sh -c, cmd /C on Windows) with env
+// and stops it after timeout, closing its pipes a few seconds later even when
+// a child it started still holds them. stdin is not connected. It returns
+// stdout and stderr as printed; the caller decides what may be shown.
+func RunSecretCommand(command string, env []string, timeout time.Duration) (stdout, stderr string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
@@ -327,23 +336,33 @@ func runTokenCommand(command, host, scope string) (string, error) {
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
-	cmd.Env = append(os.Environ(), "QRTX_CRED_HOST="+host, "QRTX_CRED_SCOPE="+scope)
+	cmd.Env = env
+	cmd.WaitDelay = 2 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%v: %s", err, commandDetail(errb.String(), out.String()))
+	err = cmd.Run()
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("timed out after %s", timeout)
 	}
-	tok := strings.TrimSpace(out.String())
+	return out.String(), errb.String(), err
+}
+
+func runTokenCommand(command, host, scope string) (string, error) {
+	stdout, stderr, err := RunSecretCommand(command, append(os.Environ(), "QRTX_CRED_HOST="+host, "QRTX_CRED_SCOPE="+scope), 10*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("%v: %s", err, CommandDetail(stderr, stdout))
+	}
+	tok := strings.TrimSpace(stdout)
 	if tok == "" {
 		return "", fmt.Errorf("printed no token")
 	}
 	return tok, nil
 }
 
-// commandDetail is what a failing token_command may say: the first line of its
+// CommandDetail is what a failing token_command may say: the first line of its
 // stderr, cut to 200 characters, with whatever it printed on stdout (a token
 // that came out before the failure) replaced by [redacted].
-func commandDetail(stderr, stdout string) string {
+func CommandDetail(stderr, stdout string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
 	if secret := strings.TrimSpace(stdout); secret != "" {
 		line = strings.ReplaceAll(line, secret, "[redacted]")

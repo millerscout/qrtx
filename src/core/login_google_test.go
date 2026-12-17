@@ -47,7 +47,7 @@ func TestClientSecretFile(t *testing.T) {
 			"top":       {`{"client_secret":"top-secret"}`, "top-secret"},
 			"line":      {"  one-line-secret \n", "one-line-secret"},
 		} {
-			got, err := clientSecret(kit.LoginBinding{ClientSecretFile: writeClientFile(t, tc.body, 0o600)})
+			got, err := clientSecret("", kit.LoginBinding{ClientSecretFile: writeClientFile(t, tc.body, 0o600)})
 			if err != nil || got != tc.want {
 				t.Errorf("%s: %q, %v", name, got, err)
 			}
@@ -60,7 +60,7 @@ func TestClientSecretFile(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(home, "c.json"), []byte(googleClientJSON), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		got, err := clientSecret(kit.LoginBinding{ClientSecretFile: "~/c.json"})
+		got, err := clientSecret("", kit.LoginBinding{ClientSecretFile: "~/c.json"})
 		if err != nil || got != googleSecret {
 			t.Fatalf("%q, %v", got, err)
 		}
@@ -74,12 +74,12 @@ func TestClientSecretFile(t *testing.T) {
 			"bad json":  {writeClientFile(t, `{LEAKME`, 0o600), "not valid JSON"},
 			"many":      {writeClientFile(t, "LEAKME two words", 0o600), "one line"},
 		} {
-			_, err := clientSecret(kit.LoginBinding{ClientSecretFile: tc.path})
+			_, err := clientSecret("", kit.LoginBinding{ClientSecretFile: tc.path})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "client_secret_file") || strings.Contains(err.Error(), "LEAKME") {
 				t.Errorf("%s: %v", name, err)
 			}
 		}
-		if _, err := clientSecret(kit.LoginBinding{ClientSecretFile: t.TempDir()}); err == nil {
+		if _, err := clientSecret("", kit.LoginBinding{ClientSecretFile: t.TempDir()}); err == nil {
 			t.Error("a directory was accepted")
 		}
 	})
@@ -96,7 +96,7 @@ func TestClientSecretFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := 0; i < 3; i++ {
-			if got, err := clientSecret(kit.LoginBinding{ClientSecretFile: p}); err != nil || got != googleSecret {
+			if got, err := clientSecret("", kit.LoginBinding{ClientSecretFile: p}); err != nil || got != googleSecret {
 				t.Fatalf("%q, %v", got, err)
 			}
 		}
@@ -105,7 +105,7 @@ func TestClientSecretFile(t *testing.T) {
 		}
 		buf.Reset()
 		strict := writeClientFile(t, googleClientJSON, 0o600)
-		if _, err := clientSecret(kit.LoginBinding{ClientSecretFile: strict}); err != nil || buf.Len() != 0 {
+		if _, err := clientSecret("", kit.LoginBinding{ClientSecretFile: strict}); err != nil || buf.Len() != 0 {
 			t.Fatalf("0600 warned: %q, %v", buf.String(), err)
 		}
 	})

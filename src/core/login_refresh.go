@@ -215,7 +215,7 @@ func mintLogin(host string, b kit.LoginBinding, fresh bool) (AdapterCredential, 
 
 // refreshLogin posts the refresh token and stores the answer. The caller holds login.lock.
 func refreshLogin(host string, b kit.LoginBinding, e loginEntry) (AdapterCredential, time.Time, error) {
-	secret, err := clientSecret(b)
+	secret, err := clientSecret(host, b)
 	if err != nil {
 		return AdapterCredential{}, time.Time{}, loginAuthErr(host, "%v", err)
 	}
