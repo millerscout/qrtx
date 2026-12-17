@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.11.46 — 2026-12-17
+
+### Changed
+
+- A push to `main` no longer repeats the `test`, `e2e` and `keychain` jobs that the pull request already ran; it runs `race`, `fuzz` and the changelog check. This saves three test jobs, two e2e jobs and three keychain jobs (one each on macOS, Windows and Linux) per merge. Two pull requests that merge cleanly but break each other now show up in `race` on `main` rather than in `test`.
+
+- Animated WebP encoding (`qrtx docs gen`) is faster: each frame is copied onto the canvas as a straight copy of its palette indexes, not through a colour lookup per pixel, when the palette allows it (no colour twice, the same palette in every frame), which the renderer's palettes do. A benchmark of the four step flow went from about 296 ms to 192 ms per encode (median of four alternating runs), and from about 5.5 s to 3.7 s of CPU for the whole benchmark process. The files written are byte for byte the same as before; any other palette keeps the old path (change `webp-frame-prep`).
+
 ## v0.11.45 — 2026-12-16
 
 ### Changed
