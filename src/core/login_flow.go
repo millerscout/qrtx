@@ -417,10 +417,53 @@ func (l *loopbackListener) Close() {
 	}
 }
 
+// clientSecretCommandTimeout bounds client_secret_command. It stays under
+// loginLockWait: the command runs inside login.lock, and a second caller must
+// wait it out rather than fail on the lock (D11).
+var clientSecretCommandTimeout = kit.ClientSecretCommandTimeout
+
+// clientSecretCommandEnv is the environment of client_secret_command: core's
+// own plus the host, as token_command gets (D4).
+func clientSecretCommandEnv(host string) []string {
+	return append(os.Environ(), "QRTX_CRED_HOST="+host)
+}
+
+// runClientSecretCommand runs b.ClientSecretCommand and returns the secret it
+// prints. The raw output is remembered for scrubbing before anything else, and
+// errors name the host and the command, never stdout.
+func runClientSecretCommand(host string, b kit.LoginBinding) (string, error) {
+	stdout, stderr, err := kit.RunSecretCommand(b.ClientSecretCommand, clientSecretCommandEnv(host), clientSecretCommandTimeout)
+	rememberLoginSecrets(strings.TrimSpace(stdout))
+	fail := func(format string, a ...any) (string, error) {
+		return "", fmt.Errorf("client_secret_command for %s (%s) %s", host, b.ClientSecretCommand, scrubLoginSecrets(fmt.Sprintf(format, a...)))
+	}
+	if err != nil {
+		hint := ""
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == 127 {
+			hint = "; the program was not found on PATH here (hooks and the daemon may have a shorter PATH than your shell): name it by its full path"
+		}
+		return fail("failed: %v: %s%s", err, kit.CommandDetail(stderr, stdout), hint)
+	}
+	if strings.TrimSpace(stdout) == "" {
+		return fail("printed no client secret")
+	}
+	secret, reason := parseClientSecret(stdout)
+	if reason != "" {
+		return fail("output %s", reason)
+	}
+	rememberLoginSecrets(secret)
+	return secret, nil
+}
+
 // clientSecret reads the secret a binding names: from core's own environment
-// (client_secret_env) or from a file (client_secret_file). The value is
-// remembered so every error core prints replaces it with [redacted].
-func clientSecret(b kit.LoginBinding) (string, error) {
+// (client_secret_env), from a file (client_secret_file) or from a command
+// (client_secret_command). The value is remembered so every error core prints
+// replaces it with [redacted].
+func clientSecret(host string, b kit.LoginBinding) (string, error) {
+	if b.ClientSecretCommand != "" {
+		return runClientSecretCommand(host, b)
+	}
 	if b.ClientSecretFile != "" {
 		s, err := readClientSecretFile(b.ClientSecretFile)
 		if err != nil {
@@ -476,9 +519,20 @@ func readClientSecretFile(raw string) (string, error) {
 		}
 		secretFileWarnMu.Unlock()
 	}
-	text := strings.TrimSpace(string(body))
+	secret, reason := parseClientSecret(string(body))
+	if reason != "" {
+		return "", fmt.Errorf("client_secret_file %s %s", raw, reason)
+	}
+	return secret, nil
+}
+
+// parseClientSecret reads the client secret from text: an OAuth client JSON
+// (installed, web or top-level client_secret) or one line. A non-empty reason
+// says what is wrong with it, never quoting it.
+func parseClientSecret(text string) (secret, reason string) {
+	text = strings.TrimSpace(text)
 	if text == "" {
-		return "", fmt.Errorf("client_secret_file %s is empty", raw)
+		return "", "is empty"
 	}
 	if strings.HasPrefix(text, "{") {
 		var doc struct {
@@ -491,22 +545,22 @@ func readClientSecretFile(raw string) (string, error) {
 			ClientSecret string `json:"client_secret"`
 		}
 		if json.Unmarshal([]byte(text), &doc) != nil {
-			return "", fmt.Errorf("client_secret_file %s is not valid JSON", raw)
+			return "", "is not valid JSON"
 		}
 		switch {
 		case doc.Installed != nil && doc.Installed.ClientSecret != "":
-			return doc.Installed.ClientSecret, nil
+			return doc.Installed.ClientSecret, ""
 		case doc.Web != nil && doc.Web.ClientSecret != "":
-			return doc.Web.ClientSecret, nil
+			return doc.Web.ClientSecret, ""
 		case doc.ClientSecret != "":
-			return doc.ClientSecret, nil
+			return doc.ClientSecret, ""
 		}
-		return "", fmt.Errorf("client_secret_file %s has no client_secret", raw)
+		return "", "has no client_secret"
 	}
 	if strings.ContainsAny(text, "\r\n \t") {
-		return "", fmt.Errorf("client_secret_file %s must hold one line or an OAuth client JSON", raw)
+		return "", "must hold one line or an OAuth client JSON"
 	}
-	return text, nil
+	return text, ""
 }
 
 // pathErrReason is the OS reason of a file error without the path.
@@ -563,7 +617,7 @@ func RunLogin(host string, b kit.LoginBinding, stdout io.Writer) error {
 	if err := vaultProbe(); err != nil {
 		return fmt.Errorf("login needs an OS keychain to hold the refresh token, and none answered (%v). %s", err, keychainHint(runtime.GOOS))
 	}
-	secret, err := clientSecret(b)
+	secret, err := clientSecret(host, b)
 	if err != nil {
 		return fmt.Errorf("login for %s: %v", host, err)
 	}
@@ -697,7 +751,7 @@ func RunLogout(host string, b *kit.LoginBinding, stdout io.Writer) error {
 		rememberLoginSecrets(e.RefreshToken, e.Token)
 		revoked := ""
 		if e.RevocationEndpoint != "" {
-			if rerr := revokeLogin(e, b); rerr != nil {
+			if rerr := revokeLogin(host, e, b); rerr != nil {
 				revoked = fmt.Sprintf(" (the issuer's revocation failed: %s)", scrubSecrets(rerr.Error(), e.RefreshToken, e.Token))
 			} else {
 				revoked = " and revoked it at the issuer"
@@ -712,7 +766,7 @@ func RunLogout(host string, b *kit.LoginBinding, stdout io.Writer) error {
 }
 
 // revokeLogin posts the refresh token to the revocation endpoint (RFC 7009).
-func revokeLogin(e loginEntry, b *kit.LoginBinding) error {
+func revokeLogin(host string, e loginEntry, b *kit.LoginBinding) error {
 	iu, err := url.Parse(e.Issuer)
 	if err != nil || !endpointOK(e.RevocationEndpoint, iu) {
 		return fmt.Errorf("the stored revocation endpoint is not https")
@@ -720,7 +774,12 @@ func revokeLogin(e loginEntry, b *kit.LoginBinding) error {
 	form := url.Values{"token": {e.RefreshToken}, "token_type_hint": {"refresh_token"}, "client_id": {e.ClientID}}
 	secret := ""
 	if b != nil {
-		secret, _ = clientSecret(*b)
+		var serr error
+		if secret, serr = clientSecret(host, *b); serr != nil && b.ClientSecretCommand != "" {
+			// Logout goes on and removes the entry; the message says why the
+			// issuer was not asked (the error names the host and command only).
+			return fmt.Errorf("not asked: %v", serr)
+		}
 	}
 	if secret != "" {
 		form.Set("client_secret", secret)

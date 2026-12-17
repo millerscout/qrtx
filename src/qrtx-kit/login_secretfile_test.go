@@ -100,3 +100,31 @@ func TestExpandHome(t *testing.T) {
 		t.Fatalf("plain with no home: %q, %v", got, err)
 	}
 }
+
+// S1, S2: client_secret_command loads as a command; with either other key it
+// is refused naming the host; a null, list, map or blank value is refused.
+func TestLoginClientSecretCommand(t *testing.T) {
+	f, err := loadLoginBody(t, strings.Replace(secretFileHost, "%s", "client_secret_command: gcloud secrets versions access latest --secret=x", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Hosts["kaneo.example.com"].ClientSecretCommand; got != "gcloud secrets versions access latest --secret=x" {
+		t.Fatalf("ClientSecretCommand = %q", got)
+	}
+	for _, other := range []string{"client_secret_file: /a/b.json", "client_secret_env: GSEC"} {
+		_, err = loadLoginBody(t, strings.Replace(secretFileHost, "%s", "client_secret_command: echo x\n    "+other, 1))
+		if err == nil || !strings.Contains(err.Error(), "kaneo.example.com") || !strings.Contains(err.Error(), "client_secret_command") {
+			t.Fatalf("with %s: %v", other, err)
+		}
+	}
+	for name, v := range map[string]string{
+		"null":  "client_secret_command:",
+		"list":  "client_secret_command: [a]",
+		"map":   "client_secret_command: {a: b}",
+		"blank": `client_secret_command: "  "`,
+	} {
+		if _, err := loadLoginBody(t, strings.Replace(secretFileHost, "%s", v, 1)); err == nil || !strings.Contains(err.Error(), "client_secret_command") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 ```change
 name: login-client-secret-command
-status: planning
+status: complete
 packages: []
 ```
 
@@ -115,22 +115,22 @@ Rollback: remove `client_secret_command` from `login.yaml` (put `client_secret_f
 ## Tasks
 
 ### Phase run-and-read-the-secret
-{: id="phase-01" status="review" file="phases/01-run-and-read-the-secret.md"}
+{: id="phase-01" status="accepted" file="phases/01-run-and-read-the-secret.md"}
 
 ### Phase setup-flag
-{: id="phase-02" status="review" file="phases/02-setup-flag.md"}
+{: id="phase-02" status="accepted" file="phases/02-setup-flag.md"}
 
 ### Phase docs-and-changelog
-{: id="phase-03" status="review" file="phases/03-docs-and-changelog.md"}
+{: id="phase-03" status="accepted" file="phases/03-docs-and-changelog.md"}
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/qrtx-kit -run 'TestLoginClientSecretCommand|TestRunSecretCommand'` covers S1,S2,S6
-- [ ] V1.2 `go test ./src/core -run 'TestClientSecretCommand'` covers S3,S4,S5,S6,S7,S8,S9,S10,S17,S18
-- [ ] V1.3 `go test ./src/core/cli -run 'TestSetupLoginGoogleIAPCommand'` covers S11,S12,S13,S14
-- [ ] V1.4 `go test ./src/core ./src/qrtx-kit -run 'TestLogin|TestGoogleIAPLogin|TestClientSecretFile|TestLoginClientSecretFile' -count=1` covers S15
-- [ ] V1.5 `go test ./src/core -run 'TestDocsIAPLogin'` covers S16
-- [ ] V1.6 manual: with the command `printf '{"installed":{"client_id":"id","client_secret":"s"}}'` (no gcloud needed) run `qrtx tracker setup kaneo ... --login-google-iap --oauth-client-command ... --yes` on a scratch config dir and confirm `login.yaml` holds the command and no `s` covers S11
+- [x] V1.1 `go test ./src/qrtx-kit -run 'TestLoginClientSecretCommand|TestRunSecretCommand'` covers S1,S2,S6
+- [x] V1.2 `go test ./src/core -run 'TestClientSecretCommand'` covers S3,S4,S5,S6,S7,S8,S9,S10,S17,S18
+- [x] V1.3 `go test ./src/core/cli -run 'TestSetupLoginGoogleIAPCommand'` covers S11,S12,S13,S14
+- [x] V1.4 `go test ./src/core ./src/qrtx-kit -run 'TestLogin|TestGoogleIAPLogin|TestClientSecretFile|TestLoginClientSecretFile' -count=1` covers S15
+- [x] V1.5 `go test ./src/core -run 'TestDocsIAPLogin'` covers S16
+- [x] V1.6 manual: with the command `printf '{"installed":{"client_id":"id","client_secret":"s"}}'` (no gcloud needed) run `qrtx tracker setup kaneo ... --login-google-iap --oauth-client-command ... --yes` on a scratch config dir and confirm `login.yaml` holds the command and no `s` covers S11
 
 ## Constitution
 

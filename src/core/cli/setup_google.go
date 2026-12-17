@@ -33,6 +33,9 @@ func checkGoogleIAPFlags(args []string, backend string) error {
 			return fmt.Errorf("tracker setup: --login-google-iap cannot be combined with %s: it writes the whole Google login and the keyless host itself; run a separate setup for another source", f)
 		}
 	}
+	if hasFlag(args, "--oauth-client") && hasFlag(args, "--oauth-client-command") {
+		return fmt.Errorf("tracker setup: --oauth-client and --oauth-client-command name the same client two ways; give one")
+	}
 	if backend != "kaneo" {
 		return fmt.Errorf("tracker setup: --login-google-iap is supported for kaneo only (the host is bound keyless behind IAP)")
 	}
@@ -40,22 +43,46 @@ func checkGoogleIAPFlags(args []string, backend string) error {
 }
 
 // googleIAPFromFlags builds the login.yaml binding for --login-google-iap
-// --oauth-client FILE [--audience ID]: Google as issuer, the client id read
-// from the OAuth client JSON, the client secret named by file (never read
-// into the binding), the minted ID token in the gateway slot. The audience is
-// the client id unless --audience names another.
-func googleIAPFromFlags(args []string, scope string, stdout io.Writer) (kit.LoginBinding, error) {
-	given, err := need(args, "--oauth-client", "Path of the Google OAuth client JSON", stdout)
-	if err != nil {
-		return kit.LoginBinding{}, err
-	}
-	path, err := kit.ExpandHome(given)
-	if err != nil {
-		return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client %s: %v", given, err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client %s cannot be read", given)
+// (--oauth-client FILE | --oauth-client-command CMD) [--audience ID]: Google as
+// issuer, the client id read from the OAuth client JSON (the file, or what the
+// command prints), the client secret named by file or command (never read into
+// the binding), the minted ID token in the gateway slot. The audience is the
+// client id unless --audience names another.
+func googleIAPFromFlags(args []string, scope, host string, stdout io.Writer) (kit.LoginBinding, error) {
+	var (
+		raw          []byte
+		flag, given  string
+		path         string
+		secretSource func(*kit.LoginBinding)
+	)
+	if hasFlag(args, "--oauth-client-command") {
+		flag = "--oauth-client-command"
+		given = strings.TrimSpace(flagValue(args, flag))
+		if given == "" || strings.HasPrefix(given, "--") {
+			return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client-command needs a command that prints the OAuth client JSON")
+		}
+		out, err := runOAuthClientCommand(given, host)
+		if err != nil {
+			return kit.LoginBinding{}, err
+		}
+		raw = out
+		secretSource = func(b *kit.LoginBinding) { b.ClientSecretCommand = given }
+	} else {
+		flag = "--oauth-client"
+		var err error
+		given, err = need(args, flag, "Path of the Google OAuth client JSON", stdout)
+		if err != nil {
+			return kit.LoginBinding{}, err
+		}
+		path, err = kit.ExpandHome(given)
+		if err != nil {
+			return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client %s: %v", given, err)
+		}
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client %s cannot be read", given)
+		}
+		secretSource = func(b *kit.LoginBinding) { b.ClientSecretFile = portablePath(path, given) }
 	}
 	var doc struct {
 		Installed *struct {
@@ -68,6 +95,9 @@ func googleIAPFromFlags(args []string, scope string, stdout io.Writer) (kit.Logi
 		} `json:"web"`
 	}
 	if json.Unmarshal(raw, &doc) != nil {
+		if flag == "--oauth-client-command" {
+			return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client-command for %s (%s) did not print an OAuth client JSON: setup needs the JSON to read the client id", host, given)
+		}
 		return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client %s is not an OAuth client JSON", given)
 	}
 	id, secret := "", ""
@@ -78,6 +108,9 @@ func googleIAPFromFlags(args []string, scope string, stdout io.Writer) (kit.Logi
 		id, secret = doc.Web.ClientID, doc.Web.ClientSecret
 	}
 	if id == "" || secret == "" {
+		if flag == "--oauth-client-command" {
+			return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client-command for %s (%s) printed no installed (or web) client_id and client_secret: setup needs the OAuth client JSON", host, given)
+		}
 		return kit.LoginBinding{}, fmt.Errorf("tracker setup: --oauth-client %s has no installed (or web) client_id and client_secret", given)
 	}
 	aud := strings.TrimSpace(flagValue(args, "--audience"))
@@ -88,18 +121,32 @@ func googleIAPFromFlags(args []string, scope string, stdout io.Writer) (kit.Logi
 		aud = id
 	}
 	b := kit.LoginBinding{
-		Issuer:           googleIssuerURL,
-		ClientID:         id,
-		ClientSecretFile: portablePath(path, given),
-		LoginScopes:      []string{"email"},
-		Audience:         aud,
-		As:               "gateway",
-		Scopes:           []string{scope},
+		Issuer:      googleIssuerURL,
+		ClientID:    id,
+		LoginScopes: []string{"email"},
+		Audience:    aud,
+		As:          "gateway",
+		Scopes:      []string{scope},
 	}
+	secretSource(&b)
 	if err := b.Validate("this host"); err != nil {
 		return kit.LoginBinding{}, fmt.Errorf("tracker setup: %v", err)
 	}
 	return b, nil
+}
+
+// runOAuthClientCommand runs the --oauth-client-command and returns what it
+// printed. Its errors name the host and the command, and carry the first line
+// of stderr (stdout redacted), never stdout: the output holds the client secret.
+func runOAuthClientCommand(command, host string) ([]byte, error) {
+	stdout, stderr, err := kit.RunSecretCommand(command, append(os.Environ(), "QRTX_CRED_HOST="+host), kit.ClientSecretCommandTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("tracker setup: --oauth-client-command for %s (%s) failed: %v: %s", host, command, err, kit.CommandDetail(stderr, stdout))
+	}
+	if strings.TrimSpace(stdout) == "" {
+		return nil, fmt.Errorf("tracker setup: --oauth-client-command for %s (%s) printed nothing", host, command)
+	}
+	return []byte(stdout), nil
 }
 
 // portablePath is how a file is named in login.yaml: as typed when it

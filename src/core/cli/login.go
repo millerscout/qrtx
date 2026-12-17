@@ -169,6 +169,9 @@ func describeLogin(b kit.LoginBinding) string {
 	if b.ClientSecretFile != "" {
 		parts = append(parts, "client_secret_file: "+b.ClientSecretFile)
 	}
+	if b.ClientSecretCommand != "" {
+		parts = append(parts, fmt.Sprintf("client_secret_command: %q", b.ClientSecretCommand))
+	}
 	if len(b.LoginScopes) > 0 {
 		parts = append(parts, "login_scopes: ["+strings.Join(b.LoginScopes, ", ")+"]")
 	}

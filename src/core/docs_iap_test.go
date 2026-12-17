@@ -44,5 +44,20 @@ func TestDocsIAPLogin(t *testing.T) {
 			t.Errorf("docs/providers.md still says %q", gone)
 		}
 	}
-	need(read("docs/secrets.md"), "docs/secrets.md", "client_secret_file", "providers.md#kaneo-behind-google-iap-a-new-pc")
+	need(read("docs/secrets.md"), "docs/secrets.md", "client_secret_file", "client_secret_command", "providers.md#kaneo-behind-google-iap-a-new-pc")
+	// change login-client-secret-command: the command route, its full-path
+	// note and the update-first line in the docs and the changelog fragment.
+	need(providers, "docs/providers.md",
+		"**From a secret manager, with no file copied.**", "client_secret_command", "--oauth-client-command",
+		"write its full path", "update qrtx on every machine before you add it", "never written to `login.yaml`")
+	// The fragment is folded into CHANGELOG.md and deleted when a release is
+	// cut, so the line is checked in whichever of the two holds it.
+	changelog, name := "", "CHANGELOG.md"
+	if b, err := os.ReadFile(filepath.Join(testroot.Dir(t), "changelog.d/login-client-secret-command.md")); err == nil {
+		changelog, name = string(b), "changelog.d/login-client-secret-command.md"
+	} else {
+		changelog = read("CHANGELOG.md")
+	}
+	need(changelog, name, "client_secret_command", "--oauth-client-command",
+		"Update qrtx on every machine before adding `client_secret_command` to its `login.yaml`: an older core refuses the whole file.")
 }

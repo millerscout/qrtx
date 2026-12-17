@@ -109,6 +109,9 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	}
 	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command"), TokenKeychain: flagValue(args, "--token-keychain")}
 	googleOn := hasFlag(args, "--login-google-iap")
+	if !googleOn && hasFlag(args, "--oauth-client-command") {
+		return nil, fmt.Errorf("tracker setup: --oauth-client-command is part of --login-google-iap; add that flag")
+	}
 	if googleOn {
 		// One call writes the Google login (login.yaml) and the keyless host
 		// (credentials.yaml); it replaces the flags that pick another source.
@@ -276,7 +279,7 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	}
 	p.bind.Scopes = []string{p.scope}
 	if googleOn {
-		lb, err := googleIAPFromFlags(args, p.scope, stdout)
+		lb, err := googleIAPFromFlags(args, p.scope, p.host, stdout)
 		if err != nil {
 			return nil, err
 		}
