@@ -82,6 +82,38 @@ type Relation struct {
 	CreatedAt string `json:"createdAt"`
 }
 
+// Workspace is a workspace the key can list.
+type Workspace struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+// Project is a project in the workspace list. The fake's own ProjectID is the
+// first one.
+type Project struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Archived    bool   `json:"-"`
+}
+
+// AddProject adds a project (and its workspace when new) to the lists
+// GET /api/workspace and GET /api/project?workspaceId= serve.
+func (s *Server) AddProject(workspaceID, workspaceName, id, name string, archived bool) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	known := false
+	for _, w := range s.Workspaces {
+		known = known || w.ID == workspaceID
+	}
+	if !known {
+		s.Workspaces = append(s.Workspaces, &Workspace{ID: workspaceID, Name: workspaceName, Slug: strings.ToLower(workspaceName)})
+	}
+	s.Projects = append(s.Projects, &Project{ID: id, WorkspaceID: workspaceID, Name: name, Slug: strings.ToUpper(name[:3]), Archived: archived})
+}
+
 // Server is the fake. Lock Mu before touching fields while it serves.
 type Server struct {
 	*httptest.Server
@@ -95,6 +127,8 @@ type Server struct {
 	Values      []*Value
 	Labels      []*Label
 	Relations   []*Relation
+	Workspaces  []*Workspace
+	Projects    []*Project
 	// Users maps a user id to the name Kaneo shows; assigning an id it lacks
 	// is refused with 400.
 	Users map[string]string
@@ -127,6 +161,8 @@ type Server struct {
 func New(apiKey string) *Server {
 	s := &Server{APIKey: apiKey, ProjectID: "proj1", WorkspaceID: "ws1", Comments: map[string][]string{}, RetryAfter: 1,
 		clock: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	s.Workspaces = []*Workspace{{ID: "ws1", Name: "Acme", Slug: "acme"}}
+	s.Projects = []*Project{{ID: "proj1", WorkspaceID: "ws1", Name: "fake", Slug: "FAK"}}
 	s.AddColumn("to-do", "To Do", false)
 	s.AddColumn("in-progress", "In Progress", false)
 	s.AddColumn("in-review", "In Review", false)
@@ -306,6 +342,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	seg := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/"), "/"), "/")
 	route := r.Method + " " + seg[0]
 	switch {
+	case route == "GET workspace" && len(seg) == 1:
+		reply(w, 200, s.Workspaces)
+	case route == "GET project" && len(seg) == 1:
+		ws := r.URL.Query().Get("workspaceId")
+		out := []*Project{}
+		for _, p := range s.Projects {
+			if p.WorkspaceID == ws && (!p.Archived || r.URL.Query().Get("includeArchived") == "true") {
+				out = append(out, p)
+			}
+		}
+		reply(w, 200, out)
 	case route == "GET project" && len(seg) == 2:
 		if seg[1] != s.ProjectID {
 			fail(w, 404, "Project not found")

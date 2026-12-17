@@ -48,7 +48,13 @@ The first write to a project creates a text custom field named `qrtx`, which onl
 
 ## 4. Connect a repo
 
-The project id is in the project's URL: `…/workspace/<workspace id>/project/<project id>/board`.
+Leave out `--project` and qrtx lists the projects your key can see, as `workspace / project` lines. Type part of a name to narrow the list, then its number to pick it. The list needs a key that can read the workspace, and a terminal; scripts pass `--project <project id>` instead. The id is also in the project's URL: `…/workspace/<workspace id>/project/<project id>/board`.
+
+```bash
+qrtx tracker setup kaneo --url http://localhost:5173 --token-env KANEO_API_KEY
+```
+
+To skip the list, name the project:
 
 ```bash
 qrtx tracker setup kaneo --url http://localhost:5173 --project <project id> --token-env KANEO_API_KEY --yes

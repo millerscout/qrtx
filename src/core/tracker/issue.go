@@ -431,7 +431,18 @@ const (
 	OpUpdateIssue     = "update_issue"
 	OpTransitionIssue = "transition_issue"
 	OpComment         = "comment"
+	// OpListPlaces is optional: a plugin that can list the places (projects,
+	// boards) its credential reaches declares it, and only `tracker setup`
+	// sends it.
+	OpListPlaces = "list_places"
 )
+
+// Place is one place a backend credential can reach, such as a project.
+type Place struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Detail string `json:"detail,omitempty"`
+}
 
 // IssueTracker is a tracker backend. The built-in file backend, exec plugins
 // (qrtx-tracker-<name>) and host implementations all satisfy it.

@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "kaneo-project-picker",
+  "scenario": "S13",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "854ca6bc71dd7836a2b7accbca7d9d7fc5f23d77cc943db224b7087585140d0d",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSetupPicker(List|Filter|Page|Empty)'",
+    "exit": 0,
+    "result": "pass",
+    "base": "e97d4872026664483f94f109e6f7d1f901b64881",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}
