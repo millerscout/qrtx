@@ -1,18 +1,25 @@
 tracker:
   backend: kaneo
   config:
-    project: ntirw5678bfjp7za5rq4577o
+    project: ku3moxj5q9g4xqo5dxavg9zn
     url: http://localhost:5173
   previous:
     - backend: file
       mode: copy
-  review_status: In Review
+    - backend: kaneo
+      scope: localhost:5173/ntirw5678bfjp7za5rq4577o
+      config:
+        project: ntirw5678bfjp7za5rq4577o
+        url: http://localhost:5173
+      timeout: 90
+      mode: none
   timeout: 90
+  review_status: In Review
   applied:
     backend: kaneo
-    scope: localhost:5173/ntirw5678bfjp7za5rq4577o
+    scope: localhost:5173/ku3moxj5q9g4xqo5dxavg9zn
     config:
-      project: ntirw5678bfjp7za5rq4577o
+      project: ku3moxj5q9g4xqo5dxavg9zn
       url: http://localhost:5173
-    previous_count: 1
+    previous_count: 2
 pr_mode: change
