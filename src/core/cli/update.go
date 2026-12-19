@@ -155,6 +155,27 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		explicit bool // named as an argument: a missing directory or no skills is a failure
 		implicit bool // the current project of a bare `update`
 	}
+	// A remembered root whose .claude/skills is the global skills directory is
+	// no project: it leaves the list before anything reads or counts it.
+	if mode != modeDryRun {
+		if remembered, err := qrtx.Projects(); err == nil {
+			var global []string
+			for _, p := range remembered {
+				if isGlobalSkillsRoot(p) {
+					global = append(global, p)
+				}
+			}
+			if len(global) > 0 {
+				if err := qrtx.ForgetProjects(global...); err != nil {
+					_, _ = fmt.Fprintf(stdout, "note: %v\n", err)
+				} else {
+					for _, p := range global {
+						_, _ = fmt.Fprintf(stdout, "%s: %s; removed from the list\n", p, notProject)
+					}
+				}
+			}
+		}
+	}
 	var targets []target
 	seen := map[string]bool{}
 	add := func(root string, explicit, implicit bool) {
@@ -210,8 +231,16 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 			}
 			continue
 		}
-		if t.implicit && isGlobalSkillsRoot(t.root) {
-			_, _ = fmt.Fprintf(stdout, "%s: not a project (its .claude is the global Claude Code config dir); nothing to refresh here\n", t.root)
+		if isGlobalSkillsRoot(t.root) {
+			switch {
+			case t.implicit:
+				_, _ = fmt.Fprintf(stdout, "%s: %s; nothing to refresh here\n", t.root, notProject)
+			case t.explicit:
+				_, _ = fmt.Fprintf(stdout, "%s: failed: %s\n", t.root, notProject)
+				failed++
+			default: // remembered, in a dry run: a run that writes has removed it already
+				_, _ = fmt.Fprintf(stdout, "%s: %s; would be removed from the list\n", t.root, notProject)
+			}
 			continue
 		}
 		res := refreshProject(t.root, mode, stdout)
@@ -309,6 +338,9 @@ func updateBackground(check, auto, quiet bool, dirs []string, all, dry, noPrompt
 	}
 	return fmt.Errorf("update %s: %w", name, err)
 }
+
+// notProject is what update says about a root isGlobalSkillsRoot matches.
+const notProject = "not a project (its .claude is the global Claude Code config dir)"
 
 // isGlobalSkillsRoot reports whether root/.claude/skills is the global skills
 // directory (the home directory, with the default config dir), which is no
