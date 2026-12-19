@@ -5,28 +5,56 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/install"
 )
 
-const updateUsage = "Usage: %s update [<dir>...] [--all] [--list] [--dry-run] [--no-prompt] [--no-plugins]\n" +
-	"  Brings projects up to date with this qrtx: refreshes the sdd skills already installed\n" +
-	"  there (never one you edited), asks about each .sdd.yaml option not set yet, then updates\n" +
-	"  the installed plugins once. With no <dir> it covers the current project; --all covers\n" +
-	"  every project qrtx remembers (init, skills install, skills refresh and update add to the\n" +
-	"  list). --list shows them and whether each is behind. --dry-run writes nothing. --no-prompt\n" +
-	"  asks nothing and sets no option. It never runs git or commits.\n"
+const updateUsage = "Usage: %[1]s update [<dir>...] [--all] [--list] [--dry-run] [--no-prompt] [--no-binary] [--no-install] [--no-plugins]\n" +
+	"       %[1]s update --check [--quiet]\n" +
+	"  One command after a release. It updates, in this order and with one line per step:\n" +
+	"  1. the qrtx binary (go install of the latest release; skipped with a reason when this\n" +
+	"     build cannot be replaced), after which the new binary runs the rest;\n" +
+	"  2. the global Claude Code install (skills, hooks, permissions, note), only on a complete\n" +
+	"     install; any other config dir is left alone, run `%[1]s install` for that;\n" +
+	"  3. the projects: the sdd skills already installed there (never one you edited), then a\n" +
+	"     question about each .sdd.yaml option not set yet. With no <dir> it covers the current\n" +
+	"     project (outside one it only says so); --all covers every project qrtx remembers;\n" +
+	"  4. the installed plugins.\n" +
+	"  --no-binary, --no-install and --no-plugins leave that step out. --list shows the remembered\n" +
+	"  projects and whether each is behind. --dry-run does the release lookup and writes nothing\n" +
+	"  else. --no-prompt asks nothing and sets no option. --check only looks up the latest release\n" +
+	"  and records it; --auto (what the background install runs) installs the binary and updates\n" +
+	"  the plugins and nothing else; --quiet, with either, prints no progress lines. It never runs\n" +
+	"  git or commits.\n"
 
-// updatePlugins and runningVersion are replaced by tests.
+// updatePlugins, runningVersion, updateBinary and handOver are replaced by tests.
 var (
 	updatePlugins  = qrtx.UpdatePlugins
 	runningVersion = qrtx.CurrentVersion
+
+	// checkInstall is the check `qrtx install --check` runs.
+	checkInstall = install.CheckClaude
+
+	// updateBinary is the binary step: SelfUpdate.
+	updateBinary = qrtx.SelfUpdate
+
+	// handOver starts the new binary with args, on the caller's terminal, and
+	// returns its error.
+	handOver = func(exe string, args []string, stdout, stderr io.Writer) error {
+		cmd := exec.Command(exe, args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+		return cmd.Run()
+	}
 )
 
 func runUpdate(args []string, stdout, stderr io.Writer) error {
 	var dirs []string
-	var all, list, dry, noPrompt, noPlugins bool
+	var all, list, dry, noPrompt, noPlugins, noBinary, noInstall, check, auto, quiet bool
 	for _, a := range args {
 		switch a {
 		case "--all":
@@ -39,6 +67,16 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 			noPrompt = true
 		case "--no-plugins":
 			noPlugins = true
+		case "--no-binary":
+			noBinary = true
+		case "--no-install":
+			noInstall = true
+		case "--check":
+			check = true
+		case "--auto":
+			auto = true
+		case "--quiet":
+			quiet = true
 		case "-h", "--help":
 			_, _ = fmt.Fprintf(stdout, updateUsage, qrtx.CLIName)
 			return nil
@@ -51,10 +89,16 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if list {
-		if len(dirs) > 0 || all || dry || noPrompt || noPlugins {
+		if len(dirs) > 0 || all || dry || noPrompt || noPlugins || noBinary || noInstall || check || auto || quiet {
 			return errors.New("update --list takes no other argument")
 		}
 		return updateList(stdout)
+	}
+	if check || auto {
+		return updateBackground(check, auto, quiet, dirs, all, dry, noPrompt, noPlugins, noBinary, noInstall, stdout)
+	}
+	if quiet {
+		return errors.New("update --quiet goes with --check or --auto")
 	}
 
 	mode := modePrompt
@@ -64,18 +108,60 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 	case noPrompt:
 		mode = modeNoPrompt
 	}
+	failed := 0
 
+	// 1. The binary.
+	if !noBinary {
+		res, err := updateBinary(io.Discard, qrtx.SelfUpdateOpts{Check: dry, Quiet: dry})
+		switch {
+		case errors.Is(err, qrtx.ErrNotUpdatable):
+			_, _ = fmt.Fprintf(stdout, "qrtx: not updated, %v\n", err)
+		case err != nil:
+			line := fmt.Sprintf("qrtx: failed: %v", err)
+			if res.Manual != "" {
+				line += "; run by hand: " + res.Manual
+			}
+			_, _ = fmt.Fprintln(stdout, line)
+			failed++
+		case dry && res.Available:
+			_, _ = fmt.Fprintf(stdout, "qrtx: would update %s -> %s\n", res.Old, res.New)
+		case res.Replaced:
+			_, _ = fmt.Fprintf(stdout, "qrtx updated %s -> %s at %s\n", res.Old, res.New, res.Path)
+			// The running process still holds the old skills and the old hook
+			// list, so the new binary runs the other steps.
+			next := append([]string{"update", "--no-binary"}, args...)
+			if err := handOver(res.Path, next, stdout, stderr); err != nil {
+				var exit *exec.ExitError
+				if errors.As(err, &exit) {
+					return fmt.Errorf("update: the new qrtx exited with an error (%v)", err)
+				}
+				_, _ = fmt.Fprintf(stdout, "qrtx: could not start the new binary %s: %v; run: %s update --no-binary\n", res.Path, err, qrtx.CLIName)
+				return errors.New("update: could not start the new qrtx")
+			}
+			return nil
+		default:
+			_, _ = fmt.Fprintf(stdout, "qrtx %s is up to date\n", res.Old)
+		}
+	}
+
+	// 2. The global Claude Code install.
+	if !noInstall && updateGlobal(stdout, stderr, dry) {
+		failed++
+	}
+
+	// 3. The projects.
 	type target struct {
 		root     string
-		explicit bool
+		explicit bool // named as an argument: a missing directory or no skills is a failure
+		implicit bool // the current project of a bare `update`
 	}
 	var targets []target
 	seen := map[string]bool{}
-	add := func(root string, explicit bool) {
+	add := func(root string, explicit, implicit bool) {
 		key := qrtx.CanonicalPath(root)
 		if !seen[key] {
 			seen[key] = true
-			targets = append(targets, target{root, explicit})
+			targets = append(targets, target{root, explicit, implicit})
 		}
 	}
 	for _, d := range dirs {
@@ -83,7 +169,7 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		add(abs, true)
+		add(abs, true, false)
 	}
 	if all {
 		remembered, err := qrtx.Projects()
@@ -94,18 +180,21 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 			_, _ = fmt.Fprintln(stdout, "no remembered projects; run: qrtx update <dir>")
 		}
 		for _, p := range remembered {
-			add(p, false)
+			add(p, false, false)
 		}
 	}
+	here := ""
 	if len(dirs) == 0 && !all {
 		root, err := qrtx.RepoRoot()
 		if err != nil {
-			return err
+			_, _ = fmt.Fprintf(stdout, "project: failed: %v\n", err)
+			failed++
+		} else {
+			here = root
+			add(root, false, true)
 		}
-		add(root, true)
 	}
 
-	failed := 0
 	changed := false
 	var gone []string
 	for _, t := range targets {
@@ -121,9 +210,17 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 			}
 			continue
 		}
+		if t.implicit && isGlobalSkillsRoot(t.root) {
+			_, _ = fmt.Fprintf(stdout, "%s: not a project (its .claude is the global Claude Code config dir); nothing to refresh here\n", t.root)
+			continue
+		}
 		res := refreshProject(t.root, mode, stdout)
 		switch {
 		case res.NoSkills:
+			if t.implicit {
+				_, _ = fmt.Fprintf(stdout, "%s: no sdd skills installed here, nothing to refresh; run: %s init\n", t.root, qrtx.CLIName)
+				continue
+			}
 			_, _ = fmt.Fprintf(stdout, "%s: no sdd skills installed; run: %s init\n", t.root, qrtx.CLIName)
 			if t.explicit {
 				failed++
@@ -144,7 +241,18 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 			_, _ = fmt.Fprintf(stdout, "note: %v\n", err)
 		}
 	}
+	// The other remembered projects are only counted, never refreshed here.
+	if len(dirs) == 0 && !all {
+		if n := qrtx.ProjectsBehind(here, runningVersion()); n > 0 {
+			noun := "projects have"
+			if n == 1 {
+				noun = "project has"
+			}
+			_, _ = fmt.Fprintf(stdout, "%d other %s older sdd skills; run: %s update --all\n", n, noun, qrtx.CLIName)
+		}
+	}
 
+	// 4. The plugins.
 	if !noPlugins {
 		switch {
 		case !qrtx.IsReleaseVersion(runningVersion()):
@@ -165,6 +273,135 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("update: %d failed", failed)
 	}
 	return nil
+}
+
+// updateBackground is `update --check` and `update --auto`: the release lookup
+// alone, or the binary and the plugins alone. Neither hands over, asks or
+// writes into a project or the config dir.
+func updateBackground(check, auto, quiet bool, dirs []string, all, dry, noPrompt, noPlugins, noBinary, noInstall bool, stdout io.Writer) error {
+	name := "--check"
+	if auto {
+		name = "--auto"
+	}
+	switch {
+	case check && auto:
+		return errors.New("update: --check and --auto exclude each other")
+	case len(dirs) > 0:
+		return fmt.Errorf("update %s takes no directory", name)
+	case all:
+		return fmt.Errorf("update %s does not combine with --all", name)
+	case dry:
+		return fmt.Errorf("update %s does not combine with --dry-run", name)
+	case noPrompt || noPlugins || noBinary || noInstall:
+		return fmt.Errorf("update %s takes only --quiet", name)
+	}
+	_, err := updateBinary(stdout, qrtx.SelfUpdateOpts{Check: check, Quiet: quiet, Chain: auto})
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, qrtx.ErrNotUpdatable):
+		if !quiet {
+			_, _ = fmt.Fprintf(stdout, "qrtx: not updated, %v\n", err)
+		}
+		return nil
+	case !quiet:
+		_, _ = fmt.Fprintf(stdout, "qrtx: failed: %v\n", err)
+	}
+	return fmt.Errorf("update %s: %w", name, err)
+}
+
+// isGlobalSkillsRoot reports whether root/.claude/skills is the global skills
+// directory (the home directory, with the default config dir), which is no
+// project.
+func isGlobalSkillsRoot(root string) bool {
+	cfg, err := claudeConfigDir()
+	if err != nil {
+		return false
+	}
+	return qrtx.CanonicalPath(filepath.Join(root, ".claude", "skills")) == qrtx.CanonicalPath(filepath.Join(cfg, "skills"))
+}
+
+// updateGlobal is step 2: it refreshes the global Claude Code install the way
+// `qrtx install` does, but only when the manifest records a complete one. It
+// prints one line (two when the hooks changed) and reports whether it failed.
+func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
+	env, err := installEnv(dry)
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
+		return true
+	}
+	m, err := install.ReadManifest(env.ConfigDir)
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
+		return true
+	}
+	state := m.Tools[install.ToolClaude]
+	if !state.HoldsAll() {
+		_, _ = fmt.Fprintf(stdout, "global install: left alone, %s does not hold a complete qrtx install; run: %s install\n", env.ConfigDir, qrtx.CLIName)
+		return false
+	}
+	if refusesTempBuild(env) {
+		_, _ = fmt.Fprintf(stdout, "global install: not updated, this qrtx is a temporary build and %s is not on PATH\n", qrtx.CLIName)
+		return false
+	}
+	env.PlanWrites = state.PlanWrites
+	items, err := installGlobal(env, dry, stderr)
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
+		return true
+	}
+	// The same check `qrtx install --check` runs, after a real refresh only: a
+	// dry run would report as broken what the real run is about to repair.
+	checked := ""
+	if !dry {
+		env.QrtxCmd = hookCommand()
+		checkItems, ok, err := checkInstall(env)
+		switch {
+		case err != nil:
+			_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
+			return true
+		case !ok:
+			var bad []string
+			for _, it := range checkItems {
+				if it.Action == "ok" || it.Action == "edited" || it.Action == "linked" {
+					continue
+				}
+				s := it.Name + " " + it.Action
+				if it.Note != "" && it.Name != "skills" {
+					s += " (" + it.Note + ")"
+				}
+				if !slices.Contains(bad, s) {
+					bad = append(bad, s)
+				}
+			}
+			_, _ = fmt.Fprintf(stdout, "global install: failed: still not whole after the update: %s; run: %s install --check\n", strings.Join(bad, ", "), qrtx.CLIName)
+			return true
+		}
+		checked = ", checked"
+	}
+	var parts []string
+	hooks := false
+	for _, it := range items {
+		if it.Action == "unchanged" || it.Action == "kept" {
+			continue
+		}
+		if !slices.Contains(parts, it.Name) {
+			parts = append(parts, it.Name)
+		}
+		hooks = hooks || it.Name == "hooks"
+	}
+	switch {
+	case len(parts) == 0:
+		_, _ = fmt.Fprintf(stdout, "global install: unchanged%s (%s)\n", checked, env.ConfigDir)
+	case dry:
+		_, _ = fmt.Fprintf(stdout, "global install: would update %s (%s)\n", strings.Join(parts, ", "), env.ConfigDir)
+	default:
+		_, _ = fmt.Fprintf(stdout, "global install: updated %s%s (%s)\n", strings.Join(parts, ", "), checked, env.ConfigDir)
+		if hooks {
+			_, _ = fmt.Fprintln(stdout, "global install: Claude Code sessions started from now on load the new hooks")
+		}
+	}
+	return false
 }
 
 // updateList prints each remembered project with its stamp version and whether

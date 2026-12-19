@@ -17,12 +17,12 @@ import (
 	"time"
 )
 
-// Core self-update: `qrtx self-update` builds the latest release tag with
+// Core self-update: the binary step of `qrtx update` builds the latest release tag with
 // `go install` in a staging directory inside the go install directory, checks
 // the result and replaces the running binary with it. A background check
 // records the latest release in core-state.json so a command can print a
 // one-line notice without touching the network. Nothing here runs unless
-// src/qrtx main or a self-update command asks for it.
+// src/qrtx main or the update command asks for it.
 
 const (
 	coreModuleCmd     = PluginModule + "/src/qrtx"
@@ -91,18 +91,6 @@ var (
 		return exec.CommandContext(ctx, path, "help").Run()
 	}
 
-	// runSkillsRefresh runs `skills refresh` with the given binary in the
-	// current directory, on the user's terminal so it can ask its questions.
-	runSkillsRefresh = func(exe string, w io.Writer) error {
-		cmd := exec.Command(exe, "skills", "refresh")
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
-		return cmd.Run()
-	}
-
-	// countBehind counts the remembered projects, other than the one at except,
-	// whose skills are behind version. Tests replace it.
-	countBehind = ProjectsBehind
-
 	// runPluginUpdate runs `plugin update --quiet` with the new binary.
 	runPluginUpdate = func(exe string, w io.Writer) error {
 		ctx, cancel := context.WithTimeout(context.Background(), pluginUpdateStale)
@@ -117,8 +105,33 @@ var (
 // SelfUpdateOpts says what a SelfUpdate call does.
 type SelfUpdateOpts struct {
 	Check bool // only look up the latest release and record it
-	Quiet bool // no progress lines; errors are still returned
+	Quiet bool // no progress lines in a Check run; errors are still returned
 	Chain bool // after an install, run `plugin update --quiet` with the new binary
+}
+
+// SelfUpdateResult is what a SelfUpdate call found and did.
+type SelfUpdateResult struct {
+	Available bool   // a newer release exists (set by a check too)
+	Replaced  bool   // the running binary was replaced by a newer release
+	Old       string // the version that was running
+	New       string // the latest release (equal to Old when up to date)
+	Path      string // the running binary; after a replace, the new file
+	Manual    string // on a failure, the command that installs the release by hand
+}
+
+// ErrNotUpdatable marks a binary that cannot be updated here (not a release,
+// no go, outside the go install directory, no state directory, another update
+// running). A caller treats it as a skip, not a failure.
+var ErrNotUpdatable = errors.New("not updatable")
+
+// notUpdatableError carries a one-line reason and matches ErrNotUpdatable.
+type notUpdatableError struct{ reason string }
+
+func (e *notUpdatableError) Error() string        { return e.reason }
+func (e *notUpdatableError) Is(target error) bool { return target == ErrNotUpdatable }
+
+func notUpdatable(format string, a ...any) error {
+	return &notUpdatableError{reason: fmt.Sprintf(format, a...)}
 }
 
 // coreState is core-state.json: when the last check ran, what it found, and
@@ -255,95 +268,87 @@ func lookupCoreVersion(goPath string, extraEnv ...string) (string, error) {
 
 // SelfUpdate looks up the latest qrtx release and, unless opts.Check is set,
 // installs it over the running binary when it is newer.
-func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
+//
+// It prints only in a Check run (unless Quiet), returns one-line errors, and
+// marks the cases where this binary cannot be updated with ErrNotUpdatable. The
+// result carries what the caller prints: the versions, the path of the running
+// binary (the new file after a replace) and, on a failure, the command to run
+// by hand. It neither refreshes skills nor counts projects: the update command
+// owns the order of the steps.
+func SelfUpdate(w io.Writer, opts SelfUpdateOpts) (SelfUpdateResult, error) {
 	say := func(format string, a ...any) {
-		if !opts.Quiet {
+		if opts.Check && !opts.Quiet {
 			fmt.Fprintf(w, format+"\n", a...)
 		}
 	}
 	latestManual := "go install " + coreModuleCmd + "@latest"
 	cur := currentVersion()
+	res := SelfUpdateResult{Old: cur, New: cur}
 	if !IsReleaseVersion(cur) {
-		return fmt.Errorf("self-update: this qrtx is a build that is not a release (%s), so there is nothing to compare; install a release with: %s", orUnknown(cur), latestManual)
+		return res, notUpdatable("this qrtx is a build that is not a release (%s), so there is nothing to compare; install a release with: %s", orUnknown(cur), latestManual)
 	}
 	goPath, err := exec.LookPath("go")
 	if err != nil {
-		return fmt.Errorf("self-update: go is not on PATH; install Go, or run: %s", latestManual)
+		return res, notUpdatable("go is not on PATH; install Go, or run: %s", latestManual)
 	}
 	dir := PluginInstallDir()
 	if dir == "" {
-		return fmt.Errorf("self-update: no state directory; set QRTX_PLUGIN_DIR")
+		return res, notUpdatable("no state directory; set QRTX_PLUGIN_DIR")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("self-update: %v", err)
+		return res, notUpdatable("cannot use the state directory %s: %v", dir, err)
 	}
 	unlock, err := takePluginLock(filepath.Join(dir, selfUpdateLock), 0, pluginUpdateStale)
 	if err != nil {
-		return fmt.Errorf("self-update: another update is running")
+		return res, notUpdatable("another update is running")
 	}
 	defer unlock()
 
 	exe, exeErr := selfExecutable()
+	res.Path = exe
 	installDir, dirErr := goInstallDir(goPath)
 	updatable := exeErr == nil && dirErr == nil && sameDir(filepath.Dir(exe), installDir)
 	if !opts.Check && !updatable {
 		switch {
 		case exeErr != nil:
-			return fmt.Errorf("self-update: cannot find the running binary: %v", exeErr)
+			return res, notUpdatable("cannot find the running binary: %v", exeErr)
 		case dirErr != nil:
-			return fmt.Errorf("self-update: cannot find the go install directory: %v", dirErr)
+			return res, notUpdatable("cannot find the go install directory: %v", dirErr)
 		}
-		return fmt.Errorf("self-update: %s is not in the go install directory %s, so it is not replaced; update by hand: %s", exe, installDir, latestManual)
+		return res, notUpdatable("%s is not in the go install directory %s, so it is not replaced; update by hand: %s", exe, installDir, latestManual)
 	}
 
 	latest, direct, err := latestCoreVersion(goPath)
 	if err != nil {
-		return fmt.Errorf("self-update: could not find the latest release: %v", err)
+		res.Manual = latestManual
+		return res, fmt.Errorf("could not find the latest release: %s", singleLine(err.Error()))
 	}
 	if !IsReleaseVersion(latest) {
-		return fmt.Errorf("self-update: the latest version %q is not a release", latest)
+		return res, fmt.Errorf("the latest version %q is not a release", latest)
 	}
+	res.New = latest
 	_ = writeCoreState(dir, coreState{LastCheck: time.Now().UTC().Format(time.RFC3339), Latest: latest, Updatable: &updatable})
 	newer := versionNewer(cur, latest)
+	res.Available = newer
 	if opts.Check {
 		if newer {
 			say("qrtx %s is available (you have %s)", latest, cur)
 		} else {
 			say("qrtx %s is up to date", cur)
 		}
-		return nil
+		return res, nil
 	}
 	// Leftovers of an earlier update go whether or not there is a newer release.
 	clearStaleStaging(installDir, selfStagingPrefix)
 	_ = os.Remove(exe + ".old")
-	refreshSkills := func(bin, version string) {
-		// Only a foreground run refreshes: a background one (--auto, --quiet)
-		// must not ask questions or write into whatever directory it started in.
-		if opts.Quiet || opts.Chain {
-			return
-		}
-		if err := runSkillsRefresh(bin, w); err != nil {
-			fmt.Fprintf(w, "self-update: skills refresh failed: %v (run: qrtx skills refresh)\n", err)
-		}
-		// The other remembered projects are only counted, never refreshed here.
-		here, _ := RepoRoot()
-		if n := countBehind(here, version); n > 0 {
-			noun := "projects have"
-			if n == 1 {
-				noun = "project has"
-			}
-			fmt.Fprintf(w, "%d other %s older sdd skills; run: qrtx update --all\n", n, noun)
-		}
-	}
 	if !newer {
-		say("qrtx %s is up to date", cur)
-		refreshSkills(exe, cur)
-		return nil
+		return res, nil
 	}
 
 	manual := "go install " + coreModuleCmd + "@" + latest
-	fail := func(format string, a ...any) error {
-		return fmt.Errorf("self-update: %s\nrun by hand: %s", fmt.Sprintf(format, a...), manual)
+	res.Manual = manual
+	fail := func(format string, a ...any) (SelfUpdateResult, error) {
+		return res, fmt.Errorf("%s", singleLine(fmt.Sprintf(format, a...)))
 	}
 	staging, err := os.MkdirTemp(installDir, selfStagingPrefix)
 	if err != nil {
@@ -409,7 +414,7 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 	}
 	_ = os.Chmod(src, 0o755)
 
-	replaceFail := func(err error) error {
+	replaceFail := func(err error) (SelfUpdateResult, error) {
 		if selfGOOS == "windows" && isSharingViolation(err) {
 			return fail("could not replace %s (close any program that is using it); the old one is kept: %v", exe, err)
 		}
@@ -429,18 +434,20 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) error {
 	} else if err := renameFile(src, exe); err != nil {
 		return replaceFail(err)
 	}
-	say("qrtx updated %s -> %s at %s", cur, latest, exe)
-	// The running process still holds the old skills and options, so the new
-	// binary does the refresh.
-	refreshSkills(exe, latest)
+	// The new binary is at the path of the running one.
+	res.Replaced = true
+	res.Manual = ""
 
 	if opts.Chain {
 		if err := runPluginUpdate(exe, w); err != nil {
-			fmt.Fprintf(w, "self-update: plugin update with the new qrtx failed: %v\n", err)
+			fmt.Fprintf(w, "qrtx: plugin update with the new qrtx failed: %v\n", err)
 		}
 	}
-	return nil
+	return res, nil
 }
+
+// singleLine folds every run of whitespace, line breaks included, into one space.
+func singleLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 type autoFile struct {
 	Mode string `json:"mode"`
@@ -507,8 +514,8 @@ func SetAutoMode(mode string) error {
 // CoreMaintenance decides, for a qrtx command about to run, what to do about
 // a newer qrtx release. It returns the one-line notice to print (from the
 // result of an earlier check, never from the network) and whether it started a
-// background child. In notify mode the child is `self-update --check --quiet`;
-// in on mode it is `self-update --auto --quiet`, which also installs. It starts
+// background child. In notify mode the child is `update --check --quiet`;
+// in on mode it is `update --auto --quiet`, which also installs. It starts
 // at most one child per PluginAutoInterval and never while self-update.lock is
 // held. It does nothing for a build that is not a release, with the mode off,
 // or with QRTX_NO_UPDATE_CHECK set. Errors are never returned.
@@ -527,7 +534,7 @@ func CoreMaintenance(now time.Time, spawn func(args ...string) error) (notice st
 	}
 	st := readCoreState(dir)
 	if mode == AutoNotify && versionNewer(cur, st.Latest) && (st.Updatable == nil || *st.Updatable) {
-		notice = fmt.Sprintf("note: qrtx %s is available (you have %s); run: qrtx self-update", st.Latest, cur)
+		notice = fmt.Sprintf("note: qrtx %s is available (you have %s); run: qrtx update", st.Latest, cur)
 	}
 	if t, err := time.Parse(time.RFC3339, st.LastCheck); err == nil && now.Sub(t) < PluginAutoInterval {
 		return notice, false
@@ -539,9 +546,9 @@ func CoreMaintenance(now time.Time, spawn func(args ...string) error) (notice st
 	if err := writeCoreState(dir, st); err != nil {
 		return notice, false
 	}
-	args := []string{"self-update", "--check", "--quiet"}
+	args := []string{"update", "--check", "--quiet"}
 	if mode == AutoOn {
-		args = []string{"self-update", "--auto", "--quiet"}
+		args = []string{"update", "--auto", "--quiet"}
 	}
 	if err := spawn(args...); err != nil {
 		return notice, false

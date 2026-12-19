@@ -59,7 +59,7 @@ func TestMaintainStartsNothingForDevBuild(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	var errOut strings.Builder
-	for _, args := range [][]string{{"change", "list"}, {"change", "list", "--json"}, {"self-update"}, {"auto", "on"}, {"plugin", "list"}} {
+	for _, args := range [][]string{{"change", "list"}, {"change", "list", "--json"}, {"self-update"}, {"update", "--check", "--quiet"}, {"auto", "on"}, {"plugin", "list"}} {
 		Maintain(args, &errOut)
 	}
 	if errOut.Len() != 0 {
@@ -70,18 +70,21 @@ func TestMaintainStartsNothingForDevBuild(t *testing.T) {
 	}
 }
 
-// The self-update command rejects what it does not know and answers help.
-func TestSelfUpdateCommandArgs(t *testing.T) {
+// S12: self-update was removed: any arguments give the pointer and a non-zero
+// status, and the help no longer lists it.
+func TestSelfUpdateRemoved(t *testing.T) {
 	pluginCLIEnv(t)
-	if _, _, err := run(t, "self-update", "--force"); err == nil || !strings.Contains(err.Error(), "unexpected") {
-		t.Fatalf("err %v", err)
+	for _, args := range [][]string{{"self-update"}, {"self-update", "--check"}, {"self-update", "--force"}, {"self-update", "--help"}} {
+		out, _, err := run(t, args...)
+		if err == nil || err.Error() != "self-update was removed; run: qrtx update" || strings.Contains(out, "Usage") {
+			t.Fatalf("%v: out %q err %v", args, out, err)
+		}
 	}
-	out, _, err := run(t, "self-update", "--help")
-	if err != nil || !strings.Contains(out, "self-update") || !strings.Contains(out, "--check") {
-		t.Fatalf("help: %q %v", out, err)
+	out, errOut, _ := run(t, "help")
+	if strings.Contains(out+errOut, "self-update") {
+		t.Fatalf("help lists self-update:\n%s%s", out, errOut)
 	}
-	// The test binary is not a release build, so there is nothing to compare.
-	if _, _, err := run(t, "self-update"); err == nil || !strings.Contains(err.Error(), "not a release") {
-		t.Fatalf("err %v", err)
+	if !strings.Contains(topUsage, "update") || strings.Contains(topUsage, "self-update") {
+		t.Fatalf("topUsage %q", topUsage)
 	}
 }

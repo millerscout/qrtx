@@ -39,7 +39,13 @@ type selfEnv struct {
 	exe        string
 	pluginDir  string
 	log        string
-	refreshed  *[]string // binaries `skills refresh` ran with
+}
+
+// selfUpdateErr runs SelfUpdate and keeps only the error, for the tests that
+// do not look at the result.
+func selfUpdateErr(w io.Writer, opts SelfUpdateOpts) error {
+	_, err := SelfUpdate(w, opts)
+	return err
 }
 
 const oldBinary = "#!/bin/sh\n# old qrtx\n"
@@ -78,11 +84,6 @@ func newSelfEnv(t *testing.T, cur, latest string) selfEnv {
 	currentVersion = func() string { return cur }
 	readBinVersion = func(string) (string, error) { return latest, nil }
 	selfExecutable = func() (string, error) { return e.exe, nil }
-	var refreshed []string
-	e.refreshed = &refreshed
-	prevRefresh := runSkillsRefresh
-	runSkillsRefresh = func(exe string, w io.Writer) error { refreshed = append(refreshed, exe); return nil }
-	t.Cleanup(func() { runSkillsRefresh = prevRefresh })
 	selfBuildSettings = func() (string, string) { return "", "" }
 	t.Cleanup(func() {
 		currentVersion, readBinVersion, selfExecutable, selfBuildSettings = prevVer, prevBin, prevExe, prevSet
@@ -123,11 +124,12 @@ func (e selfEnv) leftovers(t *testing.T) []string {
 func TestSelfUpdateReplacesBinary(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	var out bytes.Buffer
-	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
+	res, err := SelfUpdate(&out, SelfUpdateOpts{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "v0.11.0 -> v0.12.0") {
-		t.Fatalf("output %q", out.String())
+	if !res.Replaced || res.Old != "v0.11.0" || res.New != "v0.12.0" || out.Len() != 0 {
+		t.Fatalf("result %+v output %q", res, out.String())
 	}
 	if got := e.exeBytes(t); got == oldBinary || !strings.Contains(got, "exit 0") {
 		t.Fatalf("binary not replaced: %q", got)
@@ -148,11 +150,12 @@ func TestSelfUpdateUpToDate(t *testing.T) {
 	for _, latest := range []string{"v0.11.0", "v0.10.9"} {
 		e := newSelfEnv(t, "v0.11.0", latest)
 		var out bytes.Buffer
-		if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
+		res, err := SelfUpdate(&out, SelfUpdateOpts{})
+		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out.String(), "up to date") {
-			t.Fatalf("latest %s: output %q", latest, out.String())
+		if res.Replaced || res.Old != "v0.11.0" {
+			t.Fatalf("latest %s: result %+v", latest, res)
 		}
 		if e.exeBytes(t) != oldBinary || len(e.leftovers(t)) != 0 {
 			t.Fatalf("latest %s: touched the install directory", latest)
@@ -171,7 +174,7 @@ func TestSelfUpdateCheckBypassesProxyCache(t *testing.T) {
 		t.Setenv("QRTX_STUB_MODE", tc.mode)
 		t.Setenv("QRTX_STUB_STALE", "v0.11.1")
 		var out bytes.Buffer
-		if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil {
+		if err := selfUpdateErr(&out, SelfUpdateOpts{Check: true}); err != nil {
 			t.Fatalf("%s: %v", tc.mode, err)
 		}
 		if !strings.Contains(out.String(), tc.want) {
@@ -197,7 +200,7 @@ func TestSelfUpdateInstallUsesLookupRoute(t *testing.T) {
 			}
 			return "v0.11.1", nil
 		}
-		if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+		if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 			t.Fatalf("%s: %v", tc.mode, err)
 		}
 		if got := strings.Contains(e.stubLog(t), "GOPROXY=direct"); got != tc.direct {
@@ -225,12 +228,12 @@ func TestSelfUpdateFailureKeepsOld(t *testing.T) {
 			if mode == "sleep" {
 				pluginBuildLimit = 150 * time.Millisecond
 			}
-			err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+			res, err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
 			if err == nil {
 				t.Fatal("want an error")
 			}
-			if !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx@v0.12.0") {
-				t.Fatalf("no manual line: %v", err)
+			if !strings.Contains(res.Manual, "go install github.com/millerscout/qrtx/src/qrtx@v0.12.0") {
+				t.Fatalf("no manual command: %+v", res)
 			}
 			if mode == "sleep" && !strings.Contains(err.Error(), "timed out") {
 				t.Fatalf("want a timeout: %v", err)
@@ -246,7 +249,7 @@ func TestSelfUpdateFailureKeepsOld(t *testing.T) {
 func TestSelfUpdateWrongVersionKeepsOld(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	readBinVersion = func(string) (string, error) { return "v0.11.5", nil }
-	err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+	err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{})
 	if err == nil || !strings.Contains(err.Error(), "reports v0.11.5") {
 		t.Fatalf("err %v", err)
 	}
@@ -259,7 +262,7 @@ func TestSelfUpdateWrongVersionKeepsOld(t *testing.T) {
 func TestSelfUpdateReplaceFailure(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	renameFile = func(string, string) error { return errors.New("denied") }
-	err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+	err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{})
 	if err == nil || !strings.Contains(err.Error(), "denied") || strings.Contains(err.Error(), "close any program") {
 		t.Fatalf("err %v", err)
 	}
@@ -273,7 +276,7 @@ func TestSelfUpdateReplaceFailure(t *testing.T) {
 func TestSelfUpdateWindowsRenamesAside(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	selfGOOS = "windows"
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(e.exe + ".old"); err != nil || string(b) != oldBinary {
@@ -294,7 +297,7 @@ func TestSelfUpdateWindowsRenamesAside(t *testing.T) {
 		}
 		return os.Rename(a, b)
 	}
-	err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+	err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{})
 	if err == nil || !strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "close any program") {
 		t.Fatalf("a non-sharing error must not blame another program: %v", err)
 	}
@@ -317,7 +320,7 @@ func TestSelfUpdateWindowsRenamesAside(t *testing.T) {
 		}
 		return errors.New("in use")
 	}
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "close any program") {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "close any program") {
 		t.Fatalf("err %v", err)
 	}
 	if t3.exeBytes(t) != oldBinary {
@@ -334,13 +337,13 @@ func TestSelfUpdateRemovesLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil || !strings.Contains(out.String(), "up to date") {
+	if err := selfUpdateErr(&out, SelfUpdateOpts{Check: true}); err != nil || !strings.Contains(out.String(), "up to date") {
 		t.Fatalf("check: %q %v", out.String(), err)
 	}
 	if _, err := os.Stat(old); err != nil {
 		t.Fatal("a check removed the .old file")
 	}
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); err == nil {
@@ -348,7 +351,7 @@ func TestSelfUpdateRemovesLeftovers(t *testing.T) {
 	}
 	t.Setenv("QRTX_STUB_LATEST", "v0.12.0")
 	out.Reset()
-	if err := SelfUpdate(&out, SelfUpdateOpts{Check: true}); err != nil || !strings.Contains(out.String(), "v0.12.0 is available") {
+	if err := selfUpdateErr(&out, SelfUpdateOpts{Check: true}); err != nil || !strings.Contains(out.String(), "v0.12.0 is available") {
 		t.Fatalf("check: %q %v", out.String(), err)
 	}
 }
@@ -357,7 +360,7 @@ func TestSelfUpdateRemovesLeftovers(t *testing.T) {
 func TestSelfUpdateKeepsBuildMode(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	selfBuildSettings = func() (string, string) { return "0", "x,y" }
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	log := e.stubLog(t)
@@ -374,7 +377,7 @@ func TestSelfUpdateRefusesOtherDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	selfExecutable = func() (string, error) { return other, nil }
-	err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+	err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{})
 	if err == nil || !strings.Contains(err.Error(), e.installDir) || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx@latest") {
 		t.Fatalf("err %v", err)
 	}
@@ -395,7 +398,7 @@ func TestSelfUpdateSymlinkedInstallDir(t *testing.T) {
 		t.Skip("no symlinks")
 	}
 	t.Setenv("QRTX_STUB_GOBIN", link)
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if e.exeBytes(t) == oldBinary {
@@ -417,7 +420,7 @@ func TestSelfUpdateUsesGOPATH(t *testing.T) {
 	t.Setenv("QRTX_STUB_GOBIN", "")
 	t.Setenv("QRTX_STUB_GOPATH", gopath+string(os.PathListSeparator)+"/elsewhere")
 	selfExecutable = func() (string, error) { return filepath.Join(bin, "qrtx"), nil }
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(bin, "qrtx")); string(b) == oldBinary {
@@ -430,7 +433,7 @@ func TestSelfUpdateUsesGOPATH(t *testing.T) {
 func TestSelfUpdateSkipsWhatItCannotUpdate(t *testing.T) {
 	for _, cur := range []string{"(devel)", "v0.11.1-0.20261204-abc123", "v0.11.0+dirty", ""} {
 		e := newSelfEnv(t, cur, "v0.12.0")
-		err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+		err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{})
 		if err == nil || !strings.Contains(err.Error(), "not a release") {
 			t.Fatalf("version %q: err %v", cur, err)
 		}
@@ -440,12 +443,12 @@ func TestSelfUpdateSkipsWhatItCannotUpdate(t *testing.T) {
 	}
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	t.Setenv("PATH", t.TempDir())
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "go is not on PATH") {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "go is not on PATH") {
 		t.Fatalf("err %v", err)
 	}
 	e2 := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	t.Setenv("QRTX_STUB_MODE", "listfail")
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "latest release") {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err == nil || !strings.Contains(err.Error(), "latest release") {
 		t.Fatalf("err %v", err)
 	}
 	if e2.exeBytes(t) != oldBinary {
@@ -464,7 +467,7 @@ func TestSelfUpdateSecondRunWaitsForNone(t *testing.T) {
 	if err := os.WriteFile(lock, []byte("1 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+	err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{})
 	if err == nil || !strings.Contains(err.Error(), "another update is running") {
 		t.Fatalf("err %v", err)
 	}
@@ -476,7 +479,7 @@ func TestSelfUpdateSecondRunWaitsForNone(t *testing.T) {
 	if err := os.Chtimes(lock, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatalf("stale lock not taken over: %v", err)
 	}
 	if _, err := os.Stat(lock); err == nil {
@@ -500,7 +503,7 @@ func TestSelfUpdateStagesInInstallDir(t *testing.T) {
 	if err := os.Mkdir(fresh, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(e.stubLog(t), "GOBIN="+e.installDir+string(os.PathSeparator)+selfStagingPrefix) {
@@ -525,8 +528,8 @@ func TestSelfUpdateUnwritableInstallDir(t *testing.T) {
 		f.Close()
 		t.Skip("directory stays writable (running as root)")
 	}
-	err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
-	if err == nil || !strings.Contains(err.Error(), "cannot write to") || !strings.Contains(err.Error(), "go install github.com/millerscout/qrtx/src/qrtx@v0.12.0") {
+	res, err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{})
+	if err == nil || !strings.Contains(err.Error(), "cannot write to") || !strings.Contains(res.Manual, "go install github.com/millerscout/qrtx/src/qrtx@v0.12.0") {
 		t.Fatalf("err %v", err)
 	}
 	if e.stubLog(t) != "" {
@@ -549,7 +552,7 @@ func TestSelfUpdateChainsPluginUpdate(t *testing.T) {
 	}
 	defer func() { runPluginUpdate = prev }()
 	var out bytes.Buffer
-	if err := SelfUpdate(&out, SelfUpdateOpts{Chain: true, Quiet: true}); err != nil {
+	if err := selfUpdateErr(&out, SelfUpdateOpts{Chain: true, Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
 	if ran != e.exe {
@@ -562,112 +565,125 @@ func TestSelfUpdateChainsPluginUpdate(t *testing.T) {
 	e2 := newSelfEnv(t, "v0.11.0", "v0.12.0")
 	runPluginUpdate = func(string, io.Writer) error { ran = "x"; return nil }
 	_ = e2
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || ran != "" {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || ran != "" {
 		t.Fatalf("a manual update chained plugins: %v %q", err, ran)
 	}
 }
 
-// A foreground update refreshes the project's skills with the new binary, an
-// up-to-date run refreshes with the current one, and --check, --quiet and
-// --auto never do.
-func TestSelfUpdateRefreshesSkills(t *testing.T) {
+// The result says whether the binary was replaced, with both versions and the
+// path of the running binary; an up-to-date run reports no replace; every
+// cannot-update case is ErrNotUpdatable and every error is one line; a run
+// without Check prints nothing.
+func TestSelfUpdateResult(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil {
+	var out bytes.Buffer
+	res, err := SelfUpdate(&out, SelfUpdateOpts{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(*e.refreshed) != 1 || (*e.refreshed)[0] != e.exe {
-		t.Fatalf("refresh after update: %v", *e.refreshed)
+	if !res.Replaced || res.Old != "v0.11.0" || res.New != "v0.12.0" || res.Path != e.exe {
+		t.Fatalf("result %+v", res)
 	}
+	if out.Len() != 0 {
+		t.Fatalf("printed %q", out.String())
+	}
+
 	e = newSelfEnv(t, "v0.11.0", "v0.11.0")
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{}); err != nil || len(*e.refreshed) != 1 {
-		t.Fatalf("refresh when up to date: %v %v", err, *e.refreshed)
+	res, err = SelfUpdate(&out, SelfUpdateOpts{})
+	if err != nil || res.Replaced || res.Old != "v0.11.0" || res.New != "v0.11.0" || res.Path != e.exe || out.Len() != 0 {
+		t.Fatalf("up to date: %+v %v %q", res, err, out.String())
 	}
-	for _, o := range []SelfUpdateOpts{{Check: true}, {Quiet: true}, {Chain: true, Quiet: true}} {
-		e = newSelfEnv(t, "v0.11.0", "v0.12.0")
-		if err := SelfUpdate(&bytes.Buffer{}, o); err != nil || len(*e.refreshed) != 0 {
-			t.Fatalf("%+v refreshed: %v %v", o, err, *e.refreshed)
+
+	oneLine := func(name string, err error) {
+		t.Helper()
+		if err == nil || strings.Contains(err.Error(), "\n") || strings.HasPrefix(err.Error(), "self-update") {
+			t.Fatalf("%s: error %v", name, err)
 		}
 	}
-}
-
-// remembered makes a project dir holding one sdd skill and a stamp for version,
-// and lists it in the projects file.
-func remembered(t *testing.T, list *[]string, version string) {
-	t.Helper()
-	root := t.TempDir()
-	skill := filepath.Join(root, ".claude", "skills", "sdd-propose")
-	if err := os.MkdirAll(skill, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	stamp := `{"version":"` + version + `","skills":{}}`
-	if err := os.WriteFile(filepath.Join(root, ".claude", "skills", ".qrtx-skills.json"), []byte(stamp), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	*list = append(*list, root)
-}
-
-// S10, S17: a foreground self-update counts the other remembered projects that
-// are behind the qrtx now installed and refreshes none; a background run and
-// --check print nothing, and a stamp that is newer than the install is not counted.
-func TestSelfUpdateBehind(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "projects.json")
-	t.Setenv("QRTX_PROJECTS_FILE", file)
-	var roots []string
-	remembered(t, &roots, "v0.11.0")
-	remembered(t, &roots, "v0.11.0")
-	remembered(t, &roots, "v0.99.0")
-	for _, r := range roots {
-		if err := RememberProject(r); err != nil {
-			t.Fatal(err)
+	notUpdatable := func(name string, err error) {
+		t.Helper()
+		oneLine(name, err)
+		if !errors.Is(err, ErrNotUpdatable) {
+			t.Fatalf("%s: not ErrNotUpdatable: %v", name, err)
 		}
 	}
 
-	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
-	var out bytes.Buffer
-	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
+	newSelfEnv(t, "(devel)", "v0.12.0")
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("devel build", err)
+
+	newSelfEnv(t, "v0.11.0", "v0.12.0")
+	t.Setenv("PATH", t.TempDir())
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("no go", err)
+
+	e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+	other := filepath.Join(t.TempDir(), "qrtx")
+	selfExecutable = func() (string, error) { return other, nil }
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("other directory", err)
+
+	newSelfEnv(t, "v0.11.0", "v0.12.0")
+	selfExecutable = func() (string, error) { return "", errors.New("gone") }
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("no running binary", err)
+
+	e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+	t.Setenv("QRTX_STUB_GOBIN", "")
+	t.Setenv("QRTX_STUB_GOPATH", "")
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("no install directory", err)
+
+	newSelfEnv(t, "v0.11.0", "v0.12.0")
+	// No state directory: with HOME and XDG_CONFIG_HOME empty nothing resolves,
+	// so the real config directory is never touched.
+	t.Setenv("QRTX_PLUGIN_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	if PluginInstallDir() != "" {
+		t.Skip("this platform still finds a state directory")
+	}
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("no state directory", err)
+
+	e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+	if err := os.MkdirAll(e.pluginDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "2 other projects have older sdd skills; run: qrtx update --all") {
-		t.Fatalf("after install: %q", out.String())
+	if err := os.WriteFile(filepath.Join(e.pluginDir, selfUpdateLock), []byte("1 1\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if len(*e.refreshed) != 1 {
-		t.Fatalf("refreshed %v", *e.refreshed)
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	notUpdatable("lock held", err)
+
+	newSelfEnv(t, "v0.11.0", "v0.12.0")
+	t.Setenv("QRTX_STUB_MODE", "listfail")
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	oneLine("lookup", err)
+	if errors.Is(err, ErrNotUpdatable) {
+		t.Fatalf("a failed lookup is a failure: %v", err)
 	}
 
-	// Already current: the stamps (v0.11.0) are not behind v0.11.0.
-	newSelfEnv(t, "v0.11.0", "v0.11.0")
-	out.Reset()
-	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil || strings.Contains(out.String(), "older sdd skills") {
-		t.Fatalf("current: %v %q", err, out.String())
+	e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+	t.Setenv("QRTX_STUB_MODE", "fail")
+	res, err = SelfUpdate(&out, SelfUpdateOpts{})
+	oneLine("go install", err)
+	if errors.Is(err, ErrNotUpdatable) || !strings.Contains(res.Manual, "go install github.com/millerscout/qrtx/src/qrtx@v0.12.0") {
+		t.Fatalf("go install failure: %v %+v", err, res)
 	}
 
-	for _, o := range []SelfUpdateOpts{{Check: true}, {Quiet: true}, {Chain: true, Quiet: true}} {
-		newSelfEnv(t, "v0.11.0", "v0.12.0")
-		out.Reset()
-		if err := SelfUpdate(&out, o); err != nil || strings.Contains(out.String(), "older sdd skills") {
-			t.Fatalf("%+v: %v %q", o, err, out.String())
-		}
+	e = newSelfEnv(t, "v0.11.0", "v0.12.0")
+	if err := os.Chmod(e.installDir, 0o555); err != nil {
+		t.Fatal(err)
 	}
-
-	// A build that is not a release counts nothing as behind.
-	if StampBehind("v0.11.0", "(devel)") {
-		t.Fatal("dev build counted a project as behind")
+	defer os.Chmod(e.installDir, 0o755)
+	if f, err := os.CreateTemp(e.installDir, "probe"); err == nil {
+		f.Close()
+		return // running as root: the directory stays writable
 	}
-}
-
-// S12: a failing refresh is reported with the command to run by hand, and the
-// update still succeeds because the binary was already replaced.
-func TestSelfUpdateRefreshFails(t *testing.T) {
-	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
-	runSkillsRefresh = func(string, io.Writer) error { return errors.New("boom") }
-	var out bytes.Buffer
-	if err := SelfUpdate(&out, SelfUpdateOpts{}); err != nil {
-		t.Fatalf("update failed because refresh did: %v", err)
-	}
-	if !strings.Contains(out.String(), "skills refresh failed") || !strings.Contains(out.String(), "qrtx skills refresh") {
-		t.Fatalf("output %q", out.String())
-	}
-	if e.exeBytes(t) == oldBinary {
-		t.Fatal("binary not replaced")
+	_, err = SelfUpdate(&out, SelfUpdateOpts{})
+	oneLine("unwritable", err)
+	if errors.Is(err, ErrNotUpdatable) {
+		t.Fatalf("an unwritable install directory is a failure: %v", err)
 	}
 }

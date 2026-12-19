@@ -45,7 +45,7 @@ func TestSelfUpdateAutoNotice(t *testing.T) {
 		var rec spawnRec
 		note, _ := CoreMaintenance(time.Now(), rec.spawn)
 		if tc.want {
-			if !strings.Contains(note, "v0.12.0") || !strings.Contains(note, "v0.11.0") || !strings.Contains(note, "qrtx self-update") || strings.Count(note, "\n") != 0 {
+			if !strings.Contains(note, "v0.12.0") || !strings.Contains(note, "v0.11.0") || !strings.HasSuffix(note, "run: qrtx update") || strings.Count(note, "\n") != 0 {
 				t.Errorf("%s: notice %q", tc.name, note)
 			}
 		} else if note != "" {
@@ -63,7 +63,7 @@ func TestSelfUpdateAutoCheckThrottle(t *testing.T) {
 	if note, spawned := CoreMaintenance(now, rec.spawn); note != "" || spawned {
 		t.Fatalf("first run: %q %v", note, spawned)
 	}
-	if len(rec.calls) != 1 || strings.Join(rec.calls[0], " ") != "self-update --check --quiet" {
+	if len(rec.calls) != 1 || strings.Join(rec.calls[0], " ") != "update --check --quiet" {
 		t.Fatalf("calls %v", rec.calls)
 	}
 	if e.stubLog(t) != "" {
@@ -131,7 +131,7 @@ func TestSelfUpdateAutoOnStartsInstall(t *testing.T) {
 	}
 	var rec spawnRec
 	note, spawned := CoreMaintenance(time.Now(), rec.spawn)
-	if note != "" || !spawned || len(rec.calls) != 1 || strings.Join(rec.calls[0], " ") != "self-update --auto --quiet" {
+	if note != "" || !spawned || len(rec.calls) != 1 || strings.Join(rec.calls[0], " ") != "update --auto --quiet" {
 		t.Fatalf("note %q spawned %v calls %v", note, spawned, rec.calls)
 	}
 }
@@ -139,7 +139,7 @@ func TestSelfUpdateAutoOnStartsInstall(t *testing.T) {
 // S7: the check child records the latest release and installs nothing.
 func TestSelfUpdateAutoCheckRecords(t *testing.T) {
 	e := newSelfEnv(t, "v0.11.0", "v0.12.0")
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{Check: true, Quiet: true}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{Check: true, Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
 	st := readCoreState(e.pluginDir)
@@ -154,7 +154,7 @@ func TestSelfUpdateAutoCheckRecords(t *testing.T) {
 	// which silences the notice (S6, S9).
 	other := filepath.Join(t.TempDir(), "qrtx")
 	selfExecutable = func() (string, error) { return other, nil }
-	if err := SelfUpdate(&bytes.Buffer{}, SelfUpdateOpts{Check: true, Quiet: true}); err != nil {
+	if err := selfUpdateErr(&bytes.Buffer{}, SelfUpdateOpts{Check: true, Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
 	if st := readCoreState(e.pluginDir); st.Updatable == nil || *st.Updatable {

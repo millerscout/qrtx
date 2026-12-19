@@ -296,7 +296,7 @@ func ResolveCredentials(hostport, scope string, opt ResolveOptions) (Creds, erro
 			return Creds{}, nil
 		}
 		if opt.Keychain == nil {
-			return Creds{}, authErr("host %s in %s uses token_keychain %q, which only qrtx core reads: run `qrtx self-update` and `qrtx plugin update`", host, path, b.TokenKeychain)
+			return Creds{}, authErr("host %s in %s uses token_keychain %q, which only qrtx core reads: run `qrtx update`", host, path, b.TokenKeychain)
 		}
 		tok, err := opt.Keychain(b.TokenKeychain)
 		if err != nil {

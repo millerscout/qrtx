@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "update-runs-install-check",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "56720ac061b91f746a5476d517c16cbceac2c217b3b37cd8b01571ae10657f9e",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestUpdateInstallCheck|TestUpdateGlobalInstall|TestUpdateDryRun' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "0e3bf76380a8f11b315b0885f2b434ef0d942108",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

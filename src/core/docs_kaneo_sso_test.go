@@ -71,7 +71,7 @@ func TestDocsKaneoSSO(t *testing.T) {
 		"**Blast radius.**", "**Audit limit.**", "**Rotation.**", "**Rollback.**",
 		"## Admin: set it up once", "## Each person: no key on the machine", "## CI", "## Troubleshooting",
 		"--keyless", "--key-file", "--allow-file", "--audience", "Get JWT audience code",
-		"kaneo proxy:", "qrtx self-update", "qrtx plugin update", "/healthz",
+		"kaneo proxy:", "qrtx update", "/healthz",
 	} {
 		if !strings.Contains(guide, s) {
 			t.Errorf("docs/kaneo-sso.md must contain %q", s)

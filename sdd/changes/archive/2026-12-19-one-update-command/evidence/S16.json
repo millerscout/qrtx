@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "one-update-command",
+  "scenario": "S16",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "9feac616fb4123e3690c8ccf5ba081ace7ab7a84fea03a2f4bff1757b861b947",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestUpdate' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "604fb81ac7919434f22c6718c15e0889e0788ad3",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

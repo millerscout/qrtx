@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "one-update-command",
+  "scenario": "S12",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "34b7bbea2a54dba63b1e7beefaadc287b8460a39140ba40f81db235698a777a6",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSelfUpdateRemoved|TestMaintain' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "604fb81ac7919434f22c6718c15e0889e0788ad3",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

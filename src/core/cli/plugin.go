@@ -126,7 +126,7 @@ func runPluginCmd(args []string, stdout, stderr io.Writer) error {
 // Maintain is called by the qrtx binary's main before a command runs. It
 // prints a one-line notice when a newer qrtx release is known or an installed
 // plugin is older than qrtx, and starts the background checks and updates the
-// auto-update mode asks for (`qrtx self-update ...`, `qrtx plugin update
+// auto-update mode asks for (`qrtx update --check|--auto`, `qrtx plugin update
 // --quiet`). It never waits, fails or prints anything else. It is not part of
 // Run, so a host that embeds qrtx never starts an update. When it starts a
 // background install of qrtx itself it leaves the plugins to that child, which
@@ -154,7 +154,7 @@ func Maintain(args []string, stderr io.Writer) {
 }
 
 // skipMaintenance is true for the commands that never check plugins: none, the
-// plugin, sync, self-update and auto commands, help, hook calls, JSON output, and the background
+// plugin, sync, update (and the removed self-update) and auto commands, help, hook calls, JSON output, and the background
 // update child itself.
 func skipMaintenance(args []string) bool {
 	if len(args) == 0 || os.Getenv(pluginChildEnv) != "" {
