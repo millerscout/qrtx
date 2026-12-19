@@ -172,8 +172,12 @@ func refreshProject(root string, mode refreshMode, w io.Writer) projectResult {
 }
 
 // rememberProject adds root to the user's project list. A list that cannot be
-// used is reported and never fails the command.
+// used is reported and never fails the command. The root whose .claude/skills
+// is the global skills directory is no project and is never remembered.
 func rememberProject(root string, w io.Writer) {
+	if isGlobalSkillsRoot(root) {
+		return
+	}
 	if err := qrtx.RememberProject(root); err != nil {
 		if errors.Is(err, qrtx.ErrProjectsInvalid) {
 			_, _ = fmt.Fprintf(w, "note: %v; left as it was, so %s is not remembered\n", err, root)

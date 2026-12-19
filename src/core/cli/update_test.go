@@ -807,6 +807,126 @@ func TestUpdateHomeDirectory(t *testing.T) {
 	}
 }
 
+// home-not-remembered S1, S2, S3, S5, S6: a remembered root whose .claude/skills
+// is the global skills directory is no project in any mode and leaves the list.
+func TestUpdateHomeRemembered(t *testing.T) {
+	const why = ": not a project (its .claude is the global Claude Code config dir)"
+	setup := func(t *testing.T) (home, proj string) {
+		projectsFile(t)
+		release(t, "v0.12.0")
+		fakePlugins(t)
+		home, proj = staleProject(t, true), staleProject(t, true)
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+		withTerminal(t, "") // a question would find no answer
+		return home, proj
+	}
+	list := func(t *testing.T) []string {
+		got, err := qrtx.Projects()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	t.Run("all", func(t *testing.T) {
+		home, proj := setup(t)
+		snap := tree(t, home)
+		out, _, err := run(t, "update", "--all", "--no-prompt", "--no-binary", "--no-install")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if n := strings.Count(out, home+why+"; removed from the list"); n != 1 {
+			t.Fatalf("removed line printed %d times:\n%s", n, out)
+		}
+		if !strings.Contains(out, proj+": updated 3") || strings.Contains(out, home+": updated") {
+			t.Fatalf("wrong project lines:\n%s", out)
+		}
+		if !reflect.DeepEqual(snap, tree(t, home)) {
+			t.Fatal("the home directory changed")
+		}
+		if got := list(t); !reflect.DeepEqual(got, []string{proj}) {
+			t.Fatalf("list = %v", got)
+		}
+	})
+
+	t.Run("dry run", func(t *testing.T) {
+		home, _ := setup(t)
+		snap := tree(t, home)
+		out, _, err := run(t, "update", "--all", "--dry-run", "--no-binary", "--no-install")
+		if err != nil || !strings.Contains(out, home+why+"; would be removed from the list") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if strings.Contains(out, home+": would update") {
+			t.Fatalf("the home directory was treated as a project:\n%s", out)
+		}
+		if !reflect.DeepEqual(snap, tree(t, home)) {
+			t.Fatal("the home directory changed")
+		}
+		if got := list(t); len(got) != 2 {
+			t.Fatalf("list = %v", got)
+		}
+	})
+
+	t.Run("bare run elsewhere", func(t *testing.T) {
+		home, proj := setup(t)
+		t.Setenv(qrtx.EnvRepo, proj)
+		out, _, err := run(t, "update", "--no-prompt", "--no-binary", "--no-install")
+		if err != nil || !strings.Contains(out, home+why+"; removed from the list") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if strings.Contains(out, "older sdd skills") {
+			t.Fatalf("the home directory was counted as behind:\n%s", out)
+		}
+		if got := list(t); !reflect.DeepEqual(got, []string{proj}) {
+			t.Fatalf("list = %v", got)
+		}
+	})
+
+	t.Run("named", func(t *testing.T) {
+		home, proj := setup(t)
+		snap := tree(t, home)
+		out, _, err := run(t, "update", home, "--no-prompt", "--no-binary", "--no-install")
+		if err == nil || !strings.Contains(out, home+": failed"+why) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if !reflect.DeepEqual(snap, tree(t, home)) {
+			t.Fatal("the home directory changed")
+		}
+		if got := list(t); !reflect.DeepEqual(got, []string{proj}) {
+			t.Fatalf("list = %v", got)
+		}
+	})
+
+	t.Run("config dir elsewhere", func(t *testing.T) {
+		home, _ := setup(t)
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude"))
+		out, _, err := run(t, "update", "--all", "--no-prompt", "--no-binary", "--no-install")
+		if err != nil || !strings.Contains(out, home+": updated 3") || strings.Contains(out, "not a project") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := list(t); len(got) != 2 {
+			t.Fatalf("list = %v", got)
+		}
+	})
+}
+
+// home-not-remembered S4: the remembering helper refuses the global skills root.
+func TestRememberSkipsHome(t *testing.T) {
+	projectsFile(t)
+	home := qrtx.CanonicalPath(t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	var buf strings.Builder
+	rememberProject(home, &buf)
+	if got, _ := qrtx.Projects(); len(got) != 0 || buf.Len() != 0 {
+		t.Fatalf("remembered %v, printed %q", got, buf.String())
+	}
+	other := qrtx.CanonicalPath(t.TempDir())
+	rememberProject(other, &buf)
+	if got, _ := qrtx.Projects(); !reflect.DeepEqual(got, []string{other}) {
+		t.Fatalf("list = %v", got)
+	}
+}
+
 // S9: other remembered projects that are behind are counted, not refreshed.
 func TestUpdateBehindLine(t *testing.T) {
 	projectsFile(t)
