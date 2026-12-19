@@ -67,7 +67,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx graph` | Write `.sdd-graph.json`: import edges between packages that have contracts |
 | `qrtx verify-ast [--package <dir>]` | Compare `contract.sdd.md` exports with the Go code |
 | `qrtx sync-from-code [--package <dir>] [--drifted-only]` | Rewrite contract exports from the code |
-| `qrtx install` / `remove` | Wire qrtx into Claude Code for the whole machine (skills, sync hooks, a plan-with-qrtx note) and take it out again; `install --check`, `--dry-run` and `--heal` described in [docs/install.md](docs/install.md) |
+| `qrtx install` / `remove` | Wire qrtx into Claude Code for the whole machine (skills, sync hooks including a reminder to use the Edit tool after a scripted edit, a plan-with-qrtx note) and take it out again; `install --check`, `--dry-run` and `--heal` described in [docs/install.md](docs/install.md) |
 | `qrtx skills list` / `install [--dir <dir>] [--force]` | Install the bundled agent skills |
 | `qrtx constitution show [--json]` / `init [--force]` | List the project's rules; write a starter `sdd/constitution.md` |
 | `qrtx constitution propose "<title>" --evidence "<text>"` / `list [--pending] [--json]` / `accept <id> --answer "<reply>"` / `reject <id> --why "<reason>"` | Queue a proposed rule (kept in `constitution-proposals.json` in the shared state directory); only an accept with the user's answer writes it as the next rule |

@@ -15,6 +15,7 @@ Optional, at the repository root. Every key is optional.
 | `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `pr_sync` | `off`, `rebase` or `merge` | `change sync-base` | `off` |
+| `edit_guard` | `off` or unset | `sync edit-guard --hook` (the Bash reminder hook) | on; `off` silences the reminder after a scripted edit |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
 | `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |

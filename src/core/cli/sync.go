@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const syncUsage = "Usage: %s sync heartbeat|begin|end [--session id] [--hook] [--quiet] [--no-daemon] | claim <key> [--release] | inbox [--json] [--brief] [--hook] | watch [--json] | status [--json] | stop | serve\n"
+const syncUsage = "Usage: %s sync heartbeat|begin|end [--session id] [--hook] [--quiet] [--no-daemon] | claim <key> [--release] | inbox [--json] [--brief] [--hook] | edit-guard --hook | watch [--json] | status [--json] | stop | serve\n"
 
 // hookStdin is where --hook commands read the Claude Code hook JSON.
 var hookStdin io.Reader = os.Stdin
@@ -21,6 +23,107 @@ type hookInput struct {
 	SessionID string `json:"session_id"`
 	Cwd       string `json:"cwd"`
 	Event     string `json:"hook_event_name"`
+	ToolName  string `json:"tool_name"`
+	ToolInput struct {
+		Command string `json:"command"`
+	} `json:"tool_input"`
+}
+
+var (
+	sedInPlaceRE  = regexp.MustCompile(`\bsed\b[^|;&\n]*\s(-[A-Za-z]*i[A-Za-z0-9.]*|--in-place\S*)(\s|$)`)
+	perlInPlaceRE = regexp.MustCompile(`\bperl\b[^|;&\n]*\s-[A-Za-z]*i`)
+	pythonRE      = regexp.MustCompile(`\bpython[0-9.]*\b`)
+	pyWriteRE     = regexp.MustCompile(`write_text|write_bytes|\.write\(|open\([^)]*['"][wax]`)
+	pyPathRE      = regexp.MustCompile(`(?:open\(\s*|Path\(\s*)['"]([^'"]+)['"]`)
+	heredocRE     = regexp.MustCompile(`<<-?\s*['"]?\w+`)
+	catTeeRE      = regexp.MustCompile(`\b(?:cat\s*>>?|tee(?:\s+-a)?)\s*(\S+)`)
+	tickBoxRE     = regexp.MustCompile(`\\?\[ \\?\]|\\?\[xX\\?\]`)
+)
+
+// tempPath reports whether p lies under a temporary directory.
+func tempPath(p string) bool {
+	p = strings.Trim(p, `'"`)
+	for _, pre := range []string{"/tmp/", "/var/tmp/", "/private/tmp/", "/var/folders/", "/dev/null", "$TMPDIR", "${TMPDIR}", "$(mktemp"} {
+		if strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	return false
+}
+
+// scriptedEdit reports whether a shell command edits a file by script instead
+// of with the Edit tool (sed -i, perl -pi, a python heredoc that writes, a cat
+// or tee heredoc), and whether it ticks a checkbox.
+func scriptedEdit(cmd string) (hit, tick bool) {
+	if cmd == "" {
+		return false, false
+	}
+	switch {
+	case sedInPlaceRE.MatchString(cmd), perlInPlaceRE.MatchString(cmd):
+		hit = true
+	case pythonRE.MatchString(cmd) && heredocRE.MatchString(cmd) && pyWriteRE.MatchString(cmd):
+		hit = true
+		if paths := pyPathRE.FindAllStringSubmatch(cmd, -1); len(paths) > 0 {
+			hit = false
+			for _, m := range paths {
+				if !tempPath(m[1]) {
+					hit = true
+				}
+			}
+		}
+	case heredocRE.MatchString(cmd):
+		for _, m := range catTeeRE.FindAllStringSubmatch(cmd, -1) {
+			if !tempPath(m[1]) {
+				hit = true
+			}
+		}
+	}
+	return hit, hit && tickBoxRE.MatchString(cmd)
+}
+
+// editGuardReminder is the PostToolUse answer that adds the reminder to the
+// model's context.
+func editGuardReminder(tick bool) string {
+	text := "qrtx: that command edited a file by script (sed -i, perl -pi, a python or shell heredoc). Use the Edit tool (or Write for a new file) instead, so the diff is visible, and run tests, commits and pushes as their own calls."
+	if tick {
+		text += " To tick a task checkbox use `qrtx change tick --change <slug> <id>`."
+	}
+	out := map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName":     "PostToolUse",
+		"additionalContext": text,
+	}}
+	b, _ := json.Marshal(out)
+	return string(b)
+}
+
+// runEditGuard prints the reminder after a scripted edit. It is silent for
+// every other tool and command, outside a qrtx project and when .sdd.yaml
+// sets edit_guard: off, and never fails.
+func runEditGuard(hook hookInput, stdout io.Writer) error {
+	if hook.ToolName != "Bash" {
+		return nil
+	}
+	hit, tick := scriptedEdit(hook.ToolInput.Command)
+	if !hit {
+		return nil
+	}
+	cwd := hook.Cwd
+	if cwd == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil
+		}
+		cwd = wd
+	}
+	root, ok := qrtx.ProjectRoot(cwd)
+	if !ok {
+		return nil
+	}
+	if cfg, err := qrtx.LoadRepoConfig(root); err == nil && strings.EqualFold(strings.TrimSpace(cfg.EditGuard), "off") {
+		return nil
+	}
+	_, _ = fmt.Fprintln(stdout, editGuardReminder(tick))
+	return nil
 }
 
 func readHook(args []string) hookInput {
@@ -38,7 +141,7 @@ func readHook(args []string) hookInput {
 // none, ignoring $QRTX_REPO) and root lie in a qrtx project.
 func hookSilent(cmd, cwd, root string) bool {
 	switch cmd {
-	case "heartbeat", "begin", "end", "inbox":
+	case "heartbeat", "begin", "end", "inbox", "edit-guard":
 	default:
 		return false
 	}
@@ -61,6 +164,9 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		qrtx.NoDaemon = true
 	}
 	hook := readHook(args)
+	if args[0] == "edit-guard" {
+		return runEditGuard(hook, stdout)
+	}
 	root, err := qrtx.RepoRoot()
 	if err != nil {
 		return err

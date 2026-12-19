@@ -1,0 +1,4 @@
+# Phase skills
+
+- [x] 2.1 Add `TestSkillEditRule` to `src/core/skills/skills_test.go`, pinning in `src/core/skills/sdd-propose/SKILL.md` the sentence that plan files are written with the Write or Edit tool, never a shell heredoc or `sed`, and that `finish-propose` runs as its own call; and in `src/core/skills/sdd-apply/SKILL.md` the sentence that tasks are ticked with `qrtx change tick`. verify: `go test ./src/core/skills -run TestSkillEditRule -count=1` fails before task 2.2, covers S5
+- [x] 2.2 Edit the two skill files: in `src/core/skills/sdd-propose/SKILL.md` step 6, after "whole, in one message", add the Write or Edit sentence and say `finish-propose` is its own call, which may go out in the same message; in `src/core/skills/sdd-apply/SKILL.md` name `qrtx change tick --change <slug> <id>` where it says to mark a line `- [x]`. verify: `go test ./src/core/skills -run 'TestSkillEditRule|TestSkillApplyAgentHabits|TestSkillProposeFast' -count=1` passes, covers S5

@@ -19,7 +19,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|self-update|update|auto|init|install|remove|sync|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -469,6 +469,37 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "deferred as task %s: answer it, then tick it\n", id)
+		return nil
+	case "tick":
+		slug, undo, ids := "", false, []string{}
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				slug = args[i+1]
+				i++
+			case args[i] == "--undo":
+				undo = true
+			default:
+				ids = append(ids, args[i])
+			}
+		}
+		if slug == "" || len(ids) == 0 {
+			return fmt.Errorf("qrtx change tick: pass --change <slug> and the task ids [--undo]")
+		}
+		res, err := qrtx.TickTasks(root, slug, ids, undo)
+		if err != nil {
+			return err
+		}
+		verb := "ticked"
+		if undo {
+			verb = "unticked"
+		}
+		if len(res.Changed) > 0 {
+			_, _ = fmt.Fprintf(stdout, "%s %s\n", verb, strings.Join(res.Changed, " "))
+		}
+		for _, id := range res.Already {
+			_, _ = fmt.Fprintf(stdout, "%s was already %s\n", id, verb)
+		}
 		return nil
 	case "run-validate":
 		slug := slugFromArgs(args[1:])

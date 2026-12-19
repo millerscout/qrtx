@@ -367,6 +367,79 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 }
 
+const fiveSyncHooks = `{"hooks":{` +
+	`"SessionStart":[{"hooks":[{"type":"command","command":"qrtx sync begin --hook"}]}],` +
+	`"UserPromptSubmit":[{"hooks":[{"type":"command","command":"qrtx sync heartbeat --hook --quiet"}]},{"hooks":[{"type":"command","command":"qrtx sync inbox --hook --brief"}]}],` +
+	`"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"qrtx sync heartbeat --hook --quiet","async":true}]},{"matcher":"Bash","hooks":[{"type":"command","command":"echo other"}]}],` +
+	`"SessionEnd":[{"hooks":[{"type":"command","command":"qrtx sync end --hook"}]}]}}`
+
+func TestHooksEditGuard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(fiveSyncHooks), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if have, want, err := CountSyncHooks(path); err != nil || have != 5 || want != 6 {
+		t.Fatalf("before: %d of %d %v", have, want, err)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || !changed {
+		t.Fatalf("install: %v %v", changed, err)
+	}
+	if have, want, err := CountSyncHooks(path); err != nil || have != 6 || want != 6 {
+		t.Fatalf("after: %d of %d %v", have, want, err)
+	}
+	var settings struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+				Async   bool   `json:"async"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	raw, _ := os.ReadFile(path)
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	groups := settings.Hooks["PostToolUse"]
+	if len(groups) != 3 {
+		t.Fatalf("PostToolUse groups = %d:\n%s", len(groups), raw)
+	}
+	last := groups[2]
+	if last.Matcher != "Bash" || len(last.Hooks) != 1 || last.Hooks[0].Command != "qrtx sync edit-guard --hook" || last.Hooks[0].Async {
+		t.Fatalf("edit-guard entry = %+v", last)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || changed {
+		t.Fatalf("second install: %v %v", changed, err)
+	}
+	if changed, err := RemoveHooks(path); err != nil || !changed {
+		t.Fatalf("remove: %v %v", changed, err)
+	}
+	raw, _ = os.ReadFile(path)
+	if strings.Contains(string(raw), "edit-guard") || !strings.Contains(string(raw), "echo other") {
+		t.Fatalf("after remove:\n%s", raw)
+	}
+}
+
+func TestSkillEditRule(t *testing.T) {
+	for skill, wants := range map[string][]string{
+		"sdd-propose": {
+			"with the Write or Edit tool, never a shell heredoc or `sed`",
+			"run `finish-propose` as its own call",
+		},
+		"sdd-apply": {"tick tasks with `qrtx change tick --change <slug> <id>"},
+	} {
+		raw, err := Read(skill)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s: missing %q", skill, want)
+			}
+		}
+	}
+}
+
 func TestSkillApplyProposalProcedure(t *testing.T) {
 	raw, err := Read("sdd-apply")
 	if err != nil {
