@@ -44,7 +44,7 @@ export PLANKA_API_KEY=...
 
 ## 4. Connect a repo
 
-The board id is the number in the board's URL (`http://localhost:3000/boards/<id>`). Quote it if you write `.sdd.yaml` by hand: ids are 19 digits.
+Leave out `--board` and qrtx lists the boards your key can see, as `project / board` lines with your role on each. Type part of a name to narrow the list, then its number to pick it. The list needs an API key and a terminal; scripts pass `--board <id>` instead. The id is also the number in the board's URL (`http://localhost:3000/boards/<id>`). Quote it if you write `.sdd.yaml` by hand: ids are 19 digits.
 
 ```bash
 qrtx tracker setup planka --url http://localhost:3000 --board <id> --token-env PLANKA_API_KEY --yes

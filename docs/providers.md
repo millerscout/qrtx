@@ -35,6 +35,8 @@ qrtx tracker setup kaneo --url http://localhost:5173 --project <project id> \
 
 For Kaneo, leave out `--project` on a terminal and setup lists the projects the key can see as `workspace / project` lines: type part of a name to filter, then a number to pick. It works with every way of binding the host (key, `--oidc-helper`, `--login-issuer` once you have run `qrtx tracker login`, `--keyless` with a gateway), and it writes nothing until you pick. If the list cannot be fetched (the key is refused, the server is down, the plugin is older and needs `qrtx plugin update`, or the key sees no project), setup says why and asks for the id.
 
+For Planka, leave out `--board` on a terminal and setup lists the boards the key can see as `project / board` lines, with the key's role on each (`editor`, `viewer` or `no membership`; qrtx can only write cards on a board where the key's user is an editor). Type part of a name to filter, then a number to pick. It needs an API key (`--token-env`, `--token-command` or the keychain): `--oidc-helper` and `--login-issuer` are not usable with the Planka plugin yet, so with them setup says so and asks for the id. As with Kaneo, nothing is written until you pick, and a list that cannot be fetched falls back to asking for the id.
+
 Setup runs these steps in order:
 1. It writes the `tracker:` block into `.sdd.yaml`, keeping your other keys and comments.
 2. It shows the credentials binding it wants to add, and asks before writing it (`--yes` skips the question).

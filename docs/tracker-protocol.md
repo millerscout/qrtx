@@ -70,7 +70,7 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 | `comment` | `{"id","markdown","client_ref"}` | `{}` |
 | `list_places` (optional) | `{}` | `{"places":[{"id","label","detail"}]}` |
 
-`list_places` lists the places (projects, boards) the credential can read, for `qrtx tracker setup`'s picker. It is the one op that may run with a `config` that names no place yet (a Kaneo `url` with no `project`); a plugin MUST refuse every other op in that case with `invalid`. `label` is what the user searches and reads, such as `Workspace / Project`; `id` is the value written to the config. Only `qrtx tracker setup` sends it, and only to a plugin that lists it in `ops`.
+`list_places` lists the places (projects, boards) the credential can read, for `qrtx tracker setup`'s picker. It is the one op that may run with a `config` that names no place yet (a Kaneo `url` with no `project`, a Planka `url` with no `board`); a plugin MUST refuse every other op in that case with `invalid`. `label` is what the user searches and reads, such as `Workspace / Project`; `id` is the value written to the config. Only `qrtx tracker setup` sends it, and only to a plugin that lists it in `ops`.
 
 ### Version negotiation
 

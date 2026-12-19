@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "planka-board-picker",
+  "scenario": "S3",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "bfa13ab4c3e51c40af62cd8f91c3552c6e7e20be22c6639f1932f66b07728a87",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSetupPlankaPicker(Routes|TempFiles)'",
+    "exit": 0,
+    "result": "pass",
+    "base": "10e3b3f9b6db69693bfcf419f32f3788adb0a8b2",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

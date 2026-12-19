@@ -224,9 +224,22 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 		if err != nil {
 			return nil, err
 		}
-		board, err := need(args, "--board", "Planka board id (the number in the board's URL)", stdout)
-		if err != nil {
-			return nil, err
+		board := flagValue(args, "--board")
+		if board == "" && isTerminal() {
+			// List the boards the key can see and let the user pick one; any
+			// failure leaves board empty and falls through to the typed
+			// prompt below. The host is needed first, to bind the key.
+			if p.host, err = hostOf(site); err != nil {
+				return nil, err
+			}
+			if board, err = pickFromSource(plankaSource, p, args, stdout, site); err != nil {
+				return nil, err
+			}
+		}
+		if board == "" {
+			if board, err = need(args, "--board", "Planka board id (the number in the board's URL)", stdout); err != nil {
+				return nil, err
+			}
 		}
 		if strings.Trim(board, "0123456789") != "" {
 			return nil, fmt.Errorf("--board %q must be a Planka board id (digits)", board)

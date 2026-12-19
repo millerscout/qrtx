@@ -55,9 +55,11 @@ func (p *Provider) Init(raw json.RawMessage) error {
 	if c.URL == "" {
 		return invalid("tracker.config.url is required (for example http://localhost:3000)")
 	}
+	// An empty board is allowed here so list_places can run before one is
+	// chosen; Ready refuses it for every other op.
 	board := c.Board.String()
-	if board == "" || strings.ContainsAny(board, ".eE-+") {
-		return invalid(fmt.Sprintf("tracker.config.board %q must be a Planka board id", board))
+	if board != "" && !validBoard(board) {
+		return invalid(boardMsg(board))
 	}
 	if c.Lists.Backlog == "" {
 		c.Lists.Backlog = "Backlog"
@@ -68,28 +70,64 @@ func (p *Provider) Init(raw json.RawMessage) error {
 	if c.Lists.Started == "" {
 		c.Lists.Started = "Doing"
 	}
-	client, err := kit.NewClient(c.URL, board, "qrtx-tracker-planka", APIKeyAuth)
+	p.cfg, p.board, p.client, p.snap = c, board, nil, nil
+	if board == "" {
+		// No board yet: no credential is resolved for one. Ready refuses
+		// every op but list_places, which opens its own client.
+		return nil
+	}
+	return p.openClient(board)
+}
+
+// openClient builds the HTTP client whose credential is checked against scope.
+func (p *Provider) openClient(scope string) error {
+	client, err := kit.NewClient(p.cfg.URL, scope, "qrtx-tracker-planka", APIKeyAuth)
 	if err != nil {
 		return err
 	}
-	p.cfg, p.board, p.client, p.snap = c, board, client, nil
+	p.client = client
+	return nil
+}
+
+// validBoard reports whether board is a Planka board id (ids are 19 digits,
+// kept exact, so a number written with a sign, point or exponent is refused).
+func validBoard(board string) bool {
+	return board != "" && !strings.ContainsAny(board, ".eE-+")
+}
+
+func boardMsg(board string) string {
+	return fmt.Sprintf("tracker.config.board %q must be a Planka board id", board)
+}
+
+// Ready refuses every op that needs a board when the config has none.
+func (p *Provider) Ready() error {
+	if !validBoard(p.board) {
+		return invalid(boardMsg(p.board))
+	}
 	return nil
 }
 
 // Capabilities declares every tracker op.
 func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
-	scope := ""
-	if host := kit.PlaceHost(p.cfg.URL); host != "" && p.board != "" {
-		scope = host + "/" + p.board
+	scope, host := "", ""
+	if h := kit.PlaceHost(p.cfg.URL); h != "" {
+		if p.board != "" {
+			scope = h + "/" + p.board
+		} else {
+			// No client was opened, so the kit has no bound host to report;
+			// core needs it to pick the credential binding.
+			host = h
+		}
 	}
 	return tracker.TrackerCaps{
+		Host:       host,
 		Scope:      scope,
 		Protocols:  []string{tracker.AdapterProtocol},
 		Interfaces: []string{"tracker@v1"},
 		// A card's members are its assignees.
 		Assign: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
-			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment},
+			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment, tracker.OpListPlaces},
 	}, nil
 }
 

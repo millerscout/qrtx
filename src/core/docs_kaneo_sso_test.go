@@ -32,6 +32,28 @@ func TestDocsKaneoProjectPicker(t *testing.T) {
 	}
 }
 
+// TestDocsPlankaBoardPicker checks the docs say `tracker setup planka` lists
+// the boards (S1).
+func TestDocsPlankaBoardPicker(t *testing.T) {
+	read := func(p string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(testroot.Dir(t), p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for file, want := range map[string]string{
+		"examples/planka/README.md": "lists the boards your key can see",
+		"docs/providers.md":         "lists the boards the key can see",
+		"docs/tracker-protocol.md":  "a Planka `url` with no `board`",
+	} {
+		if !strings.Contains(read(file), want) {
+			t.Errorf("%s must contain %q", file, want)
+		}
+	}
+}
+
 // TestDocsKaneoSSO checks the Kaneo SSO guide exists, is linked from the three
 // places a reader starts, says the hard parts plainly, and holds no real host,
 // key or address (S19).
