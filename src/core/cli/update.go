@@ -37,6 +37,9 @@ var (
 	updatePlugins  = qrtx.UpdatePlugins
 	runningVersion = qrtx.CurrentVersion
 
+	// checkInstall is the check `qrtx install --check` runs.
+	checkInstall = install.CheckClaude
+
 	// updateBinary is the binary step: SelfUpdate.
 	updateBinary = qrtx.SelfUpdate
 
@@ -347,6 +350,35 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
 		return true
 	}
+	// The same check `qrtx install --check` runs, after a real refresh only: a
+	// dry run would report as broken what the real run is about to repair.
+	checked := ""
+	if !dry {
+		env.QrtxCmd = hookCommand()
+		checkItems, ok, err := checkInstall(env)
+		switch {
+		case err != nil:
+			_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
+			return true
+		case !ok:
+			var bad []string
+			for _, it := range checkItems {
+				if it.Action == "ok" || it.Action == "edited" || it.Action == "linked" {
+					continue
+				}
+				s := it.Name + " " + it.Action
+				if it.Note != "" && it.Name != "skills" {
+					s += " (" + it.Note + ")"
+				}
+				if !slices.Contains(bad, s) {
+					bad = append(bad, s)
+				}
+			}
+			_, _ = fmt.Fprintf(stdout, "global install: failed: still not whole after the update: %s; run: %s install --check\n", strings.Join(bad, ", "), qrtx.CLIName)
+			return true
+		}
+		checked = ", checked"
+	}
 	var parts []string
 	hooks := false
 	for _, it := range items {
@@ -360,11 +392,11 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 	}
 	switch {
 	case len(parts) == 0:
-		_, _ = fmt.Fprintf(stdout, "global install: unchanged (%s)\n", env.ConfigDir)
+		_, _ = fmt.Fprintf(stdout, "global install: unchanged%s (%s)\n", checked, env.ConfigDir)
 	case dry:
 		_, _ = fmt.Fprintf(stdout, "global install: would update %s (%s)\n", strings.Join(parts, ", "), env.ConfigDir)
 	default:
-		_, _ = fmt.Fprintf(stdout, "global install: updated %s (%s)\n", strings.Join(parts, ", "), env.ConfigDir)
+		_, _ = fmt.Fprintf(stdout, "global install: updated %s%s (%s)\n", strings.Join(parts, ", "), checked, env.ConfigDir)
 		if hooks {
 			_, _ = fmt.Fprintln(stdout, "global install: Claude Code sessions started from now on load the new hooks")
 		}

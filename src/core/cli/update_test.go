@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/millerscout/qrtx/src/core"
+	"github.com/millerscout/qrtx/src/core/install"
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
@@ -680,6 +681,76 @@ func TestUpdateGlobalInstall(t *testing.T) {
 	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
 	if err == nil || !strings.Contains(out, "global install: failed:") || !strings.Contains(out, root+":") || *plugins != before+1 {
 		t.Fatalf("invalid settings: %v\n%s", err, out)
+	}
+}
+
+// S1-S4 of update-runs-install-check: after the refresh `update` runs the
+// check `install --check` runs; a pass says so on the line, a failed or
+// unreadable check fails the step and not the later ones, and nothing is
+// checked when the step is left alone, skipped or a dry run.
+func TestUpdateInstallCheck(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	plugins := fakePlugins(t)
+	cfg := completeInstall(t)
+	root := staleProject(t, false)
+
+	m := readJSON(t, filepath.Join(cfg, "settings.json"))
+	delete(m["hooks"].(map[string]any), "SessionEnd")
+	raw, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, "update", "--no-prompt", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: updated hooks, checked (") {
+		t.Fatalf("S1 first run: %v\n%s", err, out)
+	}
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: unchanged, checked (") {
+		t.Fatalf("S1 second run: %v\n%s", err, out)
+	}
+	if _, _, err := run(t, "install", "--check"); err != nil {
+		t.Fatalf("install --check disagrees: %v", err)
+	}
+
+	calls := 0
+	fake := func(items []install.Item, ok bool, err error) {
+		prev := checkInstall
+		checkInstall = func(install.Env) ([]install.Item, bool, error) { calls++; return items, ok, err }
+		t.Cleanup(func() { checkInstall = prev })
+	}
+
+	before := *plugins
+	fake([]install.Item{{Name: "skills", Action: "ok"}, {Name: "hooks", Action: "missing", Note: "4 of 6"}, {Name: "block", Action: "stale"}}, false, nil)
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	want := "global install: failed: still not whole after the update: hooks missing (4 of 6), block stale; run: qrtx install --check"
+	if err == nil || !strings.Contains(out, want) || !strings.Contains(out, root+":") || *plugins != before+1 {
+		t.Fatalf("S2: %v\n%s", err, out)
+	}
+
+	before = *plugins
+	fake(nil, false, errors.New("settings.json: unreadable"))
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	if err == nil || !strings.Contains(out, "global install: failed: settings.json: unreadable") || *plugins != before+1 {
+		t.Fatalf("S3: %v\n%s", err, out)
+	}
+
+	// S4: left alone, temporary build and dry run never call the check.
+	calls = 0
+	snap := tree(t, cfg)
+	if _, _, err := run(t, "update", "--dry-run", "--no-binary", root); err != nil || calls != 0 || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("S4 dry run: %v, %d calls", err, calls)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if out, _, err := run(t, "update", "--no-prompt", "--no-binary", root); err != nil || calls != 0 || !strings.Contains(out, "temporary build") || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("S4 temporary build: %v, %d calls\n%s", err, calls, out)
+	}
+	if err := os.Remove(filepath.Join(cfg, "qrtx-install.json")); err != nil {
+		t.Fatal(err)
+	}
+	snap = tree(t, cfg)
+	if out, _, err := run(t, "update", "--no-prompt", "--no-binary", root); err != nil || calls != 0 || !strings.Contains(out, "left alone") || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("S4 left alone: %v, %d calls\n%s", err, calls, out)
 	}
 }
 
