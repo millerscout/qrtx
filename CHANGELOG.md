@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.11.49 — 2026-12-19
+
+### Added
+
+- **Edit-tool rule for every project** (change `edit-tool-guard`): `qrtx change tick --change <slug> <id>... [--undo]` marks task and Validate lines `- [x]` without `sed`; a PostToolUse hook on Bash (`qrtx sync edit-guard --hook`) reminds the agent to use the Edit tool after a `sed -i`, `perl -pi`, python or `cat`/`tee` heredoc edit, and blocks nothing; `edit_guard: off` in `.sdd.yaml` silences it; the `sdd-propose` and `sdd-apply` skills state the rule. Run `qrtx install` to add the sixth hook (`qrtx install --check` reports `5 of 6` until you do) and `qrtx skills refresh` to update skill files already installed.
+
 ## v0.11.48 — 2026-12-19
 
 ### Changed
