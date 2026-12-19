@@ -1,3 +1,0 @@
-### Changed
-
-- **Faster `/sdd-propose`** (change `propose-faster`): `qrtx change finish-propose` now lists every fault of a plan in one run (the first 25, then `… and <n> more`) instead of stopping at the first. `qrtx change new` makes, links and starts a fresh slug's card without listing the board, and `finish-propose` no longer fetches the backlog, issue summary or known fixes it never prints, and opens no tracker for a change that already links a card. The `sdd-propose` skill batches its reads, writes the plan whole, repairs every listed fault at once and works while the reviewer reads: run `qrtx skills refresh` in each project to pick up the new text.
