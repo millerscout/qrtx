@@ -138,6 +138,21 @@ var allParts = []string{"block", "hooks", "permissions", "skills"}
 
 func (s ToolState) has(part string) bool { return len(s.Parts) == 0 || slices.Contains(s.Parts, part) }
 
+// HoldsAll reports a complete install: recorded as installed, not opted out,
+// and holding all four parts (an empty list means all). The parts compare as a
+// set, because an install an older qrtx adopted lists them in another order.
+func (s ToolState) HoldsAll() bool {
+	if !s.Installed || s.OptedOut {
+		return false
+	}
+	for _, p := range allParts {
+		if !s.has(p) {
+			return false
+		}
+	}
+	return true
+}
+
 // ReadManifest reads the manifest in dir; a missing one is empty.
 func ReadManifest(dir string) (Manifest, error) {
 	m := Manifest{Tools: map[string]ToolState{}}

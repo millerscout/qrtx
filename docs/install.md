@@ -20,7 +20,7 @@ It works in the Claude Code config dir: `$CLAUDE_CONFIG_DIR` when set, else `~/.
 
 A file it changes is backed up first, next to it, as `<file>.qrtx-bak-<time>` (the last five are kept). `settings.json` is written with its keys sorted and everything else in it kept; its mode is kept, a symlink is followed instead of replaced, and invalid JSON, or a file another program saved while qrtx was editing, makes the command stop without writing.
 
-Run `qrtx install` again whenever something broke or after upgrading qrtx. A healthy install reports `unchanged` for every part and writes nothing.
+Run `qrtx install` again whenever something broke. After upgrading qrtx, `qrtx update` refreshes a complete install for you (and leaves any other config dir alone, so `qrtx remove` stays removed). A healthy install reports `unchanged` for every part and writes nothing.
 
 ## Check and preview
 

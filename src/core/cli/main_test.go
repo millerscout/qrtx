@@ -2,11 +2,13 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/millerscout/qrtx/src/core"
 	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
 
@@ -28,6 +30,18 @@ func TestMain(m *testing.M) {
 	os.Setenv("QRTX_PLUGIN_DIR", filepath.Join(dir, "plugins"))
 	// No test adds its temp projects to the developer's list of projects.
 	os.Setenv("QRTX_PROJECTS_FILE", filepath.Join(dir, "projects.json"))
+	// No test writes to the developer's real Claude Code config dir: `update`
+	// and `install` act on this one unless a test sets another.
+	os.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, "claude"))
+	// No test of `update` reaches the network or replaces a binary: the binary
+	// step reports "up to date" and a hand-over is a bug unless a test fakes it.
+	updateBinary = func(_ io.Writer, _ qrtx.SelfUpdateOpts) (qrtx.SelfUpdateResult, error) {
+		v := qrtx.CurrentVersion()
+		return qrtx.SelfUpdateResult{Old: v, New: v}, nil
+	}
+	handOver = func(string, []string, io.Writer, io.Writer) error {
+		panic("handOver called by a test that did not replace it")
+	}
 	telemetry.ServeCommand = func() (string, []string, error) { return "", nil, errors.New("no receiver in this test") }
 	code := m.Run()
 	_ = os.RemoveAll(dir)

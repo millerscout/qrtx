@@ -4,10 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -297,6 +300,9 @@ func TestUpdateRejectsBadInput(t *testing.T) {
 	if _, _, err := run(t, "update", "--bogus", stale); err == nil {
 		t.Fatal("unknown flag accepted")
 	}
+	if _, _, err := run(t, "update", "--check", stale); err == nil {
+		t.Fatal("--check with a directory accepted")
+	}
 	bundled, _ := skills.Read("sdd-apply")
 	if skillText(t, stale, "sdd-apply") == string(bundled) {
 		t.Fatal("a project was touched before the flag error")
@@ -348,6 +354,7 @@ func TestUpdateNoMaintenance(t *testing.T) {
 func TestUpdateDryRun(t *testing.T) {
 	projectsFile(t)
 	release(t, "v0.12.0")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude")) // empty: no install to refresh
 	calls := 0
 	prev := updatePlugins
 	updatePlugins = func(string, io.Writer) error { calls++; return nil }
@@ -365,11 +372,15 @@ func TestUpdateDryRun(t *testing.T) {
 	listFile := os.Getenv("QRTX_PROJECTS_FILE")
 	before, listBefore := map[string]map[string]string{stale: tree(t, stale), edited: tree(t, edited)}, tree(t, filepath.Dir(listFile))
 	withTerminal(t, "")
+	binary := fakeBinary(t, qrtx.SelfUpdateResult{Old: "v0.11.0", New: "v0.12.0", Available: true}, nil)
 	out, _, err := run(t, "update", "--all", "--dry-run")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"would update", "would keep", "would set option pr_mode", "would run: qrtx plugin update", gone + ": gone (would be removed from the list)"} {
+	if len(*binary) != 1 || !(*binary)[0].Check {
+		t.Fatalf("a dry run must only look the release up: %+v", *binary)
+	}
+	for _, want := range []string{"qrtx: would update v0.11.0 -> v0.12.0", "global install: left alone", "would update", "would keep", "would set option pr_mode", "would run: qrtx plugin update", gone + ": gone (would be removed from the list)"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -384,6 +395,436 @@ func TestUpdateDryRun(t *testing.T) {
 	}
 	if !reflect.DeepEqual(listBefore, tree(t, filepath.Dir(listFile))) {
 		t.Fatal("dry run changed the list")
+	}
+}
+
+// fakeBinary replaces the binary step with a fixed answer for one test.
+func fakeBinary(t *testing.T, res qrtx.SelfUpdateResult, err error) *[]qrtx.SelfUpdateOpts {
+	t.Helper()
+	var calls []qrtx.SelfUpdateOpts
+	prev := updateBinary
+	updateBinary = func(_ io.Writer, o qrtx.SelfUpdateOpts) (qrtx.SelfUpdateResult, error) {
+		calls = append(calls, o)
+		return res, err
+	}
+	t.Cleanup(func() { updateBinary = prev })
+	return &calls
+}
+
+type handOverCall struct {
+	exe  string
+	args []string
+}
+
+// fakeHandOver replaces handOver with fn for one test and records its calls.
+func fakeHandOver(t *testing.T, fn func() error) *[]handOverCall {
+	t.Helper()
+	var calls []handOverCall
+	prev := handOver
+	handOver = func(exe string, args []string, _, _ io.Writer) error {
+		calls = append(calls, handOverCall{exe, args})
+		return fn()
+	}
+	t.Cleanup(func() { handOver = prev })
+	return &calls
+}
+
+// fakePlugins replaces the plugin step with one that prints a line.
+func fakePlugins(t *testing.T) *int {
+	t.Helper()
+	calls := 0
+	prev := updatePlugins
+	updatePlugins = func(_ string, w io.Writer) error { calls++; _, _ = io.WriteString(w, "plugins: done\n"); return nil }
+	t.Cleanup(func() { updatePlugins = prev })
+	return &calls
+}
+
+// S1, S3, S4, S5: the lines come in the order qrtx, global install, project,
+// plugins; a skip exits 0 and a failure exits non-zero, and neither stops the
+// later steps; an up-to-date binary starts no other binary.
+func TestUpdateBinaryStep(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude")) // empty: no install to refresh
+	plugins := fakePlugins(t)
+	root := staleProject(t, false)
+
+	fakeBinary(t, qrtx.SelfUpdateResult{Old: "v0.12.0", New: "v0.12.0"}, nil)
+	out, _, err := run(t, "update", "--no-prompt", root)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	order := []string{"qrtx v0.12.0 is up to date", "global install: left alone", root + ": updated", "plugins: done"}
+	last := -1
+	for _, want := range order {
+		i := strings.Index(out, want)
+		if i < 0 || i < last {
+			t.Fatalf("%q missing or out of order in:\n%s", want, out)
+		}
+		last = i
+	}
+
+	fakeBinary(t, qrtx.SelfUpdateResult{}, notUpdatableErr("this qrtx is a build that is not a release (devel)"))
+	out, _, err = run(t, "update", "--no-prompt", root)
+	if err != nil || !strings.Contains(out, "qrtx: not updated, this qrtx is a build that is not a release (devel)\n") || !strings.Contains(out, "plugins: done") {
+		t.Fatalf("skip: %v\n%s", err, out)
+	}
+
+	before := *plugins
+	fakeBinary(t, qrtx.SelfUpdateResult{Manual: "go install x@v1"}, errors.New("could not find the latest release: nonet"))
+	out, _, err = run(t, "update", "--no-prompt", root)
+	if err == nil || !strings.Contains(out, "qrtx: failed: could not find the latest release: nonet") || *plugins != before+1 || !strings.Contains(out, "global install:") {
+		t.Fatalf("failure: %v\n%s", err, out)
+	}
+
+	calls := fakeBinary(t, qrtx.SelfUpdateResult{}, nil)
+	if _, _, err := run(t, "update", "--no-prompt", "--no-binary", root); err != nil || len(*calls) != 0 {
+		t.Fatalf("--no-binary ran the binary step: %v %v", err, *calls)
+	}
+}
+
+// notUpdatableErr builds an error that matches qrtx.ErrNotUpdatable, as the
+// real step returns for a build it cannot replace.
+func notUpdatableErr(reason string) error { return notUpdatable{reason} }
+
+type notUpdatable struct{ reason string }
+
+func (e notUpdatable) Error() string        { return e.reason }
+func (e notUpdatable) Is(target error) bool { return target == qrtx.ErrNotUpdatable }
+
+// S2: after a replace the new binary runs `update --no-binary` with the
+// caller's arguments, the old process runs no later step, and the run fails
+// exactly when the new binary did or could not start.
+func TestUpdateHandsOver(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	plugins := fakePlugins(t)
+	root := staleProject(t, false)
+	fakeBinary(t, qrtx.SelfUpdateResult{Replaced: true, Old: "v0.11.0", New: "v0.12.0", Path: "/bin/qrtx"}, nil)
+
+	calls := fakeHandOver(t, func() error { return nil })
+	out, _, err := run(t, "update", "--no-prompt", "--no-plugins", root)
+	if err != nil || len(*calls) != 1 {
+		t.Fatalf("%v %v\n%s", err, *calls, out)
+	}
+	c := (*calls)[0]
+	if c.exe != "/bin/qrtx" || !reflect.DeepEqual(c.args, []string{"update", "--no-binary", "--no-prompt", "--no-plugins", root}) {
+		t.Fatalf("hand-over %+v", c)
+	}
+	if !strings.Contains(out, "qrtx updated v0.11.0 -> v0.12.0") || strings.Contains(out, "global install") || strings.Contains(out, root+":") || *plugins != 0 {
+		t.Fatalf("the old process ran a later step:\n%s", out)
+	}
+	if skillText(t, root, "sdd-apply") != "old sdd-apply\n" {
+		t.Fatal("the old process refreshed the project")
+	}
+
+	fakeHandOver(t, func() error { return &exec.ExitError{} })
+	if _, _, err := run(t, "update", "--no-prompt", root); err == nil {
+		t.Fatal("the new binary failed and update succeeded")
+	}
+	fakeHandOver(t, func() error { return errors.New("exec format error") })
+	out, _, err = run(t, "update", "--no-prompt", root)
+	if err == nil || !strings.Contains(out, "run: qrtx update --no-binary") {
+		t.Fatalf("could not start: %v\n%s", err, out)
+	}
+}
+
+// completeInstall installs qrtx into a fresh config dir the way `qrtx install`
+// does, after writing settings with another tool's hooks.
+func completeInstall(t *testing.T) string {
+	t.Helper()
+	cfg := installSetup(t)
+	if err := os.MkdirAll(cfg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(settingsOrca), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "install", "--plan-writes"); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// syncHooks counts the qrtx sync hooks in a settings file.
+func syncHooks(t *testing.T, cfg string) int {
+	t.Helper()
+	n := 0
+	hooks, _ := readJSON(t, filepath.Join(cfg, "settings.json"))["hooks"].(map[string]any)
+	for _, groups := range hooks {
+		for _, g := range groups.([]any) {
+			for _, h := range g.(map[string]any)["hooks"].([]any) {
+				if strings.Contains(h.(map[string]any)["command"].(string), "qrtx sync ") {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// S6, S7, S15: a complete install with five of six hooks gets six, keeps
+// plan_writes and every other tool's hooks, and a second run is unchanged;
+// every other config dir stays byte-identical; a temporary build is a skip; a
+// settings.json that is not valid JSON fails the step and not the others.
+func TestUpdateGlobalInstall(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	plugins := fakePlugins(t)
+	cfg := completeInstall(t)
+	root := staleProject(t, false)
+
+	m := readJSON(t, filepath.Join(cfg, "settings.json"))
+	other := m["hooks"].(map[string]any)["PostToolUse"]
+	if syncHooks(t, cfg) != 6 {
+		t.Fatalf("installed %d sync hooks, want 6", syncHooks(t, cfg))
+	}
+	delete(m["hooks"].(map[string]any), "SessionEnd")
+	raw, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if syncHooks(t, cfg) != 5 {
+		t.Fatalf("setup left %d sync hooks, want 5", syncHooks(t, cfg))
+	}
+
+	out, _, err := run(t, "update", "--no-prompt", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: updated hooks") || !strings.Contains(out, "load the new hooks") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if syncHooks(t, cfg) != 6 {
+		t.Fatalf("%d sync hooks after update, want 6", syncHooks(t, cfg))
+	}
+	if !reflect.DeepEqual(readJSON(t, filepath.Join(cfg, "settings.json"))["hooks"].(map[string]any)["PostToolUse"], other) {
+		t.Fatal("another tool's hooks changed")
+	}
+	man := readJSON(t, filepath.Join(cfg, "qrtx-install.json"))
+	if man["tools"].(map[string]any)["claude"].(map[string]any)["plan_writes"] != true {
+		t.Fatalf("plan_writes lost: %v", man)
+	}
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: unchanged") || strings.Contains(out, "load the new hooks") {
+		t.Fatalf("second run: %v\n%s", err, out)
+	}
+	if *plugins != 2 {
+		t.Fatalf("plugin step ran %d times, want 2", *plugins)
+	}
+
+	// --no-install leaves the step out.
+	if out, _, _ := run(t, "update", "--no-prompt", "--no-binary", "--no-install", root); strings.Contains(out, "global install") {
+		t.Fatalf("--no-install printed a line:\n%s", out)
+	}
+
+	// Dry run: says what it would do, writes nothing.
+	m = readJSON(t, filepath.Join(cfg, "settings.json"))
+	delete(m["hooks"].(map[string]any), "SessionEnd")
+	raw, _ = json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap := tree(t, cfg)
+	out, _, err = run(t, "update", "--dry-run", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: would update hooks") || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("dry run: %v\n%s", err, out)
+	}
+
+	// The three left-alone cases: no manifest, opted out, not all four parts.
+	leave := func(name string, prepare func(cfg string)) {
+		t.Helper()
+		cfg := completeInstall(t)
+		prepare(cfg)
+		snap := tree(t, cfg)
+		out, _, err := run(t, "update", "--no-prompt", "--no-binary", root)
+		if err != nil || !strings.Contains(out, "global install: left alone") || !strings.Contains(out, "run: qrtx install") {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		if !reflect.DeepEqual(snap, tree(t, cfg)) {
+			t.Fatalf("%s: the config dir changed", name)
+		}
+	}
+	leave("no manifest", func(cfg string) {
+		if err := os.Remove(filepath.Join(cfg, "qrtx-install.json")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	leave("opted out", func(string) {
+		if _, _, err := run(t, "remove"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	leave("some parts", func(cfg string) {
+		p := filepath.Join(cfg, "qrtx-install.json")
+		man := readJSON(t, p)
+		man["tools"].(map[string]any)["claude"].(map[string]any)["parts"] = []string{"skills", "hooks"}
+		raw, _ := json.Marshal(man)
+		if err := os.WriteFile(p, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// A temporary build (qrtx is not on PATH) is a skip with a reason.
+	cfg = completeInstall(t)
+	t.Setenv("PATH", t.TempDir())
+	snap = tree(t, cfg)
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: not updated, this qrtx is a temporary build") || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("temporary build: %v\n%s", err, out)
+	}
+
+	// A settings.json that is not valid JSON fails the step; the others run.
+	cfg = completeInstall(t)
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte("{nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := *plugins
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	if err == nil || !strings.Contains(out, "global install: failed:") || !strings.Contains(out, root+":") || *plugins != before+1 {
+		t.Fatalf("invalid settings: %v\n%s", err, out)
+	}
+}
+
+// S8: a bare update outside a project says there is nothing to refresh and
+// succeeds; a directory named as an argument still fails.
+func TestUpdateOutsideProject(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	fakePlugins(t)
+	empty := qrtx.CanonicalPath(t.TempDir())
+	t.Setenv(qrtx.EnvRepo, empty)
+	out, _, err := run(t, "update", "--no-prompt", "--no-binary", "--no-install")
+	if err != nil || !strings.Contains(out, "nothing to refresh") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got, _ := qrtx.Projects(); len(got) != 0 {
+		t.Fatalf("remembered %v", got)
+	}
+	if _, _, err := run(t, "update", "--no-prompt", "--no-binary", "--no-install", empty); err == nil {
+		t.Fatal("an explicit directory with no skills was not a failure")
+	}
+}
+
+// S8: the directory whose .claude/skills is the global skills directory is no
+// project: nothing is asked, no .sdd.yaml is written, it is not remembered.
+func TestUpdateHomeDirectory(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	fakePlugins(t)
+	home := qrtx.CanonicalPath(t.TempDir())
+	cfg := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(filepath.Join(cfg, "skills", "sdd-propose"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "skills", "sdd-propose", "SKILL.md"), []byte("global\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	t.Setenv(qrtx.EnvRepo, home)
+	withTerminal(t, "") // a question would find no answer
+	snap := tree(t, home)
+	out, _, err := run(t, "update", "--no-binary", "--no-install")
+	if err != nil || !strings.Contains(out, "not a project") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !reflect.DeepEqual(snap, tree(t, home)) {
+		t.Fatal("the home directory changed")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".sdd.yaml")); err == nil {
+		t.Fatal(".sdd.yaml written in the home directory")
+	}
+	if got, _ := qrtx.Projects(); len(got) != 0 {
+		t.Fatalf("remembered %v", got)
+	}
+}
+
+// S9: other remembered projects that are behind are counted, not refreshed.
+func TestUpdateBehindLine(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	fakePlugins(t)
+	here := staleProject(t, true)
+	a, b := staleProject(t, true), staleProject(t, true)
+	t.Setenv(qrtx.EnvRepo, here)
+	out, _, err := run(t, "update", "--no-prompt", "--no-binary", "--no-install")
+	if err != nil || !strings.Contains(out, "2 other projects have older sdd skills; run: qrtx update --all") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if skillText(t, a, "sdd-apply") != "old sdd-apply\n" || skillText(t, b, "sdd-apply") != "old sdd-apply\n" {
+		t.Fatal("another project was refreshed")
+	}
+	if out, _, _ := run(t, "update", "--no-prompt", "--no-binary", "--no-install", "--all"); strings.Contains(out, "older sdd skills") {
+		t.Fatalf("--all still says projects are behind:\n%s", out)
+	}
+}
+
+// S11, S13: --check only looks up the release; --auto installs the binary and
+// chains the plugins and nothing else; neither hands over; each refuses a
+// directory, --all, --list and --dry-run.
+func TestUpdateCheckAndAuto(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	fakePlugins(t)
+	root := staleProject(t, false)
+	t.Setenv(qrtx.EnvRepo, root)
+	handed := fakeHandOver(t, func() error { return nil })
+	snap := tree(t, root)
+
+	calls := fakeBinary(t, qrtx.SelfUpdateResult{Replaced: true, Old: "v0.11.0", New: "v0.12.0", Path: "/bin/qrtx"}, nil)
+	out, _, err := run(t, "update", "--check", "--quiet")
+	if err != nil || out != "" || len(*calls) != 1 || !(*calls)[0].Check || !(*calls)[0].Quiet || (*calls)[0].Chain {
+		t.Fatalf("--check: %v %q %+v", err, out, *calls)
+	}
+	out, _, err = run(t, "update", "--auto", "--quiet")
+	if err != nil || out != "" || len(*calls) != 2 || (*calls)[1].Check || !(*calls)[1].Chain {
+		t.Fatalf("--auto: %v %q %+v", err, out, *calls)
+	}
+	if len(*handed) != 0 || !reflect.DeepEqual(snap, tree(t, root)) {
+		t.Fatal("--check or --auto handed over or wrote into the project")
+	}
+	if got, _ := qrtx.Projects(); len(got) != 0 {
+		t.Fatalf("remembered %v", got)
+	}
+
+	fakeBinary(t, qrtx.SelfUpdateResult{}, notUpdatableErr("not a release"))
+	if out, _, err := run(t, "update", "--check"); err != nil || !strings.Contains(out, "qrtx: not updated, not a release") {
+		t.Fatalf("skip: %v %q", err, out)
+	}
+	if out, _, err := run(t, "update", "--check", "--quiet"); err != nil || out != "" {
+		t.Fatalf("quiet skip: %v %q", err, out)
+	}
+	fakeBinary(t, qrtx.SelfUpdateResult{}, errors.New("nonet"))
+	if out, _, err := run(t, "update", "--check"); err == nil || !strings.Contains(out, "qrtx: failed: nonet") {
+		t.Fatalf("failure: %v %q", err, out)
+	}
+
+	for _, bad := range [][]string{
+		{"--check", root}, {"--auto", root}, {"--check", "--all"}, {"--auto", "--all"},
+		{"--check", "--list"}, {"--auto", "--list"}, {"--check", "--dry-run"}, {"--auto", "--dry-run"},
+		{"--check", "--auto"}, {"--quiet"}, {"--quiet", root},
+	} {
+		if out, _, err := run(t, append([]string{"update"}, bad...)...); err == nil {
+			t.Fatalf("update %v accepted:\n%s", bad, out)
+		}
+	}
+}
+
+// S16: update is not a command that prints the "run qrtx install" notice
+// before its steps.
+func TestUpdateNoHealNotice(t *testing.T) {
+	cfg := completeInstall(t)
+	m := readJSON(t, filepath.Join(cfg, "settings.json"))
+	delete(m["hooks"].(map[string]any), "SessionEnd")
+	raw, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	maintainHeal([]string{"update", "--no-binary"}, &stderr)
+	if stderr.Len() != 0 {
+		t.Fatalf("notice before update: %q", stderr.String())
+	}
+	maintainHeal([]string{"change", "list"}, &stderr)
+	if stderr.Len() == 0 {
+		t.Skipf("%s: the notice does not fire in this setup (once a day), so the check above proves nothing", runtime.GOOS)
 	}
 }
 

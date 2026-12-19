@@ -243,3 +243,24 @@ func TestBlockRoundTrip(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// S7: only an installed, not opted out state holding all four parts (in any
+// order, or an empty list) counts as a complete install.
+func TestToolStateHoldsAll(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		s    ToolState
+		want bool
+	}{
+		{"empty parts", ToolState{Installed: true}, true},
+		{"four parts", ToolState{Installed: true, Parts: []string{"block", "hooks", "permissions", "skills"}}, true},
+		{"other order", ToolState{Installed: true, Parts: []string{"skills", "permissions", "hooks", "block"}}, true},
+		{"three parts", ToolState{Installed: true, Parts: []string{"skills", "hooks", "block"}}, false},
+		{"opted out", ToolState{Installed: true, OptedOut: true}, false},
+		{"not installed", ToolState{}, false},
+	} {
+		if got := tc.s.HoldsAll(); got != tc.want {
+			t.Errorf("%s: HoldsAll = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -47,7 +47,7 @@ func maintainHeal(args []string, stderr io.Writer) {
 		return
 	}
 	switch args[0] {
-	case "install", "remove", "help", "-h", "--help":
+	case "install", "remove", "update", "help", "-h", "--help":
 		return
 	}
 	mode := install.HealNotice
@@ -181,16 +181,30 @@ func runInstall(args []string, stdout, stderr io.Writer) error {
 		}
 		return nil
 	}
-	if env.QrtxCmd != qrtx.CLIName && isTempBuild(strings.TrimFunc(env.QrtxCmd, func(r rune) bool { return r == '"' })) {
+	if refusesTempBuild(env) {
 		return fmt.Errorf("install: %s is not on PATH and this binary is a temporary build; install it first (go install github.com/millerscout/qrtx/src/qrtx@latest)", qrtx.CLIName)
 	}
-	if !f.dryRun {
+	items, err := installGlobal(env, f.dryRun, stderr)
+	printItems(stdout, items)
+	return err
+}
+
+// refusesTempBuild reports whether the hooks would name a temporary build
+// (go run, go test) because qrtx is not on PATH: such an install would break
+// as soon as the build is removed.
+func refusesTempBuild(env install.Env) bool {
+	return env.QrtxCmd != qrtx.CLIName && isTempBuild(strings.TrimFunc(env.QrtxCmd, func(r rune) bool { return r == '"' }))
+}
+
+// installGlobal writes the global Claude Code install (skills, hooks,
+// permissions, note) and returns what it did. `qrtx install` and `qrtx update`
+// share it; the caller has checked refusesTempBuild and set env.PlanWrites.
+func installGlobal(env install.Env, dryRun bool, stderr io.Writer) ([]install.Item, error) {
+	if !dryRun {
 		ensureHookShim(stderr)
 		env.QrtxCmd = hookCommand()
 	}
-	items, err := install.InstallClaude(env)
-	printItems(stdout, items)
-	return err
+	return install.InstallClaude(env)
 }
 
 // runRemove takes qrtx out of the chosen AI tools.

@@ -20,7 +20,7 @@ A stock Kaneo accepts only its own API key. This page sets up a small proxy, `qr
 
 ## Each person: no key on the machine
 
-1. Run `qrtx self-update` and `qrtx plugin update` first. An older qrtx refuses a `credentials.yaml` that holds `keyless`, so do this before editing the file.
+1. Run `qrtx update` first (it updates the binary and the plugins). An older qrtx refuses a `credentials.yaml` that holds `keyless`, so do this before editing the file.
 2. Bind the host without a key:
 
    ```bash
