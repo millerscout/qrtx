@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "propose-faster",
+  "scenario": "S12",
+  "requirements": [
+    "Q7"
+  ],
+  "scenario_sha": "7605c01a243a4eb06af0a8152af4834a19c4f43edcc0110e11ee6e00598a344d",
+  "test": {
+    "command": "go test ./src/core -run 'TestFinishProposeNoTrackerCall|TestProposeContextHumanBacklog' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "ecf086d2217fd44a78a8887a354d4cace13df131",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}

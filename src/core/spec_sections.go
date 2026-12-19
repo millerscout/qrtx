@@ -147,72 +147,94 @@ func riskLines(text string) (risks int, rollback bool, rollbackFound bool) {
 
 // validateSpecSections checks the spec sections that are present in a manifest.
 func validateSpecSections(repoRoot, slug, text string) error {
+	if faults := specSectionFaults(repoRoot, slug, text); len(faults) > 0 {
+		return faults[0]
+	}
+	return nil
+}
+
+// specSectionFaults returns every fault of the spec sections, in the order
+// validateSpecSections finds them. Within one section the checks that depend
+// on an earlier one stop at it.
+func specSectionFaults(repoRoot, slug, text string) []error {
+	var faults []error
+	add := func(format string, args ...any) { faults = append(faults, fmt.Errorf(format, args...)) }
 	if err := validateRequirements(slug, text); err != nil {
-		return err
+		faults = append(faults, err)
 	}
 	if hasSection(text, "Scenarios") {
-		section := sectionMarkdown(text, "Scenarios")
-		if strings.Contains(section, "(TBD") {
-			return fmt.Errorf("%s: Scenarios still contains TBD", slug)
-		}
-		scenarios, malformed := parseScenarios(text)
-		if len(malformed) > 0 {
-			return fmt.Errorf("%s: scenario must read `S<n> WHEN … THEN …`: %s", slug, truncateRunes(malformed[0], 100))
-		}
-		if len(scenarios) == 0 {
-			return fmt.Errorf("%s: Scenarios has no `- S<n> WHEN … THEN …` bullet", slug)
-		}
-		seen := map[string]bool{}
-		for _, sc := range scenarios {
-			if seen[sc.ID] {
-				return fmt.Errorf("%s: duplicate scenario id %s", slug, sc.ID)
-			}
-			seen[sc.ID] = true
-		}
-		cited := scenarioCitations(repoRoot, slug, text)
-		var uncovered []string
-		for _, sc := range scenarios {
-			if !cited[sc.ID] {
-				uncovered = append(uncovered, sc.ID)
-			}
-		}
-		if len(uncovered) > 0 {
-			sort.Strings(uncovered)
-			return fmt.Errorf("%s: scenario %s is not cited by any Validate line or task (add `covers %s`)", slug, strings.Join(uncovered, ","), uncovered[0])
-		}
+		scenarioFaults(repoRoot, slug, text, add)
 	}
 	if hasSection(text, "Decisions") {
 		section := sectionMarkdown(text, "Decisions")
 		if strings.Contains(section, "(TBD") {
-			return fmt.Errorf("%s: Decisions still contains TBD", slug)
-		}
-		withAlt, missing, none := decisionBullets(text)
-		if len(missing) > 0 {
-			return fmt.Errorf("%s: decision needs `Rejected: <alternative> because <reason>`: %s", slug, truncateRunes(missing[0], 100))
-		}
-		if withAlt == 0 && !none {
-			return fmt.Errorf("%s: Decisions has no bullet (write `- None: <reason>` when there is no choice)", slug)
+			add("%s: Decisions still contains TBD", slug)
+		} else {
+			withAlt, missing, none := decisionBullets(text)
+			for _, m := range missing {
+				add("%s: decision needs `Rejected: <alternative> because <reason>`: %s", slug, truncateRunes(m, 100))
+			}
+			if len(missing) == 0 && withAlt == 0 && !none {
+				add("%s: Decisions has no bullet (write `- None: <reason>` when there is no choice)", slug)
+			}
 		}
 	}
 	if hasSection(text, "Risks") {
 		section := sectionMarkdown(text, "Risks")
 		if strings.Contains(section, "(TBD") {
-			return fmt.Errorf("%s: Risks still contains TBD", slug)
-		}
-		_, rollback, found := riskLines(text)
-		if !found {
-			return fmt.Errorf("%s: Risks needs a `Rollback:` line (`Rollback: n/a (<reason>)` when nothing persists)", slug)
-		}
-		// A change that needs a real rollback persists something, so the
-		// order in which binaries, scripts and data move must be stated.
-		if rollback && deployLine(text) == "" {
-			return fmt.Errorf("%s: Risks needs a `Deploy:` line before `Rollback:` (the order binaries, scripts and data move in, and which old version keeps working meanwhile)", slug)
+			add("%s: Risks still contains TBD", slug)
+		} else {
+			_, rollback, found := riskLines(text)
+			if !found {
+				add("%s: Risks needs a `Rollback:` line (`Rollback: n/a (<reason>)` when nothing persists)", slug)
+			} else if rollback && deployLine(text) == "" {
+				// A change that needs a real rollback persists something, so the
+				// order in which binaries, scripts and data move must be stated.
+				add("%s: Risks needs a `Deploy:` line before `Rollback:` (the order binaries, scripts and data move in, and which old version keeps working meanwhile)", slug)
+			}
 		}
 	}
-	if err := validateReviewSection(repoRoot, slug, text); err != nil {
-		return err
+	faults = append(faults, reviewSectionFaults(repoRoot, slug, text)...)
+	faults = append(faults, gapsSectionFaults(slug, text)...)
+	return faults
+}
+
+func scenarioFaults(repoRoot, slug, text string, add func(string, ...any)) {
+	section := sectionMarkdown(text, "Scenarios")
+	if strings.Contains(section, "(TBD") {
+		add("%s: Scenarios still contains TBD", slug)
+		return
 	}
-	return validateGapsSection(slug, text)
+	scenarios, malformed := parseScenarios(text)
+	for _, m := range malformed {
+		add("%s: scenario must read `S<n> WHEN … THEN …`: %s", slug, truncateRunes(m, 100))
+	}
+	if len(scenarios) == 0 {
+		if len(malformed) == 0 {
+			add("%s: Scenarios has no `- S<n> WHEN … THEN …` bullet", slug)
+		}
+		return
+	}
+	seen := map[string]bool{}
+	dup := map[string]bool{}
+	for _, sc := range scenarios {
+		if seen[sc.ID] && !dup[sc.ID] {
+			dup[sc.ID] = true
+			add("%s: duplicate scenario id %s", slug, sc.ID)
+		}
+		seen[sc.ID] = true
+	}
+	cited := scenarioCitations(repoRoot, slug, text)
+	var uncovered []string
+	for _, sc := range scenarios {
+		if !cited[sc.ID] {
+			uncovered = append(uncovered, sc.ID)
+		}
+	}
+	if len(uncovered) > 0 {
+		sort.Strings(uncovered)
+		add("%s: scenario %s is not cited by any Validate line or task (add `covers %s`)", slug, strings.Join(uncovered, ","), uncovered[0])
+	}
 }
 
 // computeSpecDepth reports spec-section counts for the score JSON.

@@ -433,6 +433,26 @@ func TestSkillProposeGaps(t *testing.T) {
 	}
 }
 
+// S13: the propose skill batches its reads, writes the plan whole, repairs
+// every listed fault at once and works while the reviewer reads.
+func TestSkillProposeFast(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"one read message": "in one message: read `sdd/changes/<slug>/change.sdd.md`, run `qrtx change propose-context --change <slug>` and run `qrtx constitution show`",
+		"write whole":      "write `change.sdd.md` and the phase files whole, in one message",
+		"all faults":       "lists every fault; repair all of them before the next run",
+		"while reading":    "while the reviewer reads, run `qrtx change finish-propose --change <slug>`",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
+		}
+	}
+}
+
 // A diagram of existing code is drawn from the code, and reported items say so.
 // S10: the propose skill's no-argument path asks before it claims and falls
 // back to asking for a slug.

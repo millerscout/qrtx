@@ -2,6 +2,7 @@ package qrtx
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -544,5 +545,151 @@ func TestGapsRemovePlaceholder(t *testing.T) {
 	got := RemovePlaceholderSpecSections(text)
 	if strings.Contains(got, "## Gaps") || !strings.Contains(got, "## Review") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// proposeFaultPlan writes a context-band plan whose tasks name ungrounded
+// tokens, with a constitution rule file and one bad Constitution line.
+func proposeFaultPlan(t *testing.T, root, slug string, tasks []string, constitution, review string) {
+	t.Helper()
+	if err := NewChange(root, slug); err != nil {
+		t.Fatal(err)
+	}
+	writeProposeFixture(t, root, slug, "Related queries return nothing", "- One check.", "### Phase One\n"+strings.Join(tasks, "\n")+"\n")
+	writeFile(t, root, DefaultConstitutionFile, "# C\n\n## Rule 1: Tests before code\n")
+	path := changeFilePath(root, slug)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw) + "\n## Constitution\n\n" + constitution + "\n\n## Review\n\n" + review + "\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFinishProposeAllFaults(t *testing.T) {
+	prevR, prevE := queryRelatedHits, queryEmbeddingHits
+	t.Cleanup(func() {
+		queryRelatedHits = prevR
+		queryEmbeddingHits = prevE
+	})
+	queryRelatedHits = func(string, string, int) []CodeHit { return nil }
+	queryEmbeddingHits = func(string, string, int) []CodeHit { return nil }
+
+	// S1: three ungrounded tasks, a Constitution line naming no rule and a bad
+	// review line fail in one run, all named.
+	root := t.TempDir()
+	proposeFaultPlan(t, root, "many", []string{
+		"- [ ] 1.1 edit `src/nowhere/alpha.go` now",
+		"- [ ] 1.2 edit `src/nowhere/beta.go` now",
+		"- [ ] 1.3 edit `src/nowhere/gamma.go` now",
+	}, "- C1 Rule 9 → whatever", "- R1 no arrow here")
+	var out, errOut bytes.Buffer
+	err := FinishPropose(root, "many", &out, &errOut)
+	if err == nil {
+		t.Fatalf("want faults, out=%s", out.String())
+	}
+	for _, want := range []string{"alpha.go", "beta.go", "gamma.go", "names no rule", "review finding needs"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+
+	// S1: an unanswered review hint is listed next to another review fault.
+	hintRoot, hintSlug := reviewManifest(t, revAcceptance, revScenarios, revDecisions, revRisks, "- Finding: A1 vs code → D2\n- None: looked at everything")
+	var hintTexts []string
+	for _, f := range manifestFaults(hintRoot, hintSlug) {
+		hintTexts = append(hintTexts, f.Error())
+	}
+	joined := strings.Join(hintTexts, "\n")
+	if !strings.Contains(joined, "review hint not answered") || !strings.Contains(joined, "must start with R<n>") {
+		t.Errorf("want the hint and the bad id together, got:\n%s", joined)
+	}
+
+	// S2: more than 25 faults list the first 25 and a count.
+	var tasks []string
+	for i := 1; i <= 30; i++ {
+		tasks = append(tasks, fmt.Sprintf("- [ ] 1.%d edit `src/nowhere/f%d.go` now", i, i))
+	}
+	root = t.TempDir()
+	proposeFaultPlan(t, root, "cap", tasks, "- C1 Rule 1 → ok", "- None: checked")
+	err = FinishPropose(root, "cap", io.Discard, io.Discard)
+	if err == nil {
+		t.Fatal("want faults")
+	}
+	lines := strings.Split(err.Error(), "\n")
+	if len(lines) != 26 || lines[25] != "… and 5 more" {
+		t.Fatalf("got %d lines, last %q\n%v", len(lines), lines[len(lines)-1], err)
+	}
+
+	// S3: one fault keeps its single line.
+	root = t.TempDir()
+	proposeFaultPlan(t, root, "one", []string{"- [ ] 1.1 edit `src/nowhere/alpha.go` now"}, "- C1 Rule 1 → ok", "- None: checked")
+	out.Reset()
+	err = FinishPropose(root, "one", &out, io.Discard)
+	if err == nil || strings.Contains(err.Error(), "\n") || !strings.HasPrefix(err.Error(), "phases: context plan is not ready: grounded") {
+		t.Fatalf("one fault: %v", err)
+	}
+	if !strings.Contains(out.String(), "qrtx change verify: OK") {
+		t.Errorf("verify line missing: %q", out.String())
+	}
+
+	// S5: ValidateChangeManifest reports the first fault only.
+	root = t.TempDir()
+	if err := NewChange(root, "two"); err != nil {
+		t.Fatal(err)
+	}
+	path := changeFilePath(root, "two")
+	raw, _ := os.ReadFile(path)
+	text := strings.Replace(string(raw), "(TBD — what the user wanted to accomplish or experience, from the conversation arc.)", "Fix it.", 1)
+	text = strings.Replace(text, "- (TBD — user-visible checks that satisfy the requester.)", "- One check.", 1)
+	text = RemovePlaceholderSpecSections(text) + "\n## Review\n\n- R1 no arrow\n- R2 no arrow either\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if faults := manifestFaults(root, "two"); len(faults) < 2 {
+		t.Fatalf("want two faults, got %v", faults)
+	}
+	err = ValidateChangeManifest(root, "two")
+	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), "R1") || strings.Contains(err.Error(), "R2") {
+		t.Fatalf("first fault only: %v", err)
+	}
+}
+
+// S11: finish-propose on a change that links a card, mirror off and no
+// overlap, makes no tracker call.
+func TestFinishProposeNoTrackerCall(t *testing.T) {
+	prevR, prevE := queryRelatedHits, queryEmbeddingHits
+	t.Cleanup(func() {
+		queryRelatedHits = prevR
+		queryEmbeddingHits = prevE
+	})
+	queryRelatedHits = func(string, string, int) []CodeHit { return nil }
+	queryEmbeddingHits = func(string, string, int) []CodeHit { return nil }
+
+	root, dir := fakeRepo(t, "")
+	if err := NewChange(root, "linked"); err != nil {
+		t.Fatal(err)
+	}
+	writeProposeFixture(t, root, "linked", "Fix the comment in internal/sdd/finish.go.", "- One check.", "- [x] 1.1 Done\n")
+	path := changeFilePath(root, "linked")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(raw), "packages: []\n", "packages: []\nissues: [\"fake:F-1\"]\n", 1)
+	if text == string(raw) {
+		t.Fatalf("no issues line to link in:\n%s", raw)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if err := FinishPropose(root, "linked", &out, &errOut); err != nil {
+		t.Fatalf("FinishPropose: %v stderr=%s", err, errOut.String())
+	}
+	if log := fakeLog(dir); len(log) != 0 {
+		t.Fatalf("tracker was called: %v", log)
 	}
 }

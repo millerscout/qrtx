@@ -290,18 +290,30 @@ type phaseFault struct {
 }
 
 func findPhaseFault(tasks, corpus string) (phaseFault, bool) {
+	faults := findPhaseFaults(tasks, corpus)
+	if len(faults) == 0 {
+		return phaseFault{}, false
+	}
+	return faults[0], true
+}
+
+// findPhaseFaults returns every fault findPhaseFault can find, in its order:
+// the phase shape first, then each ungrounded token of each task.
+func findPhaseFaults(tasks, corpus string) []phaseFault {
+	var faults []phaseFault
 	phases := splitPhases(tasks)
 	if len(phases) == 0 {
-		return phaseFault{check: "phases", token: "heading"}, true
+		return []phaseFault{{check: "phases", token: "heading"}}
 	}
 	for _, p := range phases {
 		boxes := phaseCheckboxes(p.body)
 		if len(boxes) < 1 {
-			return phaseFault{check: "phases", heading: p.heading, task: "", token: "count"}, true
+			faults = append(faults, phaseFault{check: "phases", heading: p.heading, task: "", token: "count"})
+			continue
 		}
 		for _, box := range boxes {
 			if strings.HasPrefix(taskProse(box), "needs user:") {
-				return phaseFault{check: "phases", heading: p.heading, task: taskID(box), token: "needs user:"}, true
+				faults = append(faults, phaseFault{check: "phases", heading: p.heading, task: taskID(box), token: "needs user:"})
 			}
 		}
 	}
@@ -317,11 +329,11 @@ func findPhaseFault(tasks, corpus string) (phaseFault, bool) {
 			continue
 		}
 		if tok, ok := ungroundedToken(corpus, strings.Join(earlier, "\n"), line); ok {
-			return phaseFault{check: "grounded", heading: heading, task: taskID(line), token: tok}, true
+			faults = append(faults, phaseFault{check: "grounded", heading: heading, task: taskID(line), token: tok})
 		}
 		earlier = append(earlier, line)
 	}
-	return phaseFault{}, false
+	return faults
 }
 
 func taskID(line string) string {

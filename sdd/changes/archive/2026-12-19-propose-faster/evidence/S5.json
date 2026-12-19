@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "propose-faster",
+  "scenario": "S5",
+  "requirements": [
+    "Q7"
+  ],
+  "scenario_sha": "ecb49746dbf61cde1840a6d8a8bf018f0692c48433ec28ec8a1839e59ec5d318",
+  "test": {
+    "command": "go test ./src/core -run 'TestFinishProposeAllFaults|TestFinishProposeOK|TestFinishProposePhases|TestGapsFinish' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "ecf086d2217fd44a78a8887a354d4cace13df131",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

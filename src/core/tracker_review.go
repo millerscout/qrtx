@@ -240,6 +240,20 @@ type CardResult struct {
 // card, sends the queued writes now, and only ever warns. The change is never
 // blocked by the tracker; a move that cannot be sent stays in the outbox.
 func EnsureCardAfter(repoRoot, slug string, stdout, stderr io.Writer) {
+	ensureCardAfter(repoRoot, slug, false, stdout, stderr)
+}
+
+// EnsureCardAfterNew is EnsureCardAfter for `change new`, which has just made
+// the change folder: it makes the card with EnsureCardFresh.
+func EnsureCardAfterNew(repoRoot, slug string, stdout, stderr io.Writer) {
+	ensureCardAfter(repoRoot, slug, true, stdout, stderr)
+}
+
+func ensureCardAfter(repoRoot, slug string, fresh bool, stdout, stderr io.Writer) {
+	// A change that already links a card needs no tracker at all.
+	if man, err := ParseChangeFile(repoRoot, slug); err == nil && len(man.Issues) > 0 {
+		return
+	}
 	t, err := OpenTracker(repoRoot)
 	if err != nil {
 		fmt.Fprintf(stderr, "warning: no card for %s: %v; run `%s tracker card %s` later\n", slug, err, CLIName, slug)
@@ -248,7 +262,11 @@ func EnsureCardAfter(repoRoot, slug string, stdout, stderr io.Writer) {
 	if !t.AutoCard() {
 		return
 	}
-	res, err := EnsureCard(repoRoot, t, slug, "")
+	ensure := EnsureCard
+	if fresh {
+		ensure = EnsureCardFresh
+	}
+	res, err := ensure(repoRoot, t, slug, "")
 	if err != nil {
 		fmt.Fprintf(stderr, "warning: no card for %s: %v; run `%s tracker card %s` later\n", slug, err, CLIName, slug)
 		return
@@ -289,20 +307,9 @@ func humanTitle(slug string) string {
 // retry from creating a second card. Any tracker failure is returned for the
 // caller to report; the change itself is never blocked.
 func EnsureCard(repoRoot string, t *Tracker, slug, title string) (CardResult, error) {
-	var res CardResult
-	if !ValidChangeSlug(slug) {
-		return res, fmt.Errorf("invalid change slug %q", slug)
-	}
-	if !t.AutoCard() {
-		res.Skipped = "tracker.auto_card is off for this tracker"
-		return res, nil
-	}
-	if man, err := ParseChangeFile(repoRoot, slug); err == nil && len(man.Issues) > 0 {
-		res.Skipped = "the change already links " + man.Issues[0]
-		return res, nil
-	}
-	if strings.TrimSpace(title) == "" {
-		title = humanTitle(slug)
+	res, title, skip, err := cardGuards(repoRoot, t, slug, title)
+	if skip || err != nil {
+		return res, err
 	}
 	var is Issue
 	existing, _ := t.ListIssues(IssueFilter{Change: slug})
@@ -322,21 +329,99 @@ func EnsureCard(repoRoot string, t *Tracker, slug, title string) (CardResult, er
 		res.Notice = res.Skipped
 		return res, nil
 	default:
-		created, err := t.CreateIssue(CreateIssueInput{
-			Title:       title,
-			Description: "Started from qrtx change `" + slug + "`.",
-			Category:    CategoryUnstarted,
-			Refs:        []SDDRef{{Repo: RepoName(repoRoot), Project: t.Project(), Change: slug}},
-			ClientRef:   NewClientRef(RepoName(repoRoot), slug, "card", ""),
-		})
+		created, err := createCard(repoRoot, t, slug, title)
 		if err != nil {
 			return res, err
 		}
-		RecordCreated(repoRoot, t.Backend, t.Scope(), created)
 		is = created
 	}
 	ref := t.Ref("", "", is.ID)
 	start, err := StartFromIssueWith(repoRoot, t, ref, slug, StartOptions{})
+	res.Ref, res.Start = ref, start
+	return res, err
+}
+
+// cardGuards runs the checks EnsureCard and EnsureCardFresh share. skip is
+// true when no card is to be made; res then says why.
+func cardGuards(repoRoot string, t *Tracker, slug, title string) (res CardResult, outTitle string, skip bool, err error) {
+	if !ValidChangeSlug(slug) {
+		return res, "", true, fmt.Errorf("invalid change slug %q", slug)
+	}
+	if !t.AutoCard() {
+		res.Skipped = "tracker.auto_card is off for this tracker"
+		return res, "", true, nil
+	}
+	if man, err := ParseChangeFile(repoRoot, slug); err == nil && len(man.Issues) > 0 {
+		res.Skipped = "the change already links " + man.Issues[0]
+		return res, "", true, nil
+	}
+	if strings.TrimSpace(title) == "" {
+		title = humanTitle(slug)
+	}
+	return res, title, false, nil
+}
+
+// createCard creates the change's card. Its client ref is fixed by repo and
+// slug, and every plugin answers a repeated ref with the existing issue.
+func createCard(repoRoot string, t *Tracker, slug, title string) (Issue, error) {
+	created, err := t.CreateIssue(CreateIssueInput{
+		Title:       title,
+		Description: "Started from qrtx change `" + slug + "`.",
+		Category:    CategoryUnstarted,
+		Refs:        []SDDRef{{Repo: RepoName(repoRoot), Project: t.Project(), Change: slug}},
+		ClientRef:   NewClientRef(RepoName(repoRoot), slug, "card", ""),
+	})
+	if err != nil {
+		return created, err
+	}
+	RecordCreated(repoRoot, t.Backend, t.Scope(), created)
+	return created, nil
+}
+
+// archivedHere reports whether a folder under sdd/changes/archive ends with
+// the slug: this checkout has finished a change of that name before.
+func archivedHere(repoRoot, slug string) bool {
+	ents, err := os.ReadDir(filepath.Join(changesRoot(repoRoot), archiveDirName))
+	if err != nil {
+		return false
+	}
+	for _, ent := range ents {
+		if ent.IsDir() && strings.HasSuffix(ent.Name(), "-"+slug) {
+			return true
+		}
+	}
+	return false
+}
+
+// EnsureCardFresh is EnsureCard for `change new`, which has just made the
+// change folder. With no archived change of that name here it creates the card
+// first, without listing the board: the create returns the existing card for
+// the same client ref, and the returned card's status decides. Unstarted is
+// started with no blocker listing, started is started with its blockers
+// checked, finished is named and left alone. Otherwise it is EnsureCard.
+func EnsureCardFresh(repoRoot string, t *Tracker, slug, title string) (CardResult, error) {
+	res, title, skip, err := cardGuards(repoRoot, t, slug, title)
+	if skip || err != nil {
+		return res, err
+	}
+	if archivedHere(repoRoot, slug) {
+		return EnsureCard(repoRoot, t, slug, title)
+	}
+	is, err := createCard(repoRoot, t, slug, title)
+	if err != nil {
+		return res, err
+	}
+	ref := t.Ref("", "", is.ID)
+	opts := StartOptions{}
+	switch is.Status.Category {
+	case CategoryCompleted, CategoryCanceled:
+		res.Skipped = "the slug already has a finished card " + ref + "; use a new slug, or `" + CLIName + " tracker start <ref> " + slug + "` to reopen it on purpose"
+		res.Notice = res.Skipped
+		return res, nil
+	case CategoryUnstarted, CategoryBacklog:
+		opts.Fresh = true
+	}
+	start, err := StartFromIssueWith(repoRoot, t, ref, slug, opts)
 	res.Ref, res.Start = ref, start
 	return res, err
 }

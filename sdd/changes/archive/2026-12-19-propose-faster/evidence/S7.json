@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "propose-faster",
+  "scenario": "S7",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "3b3bc9106ff58fc47fa2adfab4e2f745615f26b753e9dcd1f6a8546a5a7cd8ed",
+  "test": {
+    "command": "go test ./src/core -run 'TestAutoCard' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "ecf086d2217fd44a78a8887a354d4cace13df131",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

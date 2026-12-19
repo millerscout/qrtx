@@ -262,7 +262,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintf(stdout, "created sdd/changes/%s/\n", strings.TrimSpace(args[1]))
 		warnWorkspaceLock(root, stderr)
 		// A hosted tracker gets a card now, started; it only ever warns.
-		qrtx.EnsureCardAfter(root, strings.TrimSpace(args[1]), stdout, stderr)
+		qrtx.EnsureCardAfterNew(root, strings.TrimSpace(args[1]), stdout, stderr)
 		return nil
 	case "list":
 		slugs, err := qrtx.ListChanges(root)

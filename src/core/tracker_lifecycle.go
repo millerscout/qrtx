@@ -91,6 +91,9 @@ type StartOptions struct {
 	// Take starts an issue someone else holds and assigns the user, replacing
 	// them. It fails when no identity is set or the plugin cannot assign.
 	Take bool
+	// Fresh skips the blocker listing for a card the caller just created
+	// unstarted: it has no links yet. Only EnsureCardFresh sets it.
+	Fresh bool
 }
 
 // BlockedError is returned when an issue cannot be started: an open issue
@@ -227,7 +230,15 @@ func StartFromIssueWith(repoRoot string, t *Tracker, ref, slug string, opts Star
 	if err != nil {
 		return res, err
 	}
-	blockers, warn, incomplete, cause := checkBlockers(t, impl, backend, r.Scope, is.ID)
+	var (
+		blockers   []string
+		warn       string
+		incomplete bool
+		cause      error
+	)
+	if !opts.Fresh {
+		blockers, warn, incomplete, cause = checkBlockers(t, impl, backend, r.Scope, is.ID)
+	}
 	if warn != "" {
 		res.Warnings = append(res.Warnings, warn)
 	}
