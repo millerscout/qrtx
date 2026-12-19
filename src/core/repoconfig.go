@@ -44,6 +44,9 @@ type RepoConfig struct {
 	// PRMode is how /sdd-apply splits a change into pull requests: change (the
 	// default) puts every phase in one PR, phase opens one PR per phase.
 	PRMode string `yaml:"pr_mode"`
+	// EditGuard set to off silences the `sync edit-guard` hook, which reminds
+	// agents to use the Edit tool after a scripted file edit.
+	EditGuard string `yaml:"edit_guard"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`

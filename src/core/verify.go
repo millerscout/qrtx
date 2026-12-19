@@ -159,6 +159,20 @@ func IsProject(root string) bool {
 	return false
 }
 
+// ProjectRoot returns the qrtx project root that holds dir, ignoring RepoEnv,
+// and false when dir lies outside a qrtx project.
+func ProjectRoot(dir string) (string, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	root, ok := findRoot(abs)
+	if !ok || !IsProject(root) {
+		return "", false
+	}
+	return root, true
+}
+
 // InProject reports whether the root RepoRoot would resolve from dir,
 // ignoring RepoEnv, is a qrtx project.
 func InProject(dir string) bool {

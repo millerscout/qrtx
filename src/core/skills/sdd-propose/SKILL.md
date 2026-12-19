@@ -73,7 +73,7 @@ Empty output and exit 0 means no active changes; scaffold next. Do not initialis
 
 6. **Plan** — `change.sdd.md` holds the roadmap: one `### Phase` per feature the request names, marked `review` or `accepted`, plus the path of that phase’s task file. Checkbox tasks live in `sdd/changes/<slug>/phases/<nn-name>.md`. A feature the request says comes later goes under **Deferred**. The first pass writes headings and one question. Before the answer, do not invent outcomes. After the answer, write the outcome bullets, copy them to Assumptions, and do not add a product the request did not name. The second pass writes the steps and the check for that phase, not a copy of the heading.
 
-   When every section is decided, write `change.sdd.md` and the phase files whole, in one message, instead of one section per turn.
+   When every section is decided, write `change.sdd.md` and the phase files whole, in one message, instead of one section per turn. Write plan files with the Write or Edit tool, never a shell heredoc or `sed`, and run `finish-propose` as its own call (it may go out in the same message as the writes, not chained to them in one command).
 
    Each task line ends with its own check (`verify: <command or observable result>`). Do not leave all checking to a final task. Every scenario id is cited by a Validate line or a task (`covers S1,S2`). finish-propose rejects an uncited scenario.
 

@@ -25,6 +25,7 @@ var syncHooks = []hookSpec{
 	{event: "UserPromptSubmit", args: "sync inbox --hook --brief"},
 	{event: "PostToolUse", matcher: "*", args: "sync heartbeat --hook --quiet", async: true},
 	{event: "SessionEnd", args: "sync end --hook"},
+	{event: "PostToolUse", matcher: "Bash", args: "sync edit-guard --hook"},
 }
 
 // InstallHooks merges the qrtx sync hooks into the Claude Code settings file

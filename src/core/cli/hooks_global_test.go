@@ -52,6 +52,7 @@ var hookCommands = [][]string{
 	{"sync", "begin", "--hook"},
 	{"sync", "inbox", "--hook", "--brief"},
 	{"sync", "end", "--hook"},
+	{"sync", "edit-guard", "--hook"},
 }
 
 func exists(path string) bool {

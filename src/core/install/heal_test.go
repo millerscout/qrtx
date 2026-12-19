@@ -74,7 +74,7 @@ func TestHealRepairsResetSettings(t *testing.T) {
 	if err != nil || !strings.Contains(msg, "repaired") || !strings.Contains(msg, "next session") {
 		t.Fatalf("heal: %q %v", msg, err)
 	}
-	if hooksOf(t, e) != 5 {
+	if hooksOf(t, e) != 6 {
 		t.Fatalf("hooks after repair: %d", hooksOf(t, e))
 	}
 	if m := settings(t, e); m["model"] != "sonnet" {
@@ -108,7 +108,7 @@ func TestHealReplacesDeadBinaryPath(t *testing.T) {
 	if strings.Contains(string(raw), dead) {
 		t.Fatalf("dead path left:\n%s", raw)
 	}
-	if hooksOf(t, live) != 5 || strings.Count(string(raw), "qrtx sync begin --hook") != 1 {
+	if hooksOf(t, live) != 6 || strings.Count(string(raw), "qrtx sync begin --hook") != 1 {
 		t.Fatalf("hooks not replaced one for one:\n%s", raw)
 	}
 }
@@ -168,10 +168,10 @@ func TestHealPartialHooksOnlyReported(t *testing.T) {
 	raw, _ := json.Marshal(m)
 	_ = os.WriteFile(e.settingsPath(), raw, 0o644)
 	msg, err := Heal(at(e, time.Minute), HealAll)
-	if err != nil || !strings.Contains(msg, "3 of 5 sync hooks") || strings.Contains(msg, "repaired") {
+	if err != nil || !strings.Contains(msg, "4 of 6 sync hooks") || strings.Contains(msg, "repaired") {
 		t.Fatalf("heal: %q %v", msg, err)
 	}
-	if hooksOf(t, e) != 3 {
+	if hooksOf(t, e) != 4 {
 		t.Fatalf("hooks changed: %d", hooksOf(t, e))
 	}
 }
