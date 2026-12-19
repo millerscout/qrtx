@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "propose-faster",
+  "scenario": "S10",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "ec47bf61b6f019036e776f11406d46a571e06f253e07bcda1180c6db74caabdc",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestTrackerStartBlocked' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "ecf086d2217fd44a78a8887a354d4cace13df131",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

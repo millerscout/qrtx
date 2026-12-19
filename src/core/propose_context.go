@@ -19,6 +19,9 @@ const maxFixSummaryRunes = 120
 type ProposeContextOpts struct {
 	RefreshGraph bool
 	Project      string
+	// WarningsOnly skips what finish-propose never prints: the backlog, the
+	// issue summary and the known fixes.
+	WarningsOnly bool
 }
 
 // PackageOverlap is a shared package with another active change.
@@ -162,16 +165,18 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 		out.Components = comps
 	}
 
-	if sum := issuesSummary(project); sum != nil {
-		out.Issues = sum
-	}
-	if hints := knownFixes(project, maxKnownFixes); len(hints) > 0 {
-		out.KnownFixes = hints
-	}
-	if backlog, warn := proposeBacklog(repoRoot); warn != "" {
-		out.Warnings = append(out.Warnings, warn)
-	} else if len(backlog) > 0 {
-		out.Backlog = backlog
+	if !opts.WarningsOnly {
+		if sum := issuesSummary(project); sum != nil {
+			out.Issues = sum
+		}
+		if hints := knownFixes(project, maxKnownFixes); len(hints) > 0 {
+			out.KnownFixes = hints
+		}
+		if backlog, warn := proposeBacklog(repoRoot); warn != "" {
+			out.Warnings = append(out.Warnings, warn)
+		} else if len(backlog) > 0 {
+			out.Backlog = backlog
+		}
 	}
 	if cfg, cerr := LoadRepoConfig(repoRoot); cerr != nil {
 		out.Warnings = append(out.Warnings, cerr.Error())

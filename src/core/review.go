@@ -596,45 +596,64 @@ var (
 // check run after the first finish-propose. Each line is `G<n> … → applied|deferred|none`,
 // or `None: <what was checked>`. Only the format is checked, not the finding.
 func validateGapsSection(slug, text string) error {
+	if faults := gapsSectionFaults(slug, text); len(faults) > 0 {
+		return faults[0]
+	}
+	return nil
+}
+
+// gapsSectionFaults returns every fault of `## Gaps`, in validateGapsSection's order.
+func gapsSectionFaults(slug, text string) []error {
 	if !hasSection(text, "Gaps") {
 		return nil
 	}
 	section := sectionMarkdown(text, "Gaps")
 	if strings.Contains(section, "(TBD") {
-		return fmt.Errorf("%s: Gaps still contains TBD (run the gap check and record each finding as `G<n> … → applied|deferred|none`, or `None: <what was checked>`)", slug)
+		return []error{fmt.Errorf("%s: Gaps still contains TBD (run the gap check and record each finding as `G<n> … → applied|deferred|none`, or `None: <what was checked>`)", slug)}
 	}
 	bullets := sectionBullets(section)
 	if len(bullets) == 0 {
-		return fmt.Errorf("%s: Gaps has no bullet (`- G1 … → applied: …` or `- None: <what was checked>`)", slug)
+		return []error{fmt.Errorf("%s: Gaps has no bullet (`- G1 … → applied: …` or `- None: <what was checked>`)", slug)}
 	}
+	var faults []error
 	for _, b := range bullets {
 		if strings.HasPrefix(strings.ToLower(b), "none:") {
 			continue
 		}
 		if !gapBulletIDRE.MatchString(b) {
-			return fmt.Errorf("%s: gap finding must start with G<n>: %s", slug, truncateRunes(b, 100))
+			faults = append(faults, fmt.Errorf("%s: gap finding must start with G<n>: %s", slug, truncateRunes(b, 100)))
+			continue
 		}
 		if !gapKindRE.MatchString(b) {
-			return fmt.Errorf("%s: gap finding needs `→ applied`, `→ deferred` or `→ none`: %s", slug, truncateRunes(b, 100))
+			faults = append(faults, fmt.Errorf("%s: gap finding needs `→ applied`, `→ deferred` or `→ none`: %s", slug, truncateRunes(b, 100)))
 		}
 	}
-	return nil
+	return faults
 }
 
 // validateReviewSection checks `## Review` when present: R bullets carry a fix,
 // and every mechanical hint is answered by a bullet naming one of its claims.
 func validateReviewSection(repoRoot, slug, text string) error {
+	if faults := reviewSectionFaults(repoRoot, slug, text); len(faults) > 0 {
+		return faults[0]
+	}
+	return nil
+}
+
+// reviewSectionFaults returns every fault of `## Review`, in validateReviewSection's order.
+func reviewSectionFaults(repoRoot, slug, text string) []error {
 	if !hasSection(text, "Review") {
 		return nil
 	}
 	section := sectionMarkdown(text, "Review")
 	if strings.Contains(section, "(TBD") {
-		return fmt.Errorf("%s: Review still contains TBD (run `%s change review-packet --change %s` and record the second reader's findings)", slug, CLIName, slug)
+		return []error{fmt.Errorf("%s: Review still contains TBD (run `%s change review-packet --change %s` and record the second reader's findings)", slug, CLIName, slug)}
 	}
 	bullets := sectionBullets(section)
 	if len(bullets) == 0 {
-		return fmt.Errorf("%s: Review has no bullet (`- R1 … → …` or `- None: <what was checked>`)", slug)
+		return []error{fmt.Errorf("%s: Review has no bullet (`- R1 … → …` or `- None: <what was checked>`)", slug)}
 	}
+	var faults []error
 	var reviewed []string
 	for _, b := range bullets {
 		lower := strings.ToLower(b)
@@ -643,13 +662,16 @@ func validateReviewSection(repoRoot, slug, text string) error {
 			continue
 		}
 		if !reviewBulletIDRE.MatchString(b) {
-			return fmt.Errorf("%s: review finding must start with R<n>: %s", slug, truncateRunes(b, 100))
+			faults = append(faults, fmt.Errorf("%s: review finding must start with R<n>: %s", slug, truncateRunes(b, 100)))
+			continue
 		}
 		if !strings.Contains(b, "→") && !strings.Contains(b, "->") {
-			return fmt.Errorf("%s: review finding needs `→ <fix>`: %s", slug, truncateRunes(b, 100))
+			faults = append(faults, fmt.Errorf("%s: review finding needs `→ <fix>`: %s", slug, truncateRunes(b, 100)))
+			continue
 		}
 		if err := deferredPromise(slug, text, b); err != nil {
-			return err
+			faults = append(faults, err)
+			continue
 		}
 		reviewed = append(reviewed, b)
 	}
@@ -667,8 +689,8 @@ func validateReviewSection(repoRoot, slug, text string) error {
 			}
 		}
 		if !answered {
-			return fmt.Errorf("%s: review hint not answered (add an R line naming %s): %s", slug, strings.Join(h.Claims, " or "), h.Text)
+			faults = append(faults, fmt.Errorf("%s: review hint not answered (add an R line naming %s): %s", slug, strings.Join(h.Claims, " or "), h.Text))
 		}
 	}
-	return nil
+	return faults
 }

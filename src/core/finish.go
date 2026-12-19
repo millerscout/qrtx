@@ -20,36 +20,18 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	if !ValidChangeSlug(slug) {
 		return fmt.Errorf("invalid change slug %q", slug)
 	}
-	rep, err := ProposeContext(repoRoot, slug, ProposeContextOpts{})
+	rep, err := ProposeContext(repoRoot, slug, ProposeContextOpts{WarningsOnly: true})
 	if err != nil {
 		return err
 	}
 	for _, w := range rep.Warnings {
 		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
-	if w := DomainWarning(repoRoot, slug); w != "" {
-		return fmt.Errorf("finish-propose: %s", w)
-	}
-	if err := ValidateChangeManifest(repoRoot, slug); err != nil {
-		return fmt.Errorf("change verify: %w", err)
-	}
-	_, _ = fmt.Fprintf(stdout, "qrtx change verify: OK (%s)\n", slug)
-	if rawPlan, rerr := os.ReadFile(changeFilePath(repoRoot, slug)); rerr == nil {
-		for _, w := range wholeSuiteValidateWarnings(string(rawPlan)) {
-			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
-		}
-	}
-	if err := proposePhasesReady(repoRoot, slug, len(rep.Overlaps) > 0); err != nil {
-		return err
+	if faults := proposeFaults(repoRoot, slug, len(rep.Overlaps) > 0, stdout, stderr); len(faults) > 0 {
+		return joinFaults(faults)
 	}
 	raw, err := os.ReadFile(changeFilePath(repoRoot, slug))
 	if err != nil {
-		return err
-	}
-	if err := proposeDiagnosticReady(string(raw)); err != nil {
-		return err
-	}
-	if err := validateConstitutionSection(repoRoot, slug, string(raw)); err != nil {
 		return err
 	}
 	if w := gapCheckWarning(string(raw), len(rep.Overlaps) > 0); w != "" {
@@ -90,9 +72,18 @@ func gapCheckWarning(text string, overlap bool) string {
 }
 
 func proposePhasesReady(repoRoot, slug string, overlap bool) error {
+	faults := proposePhaseFaults(repoRoot, slug, overlap)
+	if len(faults) == 0 {
+		return nil
+	}
+	return faults[0]
+}
+
+// proposePhaseFaults returns every phase fault of the plan, as proposePhasesReady words them.
+func proposePhaseFaults(repoRoot, slug string, overlap bool) []error {
 	raw, err := os.ReadFile(changeFilePath(repoRoot, slug))
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	text := string(raw)
 	req := sectionMarkdown(text, "User request")
@@ -102,11 +93,61 @@ func proposePhasesReady(repoRoot, slug string, overlap bool) error {
 	}
 	tasks := expandPhaseFiles(repoRoot, slug, sectionMarkdown(text, "Tasks"))
 	corpus := req + "\n" + sectionMarkdown(text, "Acceptance") + "\n" + sectionMarkdown(text, "Observed")
-	fault, bad := findPhaseFault(tasks, corpus)
-	if !bad {
-		return nil
+	var out []error
+	for _, fault := range findPhaseFaults(tasks, corpus) {
+		out = append(out, fmt.Errorf("phases: %s plan is not ready: %s %s task %s token %s", band, fault.check, fault.heading, fault.task, fault.token))
 	}
-	return fmt.Errorf("phases: %s plan is not ready: %s %s task %s token %s", band, fault.check, fault.heading, fault.task, fault.token)
+	return out
+}
+
+// maxProposeFaults caps the faults one finish-propose run prints.
+const maxProposeFaults = 25
+
+// proposeFaults runs every gate of FinishPropose in its order and returns all
+// faults. stdout gets the verify line once the manifest gate passes.
+func proposeFaults(repoRoot, slug string, overlap bool, stdout, stderr io.Writer) []error {
+	var faults []error
+	if w := DomainWarning(repoRoot, slug); w != "" {
+		faults = append(faults, fmt.Errorf("finish-propose: %s", w))
+	}
+	manifest := manifestFaults(repoRoot, slug)
+	for _, err := range manifest {
+		faults = append(faults, fmt.Errorf("change verify: %w", err))
+	}
+	raw, rerr := os.ReadFile(changeFilePath(repoRoot, slug))
+	if len(manifest) == 0 {
+		_, _ = fmt.Fprintf(stdout, "qrtx change verify: OK (%s)\n", slug)
+		if rerr == nil {
+			for _, w := range wholeSuiteValidateWarnings(string(raw)) {
+				_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+			}
+		}
+	}
+	faults = append(faults, proposePhaseFaults(repoRoot, slug, overlap)...)
+	if rerr != nil {
+		return append(faults, rerr)
+	}
+	if err := proposeDiagnosticReady(string(raw)); err != nil {
+		faults = append(faults, err)
+	}
+	return append(faults, constitutionSectionFaults(repoRoot, slug, string(raw))...)
+}
+
+// joinFaults words faults as one error: a lone fault keeps its text, several
+// print one per line, capped at maxProposeFaults.
+func joinFaults(faults []error) error {
+	if len(faults) == 1 {
+		return faults[0]
+	}
+	lines := make([]string, 0, len(faults)+1)
+	for i, f := range faults {
+		if i == maxProposeFaults {
+			lines = append(lines, fmt.Sprintf("… and %d more", len(faults)-maxProposeFaults))
+			break
+		}
+		lines = append(lines, f.Error())
+	}
+	return errors.New(strings.Join(lines, "\n"))
 }
 
 var failureRequestRE = regexp.MustCompile(`(?i)\b(drops?|dropped|empty|old script|fails?|failed|failure|broken|not working)\b`)

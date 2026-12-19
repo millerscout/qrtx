@@ -11,12 +11,30 @@ var sddCheckboxRE = regexp.MustCompile(`^-\s+\[([ xX])\]\s+(.*)$`)
 
 // ValidateChangeManifest checks intent-first sections and minimal Validate tasks.
 func ValidateChangeManifest(repoRoot, slug string) error {
+	if faults := manifestFaults(repoRoot, slug); len(faults) > 0 {
+		return faults[0]
+	}
+	return nil
+}
+
+// manifestFaults returns every fault ValidateChangeManifest can find: the
+// structural checks stop at the first, the spec sections add all of theirs.
+func manifestFaults(repoRoot, slug string) []error {
 	path := changeFilePath(repoRoot, slug)
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	text := string(raw)
+	if err := manifestStructureError(repoRoot, slug, text, path); err != nil {
+		return []error{err}
+	}
+	return specSectionFaults(repoRoot, slug, text)
+}
+
+// manifestStructureError is the first structural fault of a manifest, before
+// the spec sections are read.
+func manifestStructureError(repoRoot, slug, text, path string) error {
 	if err := checkBareRefs(repoRoot, slug, text, path); err != nil {
 		return err
 	}
@@ -61,7 +79,7 @@ func ValidateChangeManifest(repoRoot, slug string) error {
 			return fmt.Errorf("%s: Tasks has implementation work but Validate only has placeholders", slug)
 		}
 	}
-	return validateSpecSections(repoRoot, slug, text)
+	return nil
 }
 
 func sectionMarkdown(md, heading string) string {

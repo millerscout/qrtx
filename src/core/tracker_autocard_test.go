@@ -22,7 +22,7 @@ func newChangeWithCard(t *testing.T, root, slug string) (stdout, stderr string) 
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	EnsureCardAfter(root, slug, &out, &errb)
+	EnsureCardAfterNew(root, slug, &out, &errb)
 	return out.String(), errb.String()
 }
 
@@ -97,7 +97,7 @@ func TestAutoCardTrackerDownThenRetry(t *testing.T) {
 func TestAutoCardReusesOpenCard(t *testing.T) {
 	root, dir := fakeRepo(t, "")
 	seedFake(t, dir, Issue{ID: "F-1", Title: "Half made", Status: IssueStatus{Category: CategoryUnstarted},
-		Refs: []SDDRef{{Repo: RepoName(root), Change: "half"}}})
+		Refs: []SDDRef{{Repo: RepoName(root), Change: "half"}}, ClientRef: NewClientRef(RepoName(root), "half", "card", "")})
 	out, _ := newChangeWithCard(t, root, "half")
 	if !strings.Contains(out, "started for half") {
 		t.Fatalf("stdout %q", out)
@@ -116,13 +116,106 @@ func TestAutoCardReusesOpenCard(t *testing.T) {
 func TestAutoCardFinishedSlug(t *testing.T) {
 	root, dir := fakeRepo(t, "")
 	seedFake(t, dir, Issue{ID: "F-1", Title: "Old", Status: IssueStatus{Category: CategoryCompleted},
-		Refs: []SDDRef{{Repo: RepoName(root), Change: "reused"}}})
+		Refs: []SDDRef{{Repo: RepoName(root), Change: "reused"}}, ClientRef: NewClientRef(RepoName(root), "reused", "card", "")})
 	out, _ := newChangeWithCard(t, root, "reused")
 	if !strings.Contains(out, "finished card") || !strings.Contains(out, "tracker start") {
 		t.Fatalf("stdout %q", out)
 	}
 	if issues := loadFake().Issues; len(issues) != 1 || issues[0].Status.Category != CategoryCompleted {
 		t.Fatalf("old card was touched: %+v", issues)
+	}
+}
+
+func listCalls(dir string) int {
+	n := 0
+	for _, op := range fakeLog(dir) {
+		if op == OpListIssues {
+			n++
+		}
+	}
+	return n
+}
+
+// S6, S7, S15: a fresh slug makes its card with no listing; an archived slug
+// still lists; the returned card's status decides.
+func TestAutoCardFreshNoList(t *testing.T) {
+	root, dir := fakeRepo(t, "")
+	out, errs := newChangeWithCard(t, root, "fresh-one")
+	if !strings.Contains(out, "started for fresh-one") || errs != "" {
+		t.Fatalf("stdout %q stderr %q", out, errs)
+	}
+	if n := listCalls(dir); n != 0 {
+		t.Fatalf("fresh slug listed the tracker %d times: %v", n, fakeLog(dir))
+	}
+	if issues := loadFake().Issues; len(issues) != 1 || issues[0].Status.Category != CategoryStarted {
+		t.Fatalf("want one started card, got %+v", issues)
+	}
+	if man, _ := ParseChangeFile(root, "fresh-one"); len(man.Issues) != 1 {
+		t.Fatalf("not linked: %+v", man)
+	}
+
+	// A slug archived here still lists first.
+	root, dir = fakeRepo(t, "")
+	if err := os.MkdirAll(filepath.Join(root, "sdd", "changes", "archive", "2026-01-02-old-one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newChangeWithCard(t, root, "old-one")
+	if listCalls(dir) == 0 {
+		t.Fatalf("archived slug did not list: %v", fakeLog(dir))
+	}
+
+	// S15: the create returns a finished card: named, nothing started.
+	root, dir = fakeRepo(t, "")
+	seedFake(t, dir, Issue{ID: "F-1", Title: "Old", Status: IssueStatus{Category: CategoryCompleted},
+		ClientRef: NewClientRef(RepoName(root), "replay-done", "card", "")})
+	out, _ = newChangeWithCard(t, root, "replay-done")
+	if !strings.Contains(out, "finished card") || loadFake().Issues[0].Status.Category != CategoryCompleted || len(loadFake().Issues) != 1 {
+		t.Fatalf("finished replay: %q %+v", out, loadFake().Issues)
+	}
+
+	// S15: the create returns a started card: started with blockers checked.
+	root, dir = fakeRepo(t, "")
+	seedFake(t, dir, Issue{ID: "F-1", Title: "Going", Status: IssueStatus{Category: CategoryStarted},
+		ClientRef: NewClientRef(RepoName(root), "replay-open", "card", "")})
+	out, _ = newChangeWithCard(t, root, "replay-open")
+	if !strings.Contains(out, "started for replay-open") || listCalls(dir) == 0 {
+		t.Fatalf("started replay: %q log %v", out, fakeLog(dir))
+	}
+}
+
+// S7, S9: EnsureCard, the path finish-propose and `tracker card` use, lists by
+// change tag: an open card without a client ref is linked and started, and a
+// finished one is named and left alone.
+func TestAutoCardListsByChangeTag(t *testing.T) {
+	root, dir := fakeRepo(t, "")
+	seedFake(t, dir, Issue{ID: "F-1", Title: "Half made", Status: IssueStatus{Category: CategoryUnstarted},
+		Refs: []SDDRef{{Repo: RepoName(root), Change: "tagged"}}})
+	if err := NewChange(root, "tagged"); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	EnsureCardAfter(root, "tagged", &o, &e)
+	if issues := loadFake().Issues; len(issues) != 1 || issues[0].Status.Category != CategoryStarted {
+		t.Fatalf("want the one card started, got %+v (%s)", issues, e.String())
+	}
+	if man, _ := ParseChangeFile(root, "tagged"); len(man.Issues) != 1 {
+		t.Fatalf("not linked: %+v", man)
+	}
+
+	root, dir = fakeRepo(t, "")
+	seedFake(t, dir, Issue{ID: "F-1", Title: "Old", Status: IssueStatus{Category: CategoryCompleted},
+		Refs: []SDDRef{{Repo: RepoName(root), Change: "tagged-old"}}})
+	if err := os.MkdirAll(filepath.Join(root, "sdd", "changes", "archive", "2026-01-02-tagged-old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	o.Reset()
+	e.Reset()
+	if err := NewChange(root, "tagged-old"); err != nil {
+		t.Fatal(err)
+	}
+	EnsureCardAfterNew(root, "tagged-old", &o, &e)
+	if !strings.Contains(o.String(), "finished card") || len(loadFake().Issues) != 1 || listCalls(dir) == 0 {
+		t.Fatalf("archived slug: %q %+v log %v", o.String(), loadFake().Issues, fakeLog(dir))
 	}
 }
 

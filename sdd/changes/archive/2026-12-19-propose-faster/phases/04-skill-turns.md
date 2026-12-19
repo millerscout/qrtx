@@ -1,0 +1,11 @@
+# Phase skill-turns
+
+- [x] 4.1 Add `TestSkillProposeFast` to `src/core/skills/skills_test.go`, pinning four sentences of `src/core/skills/sdd-propose/SKILL.md`: one message for the scaffold read, `propose-context` and `constitution show`; `change.sdd.md` and the phase files written whole; every fault listed and all repaired before the next run; `finish-propose` and the gap check run while the reviewer reads. verify: `go test ./src/core/skills -run TestSkillProposeFast -count=1` fails before task 4.2, covers S13
+- [x] 4.2 Edit `src/core/skills/sdd-propose/SKILL.md`: step 5 reads the scaffold and runs `qrtx change propose-context --change <slug>` and `qrtx constitution show` in one message after `qrtx change new <slug>`; step 6 writes `change.sdd.md` and the phase files whole, in one message; step 6b starts the reviewer with the packet and the cited files only, and meanwhile runs `finish-propose`, repairs its faults and writes the gap check of step 9, then applies the reviewer's findings and runs `finish-propose` once more; step 8 says the run lists every fault and all are repaired before the next run. Steps 9 and 10 keep the sentences `TestSkillProposeGaps` pins. verify: `go test ./src/core/skills -run 'TestSkillPropose|TestProposeNoArg' -count=1` passes, covers S13,S14
+- [x] 4.3 Add `changelog.d/propose-faster.md` (`### Changed`): `finish-propose` lists every fault, `change new` makes a fresh card without listing the board, `finish-propose` skips the backlog, and the skill batches its turns; name `qrtx skills refresh`. verify: `scripts/changelog-collect.sh --check` exits 0
+- [x] 4.4 Run `go vet ./...`, then the whole suite once in the background. verify: `go vet ./...` exits 0 and the background run reports no failing package
+  {: nodiff}
+- [x] 4.5 Run `qrtx change finish-apply --change propose-faster` until it exits 0, then `/sdd-archive propose-faster`. verify: `qrtx change finish-apply --change propose-faster` exits 0
+  {: nodiff}
+- [x] 4.6 Commit the plan, the code and the archive on `propose-speed`, run `qrtx change sync-base`, push, and open the PR as `millerscout` (`gh auth switch -u millerscout`, then switch back to the account that was active). verify: the PR page lists the plan, the code and the archive move in one PR
+  {: nodiff}

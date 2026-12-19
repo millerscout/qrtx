@@ -163,52 +163,64 @@ func isWordByte(b byte) bool {
 // `C<n> <rule> → <how the plan complies>` naming a real rule, or a single
 // `None: <why no rule applies>`.
 func validateConstitutionSection(repoRoot, slug, text string) error {
+	if faults := constitutionSectionFaults(repoRoot, slug, text); len(faults) > 0 {
+		return faults[0]
+	}
+	return nil
+}
+
+// constitutionSectionFaults returns every fault of the `## Constitution`
+// section, in validateConstitutionSection's order.
+func constitutionSectionFaults(repoRoot, slug, text string) []error {
 	// A repository that says it has a workspace but holds no lock cannot be
 	// checked against the shared rules, even when it has no rules of its own.
 	if info, declared, err := WorkspaceLockStatus(repoRoot, time.Now()); err != nil {
-		return err
+		return []error{err}
 	} else if declared && (info.State == LockMissing || info.State == LockUnreadable) {
-		return fmt.Errorf("%s: %s", slug, info.Message)
+		return []error{fmt.Errorf("%s: %s", slug, info.Message)}
 	}
 	docs, err := LoadConstitution(repoRoot)
 	if err != nil {
-		return err
+		return []error{err}
 	}
 	if len(docs) == 0 {
 		return nil
 	}
 	if !hasSection(text, "Constitution") {
-		return fmt.Errorf("%s: this repository has a constitution (%s); add `## Constitution` with `- C1 <rule> → <how the plan complies>` per rule the change touches, or `- None: <why no rule applies>` (`%s constitution show` lists the rules)", slug, constitutionPaths(docs), CLIName)
+		return []error{fmt.Errorf("%s: this repository has a constitution (%s); add `## Constitution` with `- C1 <rule> → <how the plan complies>` per rule the change touches, or `- None: <why no rule applies>` (`%s constitution show` lists the rules)", slug, constitutionPaths(docs), CLIName)}
 	}
 	section := sectionMarkdown(text, "Constitution")
 	if strings.Contains(section, "(TBD") {
-		return fmt.Errorf("%s: Constitution still contains TBD", slug)
+		return []error{fmt.Errorf("%s: Constitution still contains TBD", slug)}
 	}
 	bullets := sectionBullets(section)
 	if len(bullets) == 0 {
-		return fmt.Errorf("%s: Constitution has no bullet (`- C1 <rule> → <how the plan complies>` or `- None: <why no rule applies>`)", slug)
+		return []error{fmt.Errorf("%s: Constitution has no bullet (`- C1 <rule> → <how the plan complies>` or `- None: <why no rule applies>`)", slug)}
 	}
+	var faults []error
+	add := func(format string, args ...any) { faults = append(faults, fmt.Errorf(format, args...)) }
 	for _, b := range bullets {
 		if strings.HasPrefix(strings.ToLower(b), "none") {
 			if len(bullets) > 1 {
-				return fmt.Errorf("%s: Constitution mixes `None:` with C lines", slug)
-			}
-			if len(strings.TrimSpace(strings.TrimLeft(b[len("none"):], ":"))) == 0 {
-				return fmt.Errorf("%s: Constitution `None:` needs a reason", slug)
+				add("%s: Constitution mixes `None:` with C lines", slug)
+			} else if len(strings.TrimSpace(strings.TrimLeft(b[len("none"):], ":"))) == 0 {
+				add("%s: Constitution `None:` needs a reason", slug)
 			}
 			continue
 		}
 		if !constitutionBulletIDRE.MatchString(b) {
-			return fmt.Errorf("%s: constitution line must start with C<n>: %s", slug, truncateRunes(b, 100))
+			add("%s: constitution line must start with C<n>: %s", slug, truncateRunes(b, 100))
+			continue
 		}
 		if !strings.Contains(b, "→") && !strings.Contains(b, "->") {
-			return fmt.Errorf("%s: constitution line needs `→ <how the plan complies>`: %s", slug, truncateRunes(b, 100))
+			add("%s: constitution line needs `→ <how the plan complies>`: %s", slug, truncateRunes(b, 100))
+			continue
 		}
 		if citedRule(b, docs) == "" {
-			return fmt.Errorf("%s: constitution line names no rule from %s: %s", slug, constitutionPaths(docs), truncateRunes(b, 100))
+			add("%s: constitution line names no rule from %s: %s", slug, constitutionPaths(docs), truncateRunes(b, 100))
 		}
 	}
-	return nil
+	return faults
 }
 
 func constitutionPaths(docs []ConstitutionDoc) string {
