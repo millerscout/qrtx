@@ -202,6 +202,10 @@ func runSkillsRefresh(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if isGlobalSkillsRoot(root) {
+		_, _ = fmt.Fprintf(stdout, "%s: %s; nothing to refresh here, the global skills are refreshed by: %s update\n", root, notProject, qrtx.CLIName)
+		return nil
+	}
 	res := refreshProject(root, mode, stdout)
 	switch {
 	case res.SkipReason != "":
@@ -223,6 +227,10 @@ func runSkillsRefresh(args []string, stdout io.Writer) error {
 func staleSkillsNote() string {
 	root, err := qrtx.RepoRoot()
 	if err != nil {
+		return ""
+	}
+	// The global skills are not a project's: update and install --check report them.
+	if isGlobalSkillsRoot(root) {
 		return ""
 	}
 	dir := filepath.Join(root, ".claude", "skills")

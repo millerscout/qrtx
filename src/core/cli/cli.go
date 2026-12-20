@@ -642,6 +642,9 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
+			if isGlobalSkillsRoot(root) {
+				return fmt.Errorf("skills install: %s is %s; name a directory with --dir, or run: %s install for the global skills", root, notProject, qrtx.CLIName)
+			}
 			dir = filepath.Join(root, ".claude", "skills")
 			projectRoot = root
 		}

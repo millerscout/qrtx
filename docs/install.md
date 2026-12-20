@@ -42,4 +42,4 @@ It works the same on a machine set up before these commands existed, because it 
 
 ## See also
 
-`qrtx init` sets up one project (skills, constitution, tracker). `qrtx skills install --hooks` is the lower-level command `qrtx install` builds on. [Sync](sync.md) describes the hooks.
+`qrtx init` sets up one project (skills, constitution, tracker); it refuses the home directory, whose `.claude/skills` is the global skills directory that `qrtx install` owns. `qrtx skills install --hooks` is the lower-level command `qrtx install` builds on. [Sync](sync.md) describes the hooks.

@@ -820,6 +820,9 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if isGlobalSkillsRoot(root) {
+		return fmt.Errorf("init: %s is %s; run it in a project, or run: %s install for the global skills", root, notProject, qrtx.CLIName)
+	}
 	// A tracker switch is decided before anything is written, so a refusal
 	// (no terminal, no --migrate) leaves the folder untouched.
 	var plan *setupPlan
