@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "edit-guard-check",
+  "scenario": "S6",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "502e11ed104f8b0b7435ec0203d8689f9f57f96492d061cc06183afe48c2ed23",
+  "test": {
+    "command": "go test ./scripts/editguardcount -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "011c2370d985d25a1ffd1f1342d1de1e02b263ca",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

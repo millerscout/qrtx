@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "edit-guard-check",
+  "scenario": "S3",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "2ff0fcaf9a350329b4265703f2fb3087dc82a2b36c4716d69c9d74498bd97c0a",
+  "test": {
+    "command": "go test ./scripts/editguardcount -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "011c2370d985d25a1ffd1f1342d1de1e02b263ca",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}
