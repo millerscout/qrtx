@@ -292,6 +292,7 @@ func TestHomeIsNoProject(t *testing.T) {
 	t.Run("named directory and global hooks still work", func(t *testing.T) {
 		setup(t)
 		noTerminal(t)
+		fakeQrtxOnPath(t)
 		dir := filepath.Join(t.TempDir(), "skills")
 		if out, _, err := run(t, "skills", "install", "--dir", dir); err != nil {
 			t.Fatalf("%v\n%s", err, out)
