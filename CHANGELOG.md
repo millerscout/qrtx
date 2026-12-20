@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.11.55 — 2026-12-20
+
+### Added
+
+- **Session rotation** (change `session-rotation`): when a Claude Code session's context passes `session_rotate_at` (default 100000 tokens; `off` to silence), the prompt hook tells the agent to hand off. `qrtx change handoff` writes `sdd/changes/<slug>/handoff.md` (open tasks, branch, commit, uncommitted files, Notes) and prints the prompt for a fresh session, with a launch line for the Orca CLI and for `claude` when found. `/sdd-apply` reads the handoff first; `qrtx change archive` removes it. Run `qrtx skills refresh` to get the new skill text.
+
+### Fixed
+
+- **Edit guard: no reminder for text inside a `cat` or `tee` heredoc** (change `edit-guard-heredoc-body`): the `sync edit-guard` hook no longer says a file was edited by script when a `cat > file <<'EOF'` or `tee file <<'EOF'` body only mentions `sed -i`, `perl -pi`, `cat > src/…` or python that writes, nor for a `git commit -m "$(cat <<'EOF' …)"` or `gh pr create --body "$(cat <<'EOF' …)"` message that does. A body is left out only when the shell cannot run it: the delimiter is quoted, `cat` or `tee` starts a top-level line, and it writes only to temporary files with nothing piped after it. Bodies that `bash`, `python`, `eval`, a pipe or a process substitution read are still checked.
+
 ## v0.11.54 — 2026-12-20
 
 ### Fixed
