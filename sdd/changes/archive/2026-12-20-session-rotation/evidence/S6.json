@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "session-rotation",
+  "scenario": "S6",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "20bfed88cce3fb2257fd7e62d9b59785a905bfd5180caea13fe4337f2507abdd",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestRotationAdvice' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b70c67e2845b47f8e99308a7ed695a252e78526b",
+    "dirty": true,
+    "line": "V2.1"
+  }
+}

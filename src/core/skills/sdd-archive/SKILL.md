@@ -13,7 +13,7 @@ Archive after all **Tasks** and **Validate** are `- [x]` and manifest `status: c
 2. Optional: `qrtx change run-validate --change <slug>` if V1.x not yet run.
 3. Run the project's test suite when runtime code changed, plus any check the constitution (`qrtx constitution show`) or the change's **Constitution** lines require before a change is done.
 4. Archive: `qrtx change archive <slug> --run-validate`. Add `--quick-check` to run the `quick_check` command from `.sdd.yaml` before the move (opt-in; may be slow).
-5. Report path under `sdd/changes/archive/`, and the package contracts that gained a `## Behaviour` block.
+5. Report path under `sdd/changes/archive/`, and the package contracts that gained a `## Behaviour` block. Tell the user to start the next change in a new session: the archive removes the change's `handoff.md`, and a fresh session does not carry this change's context.
 6. **Claims:** release this change's claims with `qrtx sync claim <key> --release` (keys `<slug>/<task id>` and the issue refs under `issues:`), so other sessions see the work as free. `sync not enabled; claim skipped` means there is nothing to release.
 7. **Tracker:** when the manifest lists `issues:`, archive comments on each linked issue and, unless another active change still links it, marks it completed. When `tracker.review_status` is set (for example `In Review`), archive moves the card there instead, because the PR is not merged yet; after the merge, `qrtx tracker land` (or `qrtx tracker land <slug>`) completes it. A tracker failure never stops the archive. If the output says `tracker: <n> pending`, report it and show `qrtx tracker outbox`; the next `qrtx tracker` command retries.
 

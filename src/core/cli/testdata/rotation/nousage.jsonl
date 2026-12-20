@@ -1,0 +1,2 @@
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"first prompt"},"uuid":"u1","sessionId":"s"}
+{"parentUuid":"u1","isSidechain":false,"type":"system","content":"a note","uuid":"n1","sessionId":"s"}

@@ -24,8 +24,11 @@ type hookInput struct {
 	SessionID string `json:"session_id"`
 	Cwd       string `json:"cwd"`
 	Event     string `json:"hook_event_name"`
-	ToolName  string `json:"tool_name"`
-	ToolInput struct {
+	// TranscriptPath is the session's transcript, which the inbox hook reads
+	// to judge the size of the context (see rotationAdvice).
+	TranscriptPath string `json:"transcript_path"`
+	ToolName       string `json:"tool_name"`
+	ToolInput      struct {
 		Command string `json:"command"`
 	} `json:"tool_input"`
 }
@@ -413,6 +416,7 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 	case "begin":
 		return soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
 	case "end":
+		endRotation(root, who)
 		return soft(qrtx.EndSession(root, who, now))
 	case "claim":
 		pos := positionals(args[1:], "--session")
@@ -449,10 +453,18 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		evs, more, err := qrtx.InboxLimit(root, who, now, wait, limit)
 		offer := hasFlag(args, "--hook") && !hasFlag(args, "--json")
+		// The rotation line goes last, in text hook mode only, so every
+		// other line of the output stays as it was.
+		advise := func() {
+			if line := rotationAdvice(root, hook, who, now); line != "" {
+				fmt.Fprintln(stdout, line)
+			}
+		}
 		if err != nil {
 			if hasFlag(args, "--hook") {
 				if offer {
 					qrtx.OfferProposals(root, now, stdout)
+					advise()
 				}
 				return soft(err)
 			}
@@ -475,6 +487,7 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		if offer {
 			qrtx.OfferProposals(root, now, stdout)
+			advise()
 		}
 		return nil
 	case "watch":
