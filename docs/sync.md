@@ -35,6 +35,24 @@ Other agents, scripts or people call the same commands with `--session <id>` or 
 
 Without either, the session is named after the worktree and the calling process (`<worktree>:<pid>`), so its claims belong to nobody you can name. `heartbeat`, `begin`, `end`, `claim` and `inbox` then warn on stderr (`warning: no session id; …`; never with `--hook`), and `sync status` marks the session `(unattributed)` (`"unattributed": true` with `--json`).
 
+## Session rotation
+
+A long session sends its whole history with every request, so the same change costs more tokens the longer one session works on it. A change already keeps its state on disk (plan, phases, ticked tasks), so a fresh session needs only a short note to continue.
+
+The `sync inbox --hook` command reads the end of the session's transcript (the hook input names it) and takes the context size of the latest request: its input, cache-read and cache-creation tokens. When that reaches `session_rotate_at` (default `100000`, see [config.md](config.md)), it adds one line to the prompt's context:
+
+```
+qrtx: this session's context is about 138k tokens (limit 100k). Finish the task in hand, run `qrtx change handoff --change <slug>`, fill the Notes of the handoff.md it writes, give the user the prompt it prints for a fresh session, and stop.
+```
+
+The line comes back at each further half of the limit (150k, 200k, …) and again after the context fell below the limit and grew past it. It works in every front-end that runs Claude Code with these hooks (terminal, desktop app, IDE extensions, Orca). It is silent with `session_rotate_at: off`, when the transcript cannot be read, with `--json`, and outside a qrtx project. When no change can be picked, the line asks only for a commit and a fresh session.
+
+`qrtx change handoff [--change <slug>] [--session <id>] [--json]` writes `sdd/changes/<slug>/handoff.md`: the open tasks, the branch, commit and worktree, the uncommitted files, and a `## Notes` section. qrtx regenerates the facts on each run and keeps the Notes text, which the agent writes: what was decided or tried outside the plan, what failed, the next step. Without `--change` it takes the active change named like the branch, else the only active change.
+
+The command prints a prompt for the fresh session, and a ready launch line for each agent CLI it finds: the Orca CLI (`orca` on `PATH`, `orca-ide` on Linux, or the app bundle on macOS) and `claude`. It starts nothing; you open the session. `/sdd-apply` reads `handoff.md` first when it exists, and `qrtx change archive` removes it and says to start the next change in a new session.
+
+The step a session was last advised at is one small file per session in qrtx's state folder (the git common dir's `sdd`, or `.sdd` outside git), removed when the session ends or after seven days.
+
 ## Commands
 
 | Command | What it does |

@@ -80,6 +80,30 @@ func TestSkillsHaveFrontmatterAndNoHostNames(t *testing.T) {
 	}
 }
 
+// session-rotation S16: the skills say when to write a handoff, to read one
+// first, and to start the next change in a new session.
+func TestSkillsMentionHandoff(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-apply": {
+			"when `sdd/changes/<slug>/handoff.md` exists, read it before anything else",
+			"`qrtx: this session's context is about`",
+			"`qrtx change handoff --change <slug>`",
+			"The user starts the fresh session",
+		},
+		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+}
+
 // S5: the shipped sdd-apply no longer routes phases to models, and keeps the
 // rules around claims, scenarios and finish-apply.
 func TestSkillApplyHasNoRouting(t *testing.T) {

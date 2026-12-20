@@ -7,6 +7,39 @@ import (
 	"testing"
 )
 
+// session-rotation S7: every value of session_rotate_at loads, and only a
+// positive number or an off word changes the limit.
+func TestRepoConfigSessionRotateAt(t *testing.T) {
+	for body, want := range map[string]int{
+		"":                                       DefaultSessionRotateAt,
+		"pr_mode: change\n":                      DefaultSessionRotateAt,
+		"session_rotate_at: 150000\n":            150000,
+		"session_rotate_at: off\n":               0,
+		"session_rotate_at: \"off\"\n":           0,
+		"session_rotate_at: false\n":             0,
+		"session_rotate_at: 0\n":                 0,
+		"session_rotate_at: -5\n":                DefaultSessionRotateAt,
+		"session_rotate_at: soon\n":              DefaultSessionRotateAt,
+		"session_rotate_at: 1.5\n":               DefaultSessionRotateAt,
+		"session_rotate_at:\n":                   DefaultSessionRotateAt,
+		"session_rotate_at: [1, 2]\n":            DefaultSessionRotateAt,
+		"session_rotate_at:\n  a: 1\n":           DefaultSessionRotateAt,
+		"session_rotate_at: 5\npr_mode: phase\n": 5,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.RotateLimit(); got != want {
+			t.Errorf("%q: limit %d, want %d", body, got, want)
+		}
+	}
+}
+
 func TestDefaultVerifyPackages(t *testing.T) {
 	root := t.TempDir()
 	got, err := DefaultVerifyPackages(root)

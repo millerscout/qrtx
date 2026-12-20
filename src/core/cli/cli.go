@@ -20,7 +20,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|install|remove|sync|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--json] | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -507,6 +507,45 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("qrtx change run-validate: pass --change <slug>")
 		}
 		return qrtx.RunValidateTasks(root, slug, stdout, stderr)
+	case "handoff":
+		slug, session, asJSON := "", "", false
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				slug = args[i+1]
+				i++
+			case args[i] == "--session" && i+1 < len(args):
+				session = args[i+1]
+				i++
+			case args[i] == "--json":
+				asJSON = true
+			default:
+				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--json]", args[i])
+			}
+		}
+		slug, err := qrtx.PickChange(root, slug)
+		if err != nil {
+			return fmt.Errorf("qrtx change handoff: %w", err)
+		}
+		who := qrtx.ResolveSession(root, session, "")
+		if who.Unattributed {
+			who.ID = ""
+		}
+		h, err := qrtx.WriteHandoff(root, slug, who.ID, time.Now())
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return writeJSON(stdout, h)
+		}
+		_, _ = fmt.Fprintf(stdout, "wrote %s\nFill its Notes section, then start a fresh session with this prompt:\n  %s\n", h.Path, h.Prompt)
+		for _, l := range h.Launch {
+			_, _ = fmt.Fprintf(stdout, "%s: %s\n", l.Host, l.Command)
+		}
+		if len(h.Launch) == 0 {
+			_, _ = fmt.Fprintln(stdout, "No agent CLI found on this machine: paste it into a new session.")
+		}
+		return nil
 	case "archive":
 		slug := ""
 		runValidate := false
@@ -555,6 +594,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "archived sdd/changes/%s\n", strings.TrimSpace(slug))
+		_, _ = fmt.Fprintln(stdout, "This change is done: start the next change in a new session, so it does not carry this one's context.")
 		publishDocsAfterArchive(root, strings.TrimSpace(slug), stdout, stderr)
 		if linked {
 			t, err := qrtx.OpenTracker(root)
