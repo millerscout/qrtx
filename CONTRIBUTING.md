@@ -22,6 +22,10 @@ The full `go test ./...` takes minutes uncached, and CI and the nightly job run 
 
 Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 
+### Measuring the edit guard
+
+`go run ./scripts/editguardcount` reads the Claude Code transcripts on this machine (never changing them) and prints how many edits were made with the Edit or Write tool and how many by script (`sed -i`, `perl -pi`, python or shell heredocs), before and after the edit-guard hook went live, with a table by UTC day and the number of reminders the hook showed. By default it counts the leadhype project from 2026-12-05 and splits at the first edit-guard reminder in any transcript. `--match <text>` picks other project folders, `--since` and `--split` take a time (RFC 3339) or a UTC date, `--subagents` adds subagent transcripts and `--dir` reads another transcript folder. Before the hook, leadhype was at 59% scripted in the first one-off count and 60% here, where a tool call stored in two files counts once; compare the script's before and after lines with each other. The daily share swings widely, so rerun it after a week or two of sessions before drawing a conclusion.
+
 ## Guidelines
 
 - Keep the CLI and the skills in step. `cli/cli_test.go` fails if a skill mentions an `qrtx` command that does not exist.
