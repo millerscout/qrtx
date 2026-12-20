@@ -212,6 +212,10 @@ func runSkillsRefresh(args []string, stdout io.Writer) error {
 		_, _ = fmt.Fprintf(stdout, "%s\n", res.summary(false))
 		return nil
 	case res.NoSkills:
+		if g := globalSkillsDir(); g != "" {
+			_, _ = fmt.Fprintf(stdout, "no project sdd skills in %s; the global ones in %s apply, nothing to refresh here\n", root, g)
+			return nil
+		}
 		_, _ = fmt.Fprintf(stdout, "no sdd skills installed in %s; run: %s init\n", root, qrtx.CLIName)
 		return nil
 	}

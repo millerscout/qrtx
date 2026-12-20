@@ -2,8 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -162,6 +164,7 @@ func TestSkillsRefreshEOFAndUnwritableConfig(t *testing.T) {
 func TestSkillsRefreshWithoutSkillsDoesNothing(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv(qrtx.EnvRepo, root)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude"))
 	noTerminal(t)
 	out, _, err := run(t, "skills", "refresh")
 	if err != nil || !strings.Contains(out, "no sdd skills installed") {
@@ -334,4 +337,93 @@ func TestHomeIsNoProject(t *testing.T) {
 			t.Fatalf("no note in a project: %q", note)
 		}
 	})
+}
+
+// update-init-hint S1-S6: a directory without project skills is told the
+// global skills apply when the config dir holds them, and to run init when it
+// does not; a directory named to update keeps its hint and failure.
+func TestNoSkillsHint(t *testing.T) {
+	setup := func(t *testing.T, global bool) (dir, cfg string) {
+		t.Helper()
+		projectsFile(t)
+		release(t, "v0.12.0")
+		noTerminal(t)
+		cfg = filepath.Join(t.TempDir(), "claude")
+		if err := os.MkdirAll(cfg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if global {
+			if _, err := skills.Install(filepath.Join(cfg, "skills"), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+		dir = qrtx.CanonicalPath(t.TempDir())
+		if err := os.WriteFile(filepath.Join(dir, ".sdd.yaml"), []byte("project: p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(qrtx.EnvRepo, dir)
+		return dir, cfg
+	}
+	update := []string{"update", "--no-binary", "--no-install", "--no-plugins"}
+	unchanged := func(t *testing.T, dir string, snap map[string]string, projects []string) {
+		t.Helper()
+		if got := tree(t, dir); !reflect.DeepEqual(got, snap) {
+			t.Fatalf("%s changed", dir)
+		}
+		if got, _ := qrtx.Projects(); !reflect.DeepEqual(got, projects) {
+			t.Fatalf("projects %v, want %v", got, projects)
+		}
+	}
+
+	t.Run("global skills apply", func(t *testing.T) {
+		dir, cfg := setup(t, true)
+		snap := tree(t, dir)
+		globalDir := filepath.Join(cfg, "skills")
+		out, _, err := run(t, update...)
+		if err != nil || !strings.Contains(out, dir+": no project sdd skills; the global ones in "+globalDir+" apply, nothing to refresh here") || strings.Contains(out, "init") {
+			t.Fatalf("update: %v\n%s", err, out)
+		}
+		out, _, err = run(t, "skills", "refresh")
+		if err != nil || !strings.Contains(out, "no project sdd skills in "+dir+"; the global ones in "+globalDir+" apply, nothing to refresh here") || strings.Contains(out, "init") {
+			t.Fatalf("skills refresh: %v\n%s", err, out)
+		}
+		unchanged(t, dir, snap, nil)
+
+		if err := qrtx.RememberProject(dir); err != nil {
+			t.Fatal(err)
+		}
+		remembered, _ := qrtx.Projects()
+		out, _, err = run(t, append(update, "--all")...)
+		if err != nil || !strings.Contains(out, dir+": no project sdd skills; the global ones in "+globalDir+" apply, nothing to refresh here") || strings.Contains(out, "init") {
+			t.Fatalf("update --all: %v\n%s", err, out)
+		}
+		unchanged(t, dir, snap, remembered)
+	})
+
+	t.Run("no global skills", func(t *testing.T) {
+		dir, _ := setup(t, false)
+		snap := tree(t, dir)
+		out, _, err := run(t, update...)
+		if err != nil || !strings.Contains(out, dir+": no sdd skills installed here, nothing to refresh; run: qrtx init") {
+			t.Fatalf("update: %v\n%s", err, out)
+		}
+		out, _, err = run(t, "skills", "refresh")
+		if err != nil || !strings.Contains(out, "no sdd skills installed in "+dir+"; run: qrtx init") {
+			t.Fatalf("skills refresh: %v\n%s", err, out)
+		}
+		unchanged(t, dir, snap, nil)
+	})
+
+	for _, global := range []bool{true, false} {
+		t.Run(fmt.Sprintf("named directory, global %v", global), func(t *testing.T) {
+			dir, _ := setup(t, global)
+			snap := tree(t, dir)
+			out, _, err := run(t, append(update, dir)...)
+			if err == nil || !strings.Contains(out, dir+": no sdd skills installed; run: qrtx init") {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			unchanged(t, dir, snap, nil)
+		})
+	}
 }
