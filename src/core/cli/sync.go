@@ -258,12 +258,138 @@ type heredocOp struct {
 	unsafe     bool // something before it can run or redirect cat
 }
 
+// gitMessageCmd is a git or gh command that takes a message: git with at most
+// a -C <plain word> before commit, tag or notes (never -c, which can run the
+// message), or gh pr, issue or release.
+const gitMessageCmd = "(?:git(?:[ \t]+-C[ \t]+[^- \t\n$`()|;&<>'\"\\\\][^ \t\n$`()|;&<>'\"\\\\]*)?[ \t]+(?:commit|tag|notes)|gh[ \t]+(?:pr|issue|release))\\b"
+
 var (
-	shAssignWordRE = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\+?=`)
-	shRedirRE      = regexp.MustCompile(`^[0-9]*>>?(.*)$`)
-	gitMessageRE   = regexp.MustCompile("^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^ \t$`()|;&<>]*[ \t]+)*(?:git[ \t]+(?:commit|tag|notes)|gh[ \t]+(?:pr|issue|release))\\b[^\n$`()|;&<>]*[ \t](?:-m|--message|--body|-b|--title|-t)(?:[ \t]+|=)\"\\$\\(cat[ \t]+$")
-	gitMessageEnd  = regexp.MustCompile(`^\)"[ \t]*(?:$|\n|&&|;)`)
+	shAssignWordRE  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\+?=`)
+	shArrayAssignRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\[[^]]*\]\+?=`)
+	shRedirRE       = regexp.MustCompile(`^[0-9]*>>?(.*)$`)
+	gitMessageRE    = regexp.MustCompile("^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^ \t$`()|;&<>]*[ \t]+)*" + gitMessageCmd + "[^\n$`()|;&<>]*[ \t](?:-[A-Za-z]*m|--message|--body|-b|--title|-t)(?:[ \t]+|=)\"\\$\\(cat[ \t]+$")
+	gitMessageEnd   = regexp.MustCompile(`^\)"[ \t]*(?:2>&1[ \t]*)?(?:$|\n|&&|;)`)
+	// gitFileRE is a git or gh command that reads its message from stdin
+	// (-F -, --file=-, --body-file -), with no NAME=value prefix (D6).
+	gitFileRE = regexp.MustCompile("^[ \t]*" + gitMessageCmd + "[^\n$`()|;&<>{}\\\\]*[ \t](?:-F[ \t]+-|--file(?:=|[ \t]+)-|--body-file(?:=|[ \t]+)-)(?:[ \t][^\n$`()|;&<>{}\\\\]*)?$")
+	// stderrToStdoutRE is a whole-word 2>&1, the one & a data segment may hold (D5).
+	stderrToStdoutRE = regexp.MustCompile(`(^|[ \t])2>&1([ \t]|$)`)
+	cdTempRE         = regexp.MustCompile(`^[ \t]*cd[ \t]+(\S+)[ \t]*$`)
 )
+
+// editorFlag reports whether s holds a flag that opens an editor on the
+// message (-e, --edit, --editor, -c, or a short cluster with e or c), which
+// may run it through GIT_EDITOR.
+func editorFlag(s string) bool {
+	for _, f := range strings.Fields(s) {
+		switch {
+		case f == "-e", f == "-c", strings.HasPrefix(f, "--editor"), strings.HasPrefix(f, "--reedit"),
+			// git takes any unambiguous abbreviation: --e, --ed, --edi.
+			len(f) >= 3 && strings.HasPrefix("--edit", f):
+			return true
+		case len(f) > 2 && f[0] == '-' && f[1] != '-' && strings.ContainsAny(f, "ec") && strings.Trim(f[1:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == "":
+			return true
+		}
+	}
+	return false
+}
+
+// relativeTarget reports whether t is a plain relative path that stays in
+// the current directory's tree: no leading /, ~, $ or -, and no .. part.
+func relativeTarget(t string) bool {
+	t = strings.Trim(t, `'"`)
+	if t == "" || strings.ContainsAny(t[:1], "/~$-") || strings.ContainsAny(t, "$`\\'\"") {
+		return false
+	}
+	for _, part := range strings.Split(t, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// cdTempDir reports whether the shell is surely in a literal temporary
+// directory at pos (D4): the last cd on pos's line before it is a whole
+// segment `cd <temp dir>` that starts the line or follows &&, and only && joins
+// it to the command at pos. Any other cd, pushd or popd, a ; or || after it, or
+// a subshell, brace, backtick or backslash on the line makes it unknown.
+func cdTempDir(cmd string, pos int) bool {
+	prefix := cmd[strings.LastIndexByte(cmd[:pos], '\n')+1 : pos]
+	if strings.ContainsAny(prefix, "(){}`\\") {
+		return false
+	}
+	type segment struct{ text, sep string }
+	var segs []segment
+	sep, start := "", 0
+	for i := 0; i < len(prefix); {
+		c := prefix[i]
+		switch {
+		case c == '\'' || c == '"':
+			end := strings.IndexByte(prefix[i+1:], c)
+			if end < 0 {
+				return false
+			}
+			i += end + 2
+		case c == '>' && i+1 < len(prefix) && prefix[i+1] == '&':
+			i += 2
+		case strings.HasPrefix(prefix[i:], "&&"), strings.HasPrefix(prefix[i:], "||"):
+			segs = append(segs, segment{prefix[start:i], sep})
+			sep = prefix[i : i+2]
+			i += 2
+			start = i
+		case c == ';' || c == '|' || c == '&':
+			segs = append(segs, segment{prefix[start:i], sep})
+			sep = string(c)
+			i++
+			start = i
+		default:
+			i++
+		}
+	}
+	// The last piece is the start of the command at pos: only its separator counts.
+	segs = append(segs, segment{prefix[start:], sep})
+	known := false
+	for k, s := range segs {
+		if s.sep != "" && s.sep != "&&" {
+			known = false
+		}
+		if k == len(segs)-1 {
+			break
+		}
+		if m := cdTempRE.FindStringSubmatch(s.text); m != nil {
+			known = (s.sep == "" || s.sep == "&&") && cdTempArg(m[1])
+			continue
+		}
+		for _, w := range strings.Fields(s.text) {
+			// A quote inside a word can spell cd (c""d), so it counts as one.
+			if strings.ContainsAny(strings.Trim(w, `'"`), `'"`) {
+				known = false
+			}
+			switch strings.Trim(w, `'"`) {
+			case "cd", "pushd", "popd", "chdir":
+				known = false
+			}
+		}
+	}
+	return known
+}
+
+// cdTempArg reports whether a is a literal temporary directory.
+func cdTempArg(a string) bool {
+	if len(a) >= 2 && (a[0] == '\'' || a[0] == '"') && a[len(a)-1] == a[0] {
+		a = a[1 : len(a)-1]
+	}
+	if !strings.HasPrefix(a, "/") || strings.HasPrefix(a, "/dev") || strings.ContainsAny(a, "$`\\'\"") {
+		return false
+	}
+	for _, part := range strings.Split(a, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return tempPath(strings.TrimSuffix(a, "/") + "/")
+}
 
 // dataBodiesRemoved returns cmd without the bodies of heredocs that are data:
 // a cat or tee at the start of a top-level line, with a quoted delimiter,
@@ -275,6 +401,7 @@ func dataBodiesRemoved(cmd string) string {
 	var drop [][2]int
 	var stack []shSpan
 	var pending []heredocOp
+	var seps [][2]int // top-level && and ; (D1)
 	lineStart, cmdPos, unsafe := 0, true, false
 	n := len(cmd)
 	top := func() int {
@@ -461,7 +588,7 @@ scan:
 					if !found {
 						break scan
 					}
-					if heredocData(cmd, op, pending, i, pos) {
+					if heredocData(cmd, op, pending, seps, i, pos) {
 						drop = append(drop, [2]int{body, pos})
 					}
 					if eol := strings.IndexByte(cmd[pos:], '\n'); eol >= 0 {
@@ -485,7 +612,20 @@ scan:
 			i++
 		case c == ';' || c == '&' || c == '|':
 			cmdPos = true
-			i++
+			switch {
+			case strings.HasPrefix(cmd[i:], "&&"):
+				if len(stack) == 0 {
+					seps = append(seps, [2]int{i, i + 2})
+				}
+				i += 2
+			case strings.HasPrefix(cmd[i:], "||"), strings.HasPrefix(cmd[i:], ";;"):
+				i += 2
+			case c == ';' && len(stack) == 0:
+				seps = append(seps, [2]int{i, i + 1})
+				i++
+			default:
+				i++
+			}
 		case c == ' ' || c == '\t' || c == '<' || c == '>':
 			i++
 		default:
@@ -516,8 +656,22 @@ scan:
 						stack = stack[:len(stack)-1]
 					}
 				case "then", "do", "else", "elif", "!", "time":
-				case "exec", "alias", "function", "enable", "hash":
+				case "exec", "alias", "function", "enable", "hash",
+					// These can define cat for the segments after them (D3).
+					"eval", "source", ".", "command", "builtin", "trap", "mapfile", "readarray":
 					unsafe = true
+					cmdPos = false
+				case "git":
+					// git config can set an editor or alias that runs a message.
+					rest := cmd[j:]
+					if end := strings.IndexAny(rest, "\n;&|"); end >= 0 {
+						rest = rest[:end]
+					}
+					for _, f := range strings.Fields(rest) {
+						if f == "config" {
+							unsafe = true
+						}
+					}
 					cmdPos = false
 				default:
 					if !shAssignWordRE.MatchString(word) {
@@ -525,9 +679,17 @@ scan:
 					}
 				}
 			}
-			// A PATH change anywhere (export PATH=…, declare PATH=…) may
-			// make cat or tee another program.
-			if m := shAssignWordRE.FindStringSubmatch(word); m != nil && m[1] == "PATH" {
+			// A PATH change anywhere (export PATH=…, declare PATH=…, zsh
+			// path=(…)) may make cat or tee another program; a command-table
+			// entry (BASH_CMDS[cat]=, functions[cat]=) may redefine it; an
+			// editor or GIT_* setting may run a git message (D3, D6).
+			if m := shAssignWordRE.FindStringSubmatch(word); m != nil {
+				switch {
+				case m[1] == "PATH", m[1] == "path", m[1] == "fpath", m[1] == "EDITOR", m[1] == "VISUAL", strings.HasPrefix(m[1], "GIT_"):
+					unsafe = true
+				}
+			}
+			if shArrayAssignRE.MatchString(word) {
 				unsafe = true
 			}
 			i = j
@@ -547,14 +709,25 @@ scan:
 }
 
 // heredocData reports whether the body of op is data. ops are the operators
-// of op's line, nl is the newline that ends that line, and bodyEnd is where
-// op's end line starts.
-func heredocData(cmd string, op heredocOp, ops []heredocOp, nl, bodyEnd int) bool {
+// of op's line, seps the top-level && and ; of the command, nl is the newline
+// that ends op's line, and bodyEnd is where op's end line starts. Only the
+// segment that owns op, between the separators around it, is judged (D1).
+func heredocData(cmd string, op heredocOp, ops []heredocOp, seps [][2]int, nl, bodyEnd int) bool {
 	if !op.quoted || op.unsafe {
 		return false
 	}
+	segStart, segEnd := op.lineStart, nl
+	for _, s := range seps {
+		if s[0] >= op.lineStart && s[1] <= op.start {
+			segStart = s[1]
+		}
+		if s[0] >= op.end && s[0] < segEnd {
+			segEnd = s[0]
+		}
+	}
 	if op.inDQSub {
-		if len(ops) != 1 || strings.Trim(cmd[op.end:nl], " \t") != "" || !gitMessageRE.MatchString(cmd[op.lineStart:op.start]) {
+		head := cmd[segStart:op.start]
+		if len(ops) != 1 || strings.Trim(cmd[op.end:nl], " \t") != "" || !gitMessageRE.MatchString(head) || editorFlag(head) {
 			return false
 		}
 		rest := cmd[bodyEnd:]
@@ -568,10 +741,13 @@ func heredocData(cmd string, op heredocOp, ops []heredocOp, nl, bodyEnd int) boo
 	if !op.topLevel {
 		return false
 	}
-	// The line with every operator of it blanked out.
+	// The segment with every operator in it blanked out.
 	var line strings.Builder
-	last := op.lineStart
+	last := segStart
 	for _, o := range ops {
+		if o.end <= segStart || o.start >= segEnd {
+			continue
+		}
 		if !o.topLevel || o.start < last {
 			return false
 		}
@@ -579,10 +755,18 @@ func heredocData(cmd string, op heredocOp, ops []heredocOp, nl, bodyEnd int) boo
 		line.WriteByte(' ')
 		last = o.end
 	}
-	line.WriteString(cmd[last:nl])
-	rest := line.String()
+	line.WriteString(cmd[last:segEnd])
+	rest := stderrToStdoutRE.ReplaceAllString(line.String(), "$1 $2")
 	if strings.ContainsAny(rest, "\n\\|;&`$()<{}") {
 		return false
+	}
+	// git commit -F - and the like read the body as their message (D6).
+	if gitFileRE.MatchString(rest) {
+		return !editorFlag(rest)
+	}
+	// A relative target counts as temporary after a trusted cd (D4).
+	temp := func(t string) bool {
+		return tempPath(t) || (relativeTarget(t) && cdTempDir(cmd, op.start))
 	}
 	fields := strings.Fields(rest)
 	k := 0
@@ -598,7 +782,7 @@ func heredocData(cmd string, op heredocOp, ops []heredocOp, nl, bodyEnd int) boo
 	for k++; k < len(fields); k++ {
 		f := fields[k]
 		if !strings.Contains(f, ">") {
-			if tee && !strings.HasPrefix(f, "-") && !tempPath(f) {
+			if tee && !strings.HasPrefix(f, "-") && !temp(f) {
 				return false
 			}
 			continue
@@ -616,7 +800,7 @@ func heredocData(cmd string, op heredocOp, ops []heredocOp, nl, bodyEnd int) boo
 			target = fields[k]
 		}
 		target = strings.Trim(target, `'"`)
-		if strings.Contains(target, ">") || strings.HasPrefix(target, "/dev/") || !tempPath(target) {
+		if strings.Contains(target, ">") || strings.HasPrefix(target, "/dev/") || !temp(target) {
 			return false
 		}
 	}
@@ -665,7 +849,7 @@ func scriptedEdit(cmd string) (hit, tick bool) {
 	case heredocRE.MatchString(cmd):
 		for _, m := range catTeeRE.FindAllStringSubmatchIndex(cmd, -1) {
 			target := expandVars(cmd[m[2]:m[3]], shellVars(header, m[0]))
-			if !tempPath(target) {
+			if !tempPath(target) && !(relativeTarget(target) && cdTempDir(cmd, m[0])) {
 				hit = true
 			}
 		}

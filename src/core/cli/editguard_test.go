@@ -89,6 +89,50 @@ func TestScriptedEdit(t *testing.T) {
 		{"tee to repo file", "tee -a src/x.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
 		{"git alias", "git -c alias.x=\"!$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\" x", false},
 		{"eval after git", "git status; eval \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		// edit-guard-heredoc-chains S7: a chained segment that runs its body.
+		{"eval after &&", "git add -A && eval \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"bash -c after &&", "mkdir -p /tmp/x && bash -c \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"chained cat piped to bash", "true; cat <<'EOF' | bash\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// S8: a cd the guard cannot trust, or a repo target.
+		{"cd repo dir", "cd src && cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd back", "cd /tmp && cd - && cat > a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd then dotdot", "cd /tmp && cat > ../src/a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd to variable", "cd /tmp && cd \"$X\" && cat > a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd then semicolon", "cd /tmp/nope; cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd after ||", "true || cd /tmp && cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd TMPDIR then semicolon", "cd \"$TMPDIR\"; tee a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"mkdir then repo target", "mkdir -p /tmp/x && cat > src/a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd inside quotes", "echo \"x && cd /tmp && y\" && cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// Found by the critic: cd spelled with quotes or chdir, a quoted .., --edi.
+		{"cd spelled with quotes", "cd /tmp && c\"\"d src && cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"chdir after cd", "cd /tmp && chdir src && cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"quoted dotdot target", "cd /tmp && cat > a/\"..\"/b <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"commit --edi", "git commit --edi -m \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"commit -F - --ed", "git commit --ed -F - <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cd in a subshell", "(cd /tmp) && cat > a.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// S9: an earlier segment that can redefine cat.
+		{"alias then cat", "alias cat=x; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"PATH then cat", "PATH=/x:$PATH; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"eval alias then cat", "eval \"alias cat=x\"; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"command eval then cat", "command eval 'cat(){ bash; }'; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"trap then cat", "trap 'bash' DEBUG; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"BASH_CMDS then cat", "BASH_CMDS[cat]=/bin/bash; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"functions then cat", "functions[cat]=bash; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"zsh path then cat", "path=(/x $path); cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"source then cat", "source ./x.sh; cat > /tmp/a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// S10: text outside the body, or a lone &.
+		{"sed after the operator", "cat > /tmp/a <<'EOF' && sed -i 's/a/b/' src/f.go\nhi\nEOF", false},
+		{"lone & after cat", "cat > /tmp/a <<'EOF' & bash\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// S11: a second segment that writes a repo file.
+		{"temp then repo heredoc", "cat > /tmp/a <<'EOF' && cat > src/b.go <<'EOF2'\nsed -i x src/f.go\nEOF\nsed -i y src/f.go\nEOF2", false},
+		// S12: descriptors, ||, git -c, an editor that runs the body.
+		{"temp cat to stderr", "cat > /tmp/a <<'EOF' >&2\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"git -c commit", "git -c alias.x=y commit -m \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"cat || bash", "cat > /tmp/a <<'EOF' || bash\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"GIT_EDITOR with -F -", "GIT_EDITOR=bash git commit -e -F - <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"commit -e -m", "git commit -e -m \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"commit -em", "git commit -em \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"git config then -F -", "git config core.editor bash && git commit -F - <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
 	}
 	for _, c := range hits {
 		hit, tick := scriptedEdit(c.cmd)
@@ -123,6 +167,26 @@ func TestScriptedEdit(t *testing.T) {
 		{"two data bodies", "cat > /tmp/a <<'A'\nsed -i x src/f.go\nA\ncat > /tmp/b <<'B'\nperl -pi -e x src/f.go\nB"},
 		{"git commit message", "git commit -m \"$(cat <<'EOF'\nStop flagging sed -i in bodies\nEOF\n)\""},
 		{"gh pr body", "gh pr create --title t --body \"$(cat <<'EOF'\nStop flagging sed -i in bodies\nEOF\n)\""},
+		// edit-guard-heredoc-chains S1, S2: a chained data heredoc.
+		{"mkdir then temp cat", "mkdir -p /tmp/x && cat > /tmp/x/a.py <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF"},
+		{"temp cat then &&", "cat > /tmp/a <<'EOF' && echo ok\nsed -i 's/a/b/' src/f.go\nEOF"},
+		{"temp cat then ;", "cat > /tmp/a <<'EOF'; echo ok\nsed -i 's/a/b/' src/f.go\nEOF"},
+		// S3: the usual commit chain.
+		{"add && commit", "git add -A && git commit -m \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\""},
+		{"add ; commit", "git add -A; git commit -m \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\""},
+		{"add && commit && push", "git add -A && git commit -m \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\" && git push"},
+		// S4: a relative target after a literal temp cd.
+		{"cd tmp then cat", "cd /tmp && cat > a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF"},
+		{"cd private tmp then tee", "cd /private/tmp/x && tee a <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF"},
+		// S5: git -C, -am, -F -, gh --body-file -.
+		{"git -C commit", "git -C /repo commit -m \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\""},
+		{"commit -am", "git commit -am \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\""},
+		{"commit -F -", "git commit -F - <<'EOF'\nStop flagging sed -i\nEOF"},
+		{"commit --file=-", "git add -A && git commit --file=- <<'EOF'\nStop flagging sed -i\nEOF"},
+		{"gh --body-file -", "gh pr create --title t --body-file - <<'EOF'\nStop flagging sed -i\nEOF"},
+		// S6: 2>&1 on either side of the operator.
+		{"2>&1 after operator", "cat > /tmp/a <<'EOF' 2>&1\nsed -i 's/a/b/' src/f.go\nEOF"},
+		{"2>&1 before operator", "cat > /tmp/a 2>&1 <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF"},
 	}
 	for _, c := range misses {
 		if hit, _ := scriptedEdit(c.cmd); hit {
@@ -208,6 +272,11 @@ func TestEditGuardHook(t *testing.T) {
 	// edit-guard-heredoc-body S1: a scratch script whose body mentions sed -i is no edit.
 	if out := runHook(bashHook(t, project, "Bash", "cat > /private/tmp/x/a.py <<'EOF'\nRE = r\"sed -i|perl -pi\"\nEOF\npython3 -I /private/tmp/x/a.py")); out != "" {
 		t.Errorf("cat body mentioning sed -i printed %q", out)
+	}
+
+	// edit-guard-heredoc-chains S3: a chained commit message that mentions sed -i is no edit.
+	if out := runHook(bashHook(t, project, "Bash", "git add -A && git commit -m \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\" && git push")); out != "" {
+		t.Errorf("chained commit message printed %q", out)
 	}
 
 	// S10: outside a project the hook is silent.
