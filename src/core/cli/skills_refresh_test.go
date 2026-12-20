@@ -227,3 +227,111 @@ func TestStampWritten(t *testing.T) {
 		}
 	}
 }
+
+// skills-refresh-home S1 to S7: the root whose .claude/skills is the global
+// skills directory is no project for skills refresh, init and skills install.
+func TestHomeIsNoProject(t *testing.T) {
+	setup := func(t *testing.T) string {
+		projectsFile(t)
+		tempCreds(t)
+		home := staleProject(t, false)
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+		t.Setenv(qrtx.EnvRepo, home)
+		return home
+	}
+	same := func(t *testing.T, home string, snap map[string]string) {
+		t.Helper()
+		now := tree(t, home)
+		if len(now) != len(snap) {
+			t.Fatalf("files under the home directory changed: %d -> %d", len(snap), len(now))
+		}
+		for p, h := range snap {
+			if now[p] != h {
+				t.Fatalf("%s changed", p)
+			}
+		}
+	}
+
+	t.Run("skills refresh", func(t *testing.T) {
+		home := setup(t)
+		withTerminal(t, "") // a question would find no answer
+		snap := tree(t, home)
+		out, _, err := run(t, "skills", "refresh")
+		if err != nil || !strings.Contains(out, home+": not a project") || !strings.Contains(out, "qrtx update") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if strings.Contains(out, "?") {
+			t.Fatalf("a question was asked:\n%s", out)
+		}
+		same(t, home, snap)
+	})
+
+	t.Run("init and skills install refuse", func(t *testing.T) {
+		home := setup(t)
+		noTerminal(t)
+		snap := tree(t, home)
+		for _, args := range [][]string{
+			{"init"},
+			{"init", "--no-skills"},
+			{"init", "--tracker", "file"},
+			{"skills", "install"},
+			{"skills", "install", "--force"},
+			{"skills", "install", "--hooks"},
+		} {
+			out, _, err := run(t, args...)
+			if err == nil || !strings.Contains(err.Error(), "not a project") || !strings.Contains(err.Error(), "qrtx install") {
+				t.Fatalf("%v: %v\n%s", args, err, out)
+			}
+			same(t, home, snap)
+		}
+		if got, _ := qrtx.Projects(); len(got) != 0 {
+			t.Fatalf("remembered %v", got)
+		}
+	})
+
+	t.Run("named directory and global hooks still work", func(t *testing.T) {
+		setup(t)
+		noTerminal(t)
+		fakeQrtxOnPath(t)
+		dir := filepath.Join(t.TempDir(), "skills")
+		if out, _, err := run(t, "skills", "install", "--dir", dir); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "sdd-propose", "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+		if out, _, err := run(t, "skills", "install", "--hooks", "--global"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+
+	t.Run("config dir elsewhere", func(t *testing.T) {
+		home := setup(t)
+		noTerminal(t)
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude"))
+		if out, _, err := run(t, "skills", "refresh"); err != nil || strings.Contains(out, "not a project") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		bundled, _ := skills.Read("sdd-apply")
+		if skillText(t, home, "sdd-apply") != string(bundled) {
+			t.Fatal("skills refresh did not refresh the project")
+		}
+		if out, _, err := run(t, "skills", "install", "--force"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if out, _, err := run(t, "init"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+
+	t.Run("stale note", func(t *testing.T) {
+		setup(t)
+		if note := staleSkillsNote(); note != "" {
+			t.Fatalf("note in the home directory: %s", note)
+		}
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude"))
+		if note := staleSkillsNote(); !strings.Contains(note, "skills refresh") {
+			t.Fatalf("no note in a project: %q", note)
+		}
+	})
+}
