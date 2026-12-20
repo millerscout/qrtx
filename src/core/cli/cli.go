@@ -17,7 +17,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|install|remove|sync|telemetry|version [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|install|remove|sync|workspace|telemetry|version [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | archive <slug> [--run-validate] [--quick-check]\n"
@@ -60,6 +60,7 @@ var subUsage = map[string]string{
 	"telemetry":      telemetryUsage,
 	"docs":           docsUsage,
 	"evidence":       evidenceUsage,
+	"workspace":      workspaceUsage,
 	"plugin":         pluginUsage,
 	"update":         updateUsage,
 	"auto":           autoUsage,
@@ -132,6 +133,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "evidence" {
 		return runEvidence(args[1:], stdout, stderr)
+	}
+	if args[0] == "workspace" {
+		return runWorkspace(args[1:], stdout, stderr)
 	}
 	if args[0] == "plugin" {
 		return runPluginCmd(args[1:], stdout, stderr)

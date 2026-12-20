@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-project-setup",
+  "scenario": "S16",
+  "requirements": [
+    "Q11"
+  ],
+  "scenario_sha": "6dd8b01512fe365c65ebde47c76c1a367947b173f0f7c4311d9d55f781b5efb0",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestWorkspaceImportOrca' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b70c67e2845b47f8e99308a7ed695a252e78526b",
+    "dirty": true,
+    "line": "V1.5"
+  }
+}

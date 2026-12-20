@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-project-setup",
+  "scenario": "S6",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "11f4a5f4e00e1cc2ce5059c73382f51920aa92a28296daba9f962d23635fcfb9",
+  "test": {
+    "command": "go test ./src/core -run 'TestOrcaYAML|TestOrcaSetupScript|TestOrcaArchiveScript' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b70c67e2845b47f8e99308a7ed695a252e78526b",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

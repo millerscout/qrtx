@@ -1,0 +1,16 @@
+# Orca (https://orca.dev) settings for this repository. See docs/orca.md.
+#
+# setup runs in each new worktree. It builds qrtx into the worktree's own bin/
+# and installs nothing: the qrtx on your PATH is not touched.
+#
+# archive runs before a workspace is removed, only when the caller enables
+# hooks (orca worktree rm --run-hooks), and Orca reads it from the primary
+# checkout. It never fails, so it cannot block the removal.
+scripts:
+  setup: |
+    command -v go >/dev/null 2>&1 || { echo "qrtx setup: go is not on PATH; install Go 1.24 or newer, then run: go build -o bin/qrtx ./src/qrtx" >&2; exit 1; }
+    go mod download
+    go build -o bin/qrtx ./src/qrtx
+  archive: |
+    rm -rf bin || true
+    git status --porcelain --untracked-files=all -- sdd/changes 2>/dev/null | while IFS= read -r line; do echo "qrtx: uncommitted plan file will be lost: ${line#???}" >&2; done || true

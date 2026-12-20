@@ -19,7 +19,7 @@ cd your-project
 qrtx init                    # skills, a starter sdd/constitution.md, the issues merge driver
 ```
 
-`qrtx install` makes Claude Code use qrtx in every project on the machine; run it again to repair, `qrtx install --check` to see what is missing, and `qrtx remove` to take it all out again. See [docs/install.md](docs/install.md).
+`qrtx install` makes Claude Code use qrtx in every project on the machine; run it again to repair, `qrtx install --check` to see what is missing, and `qrtx remove` to take it all out again. See [docs/install.md](docs/install.md). To use qrtx with [Orca](https://orca.dev) worktrees and multi-repo task folders, see [docs/orca.md](docs/orca.md).
 
 `qrtx init` is safe to re-run. Add `--tracker github --repo owner/name --token-command "gh auth token"` (or `--tracker jira …`) to connect a tracker as well. For a board that follows a change from To Do through In Progress and In Review to Done, use Kaneo: see [Kaneo](docs/providers.md#kaneo) and its [board flow](docs/providers.md#board-flow-to-do--in-progress--in-review--done). To use Kaneo behind Google SSO with no key on anyone's machine, see [docs/kaneo-sso.md](docs/kaneo-sso.md). The default stays the `file` backend, which needs no server.
 
@@ -82,6 +82,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx tracker parent <ref> <parent-ref>\|--none` | Make an issue a subtask of another (`file` and Kaneo); `add --parent` creates one |
 | `qrtx tracker from-deferred --change <slug>` | Put a change's `## Deferred` work in the backlog |
 | `qrtx tracker mirror --change <slug>` | With `tracker.mirror: phases`, bring a change's phase subtasks up to date ([how](docs/tracker-protocol.md#phase-subtasks)) |
+| `qrtx workspace import-orca [<dir>] [--out <file>] [--force]` | Print the member repositories of an Orca multi-repo task folder (its `.orca-task-folder.json`) as a portable YAML list: name, path, kind and remote, with no absolute path and no credential; read-only ([docs/orca.md](docs/orca.md#list-the-repositories-of-a-task-folder)) |
 | `qrtx sync heartbeat` / `claim` / `inbox` / `status` | Several sessions in one repo: leases, claims, and an inbox of what the others did ([docs/sync.md](docs/sync.md)) |
 | `qrtx tracker outbox` / `check` / `init` | Pending tracker writes; plugin conformance check; register the `issues.jsonl` merge driver |
 
