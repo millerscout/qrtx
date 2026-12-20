@@ -289,6 +289,7 @@ func TestUpdateListFileStates(t *testing.T) {
 func TestUpdateRejectsBadInput(t *testing.T) {
 	projectsFile(t)
 	release(t, "v0.12.0")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude"))
 	empty := t.TempDir()
 	out, _, err := run(t, "update", "--no-plugins", empty)
 	if err == nil || !strings.Contains(out, empty+": no sdd skills installed; run: qrtx init") {

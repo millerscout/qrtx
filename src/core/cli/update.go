@@ -12,6 +12,7 @@ import (
 
 	"github.com/millerscout/qrtx/src/core"
 	"github.com/millerscout/qrtx/src/core/install"
+	"github.com/millerscout/qrtx/src/core/skills"
 )
 
 const updateUsage = "Usage: %[1]s update [<dir>...] [--all] [--list] [--dry-run] [--no-prompt] [--no-binary] [--no-install] [--no-plugins]\n" +
@@ -246,6 +247,12 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		res := refreshProject(t.root, mode, stdout)
 		switch {
 		case res.NoSkills:
+			// A named directory asks for project skills; the others may
+			// already get the global ones.
+			if g := globalSkillsDir(); g != "" && !t.explicit {
+				_, _ = fmt.Fprintf(stdout, "%s: no project sdd skills; the global ones in %s apply, nothing to refresh here\n", t.root, g)
+				continue
+			}
 			if t.implicit {
 				_, _ = fmt.Fprintf(stdout, "%s: no sdd skills installed here, nothing to refresh; run: %s init\n", t.root, qrtx.CLIName)
 				continue
@@ -351,6 +358,20 @@ func isGlobalSkillsRoot(root string) bool {
 		return false
 	}
 	return qrtx.CanonicalPath(filepath.Join(root, ".claude", "skills")) == qrtx.CanonicalPath(filepath.Join(cfg, "skills"))
+}
+
+// globalSkillsDir returns the Claude config dir's skills directory when it
+// holds a bundled sdd skill, which then reaches every directory; else "".
+func globalSkillsDir() string {
+	cfg, err := claudeConfigDir()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Join(cfg, "skills")
+	if !skills.Installed(dir) {
+		return ""
+	}
+	return dir
 }
 
 // updateGlobal is step 2: it refreshes the global Claude Code install the way
