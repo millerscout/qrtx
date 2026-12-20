@@ -1,0 +1,5 @@
+# Phase bodies
+
+- [x] 1.1 Add S1, S2, S3, S8 and S12 to the miss table and S4, S5, S6, S7, S9, S10 and S11 to the hit table of `TestScriptedEdit` in `src/core/cli/editguard_test.go`, and an S1 case to `TestEditGuardHook` that prints nothing. verify: `go test ./src/core/cli -run 'TestScriptedEdit|TestEditGuardHook' -count=1` fails on the S1, S2, S3, S8 and S12 cases, covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12
+- [x] 1.2 In `src/core/cli/sync.go`, add a function that returns the command without the bodies of `cat`/`tee` data heredocs (D2, D3), and call it first in `scriptedEdit` so every existing check reads its result (D1). verify: `go test ./src/core/cli -run 'TestScriptedEdit|TestEditGuardHook' -count=1` passes, covers S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,S12
+- [x] 1.3 Add `changelog.d/edit-guard-heredoc-body.md` under `### Fixed`, run the whole `go test ./src/core/cli -count=1` in the background, run `qrtx change finish-apply`, archive, check the branch is not behind `origin/main` and commit, each as its own command. verify: `git status --short` prints nothing

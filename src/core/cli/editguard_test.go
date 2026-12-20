@@ -44,6 +44,51 @@ func TestScriptedEdit(t *testing.T) {
 		{"variable in a subshell", "(S=/tmp/x); cat > $S/a <<'EOF'\nhi\nEOF", false},
 		{"variable set after use", "cat > $S/a <<'EOF'; S=/tmp/x\nhi\nEOF", false},
 		{"mktemp under the repo", "S=$(mktemp -d src/XXXX); cat > $S/a <<'EOF'\nhi\nEOF", false},
+		// edit-guard-heredoc-body S4, S5: a body another command reads is judged.
+		{"bash body", "bash <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"perl body", "perl <<'EOF'\nsystem(\"sed -i 's/a/b/' src/f.go\");\nEOF", false},
+		{"cat piped to bash", "cat <<'EOF' | bash\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cat piped to python", "cat <<'EOF' | python3 -\nopen('src/x.go','w').write('x')\nEOF", false},
+		// S6: sed -i after a temp cat heredoc.
+		{"sed after cat body", "cat > /tmp/a <<'EOF'\nhi\nEOF\nsed -i 's/a/b/' src/f.go", false},
+		{"sed after double-quoted delimiter", "cat > /tmp/a <<\"EOF\"\nhi\nEOF\nsed -i 's/a/b/' src/f.go", false},
+		{"sed after <<- body", "cat > /tmp/a <<-'EOF'\n\thi\n\tEOF\nsed -i 's/a/b/' src/f.go", false},
+		// S7: text that only looks like an operator removes nothing.
+		{"here-string", "grep x <<<\"EOF\"\nsed -i 's/a/b/' src/f.go", false},
+		{"cat here-string", "cat <<<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"operator in quotes", "echo \"cat <<EOF\"\nsed -i 's/a/b/' src/f.go", false},
+		{"cat operator in quotes", "cat \"<<'EOF'\"\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"arithmetic shift", "echo $((1<<2))\nsed -i 's/a/b/' src/f.go", false},
+		{"cat arithmetic shift", "cat /tmp/$((1<<EOF))\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"operator in a comment", "cat /tmp/a # <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// S9: a body with no end line stays in the check.
+		{"unterminated cat body", "cat > /tmp/a <<'EOF'\nhi\nsed -i 's/a/b/' src/f.go", false},
+		// S10: a cat body that is run.
+		{"bash -c over cat", "bash -c \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"eval over cat", "eval \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		{"python -c over cat", "python3 -c \"$(cat <<'EOF'\nopen('src/x.go','w').write('x')\nEOF\n)\"", false},
+		{"bash over process substitution", "bash <(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)", false},
+		{"continued into a pipe", "cat <<'EOF' \\\n| bash\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cat on its own line in bash -c", "bash -c \"$(\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
+		// S11: other ways a cat body runs or expands.
+		{"unquoted delimiter", "cat > /tmp/n <<EOF\n$(sed -i 's/a/b/' src/f.go)\nEOF", false},
+		{"cat into process substitution", "cat <<'EOF' > >(bash)\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"tee into process substitution", "tee >(bash) <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cat into a descriptor", "cat <<'EOF' >&3\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"subshell piped to bash", "(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n) | bash", false},
+		{"brace group piped to bash", "{\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n} | bash", false},
+		{"loop piped to bash", "for i in 1; do\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\ndone | bash", false},
+		{"case arm piped to bash", "case x in\nx)\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n;;\nesac | bash", false},
+		{"stdout sent to bash by exec", "exec > >(bash)\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cat redefined", "cat() { bash; }\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"PATH exported", "export PATH=/tmp/x:$PATH\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"PATH appended", "PATH+=:/tmp/x\ncat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// Found by the critic: a body written to a repo file stays in the check.
+		{"cat redirect after operator to repo file", "cat <<'EOF' > src/x.go\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"cat glued redirect to repo file", "cat <<'EOF' >./src/x.go\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"tee to repo file", "tee -a src/x.go <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		{"git alias", "git -c alias.x=\"!$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\" x", false},
+		{"eval after git", "git status; eval \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
 	}
 	for _, c := range hits {
 		hit, tick := scriptedEdit(c.cmd)
@@ -69,6 +114,15 @@ func TestScriptedEdit(t *testing.T) {
 		{"argv variable set in the command", "S=/private/tmp/x/scratchpad; python3 -I - \"$S/out.json\" <<'EOF'\nimport sys\nopen(sys.argv[1],'w').write('x')\nEOF"},
 		{"cat into variable set in the command", "S=/private/tmp/x; cat > \"${S}/a.md\" <<'EOF'\nhi\nEOF"},
 		{"cat into mktemp variable", "S=\"$(mktemp -d)\" && cat > \"$S/a.md\" <<'EOF'\nhi\nEOF"},
+		// edit-guard-heredoc-body S1, S2, S3, S8, S12: a cat or tee body is data.
+		{"scratch script mentions sed -i", "cat > /private/tmp/x/a.py <<'EOF'\nRE = r\"sed -i|perl -pi\"\nEOF\npython3 -I /private/tmp/x/a.py"},
+		{"note mentions cat to a repo file", "cat > /tmp/notes.md <<'EOF'\nRun cat > src/main.go <<X to write it\nEOF"},
+		{"doc shows python that writes", "cat > /tmp/doc.md <<'EOF'\nUse python for it:\nopen(\"out.txt\", \"w\").write(\"x\")\nEOF"},
+		{"tee body mentions sed -i", "tee -a /tmp/log.md <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF"},
+		{"backslash delimiter", "cat > /tmp/a.md <<\\EOF\nsed -i 's/a/b/' src/f.go\nEOF"},
+		{"two data bodies", "cat > /tmp/a <<'A'\nsed -i x src/f.go\nA\ncat > /tmp/b <<'B'\nperl -pi -e x src/f.go\nB"},
+		{"git commit message", "git commit -m \"$(cat <<'EOF'\nStop flagging sed -i in bodies\nEOF\n)\""},
+		{"gh pr body", "gh pr create --title t --body \"$(cat <<'EOF'\nStop flagging sed -i in bodies\nEOF\n)\""},
 	}
 	for _, c := range misses {
 		if hit, _ := scriptedEdit(c.cmd); hit {
@@ -149,6 +203,11 @@ func TestEditGuardHook(t *testing.T) {
 	// edit-guard-scratch-heredoc S1: a scratch file passed as an argument is no edit.
 	if out := runHook(bashHook(t, project, "Bash", "python3 -I - /private/tmp/x/out.json <<'EOF'\nimport sys\nopen(sys.argv[1],'w').write('x')\nEOF")); out != "" {
 		t.Errorf("argv scratch write printed %q", out)
+	}
+
+	// edit-guard-heredoc-body S1: a scratch script whose body mentions sed -i is no edit.
+	if out := runHook(bashHook(t, project, "Bash", "cat > /private/tmp/x/a.py <<'EOF'\nRE = r\"sed -i|perl -pi\"\nEOF\npython3 -I /private/tmp/x/a.py")); out != "" {
+		t.Errorf("cat body mentioning sed -i printed %q", out)
 	}
 
 	// S10: outside a project the hook is silent.

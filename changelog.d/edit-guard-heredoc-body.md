@@ -1,0 +1,3 @@
+### Fixed
+
+- **Edit guard: no reminder for text inside a `cat` or `tee` heredoc** (change `edit-guard-heredoc-body`): the `sync edit-guard` hook no longer says a file was edited by script when a `cat > file <<'EOF'` or `tee file <<'EOF'` body only mentions `sed -i`, `perl -pi`, `cat > src/…` or python that writes, nor for a `git commit -m "$(cat <<'EOF' …)"` or `gh pr create --body "$(cat <<'EOF' …)"` message that does. A body is left out only when the shell cannot run it: the delimiter is quoted, `cat` or `tee` starts a top-level line, and it writes only to temporary files with nothing piped after it. Bodies that `bash`, `python`, `eval`, a pipe or a process substitution read are still checked.
