@@ -542,7 +542,7 @@ Rules the moves follow:
 - A board without the review status drops that write with a warning naming `tracker.review_status`; it never waits in `qrtx tracker outbox`.
 - Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe.
 - Unset `review_status` and set `auto_card: false` to return to the earlier behaviour.
-- Projects that already have the skills installed keep their local copies (`qrtx init` skips edited skills); the moves above are made by the CLI, so old skill text still works. Re-run `qrtx init` to refresh the wording.
+- Projects that already have the skills installed keep their local copies until they are refreshed; the moves above are made by the CLI, so old skill text still works. Run `qrtx skills refresh` in the project (or `qrtx update`, which runs it) to refresh the wording; a skill you edited is kept.
 
 How each operation works:
 - **Auth:** an API key, sent as `Authorization: Bearer`. A 401 or 403 names the key, and a 403 the missing permission. A task of another project is `not_found`.
