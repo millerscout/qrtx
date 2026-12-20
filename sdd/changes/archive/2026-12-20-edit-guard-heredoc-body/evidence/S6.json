@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "edit-guard-heredoc-body",
+  "scenario": "S6",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "1645d3ef9e0a10462b8bbe14e5e8538bc99f0ff468555f671eb3ac2806db68a2",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestScriptedEdit|TestEditGuardHook' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b70c67e2845b47f8e99308a7ed695a252e78526b",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

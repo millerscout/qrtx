@@ -228,6 +228,398 @@ func tempPath(p string) bool {
 	return false
 }
 
+// The kinds of span the heredoc scanner tracks.
+const (
+	spanSub     = iota // $( … ), <( … ), >( … ) or ` … `: an unquoted command
+	spanGroup          // ( … ) subshell
+	spanBrace          // { … } group
+	spanKeyword        // if, case, while, until, for, select … fi, esac, done
+	spanDQ             // " … "
+)
+
+type shSpan struct {
+	kind   int
+	close  byte // ')' or '`' for spanSub
+	dollar bool // spanSub opened by $(
+}
+
+// heredocOp is a heredoc operator the scanner found, with what the data test
+// needs to know about where it sits.
+type heredocOp struct {
+	start, end int // the operator, from << to the end of its delimiter
+	delim      string
+	quoted     bool
+	lineStart  int  // start of the top-level line that holds it
+	topLevel   bool // outside every span
+	inDQSub    bool // directly inside a "$( … )" at top level
+	unsafe     bool // something before it can run or redirect cat
+}
+
+var (
+	shAssignWordRE = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\+?=`)
+	shRedirRE      = regexp.MustCompile(`^[0-9]*>>?(.*)$`)
+	gitMessageRE   = regexp.MustCompile("^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^ \t$`()|;&<>]*[ \t]+)*(?:git[ \t]+(?:commit|tag|notes)|gh[ \t]+(?:pr|issue|release))\\b[^\n$`()|;&<>]*[ \t](?:-m|--message|--body|-b|--title|-t)(?:[ \t]+|=)\"\\$\\(cat[ \t]+$")
+	gitMessageEnd  = regexp.MustCompile(`^\)"[ \t]*(?:$|\n|&&|;)`)
+)
+
+// dataBodiesRemoved returns cmd without the bodies of heredocs that are data:
+// a cat or tee at the start of a top-level line, with a quoted delimiter,
+// writing only to plain files, or the "$(cat <<'EOF'" message of a git or gh
+// command. The shell never runs or expands such a body, so the edit guard
+// leaves it out. Every other body stays, and so does a body whose end line is
+// missing; when the scanner cannot follow the command it stops removing.
+func dataBodiesRemoved(cmd string) string {
+	var drop [][2]int
+	var stack []shSpan
+	var pending []heredocOp
+	lineStart, cmdPos, unsafe := 0, true, false
+	n := len(cmd)
+	top := func() int {
+		if len(stack) == 0 {
+			return -1
+		}
+		return stack[len(stack)-1].kind
+	}
+	// skipBalanced returns the index after the byte that balances the open
+	// byte at i, or -1.
+	skipBalanced := func(i int, open, close byte) int {
+		depth := 0
+		for ; i < n; i++ {
+			switch cmd[i] {
+			case open:
+				depth++
+			case close:
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+		}
+		return -1
+	}
+	wordStart := func(i int) bool {
+		return i == 0 || strings.IndexByte(" \t\n;&|(", cmd[i-1]) >= 0
+	}
+	i := 0
+scan:
+	for i < n {
+		c := cmd[i]
+		if top() == spanDQ {
+			switch {
+			case c == '\\':
+				i += 2
+			case c == '"':
+				stack = stack[:len(stack)-1]
+				i++
+			case strings.HasPrefix(cmd[i:], "$(("):
+				if i = skipBalanced(i+1, '(', ')'); i < 0 {
+					break scan
+				}
+			case strings.HasPrefix(cmd[i:], "$("):
+				stack = append(stack, shSpan{kind: spanSub, close: ')', dollar: true})
+				cmdPos = true
+				i += 2
+			case strings.HasPrefix(cmd[i:], "${"):
+				if i = skipBalanced(i+1, '{', '}'); i < 0 {
+					break scan
+				}
+			case c == '`':
+				stack = append(stack, shSpan{kind: spanSub, close: '`'})
+				cmdPos = true
+				i++
+			default:
+				i++
+			}
+			continue
+		}
+		switch {
+		case c == '\\':
+			i += 2
+		case c == '\'':
+			end := strings.IndexByte(cmd[i+1:], '\'')
+			if end < 0 {
+				break scan
+			}
+			i += end + 2
+			cmdPos = false
+		case c == '"':
+			stack = append(stack, shSpan{kind: spanDQ})
+			cmdPos = false
+			i++
+		case c == '`':
+			if len(stack) > 0 && stack[len(stack)-1].close == '`' {
+				stack = stack[:len(stack)-1]
+			} else {
+				stack = append(stack, shSpan{kind: spanSub, close: '`'})
+				cmdPos = true
+			}
+			i++
+		case c == '#' && wordStart(i):
+			if nl := strings.IndexByte(cmd[i:], '\n'); nl >= 0 {
+				i += nl
+			} else {
+				i = n
+			}
+		case strings.HasPrefix(cmd[i:], "$(("), strings.HasPrefix(cmd[i:], "(("):
+			// Arithmetic: << in it is a shift, not an operator.
+			if c == '$' {
+				i++
+			}
+			if i = skipBalanced(i, '(', ')'); i < 0 {
+				break scan
+			}
+		case strings.HasPrefix(cmd[i:], "$("), strings.HasPrefix(cmd[i:], "<("), strings.HasPrefix(cmd[i:], ">("):
+			if c == '>' {
+				unsafe = true
+			}
+			stack = append(stack, shSpan{kind: spanSub, close: ')', dollar: c == '$'})
+			cmdPos = true
+			i += 2
+		case strings.HasPrefix(cmd[i:], "${"):
+			if i = skipBalanced(i+1, '{', '}'); i < 0 {
+				break scan
+			}
+		case c == '(':
+			// name() defines a function, which may shadow cat or tee.
+			if strings.HasPrefix(strings.TrimLeft(cmd[i+1:], " \t"), ")") {
+				unsafe = true
+			}
+			stack = append(stack, shSpan{kind: spanGroup})
+			cmdPos = true
+			i++
+		case c == ')':
+			if t := top(); t == spanGroup || (t == spanSub && stack[len(stack)-1].close == ')') {
+				stack = stack[:len(stack)-1]
+			}
+			cmdPos = true
+			i++
+		case strings.HasPrefix(cmd[i:], "<<<"):
+			i += 3
+		case strings.HasPrefix(cmd[i:], "<<"):
+			op := heredocOp{start: i, lineStart: lineStart, unsafe: unsafe}
+			j := i + 2
+			if j < n && cmd[j] == '-' {
+				j++
+			}
+			for j < n && (cmd[j] == ' ' || cmd[j] == '\t') {
+				j++
+			}
+			var delim strings.Builder
+			for j < n && strings.IndexByte(" \t\n;&|<>()", cmd[j]) < 0 {
+				switch cmd[j] {
+				case '\'', '"':
+					end := strings.IndexByte(cmd[j+1:], cmd[j])
+					if end < 0 {
+						break scan
+					}
+					delim.WriteString(cmd[j+1 : j+1+end])
+					op.quoted = true
+					j += end + 2
+				case '\\':
+					op.quoted = true
+					if j+1 < n {
+						delim.WriteByte(cmd[j+1])
+					}
+					j += 2
+				default:
+					delim.WriteByte(cmd[j])
+					j++
+				}
+			}
+			op.end, op.delim = j, delim.String()
+			op.topLevel = len(stack) == 0
+			op.inDQSub = len(stack) == 2 && stack[0].kind == spanDQ && stack[1].kind == spanSub && stack[1].dollar
+			if op.delim != "" {
+				pending = append(pending, op)
+			}
+			cmdPos = false
+			i = j
+		case c == '\n':
+			if len(pending) > 0 {
+				pos := i + 1
+				for _, op := range pending {
+					body, found := pos, false
+					for pos < n {
+						eol := strings.IndexByte(cmd[pos:], '\n')
+						line := cmd[pos:]
+						if eol >= 0 {
+							line = cmd[pos : pos+eol]
+						}
+						if strings.Trim(line, " \t") == op.delim {
+							found = true
+							break
+						}
+						if eol < 0 {
+							pos = n
+						} else {
+							pos += eol + 1
+						}
+					}
+					if !found {
+						break scan
+					}
+					if heredocData(cmd, op, pending, i, pos) {
+						drop = append(drop, [2]int{body, pos})
+					}
+					if eol := strings.IndexByte(cmd[pos:], '\n'); eol >= 0 {
+						pos += eol + 1
+					} else {
+						pos = n
+					}
+				}
+				pending = nil
+				if len(stack) == 0 {
+					lineStart = pos
+				}
+				cmdPos = true
+				i = pos
+				continue
+			}
+			if len(stack) == 0 {
+				lineStart = i + 1
+			}
+			cmdPos = true
+			i++
+		case c == ';' || c == '&' || c == '|':
+			cmdPos = true
+			i++
+		case c == ' ' || c == '\t' || c == '<' || c == '>':
+			i++
+		default:
+			j := i
+			for j < n && strings.IndexByte(" \t\n;&|()<>'\"`$\\", cmd[j]) < 0 {
+				j++
+			}
+			if j == i {
+				i++
+				continue
+			}
+			word := cmd[i:j]
+			if cmdPos {
+				switch word {
+				case "{":
+					stack = append(stack, shSpan{kind: spanBrace})
+				case "}":
+					if top() == spanBrace {
+						stack = stack[:len(stack)-1]
+					}
+				case "if", "while", "until":
+					stack = append(stack, shSpan{kind: spanKeyword})
+				case "case", "for", "select":
+					stack = append(stack, shSpan{kind: spanKeyword})
+					cmdPos = false
+				case "fi", "esac", "done":
+					if top() == spanKeyword {
+						stack = stack[:len(stack)-1]
+					}
+				case "then", "do", "else", "elif", "!", "time":
+				case "exec", "alias", "function", "enable", "hash":
+					unsafe = true
+					cmdPos = false
+				default:
+					if !shAssignWordRE.MatchString(word) {
+						cmdPos = false
+					}
+				}
+			}
+			// A PATH change anywhere (export PATH=…, declare PATH=…) may
+			// make cat or tee another program.
+			if m := shAssignWordRE.FindStringSubmatch(word); m != nil && m[1] == "PATH" {
+				unsafe = true
+			}
+			i = j
+		}
+	}
+	if len(drop) == 0 {
+		return cmd
+	}
+	var b strings.Builder
+	last := 0
+	for _, d := range drop {
+		b.WriteString(cmd[last:d[0]])
+		last = d[1]
+	}
+	b.WriteString(cmd[last:])
+	return b.String()
+}
+
+// heredocData reports whether the body of op is data. ops are the operators
+// of op's line, nl is the newline that ends that line, and bodyEnd is where
+// op's end line starts.
+func heredocData(cmd string, op heredocOp, ops []heredocOp, nl, bodyEnd int) bool {
+	if !op.quoted || op.unsafe {
+		return false
+	}
+	if op.inDQSub {
+		if len(ops) != 1 || strings.Trim(cmd[op.end:nl], " \t") != "" || !gitMessageRE.MatchString(cmd[op.lineStart:op.start]) {
+			return false
+		}
+		rest := cmd[bodyEnd:]
+		if eol := strings.IndexByte(rest, '\n'); eol >= 0 {
+			rest = rest[eol+1:]
+		} else {
+			rest = ""
+		}
+		return gitMessageEnd.MatchString(rest)
+	}
+	if !op.topLevel {
+		return false
+	}
+	// The line with every operator of it blanked out.
+	var line strings.Builder
+	last := op.lineStart
+	for _, o := range ops {
+		if !o.topLevel || o.start < last {
+			return false
+		}
+		line.WriteString(cmd[last:o.start])
+		line.WriteByte(' ')
+		last = o.end
+	}
+	line.WriteString(cmd[last:nl])
+	rest := line.String()
+	if strings.ContainsAny(rest, "\n\\|;&`$()<{}") {
+		return false
+	}
+	fields := strings.Fields(rest)
+	k := 0
+	for k < len(fields) && shAssignWordRE.MatchString(fields[k]) {
+		k++
+	}
+	if k == len(fields) || (fields[k] != "cat" && fields[k] != "tee") {
+		return false
+	}
+	// Every file the line writes must be temporary: a body written to a repo
+	// file is an edit, and the header checks do not see every operand order.
+	tee := fields[k] == "tee"
+	for k++; k < len(fields); k++ {
+		f := fields[k]
+		if !strings.Contains(f, ">") {
+			if tee && !strings.HasPrefix(f, "-") && !tempPath(f) {
+				return false
+			}
+			continue
+		}
+		m := shRedirRE.FindStringSubmatch(f)
+		if m == nil {
+			return false
+		}
+		target := m[1]
+		if target == "" {
+			if k+1 == len(fields) {
+				return false
+			}
+			k++
+			target = fields[k]
+		}
+		target = strings.Trim(target, `'"`)
+		if strings.Contains(target, ">") || strings.HasPrefix(target, "/dev/") || !tempPath(target) {
+			return false
+		}
+	}
+	return true
+}
+
 // scriptedEdit reports whether a shell command edits a file by script instead
 // of with the Edit tool (sed -i, perl -pi, a python heredoc that writes, a cat
 // or tee heredoc), and whether it ticks a checkbox.
@@ -235,6 +627,8 @@ func scriptedEdit(cmd string) (hit, tick bool) {
 	if cmd == "" {
 		return false, false
 	}
+	// A cat or tee body is data: what it says is not run (D1).
+	cmd = dataBodiesRemoved(cmd)
 	header := cmdHeader(cmd)
 	switch {
 	case sedInPlaceRE.MatchString(cmd), perlInPlaceRE.MatchString(cmd):
