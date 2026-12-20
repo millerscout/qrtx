@@ -133,6 +133,24 @@ func TestScriptedEdit(t *testing.T) {
 		{"commit -e -m", "git commit -e -m \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
 		{"commit -em", "git commit -em \"$(cat <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF\n)\"", false},
 		{"git config then -F -", "git config core.editor bash && git commit -F - <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF", false},
+		// edit-guard-quoted-message S3, S5, S6, S7: what stays a hit.
+		{"msg subst", "git commit -m \"fix $(sed -i 's/a/b/' f.go)\"", false},
+		{"msg backtick", "git commit -m \"fix `sed -i 's/a/b/' f.go`\"", false},
+		{"msg then sed", "git commit -m \"x\" && sed -i 's/a/b/' f.go", false},
+		{"sed then msg", "sed -i 's/a/b/' f.go ; git commit -m \"x\"", false},
+		{"msg piped to sed", "git commit -m \"x\" | sed -i 's/a/b/' f.go", false},
+		{"zsh (e) flag", "git commit -m \"${(e)${:-\\$(sed -i s/a/b/ f)}}\"", false},
+		{"non-message subst stops cutting", "echo \"$(date)\"; git commit -m \"sed -i s/a/b/ f\"", false},
+		{"msg subst stops cutting", "git commit -m \"$(date)\" && git commit -m \"sed -i s/a/b/ f\"", false},
+		{"author not a message", "git commit --author \"sed -i s/a/b/ f\" -m x", false},
+		{"bash -c", "bash -c \"sed -i s/a/b/ f\"", false},
+		{"eval outer dq", "eval \"git commit -m 'x'; sed -i s/a/b/ f\"", false},
+		{"echo git commit", "echo git commit -m \"sed -i s/a/b/ f\"", false},
+		{"git -c alias", "git -c alias.x='!sed -i s/a/b/ f' commit -m y", false},
+		{"unterminated before msg", "echo don't; git commit -m \"sed -i s/a/b/ f\"", false},
+		{"ansi-c before msg", "echo $'a'; git commit -m \"sed -i s/a/b/ f\"", false},
+		{"comment before msg", "echo a # b\ngit commit -m \"sed -i s/a/b/ f\"", false},
+		{"heredoc before msg", "cat <<'EOF' > /tmp/x\nhi\nEOF\ngit commit -m \"sed -i s/a/b/ f\"", false},
 	}
 	for _, c := range hits {
 		hit, tick := scriptedEdit(c.cmd)
@@ -187,6 +205,22 @@ func TestScriptedEdit(t *testing.T) {
 		// S6: 2>&1 on either side of the operator.
 		{"2>&1 after operator", "cat > /tmp/a <<'EOF' 2>&1\nsed -i 's/a/b/' src/f.go\nEOF"},
 		{"2>&1 before operator", "cat > /tmp/a 2>&1 <<'EOF'\nsed -i 's/a/b/' src/f.go\nEOF"},
+		// edit-guard-quoted-message S1, S2, S4, S7: a plain quoted message is data.
+		{"msg dq", "git commit -m \"Stop flagging sed -i\""},
+		{"msg sq", "git commit -m 'Stop flagging sed -i'"},
+		{"msg add && commit -q", "git add a b && git commit -q -m \"Edit guard: sed -i in messages\""},
+		{"msg after ;", "git add a; git commit -m \"sed -i\""},
+		{"msg -am", "git commit -am \"sed -i\""},
+		{"msg --message=", "git commit --message=\"sed -i\""},
+		{"msg git -C", "git -C dir commit -m \"sed -i\""},
+		{"msg tag", "git tag -a v1 -m \"sed -i\""},
+		{"msg notes", "git notes add -m 'sed -i'"},
+		{"msg env prefix", "GIT_AUTHOR_NAME=x git commit -m \"sed -i\""},
+		{"msg two -m", "git commit -m \"sed -i\" -m \"perl -pi -e x\""},
+		{"msg gh", "gh pr create --title \"sed -i\" --body \"perl -pi\""},
+		{"msg escaped backtick", "git commit -m \"use \\`sed -i\\` less\""},
+		{"msg then push", "git commit -m \"sed -i\" && git push"},
+		{"msg with << inside", "git commit -m \"x <<EOF\" && git commit -m \"sed -i\""},
 	}
 	for _, c := range misses {
 		if hit, _ := scriptedEdit(c.cmd); hit {
@@ -277,6 +311,11 @@ func TestEditGuardHook(t *testing.T) {
 	// edit-guard-heredoc-chains S3: a chained commit message that mentions sed -i is no edit.
 	if out := runHook(bashHook(t, project, "Bash", "git add -A && git commit -m \"$(cat <<'EOF'\nStop flagging sed -i\nEOF\n)\" && git push")); out != "" {
 		t.Errorf("chained commit message printed %q", out)
+	}
+
+	// edit-guard-quoted-message S2: a plain quoted message that mentions sed -i is no edit.
+	if out := runHook(bashHook(t, project, "Bash", "git add a b && git commit -q -m \"Edit guard: sed -i in messages\"")); out != "" {
+		t.Errorf("quoted commit message printed %q", out)
 	}
 
 	// S10: outside a project the hook is silent.

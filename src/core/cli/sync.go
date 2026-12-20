@@ -807,6 +807,178 @@ func heredocData(cmd string, op heredocOp, ops []heredocOp, seps [][2]int, nl, b
 	return true
 }
 
+var (
+	msgAssignRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	msgShortRE  = regexp.MustCompile(`^-[A-Za-z]*m$`)
+	msgLongRE   = regexp.MustCompile(`^(?:--message|--body|--title)=`)
+)
+
+// msgFlag reports whether w is a flag whose next word is a message.
+func msgFlag(w string) bool {
+	switch w {
+	case "--message", "--body", "-b", "--title", "-t":
+		return true
+	}
+	return msgShortRE.MatchString(w)
+}
+
+// wholeQuoted reports whether w is one quoted string, from its first byte to
+// its last.
+func wholeQuoted(w string) bool {
+	if len(w) < 2 || (w[0] != '\'' && w[0] != '"') {
+		return false
+	}
+	for k := 1; k < len(w); k++ {
+		switch {
+		case w[k] == '\\' && w[0] == '"':
+			k++
+		case w[k] == w[0]:
+			return k == len(w)-1
+		}
+	}
+	return false
+}
+
+// messageCommand judges the words of a command that starts with git or gh:
+// decided is false while more words are needed, ok says it takes a message
+// (git [-C <plain word>] commit|tag|notes, gh pr|issue|release).
+func messageCommand(words []string) (decided, ok bool) {
+	plain := func(w string) bool { return w != "" && !strings.ContainsAny(w, `'"$`+"`\\") }
+	switch words[0] {
+	case "gh":
+		if len(words) < 2 {
+			return false, false
+		}
+		return true, words[1] == "pr" || words[1] == "issue" || words[1] == "release"
+	case "git":
+		if len(words) < 2 {
+			return false, false
+		}
+		sub := words[1]
+		if sub == "-C" {
+			if len(words) < 4 {
+				return false, false
+			}
+			if !plain(words[2]) || strings.HasPrefix(words[2], "-") {
+				return true, false
+			}
+			sub = words[3]
+		}
+		return true, sub == "commit" || sub == "tag" || sub == "notes"
+	}
+	return true, false
+}
+
+// quotedMessagesRemoved returns cmd without the text of quoted message
+// arguments (-m "…", --body '…') of git commit|tag|notes and gh pr|issue|
+// release at command position: the shell hands that text to git as data, so
+// a `sed -i` inside it is no edit. A double-quoted text is cut only when it
+// holds no unescaped backtick or $( (D3). The scan stops, and leaves the rest
+// of cmd as it is, at anything it cannot follow: a heredoc, $' or $", an
+// unquoted $( or backtick, a comment, an unterminated quote (D4).
+func quotedMessagesRemoved(cmd string) string {
+	var out strings.Builder
+	n, last, i := len(cmd), 0, 0
+	cmdPos, decided, isMsg, flag := true, false, false, false
+	var words []string
+	bail := func() string {
+		out.WriteString(cmd[last:])
+		return out.String()
+	}
+	for i < n {
+		c := cmd[i]
+		switch c {
+		case ' ', '\t':
+			i++
+			continue
+		case '\n', ';', '&', '|', '(', ')':
+			cmdPos, decided, isMsg, flag, words = true, false, false, false, nil
+			i++
+			continue
+		case '<', '>':
+			if strings.HasPrefix(cmd[i:], "<<") {
+				return bail()
+			}
+			i++
+			continue
+		}
+		// Read one word.
+		j := i
+	word:
+		for j < n {
+			switch d := cmd[j]; d {
+			case ' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>':
+				break word
+			case '\\':
+				j += 2
+			case '`':
+				return bail()
+			case '#':
+				if j == i {
+					return bail()
+				}
+				j++
+			case '$':
+				if j+1 < n && strings.IndexByte("('\"", cmd[j+1]) >= 0 {
+					return bail()
+				}
+				j++
+			case '\'':
+				end := strings.IndexByte(cmd[j+1:], '\'')
+				if end < 0 {
+					return bail()
+				}
+				j += end + 2
+			case '"':
+				k := j + 1
+				for k < n && cmd[k] != '"' {
+					switch {
+					case cmd[k] == '\\':
+						k++
+					case cmd[k] == '`', cmd[k] == '$' && k+2 < n && (cmd[k+1] == '(' || cmd[k+1] == '{' && cmd[k+2] == '('):
+						// $(, a backtick, or the zsh ${(e)…} flags that evaluate text.
+						return bail()
+					}
+					k++
+				}
+				if k >= n {
+					return bail()
+				}
+				j = k + 1
+			default:
+				j++
+			}
+		}
+		if j > n {
+			return bail()
+		}
+		w := cmd[i:j]
+		switch {
+		case cmdPos && msgAssignRE.MatchString(w):
+		case cmdPos:
+			cmdPos, words = false, []string{w}
+			decided, isMsg = messageCommand(words)
+		case !decided:
+			words = append(words, w)
+			decided, isMsg = messageCommand(words)
+		case isMsg:
+			switch loc := msgLongRE.FindString(w); {
+			case flag && wholeQuoted(w):
+				out.WriteString(cmd[last : i+1])
+				last = j - 1
+				flag = false
+			case loc != "" && wholeQuoted(w[len(loc):]):
+				out.WriteString(cmd[last : i+len(loc)+1])
+				last = j - 1
+			default:
+				flag = msgFlag(w)
+			}
+		}
+		i = j
+	}
+	return bail()
+}
+
 // scriptedEdit reports whether a shell command edits a file by script instead
 // of with the Edit tool (sed -i, perl -pi, a python heredoc that writes, a cat
 // or tee heredoc), and whether it ticks a checkbox.
@@ -814,6 +986,8 @@ func scriptedEdit(cmd string) (hit, tick bool) {
 	if cmd == "" {
 		return false, false
 	}
+	// A quoted git or gh message is data too (edit-guard-quoted-message).
+	cmd = quotedMessagesRemoved(cmd)
 	// A cat or tee body is data: what it says is not run (D1).
 	cmd = dataBodiesRemoved(cmd)
 	header := cmdHeader(cmd)
