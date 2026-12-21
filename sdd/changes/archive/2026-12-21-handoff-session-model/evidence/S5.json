@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "handoff-session-model",
+  "scenario": "S5",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "ca52fa20582987f5658ec2467694a78271045c6faff79f8aa89c11a74dbfabec",
+  "test": {
+    "command": "go test ./src/core/cli/ -run 'TestChangeHandoff$|TestRotationHandoffInApp' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "3710e3e51c5695fa496cb91971bf258be1aadf83",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

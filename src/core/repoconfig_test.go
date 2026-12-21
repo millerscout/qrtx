@@ -96,6 +96,42 @@ func TestRepoConfigHandoffInApp(t *testing.T) {
 	}
 }
 
+// handoff-session-model S1-S4: unset gives the default, a plain id replaces
+// it, off and inherit give none, and any odd value loads and gives the default.
+func TestRepoConfigHandoffModel(t *testing.T) {
+	d := DefaultHandoffModel
+	for body, want := range map[string]string{
+		"":                                  d,
+		"pr_mode: phase\n":                  d,
+		"handoff_model: claude-haiku-5-5\n": "claude-haiku-5-5",
+		"handoff_model: off\n":              "",
+		"handoff_model: Inherit\n":          "",
+		"handoff_model: OFF\n":              "",
+		"handoff_model:\n":                  d,
+		"handoff_model: \"\"\n":             d,
+		"handoff_model: [a, b]\n":           d,
+		"handoff_model:\n  a: 1\n":          d,
+		"handoff_model: a b\n":              d,
+		"handoff_model: \"a;b\"\n":          d,
+		"handoff_model: \"a$b\"\n":          d,
+		"handoff_model: \"a'b\"\n":          d,
+		"handoff_model: \"a\\\"b\"\n":       d,
+		"handoff_model: \"$(touch x)\"\n":   d,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffModelID(); got != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 func TestDefaultVerifyPackages(t *testing.T) {
 	root := t.TempDir()
 	got, err := DefaultVerifyPackages(root)

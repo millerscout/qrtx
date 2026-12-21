@@ -340,7 +340,7 @@ func TestChangeHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		prompt := "read sdd/changes/demo/handoff.md first, then run /sdd-apply demo"
-		for _, want := range []string{prompt, filepath.Join(bin, orcaName) + " agent launch --agent claude", "path:" + root, "claude '"} {
+		for _, want := range []string{prompt, filepath.Join(bin, orcaName) + " agent launch --agent claude", "path:" + root, "claude --model", qrtx.DefaultHandoffModel + " '"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("output lacks %q:\n%s", want, out)
 			}
@@ -434,6 +434,7 @@ func TestChangeHandoff(t *testing.T) {
 		noAgentCLIs(t)
 		want := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
 			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n" +
+			"Model: " + qrtx.DefaultHandoffModel + "\n" +
 			"No agent CLI found on this machine: paste it into a new session.\n"
 		for _, env := range []string{"empty", "cli", "unset"} {
 			switch env {
@@ -624,6 +625,99 @@ func TestChangeHandoff(t *testing.T) {
 			if err != nil || strings.Contains(out, `"app"`) {
 				t.Fatalf("env %q: %v\n%s", env, err, out)
 			}
+		}
+	})
+}
+
+// handoff-session-model S1-S6: the model rides in the text, the launch lines,
+// the in-app step and --json; off removes it; the handoff file never holds it.
+func TestChangeHandoffModel(t *testing.T) {
+	setup := func(t *testing.T, config string) string {
+		root := handoffProject(t, false)
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if config != "" {
+			if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte(config), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	const def = "claude-sonnet-5-5"
+	t.Run("default names sonnet for both roles", func(t *testing.T) {
+		setup(t, "handoff_in_app: true\n")
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		for _, args := range [][]string{{"change", "handoff"}, {"change", "handoff", "--role", "validate"}} {
+			out, _, err := run(t, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"Model: " + def, "--model '" + def + "'", "context fresh, model " + def + ", prompt"} {
+				if !strings.Contains(out, want) && !strings.Contains(out, strings.ReplaceAll(want, "'", "")) {
+					t.Fatalf("%v: output lacks %q:\n%s", args, want, out)
+				}
+			}
+			js, _, err := run(t, append(args, "--json")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var h qrtx.Handoff
+			if err := json.Unmarshal([]byte(js), &h); err != nil || h.Model != def {
+				t.Fatalf("%v json model %q: %v", args, h.Model, err)
+			}
+		}
+	})
+	t.Run("config id replaces default", func(t *testing.T) {
+		setup(t, "handoff_model: claude-haiku-5-5\n")
+		out, _, err := run(t, "change", "handoff")
+		if err != nil || !strings.Contains(out, "Model: claude-haiku-5-5") || strings.Contains(out, def) {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+	})
+	t.Run("off and inherit remove it and keep the old json keys", func(t *testing.T) {
+		for _, v := range []string{"off", "INHERIT"} {
+			setup(t, "handoff_in_app: true\nhandoff_model: "+v+"\n")
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+			out, _, err := run(t, "change", "handoff")
+			if err != nil || strings.Contains(out, "--model") || strings.Contains(out, "Model:") || strings.Contains(out, "model "+def) {
+				t.Fatalf("%s: %v:\n%s", v, err, out)
+			}
+			js, _, _ := run(t, "change", "handoff", "--json")
+			var m map[string]any
+			if err := json.Unmarshal([]byte(js), &m); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := m["model"]; ok {
+				t.Fatalf("%s: json has a model key: %s", v, js)
+			}
+		}
+	})
+	t.Run("odd values and an unreadable config use the default", func(t *testing.T) {
+		for _, body := range []string{"handoff_model: \"a;b\"\n", "handoff_model: [x]\n", "handoff_model: \"$(x)\"\n", "handoff_model: [unclosed\n"} {
+			setup(t, body)
+			out, _, err := run(t, "change", "handoff")
+			if err != nil || !strings.Contains(out, "Model: "+def) || strings.ContainsAny(out, ";$") && strings.Contains(out, "a;b") {
+				t.Fatalf("%q: %v:\n%s", body, err, out)
+			}
+		}
+	})
+	t.Run("handoff file is the same whatever the model", func(t *testing.T) {
+		root := setup(t, "handoff_model: claude-haiku-5-5\n")
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		a := readHandoff(t, root, "demo")
+		if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte("handoff_model: off\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		if b := readHandoff(t, root, "demo"); a != b || strings.Contains(a, "claude-") {
+			t.Fatalf("handoff file differs or holds a model:\n%s\n---\n%s", a, b)
 		}
 	})
 }

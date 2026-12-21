@@ -545,6 +545,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return writeJSON(stdout, h)
 		}
 		_, _ = fmt.Fprintf(stdout, "wrote %s\nFill its Notes section, then start a fresh session with this prompt:\n  %s\n", h.Path, h.Prompt)
+		if h.Model != "" {
+			_, _ = fmt.Fprintf(stdout, "Model: %s\n", h.Model)
+		}
 		// App is set only when handoff_in_app is true (and inside the desktop
 		// app); otherwise the output is the prompt and the launch lines.
 		if h.App != nil {
