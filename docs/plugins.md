@@ -26,7 +26,7 @@ If a copy of the plugin already exists next to `qrtx` or on `PATH`, `install` wa
 
 ## list and update
 
-`qrtx plugin list [--json]` shows each plugin as installed (version, `pinned`, `outdated`, path) or not installed. A plugin is *outdated* when its version differs from the running `qrtx`. A development `qrtx` never marks one outdated. `qrtx plugin update [name]` reinstalls the outdated, unpinned, installed ones at the running `qrtx`'s version, and never installs a plugin that is not installed.
+`qrtx plugin list [--json]` shows each plugin as installed (version, `pinned`, `outdated`, path) or not installed. A plugin is *outdated* when its version differs from the running `qrtx`. A development `qrtx` never marks one outdated. `qrtx plugin update [name]` reinstalls the outdated, unpinned, installed ones at the running `qrtx`'s version, and never installs a plugin that is not installed. A plugin that `plugins.json` records but whose binary is gone is named with `run: qrtx plugin install <name>`; delete its entry from `plugins.json` to silence that line.
 
 ## Auto-update
 
