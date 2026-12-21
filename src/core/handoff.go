@@ -37,6 +37,9 @@ type Handoff struct {
 	Path   string          `json:"path"`
 	Prompt string          `json:"prompt"`
 	Launch []HandoffLaunch `json:"launch"`
+	// Model is the model named for the started session (handoff_model in
+	// .sdd.yaml, DefaultHandoffModel when unset); empty when opted out.
+	Model string `json:"model,omitempty"`
 	// App is set only inside the Claude desktop app, and only when
 	// handoff_in_app is true in .sdd.yaml: the steps by which the agent starts
 	// the fresh session itself. It is nil everywhere else.
@@ -117,9 +120,13 @@ func HandoffPromptFor(slug, role string) (string, error) {
 // handoffAppSteps is the block the agent follows inside the desktop app to
 // start the fresh session itself. It is plain text so the skills need no host
 // words: they say only to follow what the command prints.
-func handoffAppSteps(slug, folder, prompt string) []string {
+func handoffAppSteps(slug, folder, prompt, model string) []string {
+	modelArg := ""
+	if model != "" {
+		modelArg = "model " + model + ", "
+	}
 	return []string{
-		"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
+		"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, " + modelArg + "prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
 		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
 		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
 		"If the move to top level is refused, do not archive: the new session works in this folder.",
@@ -187,11 +194,18 @@ func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Hand
 	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
 		return Handoff{}, err
 	}
-	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Launch: handoffLaunch(worktree, prompt)}
+	// The model is the default when the config cannot be read: only an
+	// explicit off or inherit removes it.
+	cfg, cfgErr := LoadRepoConfig(repoRoot)
+	model := DefaultHandoffModel
+	if cfgErr == nil {
+		model = cfg.HandoffModelID()
+	}
+	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model)}
 	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
 	// the desktop app. An unreadable config reads as off.
-	if cfg, err := LoadRepoConfig(repoRoot); err == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
-		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt)}
+	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
+		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt, model)}
 	}
 	return h, nil
 }
@@ -295,7 +309,7 @@ func handoffList(lines []string) string {
 
 // handoffLaunch names one command per agent CLI found on this machine. On
 // Linux the Orca CLI is orca-ide, because orca there is the screen reader.
-func handoffLaunch(worktree, prompt string) []HandoffLaunch {
+func handoffLaunch(worktree, prompt, model string) []HandoffLaunch {
 	out := []HandoffLaunch{}
 	orcaName := "orca"
 	if runtime.GOOS == "linux" {
@@ -315,10 +329,17 @@ func handoffLaunch(worktree, prompt string) []HandoffLaunch {
 		if worktree != "" {
 			cmd += " --worktree " + shellQuote("path:"+worktree)
 		}
+		if model != "" {
+			cmd += " --model " + shellQuote(model)
+		}
 		out = append(out, HandoffLaunch{Host: "orca", Command: cmd + " --prompt " + handoffQuote(prompt) + " --focus"})
 	}
 	if _, err := exec.LookPath("claude"); err == nil {
-		cmd := "claude " + handoffQuote(prompt)
+		cmd := "claude "
+		if model != "" {
+			cmd += "--model " + shellQuote(model) + " "
+		}
+		cmd += handoffQuote(prompt)
 		if worktree != "" {
 			cmd = "cd " + shellQuote(worktree) + " && " + cmd
 		}

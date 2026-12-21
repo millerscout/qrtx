@@ -62,6 +62,11 @@ type RepoConfig struct {
 	// lines that point at them. Off unless true. It is a node so that no value
 	// of the key can fail the load; read it with HandoffInAppOn.
 	HandoffInApp yaml.Node `yaml:"handoff_in_app"`
+	// HandoffModel names the model `change handoff` gives the session it
+	// starts: a model id, or off/inherit for none. Unset it is
+	// DefaultHandoffModel. A node so that no value can fail the load; read it
+	// with HandoffModelID.
+	HandoffModel yaml.Node `yaml:"handoff_model"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -237,6 +242,34 @@ func (c RepoConfig) HandoffInAppOn() bool {
 		return true
 	}
 	return false
+}
+
+// DefaultHandoffModel is the model a handoff names when handoff_model is unset.
+const DefaultHandoffModel = "claude-sonnet-5-5"
+
+// HandoffModelID resolves handoff_model: the id to name, or "" for off and
+// inherit (any case). Unset, empty, quoted-odd, non-scalar or any value that
+// is not one plain model id gives DefaultHandoffModel.
+func (c RepoConfig) HandoffModelID() string {
+	n := c.HandoffModel
+	if n.Kind != yaml.ScalarNode {
+		return DefaultHandoffModel
+	}
+	v := strings.TrimSpace(n.Value)
+	switch strings.ToLower(v) {
+	case "off", "inherit":
+		return ""
+	}
+	if v == "" || len(v) > 100 {
+		return DefaultHandoffModel
+	}
+	for _, r := range v {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._:/[]", r)
+		if !ok {
+			return DefaultHandoffModel
+		}
+	}
+	return v
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.
