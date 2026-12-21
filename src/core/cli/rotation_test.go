@@ -134,7 +134,7 @@ func TestRotationAdvice(t *testing.T) {
 		if rest != base || strings.Count(line, "\n") != 0 {
 			t.Fatalf("rest=%q line=%q", rest, line)
 		}
-		for _, want := range []string{"138k", "38%", "367k", "`qrtx change handoff --change demo`", "before the conversation is compacted"} {
+		for _, want := range []string{"138k", "38%", "367k", "`qrtx change handoff --change demo`", "before the conversation is compacted", "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop."} {
 			if !strings.Contains(line, want) {
 				t.Fatalf("line lacks %q: %q", want, line)
 			}
@@ -221,7 +221,7 @@ func TestRotationAdvice(t *testing.T) {
 		gitIn(t, root, "checkout", "-q", "-b", "zzz")
 		setConfig(root, "session_rotate_at: 100000\n")
 		_, line := advice(inboxHook(t, root, "A", fixture("main.jsonl")))
-		if !strings.Contains(line, "138k") || !strings.Contains(line, "fresh session") || strings.Contains(line, "handoff") {
+		if !strings.Contains(line, "138k") || !strings.Contains(line, "fresh session") || strings.Contains(line, "handoff") || strings.Contains(line, "lists the steps") {
 			t.Fatalf("S8 line: %q", line)
 		}
 	})
@@ -537,7 +537,7 @@ func TestRotateHook(t *testing.T) {
 		phasedDemo(t, root, [2]int{3, 0}, [2]int{0, 2})
 		out := toolHook(t, "rotate", root, "A", transcriptOf(t, 220000), "Edit", phaseFile(root), "")
 		line := hookContext(t, out)
-		for _, want := range []string{"220k", "Phase p1", "`qrtx change handoff --change demo`", "stop"} {
+		for _, want := range []string{"220k", "Phase p1", "`qrtx change handoff --change demo`", "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop."} {
 			if !strings.Contains(line, want) {
 				t.Fatalf("line lacks %q: %q", want, line)
 			}
@@ -738,7 +738,7 @@ func TestRotationAdviceDefaults(t *testing.T) {
 			t.Fatalf("line below the ceiling: %q", line)
 		}
 		line := promptLine(t, root, "A", 315000)
-		for _, want := range []string{"315k", "86%", "367k", "`qrtx change handoff --change demo`", "before the conversation is compacted"} {
+		for _, want := range []string{"315k", "86%", "367k", "`qrtx change handoff --change demo`", "before the conversation is compacted", "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop."} {
 			if !strings.Contains(line, want) {
 				t.Fatalf("ceiling line lacks %q: %q", want, line)
 			}
@@ -954,7 +954,7 @@ func TestRotationPhase(t *testing.T) {
 		root := rotationProject(t)
 		phasedDemo(t, root, [2]int{3, 0}, [2]int{0, 2})
 		line := promptLine(t, root, "A", 210000)
-		for _, want := range []string{"210k", "57%", "Phase p1", "`qrtx change handoff --change demo`", "stop"} {
+		for _, want := range []string{"210k", "57%", "Phase p1", "`qrtx change handoff --change demo`", "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop."} {
 			if !strings.Contains(line, want) {
 				t.Fatalf("phase line lacks %q: %q", want, line)
 			}
@@ -973,8 +973,8 @@ func TestRotationPhase(t *testing.T) {
 		if line := promptLine(t, root, "A", 150000); line != "" {
 			t.Fatalf("line at 150k: %q", line)
 		}
-		if line := promptLine(t, root, "A", 205000); !strings.Contains(line, "Prepare") {
-			t.Fatalf("want the prepare line: %q", line)
+		if line := promptLine(t, root, "A", 205000); !strings.Contains(line, "Prepare") || strings.Contains(line, "lists the steps") {
+			t.Fatalf("want the prepare line, unchanged: %q", line)
 		}
 		phasedDemo(t, root, [2]int{3, 0}, [2]int{2, 1}, [2]int{0, 1})
 		if line := promptLine(t, root, "A", 215000); line != "" {

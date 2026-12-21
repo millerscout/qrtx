@@ -37,7 +37,29 @@ type Handoff struct {
 	Path   string          `json:"path"`
 	Prompt string          `json:"prompt"`
 	Launch []HandoffLaunch `json:"launch"`
+	// App is set only inside the Claude desktop app: the steps by which the
+	// agent starts the fresh session itself. It is nil everywhere else.
+	App *HandoffApp `json:"app,omitempty"`
 }
+
+// HandoffApp carries the in-app steps of a handoff.
+type HandoffApp struct {
+	Host   string   `json:"host"`
+	Folder string   `json:"folder"`
+	Steps  []string `json:"steps"`
+}
+
+// Roles of the session a handoff starts.
+const (
+	HandoffRoleBuild    = "build"
+	HandoffRoleValidate = "validate"
+)
+
+// HandoffRoles lists the roles --role accepts, the default first.
+var HandoffRoles = []string{HandoffRoleBuild, HandoffRoleValidate}
+
+// handoffHostDesktop is the CLAUDE_CODE_ENTRYPOINT value of the Claude desktop app.
+const handoffHostDesktop = "claude-desktop"
 
 // PickChange picks the change a command without a clear target means: flag
 // when given, else the active change named like the branch, else the only
@@ -79,12 +101,50 @@ func HandoffPrompt(slug string) string {
 	return fmt.Sprintf("Continue change %s: read sdd/changes/%s/%s first, then run /sdd-apply %s.", slug, slug, HandoffFile, slug)
 }
 
+// HandoffPromptFor is the prompt of the session in role. The validate prompt
+// holds no backtick or quote, so it reads as one argument in a launch line.
+func HandoffPromptFor(slug, role string) (string, error) {
+	switch role {
+	case HandoffRoleBuild:
+		return HandoffPrompt(slug), nil
+	case HandoffRoleValidate:
+		return fmt.Sprintf("Validate and archive change %s: read sdd/changes/%s/%s first. Its tasks are built. Run qrtx change finish-apply --change %s, fix what it finds, then run /sdd-archive %s.", slug, slug, HandoffFile, slug, slug), nil
+	}
+	return "", fmt.Errorf("unknown role %q; pass %s", role, strings.Join(HandoffRoles, " or "))
+}
+
+// handoffAppSteps is the block the agent follows inside the desktop app to
+// start the fresh session itself. It is plain text so the skills need no host
+// words: they say only to follow what the command prints.
+func handoffAppSteps(slug, folder, prompt string) []string {
+	return []string{
+		"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
+		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
+		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
+		"If the move to top level is refused, do not archive: the new session works in this folder.",
+		"If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it.",
+		"If the user denies the archive's approval or does not answer, this session stays open.",
+		"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
+		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+	}
+}
+
 // WriteHandoff writes sdd/changes/<slug>/handoff.md: the facts a fresh
 // session needs (open tasks, branch, commit, worktree, uncommitted files) and
 // a Notes section whose text it keeps from the file already there. A file
 // without that heading is kept whole under it. The file is replaced
 // atomically. It starts nothing: Launch only names commands.
 func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error) {
+	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, now)
+}
+
+// WriteHandoffRole is WriteHandoff for the session in role (build or
+// validate). An unknown role fails before the file is read or written.
+func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Handoff, error) {
+	prompt, err := HandoffPromptFor(strings.TrimSpace(slug), role)
+	if err != nil {
+		return Handoff{}, err
+	}
 	slug = strings.TrimSpace(slug)
 	if !ValidChangeSlug(slug) {
 		return Handoff{}, fmt.Errorf("invalid change slug %q", slug)
@@ -126,8 +186,11 @@ func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error
 	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
 		return Handoff{}, err
 	}
-	prompt := HandoffPrompt(slug)
-	return Handoff{Slug: slug, Path: rel, Prompt: prompt, Launch: handoffLaunch(worktree, prompt)}, nil
+	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Launch: handoffLaunch(worktree, prompt)}
+	if os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
+		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt)}
+	}
+	return h, nil
 }
 
 // handoffNotes returns what follows the Notes heading of an earlier handoff
