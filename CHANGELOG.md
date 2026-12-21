@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.11.58 — 2026-12-21
+
+### Changed
+
+- **Session rotation follows where Claude Code compacts** (change `rotation-phase-boundary`): the fixed 100000-token rotation line is gone. qrtx learns the context size at which Claude Code compacts each model (a `PreCompact` hook records it, 367000 until one was seen) and works from it: a prepare line at 55% asks a session on a change to run `qrtx change handoff` and write the Notes and carry on, a phase line asks to stop when a phase was just finished, and a ceiling line at 85% asks any session to hand off before the conversation is compacted. The lines also arrive right after a task is ticked in the middle of a turn. Before a compaction `handoff.md` is written for the change and the summary is told what to keep, and after it the agent is told to read `handoff.md` and the open phase again. `session_rotate_at` (default: 85% of the compaction point, no longer 100000) and the new `session_rotate_at_phase` override the shares with token counts, and `off` silences them. `qrtx update` or `qrtx install` adds the two new hooks (`sync rotate --hook`, `sync compact --hook`); open sessions need a restart. `go run ./scripts/rotationbench` replays your transcripts through the earlier and the new rule.
+
 ## v0.11.57 — 2026-12-20
 
 ### Fixed
