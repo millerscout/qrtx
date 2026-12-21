@@ -62,7 +62,7 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx change critic-packet --change <slug> [--json]` | Promised behaviour (Acceptance, Requirements, Scenarios) and the diff, without the author's decisions, assumptions or risks, for an independent critic of the finished change |
 | `qrtx change finish-propose` / `finish-apply --change <slug>` | The gates at the end of propose and apply |
 | `qrtx change run-validate --change <slug>` | Run unchecked `Validate` commands (allowlisted) |
-| `qrtx change handoff [--change <slug>] [--role build\|validate] [--json]` | Write `handoff.md` for the session that continues a change, and print the prompt that starts it ([session rotation](docs/sync.md#session-rotation)) |
+| `qrtx change handoff [--change <slug>] [--role build\|validate] [--json]` | Write `handoff.md` for the session that continues a change, and print the prompt that starts it ([session rotation](docs/sync.md#session-rotation)); with `handoff_in_app: true` in `.sdd.yaml` (default off), inside the Claude desktop app it also prints the steps that start the session there |
 | `qrtx change archive <slug> [--run-validate] [--quick-check]` | Archive a complete change |
 | `qrtx change lint-active` | Check every active change |
 | `qrtx graph` | Write `.sdd-graph.json`: import edges between packages that have contracts |

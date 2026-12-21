@@ -61,6 +61,41 @@ func TestRepoConfigSessionRotate(t *testing.T) {
 	}
 }
 
+// handoff-toggle S5: only true, yes and on switch the in-app handoff on; every
+// other value loads and reads as off.
+func TestRepoConfigHandoffInApp(t *testing.T) {
+	for body, want := range map[string]bool{
+		"":                           false,
+		"handoff_in_app: true\n":     true,
+		"handoff_in_app: True\n":     true,
+		"handoff_in_app: yes\n":      true,
+		"handoff_in_app: on\n":       true,
+		"handoff_in_app: false\n":    false,
+		"handoff_in_app: no\n":       false,
+		"handoff_in_app: off\n":      false,
+		"handoff_in_app: 0\n":        false,
+		"handoff_in_app: maybe\n":    false,
+		"handoff_in_app:\n":          false,
+		"handoff_in_app: [true]\n":   false,
+		"handoff_in_app: \"true\"\n": false,
+		"handoff_in_app: 'yes'\n":    false,
+		"handoff_in_app:\n  a: 1\n":  false,
+		"pr_mode: phase\n":           false,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffInAppOn(); got != want {
+			t.Errorf("%q: %v, want %v", body, got, want)
+		}
+	}
+}
+
 func TestDefaultVerifyPackages(t *testing.T) {
 	root := t.TempDir()
 	got, err := DefaultVerifyPackages(root)

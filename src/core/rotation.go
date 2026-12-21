@@ -175,6 +175,19 @@ type RotationInput struct {
 	Slug     string
 	Boundary PhaseBoundary
 	State    RotationState
+	// InApp is handoff_in_app: when true the phase and ceiling lines point at
+	// the steps the handoff command lists for starting the session.
+	InApp bool
+}
+
+// rotationHandoffEnding is what the phase and ceiling lines ask once the
+// Notes are written: start the session by the command's steps (handoff_in_app
+// on) or give the user the prompt and stop.
+func rotationHandoffEnding(inApp bool) string {
+	if inApp {
+		return "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop"
+	}
+	return "give the user the prompt it prints for a fresh session, and stop"
 }
 
 // RotationPrefix starts every rotation line but the compacted one.
@@ -202,7 +215,7 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 		if in.Slug == "" {
 			return size + " Commit your work and ask the user to continue in a fresh session.", next
 		}
-		return size + fmt.Sprintf(" Finish the task in hand, run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes, start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop. Do it now: the handoff comes before the conversation is compacted.", CLIName, in.Slug), next
+		return size + fmt.Sprintf(" Finish the task in hand, run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes, %s. Do it now: the handoff comes before the conversation is compacted.", CLIName, in.Slug, rotationHandoffEnding(in.InApp)), next
 	}
 	next.Step = 0
 	if in.Slug == "" || in.PhaseLimit <= 0 || in.PhaseLimit >= in.Ceiling {
@@ -217,7 +230,7 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 	if in.Boundary.AtBoundary && in.Boundary.Finished > in.State.Phase {
 		next.Phase = in.Boundary.Finished
 		next.Prepare = true
-		return size + fmt.Sprintf(" Phase %q is finished. Do not start the next phase: run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes, start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop.", in.Boundary.LastFinished, CLIName, in.Slug), next
+		return size + fmt.Sprintf(" Phase %q is finished. Do not start the next phase: run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes, %s.", in.Boundary.LastFinished, CLIName, in.Slug, rotationHandoffEnding(in.InApp)), next
 	}
 	if !in.State.Prepare {
 		next.Prepare = true

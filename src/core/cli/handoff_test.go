@@ -512,8 +512,56 @@ func TestChangeHandoff(t *testing.T) {
 		}
 	})
 
+	// handoff-toggle S1, S3, S6: without handoff_in_app (unset or false) the
+	// desktop app gets what any other host gets; with it on, outside the app
+	// there are still no steps; --role stays accepted.
+	t.Run("toggle off or outside the app", func(t *testing.T) {
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "")
+		plain, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		plainJSON, _, err := run(t, "change", "handoff", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cfg := range []struct{ yaml, env string }{
+			{"", "claude-desktop"},
+			{"handoff_in_app: false\n", "claude-desktop"},
+			{"handoff_in_app: maybe\n", "claude-desktop"},
+			{"handoff_in_app: true\n", ""},
+			{"handoff_in_app: true\n", "cli"},
+		} {
+			if err := os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte(cfg.yaml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", cfg.env)
+			out, _, err := run(t, "change", "handoff")
+			if err != nil || out != plain || strings.Contains(out, "mcp__") {
+				t.Fatalf("%+v: %v\n%s\nwant\n%s", cfg, err, out, plain)
+			}
+			out, _, err = run(t, "change", "handoff", "--json")
+			if err != nil || out != plainJSON || strings.Contains(out, `"app"`) {
+				t.Fatalf("%+v json: %v\n%s", cfg, err, out)
+			}
+		}
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		if err := os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte("handoff_in_app: false\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := run(t, "change", "handoff", "--role", "validate")
+		if err != nil || !strings.Contains(out, "finish-apply") || strings.Contains(out, "mcp__") {
+			t.Fatalf("validate with the toggle off: %v\n%s", err, out)
+		}
+	})
+
 	t.Run("in the desktop app", func(t *testing.T) { // S1, S2, S10
 		root := handoffProject(t, false)
+		if err := os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte("handoff_in_app: true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		noAgentCLIs(t)
 		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
 		out, _, err := run(t, "change", "handoff")

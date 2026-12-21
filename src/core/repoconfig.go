@@ -57,6 +57,11 @@ type RepoConfig struct {
 	// phase lines appear: a number, or off. Unset it is 55% of the
 	// compaction point. Read it with RotatePhaseLimit.
 	SessionRotateAtPhase yaml.Node `yaml:"session_rotate_at_phase"`
+	// HandoffInApp turns on the steps by which `change handoff` has the agent
+	// start the next session inside the Claude desktop app, and the rotation
+	// lines that point at them. Off unless true. It is a node so that no value
+	// of the key can fail the load; read it with HandoffInAppOn.
+	HandoffInApp yaml.Node `yaml:"handoff_in_app"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -218,6 +223,20 @@ func (c RepoConfig) RotateCeiling(point int) int {
 // which the prepare and phase lines may appear. 0 disables those two lines.
 func (c RepoConfig) RotatePhaseLimit(point int) int {
 	return rotateSetting(c.SessionRotateAtPhase, point, 55)
+}
+
+// HandoffInAppOn resolves handoff_in_app: true for true, yes or on (any
+// case), false for everything else, including no key and a value of another
+// type.
+func (c RepoConfig) HandoffInAppOn() bool {
+	if c.HandoffInApp.Kind != yaml.ScalarNode || c.HandoffInApp.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(c.HandoffInApp.Value)) {
+	case "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

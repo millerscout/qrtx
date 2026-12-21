@@ -147,7 +147,7 @@ func rotationAdvice(root string, hook hookInput, who qrtx.SessionInfo, now time.
 	if raw, err := os.ReadFile(marker); err == nil {
 		state = qrtx.ParseRotationState(string(raw))
 	}
-	in := qrtx.RotationInput{Tokens: u.Tokens, Point: point, Ceiling: ceiling, PhaseLimit: cfg.RotatePhaseLimit(point), State: state}
+	in := qrtx.RotationInput{Tokens: u.Tokens, Point: point, Ceiling: ceiling, PhaseLimit: cfg.RotatePhaseLimit(point), State: state, InApp: cfg.HandoffInAppOn()}
 	if slug, err := qrtx.PickChange(root, ""); err == nil {
 		in.Slug = slug
 		if in.PhaseLimit > 0 && u.Tokens < ceiling {
