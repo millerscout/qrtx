@@ -16,7 +16,8 @@ Optional, at the repository root. Every key is optional.
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `pr_sync` | `off`, `rebase` or `merge` | `change sync-base` | `off` |
 | `edit_guard` | `off` or unset | `sync edit-guard --hook` (the Bash reminder hook) | on; `off` silences the reminder after a scripted edit |
-| `session_rotate_at` | a token count, or `off` | `sync inbox --hook` (the rotation line, see [sync.md](sync.md#session-rotation)) | `100000`; `off` or `0` silences the line; any other value counts as unset |
+| `session_rotate_at` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook`, `sync compact --hook` (the ceiling line, see [sync.md](sync.md#session-rotation)) | 85% of the compaction point of the model (367k until a compaction was seen, so 311950); `off` or `0` silences every rotation line and makes the two hooks do nothing; any other value counts as unset |
+| `session_rotate_at_phase` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook` (the prepare and phase lines) | 55% of the compaction point; `off` or `0` silences those two lines and keeps the ceiling line; any other value counts as unset |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
 | `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |

@@ -15,7 +15,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const syncUsage = "Usage: %s sync heartbeat|begin|end [--session id] [--hook] [--quiet] [--no-daemon] | claim <key> [--release] | inbox [--json] [--brief] [--hook] | edit-guard --hook | watch [--json] | status [--json] | stop | serve\n"
+const syncUsage = "Usage: %s sync heartbeat|begin|end [--session id] [--hook] [--quiet] [--no-daemon] | claim <key> [--release] | inbox [--json] [--brief] [--hook] | edit-guard --hook | rotate --hook | compact --hook | watch [--json] | status [--json] | stop | serve\n"
 
 // hookStdin is where --hook commands read the Claude Code hook JSON.
 var hookStdin io.Reader = os.Stdin
@@ -28,8 +28,13 @@ type hookInput struct {
 	// to judge the size of the context (see rotationAdvice).
 	TranscriptPath string `json:"transcript_path"`
 	ToolName       string `json:"tool_name"`
-	ToolInput      struct {
-		Command string `json:"command"`
+	// Trigger is auto or manual on PreCompact; Source is startup, resume,
+	// clear, compact or fork on SessionStart.
+	Trigger   string `json:"trigger"`
+	Source    string `json:"source"`
+	ToolInput struct {
+		Command  string `json:"command"`
+		FilePath string `json:"file_path"`
 	} `json:"tool_input"`
 }
 
@@ -880,6 +885,13 @@ func runEditGuard(hook hookInput, stdout io.Writer) error {
 		return nil
 	}
 	hit, tick := scriptedEdit(hook.ToolInput.Command)
+	// A tick of a task may be what carries the context past a limit, also
+	// when the same command carries a scripted edit.
+	if slug, ok := tickSlug(hook.ToolInput.Command); ok {
+		if out := midTurnLine(hook, "", slug); out != "" {
+			fmt.Fprintln(stdout, out)
+		}
+	}
 	if !hit {
 		return nil
 	}
@@ -917,7 +929,7 @@ func readHook(args []string) hookInput {
 // none, ignoring $QRTX_REPO) and root lie in a qrtx project.
 func hookSilent(cmd, cwd, root string) bool {
 	switch cmd {
-	case "heartbeat", "begin", "end", "inbox", "edit-guard":
+	case "heartbeat", "begin", "end", "inbox", "edit-guard", "compact":
 	default:
 		return false
 	}
@@ -942,6 +954,12 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 	hook := readHook(args)
 	if args[0] == "edit-guard" {
 		return runEditGuard(hook, stdout)
+	}
+	if args[0] == "rotate" {
+		if !hasFlag(args, "--hook") {
+			return fmt.Errorf("sync rotate: run it as a hook (--hook)")
+		}
+		return runRotate(hook, stdout)
 	}
 	root, err := qrtx.RepoRoot()
 	if err != nil {
@@ -992,7 +1010,19 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		return soft(err)
 	case "begin":
-		return soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
+		err := soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
+		if hasFlag(args, "--hook") {
+			if line := compactedLine(root, hook, who); line != "" {
+				fmt.Fprintln(stdout, line)
+			}
+		}
+		return err
+	case "compact":
+		if !hasFlag(args, "--hook") {
+			return fmt.Errorf("sync compact: run it as a hook (--hook)")
+		}
+		runCompact(root, hook, who, now, stdout)
+		return nil
 	case "end":
 		endRotation(root, who)
 		return soft(qrtx.EndSession(root, who, now))

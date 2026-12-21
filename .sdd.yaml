@@ -23,4 +23,3 @@ tracker:
       url: http://localhost:5173
     previous_count: 2
 pr_mode: change
-session_rotate_at: 300000

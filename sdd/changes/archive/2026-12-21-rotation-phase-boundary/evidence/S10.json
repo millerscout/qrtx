@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "rotation-phase-boundary",
+  "scenario": "S10",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "13f4402c91907c6fc98ab72165db17920861c1589ef1896fb56e43c97d7b2b58",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestRotateHook|TestSyncHookOutsideProject' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a6a4fe98e650e86e8444de36bb3d9b973b10c591",
+    "dirty": true,
+    "line": "V3.1"
+  }
+}
