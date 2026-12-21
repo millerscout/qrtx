@@ -1180,7 +1180,8 @@ func TestUpdatePartialInstall(t *testing.T) {
 	t.Run("S1 restored line", func(t *testing.T) {
 		cfg := s1(t)
 		out, err := update(t, "--no-prompt")
-		if err != nil || !strings.Contains(out, "global install: updated skills, hooks, checked ("+cfg+")\nglobal install: restored skill sdd-archive, 6 of 6 sync hooks\n") {
+		_, want, _ := skills.CountSyncHooks(filepath.Join(cfg, "settings.json"))
+		if err != nil || !strings.Contains(out, fmt.Sprintf("global install: updated skills, hooks, checked (%s)\nglobal install: restored skill sdd-archive, %d of %d sync hooks\n", cfg, want, want)) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		if _, _, err := run(t, "install", "--check"); err != nil {
