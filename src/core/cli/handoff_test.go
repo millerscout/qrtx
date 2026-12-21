@@ -38,6 +38,8 @@ func handoffProject(t *testing.T, phased bool) string {
 	}
 	t.Setenv(qrtx.EnvRepo, root)
 	t.Setenv("QRTX_SESSION", "sess-1")
+	// The suite may run inside the desktop app, which would add the in-app block.
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "")
 	gitInit(t, root)
 	gitIn(t, root, "checkout", "-q", "-b", "b")
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
@@ -424,6 +426,156 @@ func TestChangeHandoff(t *testing.T) {
 		}
 		if _, _, err := run(t, "change", "handoff", "--bogus"); err == nil {
 			t.Fatal("unknown flag accepted")
+		}
+	})
+
+	t.Run("default role output is exactly today's", func(t *testing.T) { // S3
+		handoffProject(t, false)
+		noAgentCLIs(t)
+		want := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n" +
+			"No agent CLI found on this machine: paste it into a new session.\n"
+		for _, env := range []string{"empty", "cli", "unset"} {
+			switch env {
+			case "cli":
+				t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+			case "unset":
+				prev, had := os.LookupEnv("CLAUDE_CODE_ENTRYPOINT")
+				_ = os.Unsetenv("CLAUDE_CODE_ENTRYPOINT")
+				t.Cleanup(func() {
+					if had {
+						_ = os.Setenv("CLAUDE_CODE_ENTRYPOINT", prev)
+					}
+				})
+			}
+			for _, args := range [][]string{{"change", "handoff"}, {"change", "handoff", "--role", "build"}} {
+				out, _, err := run(t, args...)
+				if err != nil || out != want {
+					t.Fatalf("env %s, %v: err=%v out=%q", env, args, err, out)
+				}
+			}
+		}
+	})
+
+	t.Run("roles", func(t *testing.T) { // S4, S5
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		out, _, err := run(t, "change", "handoff", "--role", "validate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"sdd/changes/demo/handoff.md", "tasks are built", "qrtx change finish-apply --change demo", "/sdd-archive demo"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("validate prompt lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "/sdd-apply") {
+			t.Fatalf("validate prompt asks for apply:\n%s", out)
+		}
+		prompt, err := qrtx.HandoffPromptFor("demo", "validate")
+		if err != nil || strings.ContainsAny(prompt, "`'\"") {
+			t.Fatalf("validate prompt %q: %v", prompt, err)
+		}
+		// every launch line carries the validate prompt
+		bin := t.TempDir()
+		for _, name := range []string{"claude", "orca", "orca-ide"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, _, err = run(t, "change", "handoff", "--role", "validate", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got qrtx.Handoff
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Launch) == 0 {
+			t.Fatalf("%v: %+v", err, got)
+		}
+		for _, l := range got.Launch {
+			if !strings.Contains(l.Command, got.Prompt) {
+				t.Fatalf("launch line lacks the prompt: %q", l.Command)
+			}
+		}
+		// an unknown role fails and writes nothing
+		if err := os.Remove(handoffPath(root, "demo")); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"--role", "plan"}, {"--role", ""}, {"--role"}} {
+			_, _, err := run(t, append([]string{"change", "handoff"}, args...)...)
+			if err == nil || !strings.Contains(err.Error(), "build") || !strings.Contains(err.Error(), "validate") {
+				t.Fatalf("%v: %v", args, err)
+			}
+			if exists(handoffPath(root, "demo")) {
+				t.Fatalf("%v wrote handoff.md", args)
+			}
+		}
+	})
+
+	t.Run("in the desktop app", func(t *testing.T) { // S1, S2, S10
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		out, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n"
+		if !strings.HasPrefix(out, head) {
+			t.Fatalf("path and prompt are not as today:\n%s", out)
+		}
+		last := -1
+		for _, want := range []string{"mcp__ccd_session__start_session", "mcp__ccd_session_mgmt__detach_session", "mcp__ccd_session_mgmt__archive_session"} {
+			i := strings.Index(out, want)
+			if i <= last {
+				t.Fatalf("%s is missing or out of order:\n%s", want, out)
+			}
+			last = i
+		}
+		for _, want := range []string{root, "use_worktree false", "not a new worktree", "pass no cwd", "context fresh", "sdd/changes/demo/change.sdd.md", "user_asked", "own_initiative", "session_id self",
+			"only after steps 1 and 2 both succeeded", "do not archive", "which step and why in one line", "do not retry", "stays open", "give the user the prompt and the launch lines", "continues in the other session"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("steps lack %q:\n%s", want, out)
+			}
+		}
+		// with a CLI found the launch lines follow under a heading
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, _, err = run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h, c := strings.Index(out, "for when the session could not be started"), strings.Index(out, "claude: cd "); h < 0 || c < h {
+			t.Fatalf("launch lines are not under their heading:\n%s", out)
+		}
+
+		var got struct {
+			Path   string `json:"path"`
+			Prompt string `json:"prompt"`
+			Launch []any  `json:"launch"`
+			App    *struct {
+				Host   string   `json:"host"`
+				Folder string   `json:"folder"`
+				Steps  []string `json:"steps"`
+			} `json:"app"`
+		}
+		out, _, err = run(t, "change", "handoff", "--json")
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		if got.App == nil || got.App.Host != "claude-desktop" || got.App.Folder != root || len(got.App.Steps) == 0 || got.Path == "" || got.Prompt == "" || got.Launch == nil {
+			t.Fatalf("json: %+v", got)
+		}
+		for _, env := range []string{"", "cli"} {
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", env)
+			out, _, err = run(t, "change", "handoff", "--json")
+			if err != nil || strings.Contains(out, `"app"`) {
+				t.Fatalf("env %q: %v\n%s", env, err, out)
+			}
 		}
 	})
 }

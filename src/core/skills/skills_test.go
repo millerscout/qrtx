@@ -88,7 +88,8 @@ func TestSkillsMentionHandoff(t *testing.T) {
 			"when `sdd/changes/<slug>/handoff.md` exists, read it before anything else",
 			"`qrtx: this session's context is about`",
 			"`qrtx change handoff --change <slug>`",
-			"The user starts the fresh session",
+			"then follow the output of the handoff command. When it lists steps for starting the session, do them in order and obey their conditions",
+			"When it lists none, give the user the prompt and the launch lines it printed",
 			"**Prepare** (\"Prepare the handoff now\"): run `qrtx change handoff --change <slug>`",
 			"keep the Notes current whenever something is decided outside the plan, and carry on",
 			"**Phase** (a phase is finished and the next one is not started) and **ceiling**",
@@ -106,6 +107,67 @@ func TestSkillsMentionHandoff(t *testing.T) {
 		for _, want := range wants {
 			if !strings.Contains(string(raw), want) {
 				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"The user starts the fresh session", "do not start one yourself"} {
+		if strings.Contains(string(raw), gone) {
+			t.Errorf("sdd-apply still says %q", gone)
+		}
+	}
+}
+
+// sessions-by-role S8, S9, S10, S12, S13, S14: the skills hand a phased change
+// from planning to build to validate by following the handoff command's output,
+// and name no host tool.
+func TestSkillsByRole(t *testing.T) {
+	const release = "release this session's claims (`qrtx sync claim <key> --release` for each task key and each issue ref it holds) because the next session claims the same keys while this one is still alive"
+	read := func(name string) string {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	check := func(name string, wants ...string) {
+		text := read(name)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	check("sdd-apply",
+		"**Sessions by role:**",
+		"run `qrtx change handoff --change <slug> --role validate`",
+		"When it lists none, or the change has no phases, ignore the rest of that output and go on to step 5 in this session",
+		"does steps 5 to 7: the critic, `finish-apply`, `/sdd-archive`, and then the base sync, push and PR",
+		"always follows the steps its output lists",
+		"adds `--role validate` to the handoff command when a rotation line asks it to hand off",
+		"archiving the first one removes them",
+		"hands off to a build session as `sdd-propose` step 10 says instead of building here",
+		"archive this session only after the new session has started and was moved to top level",
+		"report a refused step in one line without retrying it",
+		release,
+	)
+	check("sdd-propose",
+		"names, next to push and PR, starting the change's build and validate sessions and archiving each session that hands off",
+		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug>`",
+		"the go-ahead was given, the date, and what it named",
+		"ignore the rest of that output and suggest `/sdd-apply` as above",
+		"archive this session only after the new session has started and was moved to top level",
+		"report a refused step in one line without retrying it",
+		"Release this session's claims first (`qrtx sync claim <key> --release` for each task key and each issue ref it holds)",
+	)
+	for _, name := range Names {
+		text := strings.ToLower(read(name))
+		for _, bad := range []string{"mcp__", "desktop"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s holds %q", name, bad)
 			}
 		}
 	}
