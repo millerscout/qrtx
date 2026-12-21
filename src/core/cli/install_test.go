@@ -85,7 +85,7 @@ func TestInstallRemove(t *testing.T) {
 			t.Fatalf("skill %s: %v\n%s", name, err, out)
 		}
 	}
-	if have, _ := os.ReadFile(settings); len(regexp.MustCompile(`qrtx sync [\w-]+ --hook`).FindAllString(string(have), -1)) != 6 || !strings.Contains(string(have), "orca-hook.sh") {
+	if have, _ := os.ReadFile(settings); len(regexp.MustCompile(`qrtx sync [\w-]+ --hook`).FindAllString(string(have), -1)) != 8 || !strings.Contains(string(have), "orca-hook.sh") {
 		t.Fatalf("hooks not merged beside the Orca ones:\n%s", have)
 	}
 	if md, _ := os.ReadFile(claudeMD); !strings.Contains(string(md), install.BlockBegin) || !strings.HasPrefix(string(md), "# mine\n\nBe brief.\n") {

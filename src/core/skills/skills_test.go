@@ -89,6 +89,13 @@ func TestSkillsMentionHandoff(t *testing.T) {
 			"`qrtx: this session's context is about`",
 			"`qrtx change handoff --change <slug>`",
 			"The user starts the fresh session",
+			"**Prepare** (\"Prepare the handoff now\"): run `qrtx change handoff --change <slug>`",
+			"keep the Notes current whenever something is decided outside the plan, and carry on",
+			"**Phase** (a phase is finished and the next one is not started) and **ceiling**",
+			"do not start the next task or phase",
+			"`qrtx: this conversation was compacted`",
+			"read `sdd/changes/<slug>/handoff.md` and the open phase file it names again",
+			"right after you tick a task",
 		},
 		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
 	} {
@@ -402,13 +409,13 @@ func TestHooksEditGuard(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fiveSyncHooks), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if have, want, err := CountSyncHooks(path); err != nil || have != 5 || want != 6 {
+	if have, want, err := CountSyncHooks(path); err != nil || have != 5 || want != 8 {
 		t.Fatalf("before: %d of %d %v", have, want, err)
 	}
 	if changed, err := InstallHooks(path, "qrtx"); err != nil || !changed {
 		t.Fatalf("install: %v %v", changed, err)
 	}
-	if have, want, err := CountSyncHooks(path); err != nil || have != 6 || want != 6 {
+	if have, want, err := CountSyncHooks(path); err != nil || have != 8 || want != 8 {
 		t.Fatalf("after: %d of %d %v", have, want, err)
 	}
 	var settings struct {
@@ -425,7 +432,7 @@ func TestHooksEditGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := settings.Hooks["PostToolUse"]
-	if len(groups) != 3 {
+	if len(groups) != 4 {
 		t.Fatalf("PostToolUse groups = %d:\n%s", len(groups), raw)
 	}
 	last := groups[2]
@@ -441,6 +448,58 @@ func TestHooksEditGuard(t *testing.T) {
 	raw, _ = os.ReadFile(path)
 	if strings.Contains(string(raw), "edit-guard") || !strings.Contains(string(raw), "echo other") {
 		t.Fatalf("after remove:\n%s", raw)
+	}
+}
+
+// rotation-phase-boundary S16: a settings file with the six earlier hooks
+// gains the rotate and compact hooks and keeps the rest; a second merge
+// changes nothing.
+func TestSyncHooksRotate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(fiveSyncHooks), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallHooks(path, "qrtx"); err != nil {
+		t.Fatal(err)
+	}
+	// Take the two new hooks out again: what is left is the earlier six.
+	raw, _ := os.ReadFile(path)
+	var settings map[string]any
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	hooks := settings["hooks"].(map[string]any)
+	delete(hooks, "PreCompact")
+	post := hooks["PostToolUse"].([]any)
+	hooks["PostToolUse"] = post[:len(post)-1]
+	raw, _ = json.Marshal(settings)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if have, want, err := CountSyncHooks(path); err != nil || have != 6 || want != 8 {
+		t.Fatalf("earlier install: %d of %d %v", have, want, err)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || !changed {
+		t.Fatalf("install: %v %v", changed, err)
+	}
+	raw, _ = os.ReadFile(path)
+	for _, want := range []string{`"matcher": "Edit|Write"`, "qrtx sync rotate --hook", `"PreCompact"`, "qrtx sync compact --hook", "echo other", "qrtx sync edit-guard --hook"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("settings lack %q:\n%s", want, raw)
+		}
+	}
+	if have, want, err := CountSyncHooks(path); err != nil || have != 8 || want != 8 {
+		t.Fatalf("after: %d of %d %v", have, want, err)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || changed {
+		t.Fatalf("second install: %v %v", changed, err)
+	}
+	if changed, err := RemoveHooks(path); err != nil || !changed {
+		t.Fatalf("remove: %v %v", changed, err)
+	}
+	raw, _ = os.ReadFile(path)
+	if strings.Contains(string(raw), "sync rotate") || strings.Contains(string(raw), "sync compact") {
+		t.Fatalf("remove left the new hooks:\n%s", raw)
 	}
 }
 

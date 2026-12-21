@@ -7,24 +7,38 @@ import (
 	"testing"
 )
 
-// session-rotation S7: every value of session_rotate_at loads, and only a
-// positive number or an off word changes the limit.
-func TestRepoConfigSessionRotateAt(t *testing.T) {
-	for body, want := range map[string]int{
-		"":                                       DefaultSessionRotateAt,
-		"pr_mode: change\n":                      DefaultSessionRotateAt,
-		"session_rotate_at: 150000\n":            150000,
-		"session_rotate_at: off\n":               0,
-		"session_rotate_at: \"off\"\n":           0,
-		"session_rotate_at: false\n":             0,
-		"session_rotate_at: 0\n":                 0,
-		"session_rotate_at: -5\n":                DefaultSessionRotateAt,
-		"session_rotate_at: soon\n":              DefaultSessionRotateAt,
-		"session_rotate_at: 1.5\n":               DefaultSessionRotateAt,
-		"session_rotate_at:\n":                   DefaultSessionRotateAt,
-		"session_rotate_at: [1, 2]\n":            DefaultSessionRotateAt,
-		"session_rotate_at:\n  a: 1\n":           DefaultSessionRotateAt,
-		"session_rotate_at: 5\npr_mode: phase\n": 5,
+// rotation-phase-boundary S1, S9: every value of session_rotate_at and
+// session_rotate_at_phase loads; a positive number is used as is, an off word
+// gives 0, and anything else gives a share of the compaction point.
+func TestRepoConfigSessionRotate(t *testing.T) {
+	const point = DefaultCompactPoint
+	ceil, phase := point*85/100, point*55/100
+	if ceil != 311950 {
+		t.Fatalf("default ceiling %d, want 311950", ceil)
+	}
+	for body, want := range map[string][2]int{
+		"":                                       {ceil, phase},
+		"pr_mode: change\n":                      {ceil, phase},
+		"session_rotate_at: 150000\n":            {150000, phase},
+		"session_rotate_at: 120000\n":            {120000, phase},
+		"session_rotate_at: off\n":               {0, phase},
+		"session_rotate_at: \"off\"\n":           {0, phase},
+		"session_rotate_at: false\n":             {0, phase},
+		"session_rotate_at: 0\n":                 {0, phase},
+		"session_rotate_at: -5\n":                {ceil, phase},
+		"session_rotate_at: soon\n":              {ceil, phase},
+		"session_rotate_at: 1.5\n":               {ceil, phase},
+		"session_rotate_at:\n":                   {ceil, phase},
+		"session_rotate_at: [1, 2]\n":            {ceil, phase},
+		"session_rotate_at:\n  a: 1\n":           {ceil, phase},
+		"session_rotate_at: 5\npr_mode: phase\n": {5, phase},
+		"session_rotate_at_phase: off\n":         {ceil, 0},
+		"session_rotate_at_phase: 0\n":           {ceil, 0},
+		"session_rotate_at_phase: no\n":          {ceil, 0},
+		"session_rotate_at_phase: 150000\n":      {ceil, 150000},
+		"session_rotate_at_phase: -1\n":          {ceil, phase},
+		"session_rotate_at_phase: [1]\n":         {ceil, phase},
+		"session_rotate_at_phase: soon\n":        {ceil, phase},
 	} {
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
@@ -34,9 +48,16 @@ func TestRepoConfigSessionRotateAt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q does not load: %v", body, err)
 		}
-		if got := cfg.RotateLimit(); got != want {
-			t.Errorf("%q: limit %d, want %d", body, got, want)
+		if got := cfg.RotateCeiling(point); got != want[0] {
+			t.Errorf("%q: ceiling %d, want %d", body, got, want[0])
 		}
+		if got := cfg.RotatePhaseLimit(point); got != want[1] {
+			t.Errorf("%q: phase limit %d, want %d", body, got, want[1])
+		}
+	}
+	cfg := RepoConfig{}
+	if got := cfg.RotateCeiling(355000); got != 301750 {
+		t.Errorf("ceiling of 355000 is %d, want 301750", got)
 	}
 }
 

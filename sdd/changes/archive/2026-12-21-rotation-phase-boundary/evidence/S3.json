@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "rotation-phase-boundary",
+  "scenario": "S3",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "4b150958e4e31f9a4c6933ba1bf622de192e3d5b058907a297abdbcedbd02470",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestCompactHook|TestSyncHookOutsideProject' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a6a4fe98e650e86e8444de36bb3d9b973b10c591",
+    "dirty": true,
+    "line": "V2.1"
+  }
+}

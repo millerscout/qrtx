@@ -48,10 +48,15 @@ type RepoConfig struct {
 	// EditGuard set to off silences the `sync edit-guard` hook, which reminds
 	// agents to use the Edit tool after a scripted file edit.
 	EditGuard string `yaml:"edit_guard"`
-	// SessionRotateAt is the context size, in tokens, past which the inbox
-	// hook advises handing the session off: a number, or off. It is a node so
-	// that no value of the key can fail the load; read it with RotateLimit.
+	// SessionRotateAt is the context size, in tokens, at which every session
+	// is told to hand off: a number, or off. Unset it is 85% of the
+	// compaction point. It is a node so that no value of the key can fail the
+	// load; read it with RotateCeiling.
 	SessionRotateAt yaml.Node `yaml:"session_rotate_at"`
+	// SessionRotateAtPhase is the context size from which the prepare and
+	// phase lines appear: a number, or off. Unset it is 55% of the
+	// compaction point. Read it with RotatePhaseLimit.
+	SessionRotateAtPhase yaml.Node `yaml:"session_rotate_at_phase"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -181,27 +186,38 @@ func (c RepoConfig) ResolvePRMode() (string, error) {
 	}
 }
 
-// DefaultSessionRotateAt is the context size past which a session is advised
-// to hand off when .sdd.yaml does not say.
-const DefaultSessionRotateAt = 100000
+// DefaultCompactPoint is the context size at which Claude Code compacts a
+// 1M-context model on its default window, used until a compaction of the
+// model was recorded (see CompactPoint).
+const DefaultCompactPoint = 367000
 
-// RotateLimit resolves session_rotate_at: a positive number is the limit in
-// tokens; off, false, no or 0 is 0, which disables the advice; unset, and
-// anything else (negative, a word, a list, a map), is the default.
-func (c RepoConfig) RotateLimit() int {
-	n := c.SessionRotateAt
-	if n.Kind != yaml.ScalarNode {
-		return DefaultSessionRotateAt
+// rotateSetting resolves one rotation key: a positive number is returned as
+// is; off, false, no or 0 give 0; unset, and anything else (negative, a word,
+// a list, a map), gives share percent of point.
+func rotateSetting(n yaml.Node, point, share int) int {
+	if n.Kind == yaml.ScalarNode {
+		v := strings.ToLower(strings.TrimSpace(n.Value))
+		switch v {
+		case "off", "false", "no", "0":
+			return 0
+		}
+		if i, err := strconv.Atoi(v); err == nil && i > 0 {
+			return i
+		}
 	}
-	v := strings.ToLower(strings.TrimSpace(n.Value))
-	switch v {
-	case "off", "false", "no", "0":
-		return 0
-	}
-	if i, err := strconv.Atoi(v); err == nil && i > 0 {
-		return i
-	}
-	return DefaultSessionRotateAt
+	return point * share / 100
+}
+
+// RotateCeiling resolves session_rotate_at: the context size at which any
+// session is told to hand off. 0 disables every rotation line.
+func (c RepoConfig) RotateCeiling(point int) int {
+	return rotateSetting(c.SessionRotateAt, point, 85)
+}
+
+// RotatePhaseLimit resolves session_rotate_at_phase: the context size from
+// which the prepare and phase lines may appear. 0 disables those two lines.
+func (c RepoConfig) RotatePhaseLimit(point int) int {
+	return rotateSetting(c.SessionRotateAtPhase, point, 55)
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

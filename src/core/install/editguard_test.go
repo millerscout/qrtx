@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// S12: a machine installed before the edit-guard hook has five of six hooks;
+// S12: a machine installed before the edit-guard hook has five of eight hooks;
 // `install --check` reports it and a new install ends the report.
 func TestCheckEditGuard(t *testing.T) {
 	e := env(t)
@@ -27,11 +27,11 @@ func TestCheckEditGuard(t *testing.T) {
 	}
 	found := false
 	for _, it := range items {
-		if it.Name == "hooks" && it.Action == "missing" && it.Note == "5 of 6" {
+		if it.Name == "hooks" && it.Action == "missing" && it.Note == "5 of 8" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("no `5 of 6` hooks item: %+v", items)
+		t.Fatalf("no `5 of 8` hooks item: %+v", items)
 	}
 }

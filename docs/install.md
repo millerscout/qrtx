@@ -14,7 +14,7 @@ It works in the Claude Code config dir: `$CLAUDE_CONFIG_DIR` when set, else `~/.
 | Part | Where | What |
 |---|---|---|
 | Skills | `skills/sdd-propose`, `sdd-apply`, `sdd-archive` | Created when missing, refreshed when they are an untouched copy of an older bundle, kept when you edited them |
-| Hooks | `settings.json` | The six `qrtx sync … --hook` hooks, merged beside your other hooks. One is a PostToolUse hook on Bash (`sync edit-guard`) that reminds the agent to use the Edit tool after a `sed -i`, `perl -pi` or heredoc edit; it blocks nothing, and `edit_guard: off` in `.sdd.yaml` silences it |
+| Hooks | `settings.json` | The eight `qrtx sync … --hook` hooks, merged beside your other hooks. One is a PostToolUse hook on Bash (`sync edit-guard`) that reminds the agent to use the Edit tool after a `sed -i`, `perl -pi` or heredoc edit; it blocks nothing, and `edit_guard: off` in `.sdd.yaml` silences it. Two more serve session rotation: a PostToolUse hook on `Edit\|Write` (`sync rotate --hook`) and a `PreCompact` hook (`sync compact --hook`); `qrtx update` or `qrtx install` adds them to a settings file that lacks them, and a session opened earlier needs a restart to load them |
 | Block | `CLAUDE.md` | A `<!-- qrtx:begin -->` … `<!-- qrtx:end -->` block that says to use `/sdd-propose`, `/sdd-apply` and `/sdd-archive` inside a qrtx project and to ignore it elsewhere |
 | Manifest | `qrtx-install.json` | What was installed, and whether you removed it |
 

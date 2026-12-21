@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "rotation-phase-boundary",
+  "scenario": "S13",
+  "requirements": [
+    "Q8"
+  ],
+  "scenario_sha": "1329074c95f2dae2c0929bb22c485838619f9035fc3d819b2b0f2c9e67d7433f",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestBeginAfterCompact' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a6a4fe98e650e86e8444de36bb3d9b973b10c591",
+    "dirty": true,
+    "line": "V2.2"
+  }
+}

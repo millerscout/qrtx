@@ -17,7 +17,7 @@ With `--global`, the hooks go into the user-wide settings (`$CLAUDE_CONFIG_DIR/s
 
 **Windows: no console windows.** The Claude Code desktop app has no console, so a console program it starts opens a window each time, and `PostToolUse` fires on every tool call. On Windows, `qrtx install`, `qrtx skills install --hooks [--global]` and `qrtx telemetry enable` therefore build a small launcher, `qrtx-hook.exe`, with `go build` into the plugin directory (`$QRTX_PLUGIN_DIR`, else the `plugins` folder of qrtx's config directory) and write the hook commands to call it. The launcher starts qrtx with a hidden console and passes stdin, stdout and the exit code through. Existing plain `qrtx` hooks are rewritten to it in place, so each event still runs once. The sync daemon, and the helpers qrtx starts in the background, run with a hidden console too, so the `git` calls they make open no window. Only the commands above build the launcher, so after updating qrtx run `qrtx install` once to get it; if the build fails (no Go on `PATH`), the install says so and keeps the plain `qrtx` hooks, which still open a window per call.
 
-**Only in qrtx projects.** The hook commands (`sync heartbeat|begin|end|inbox --hook`) act only when the session's folder is in a qrtx project: its root (the nearest folder with `.sdd.yaml`, `go.mod` or `.git`) holds `sdd/changes/`, `sdd/constitution.md` or `.sdd.yaml`. Anywhere else (your home folder, a scratch folder, a plain git repository or Go module) they exit 0, print nothing and create no state. `$QRTX_REPO` does not change that: the session's own folder must still be in a project. `qrtx init` or `qrtx change new` makes a repository a project. Commands run without `--hook` work anywhere, as before.
+**Only in qrtx projects.** The hook commands (`sync heartbeat|begin|end|inbox|compact|rotate --hook`) act only when the session's folder is in a qrtx project: its root (the nearest folder with `.sdd.yaml`, `go.mod` or `.git`) holds `sdd/changes/`, `sdd/constitution.md` or `.sdd.yaml`. Anywhere else (your home folder, a scratch folder, a plain git repository or Go module) they exit 0, print nothing and create no state. `$QRTX_REPO` does not change that: the session's own folder must still be in a project. `qrtx init` or `qrtx change new` makes a repository a project. Commands run without `--hook` work anywhere, as before.
 
 The hooks:
 
@@ -27,6 +27,9 @@ The hooks:
 | `UserPromptSubmit` | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive while you work |
 | `UserPromptSubmit` | `qrtx sync inbox --hook --brief` | Puts what the other sessions did into the prompt's context (10 lines at most; the rest stay unread for the next one). It then lists pending constitution proposals (`qrtx constitution propose`), at most three, once an hour, outside that cap |
 | `PostToolUse` (async) | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive during long agent runs, without delaying any tool |
+| `PostToolUse` (`Bash`) | `qrtx sync edit-guard --hook` | Reminds the agent to use the Edit tool after a scripted edit, and gives the rotation line due after a `qrtx change tick` |
+| `PostToolUse` (`Edit\|Write`) | `qrtx sync rotate --hook` | Gives the rotation line due right after an edit of a file of the picked change (see Session rotation) |
+| `PreCompact` | `qrtx sync compact --hook` | Records the size of an automatic compaction, writes `handoff.md` and tells the summary what to keep; never blocks the compaction |
 | `SessionEnd` | `qrtx sync end --hook` | Releases the session's claims at once; lease expiry still covers a crash |
 
 The bundled skills claim and release work for you: `/sdd-apply` claims tasks and linked issues, `/sdd-propose` claims an issue it starts from, and `/sdd-archive` releases the change's claims. Where sync has never run, `claim` prints `sync not enabled; claim skipped` and does nothing.
@@ -39,19 +42,58 @@ Without either, the session is named after the worktree and the calling process 
 
 A long session sends its whole history with every request, so the same change costs more tokens the longer one session works on it. A change already keeps its state on disk (plan, phases, ticked tasks), so a fresh session needs only a short note to continue.
 
-The `sync inbox --hook` command reads the end of the session's transcript (the hook input names it) and takes the context size of the latest request: its input, cache-read and cache-creation tokens. When that reaches `session_rotate_at` (default `100000`, see [config.md](config.md)), it adds one line to the prompt's context:
+The point of a handoff is the compaction: when Claude Code compacts a conversation it replaces it with a summary, and what was decided but never written down can be lost or made up afterwards. So the limits are not fixed numbers. They follow the **compaction point**, the context size at which Claude Code compacts the model of the session, and the handoff is written before it.
+
+**The compaction point.** The `sync compact --hook` command runs on `PreCompact`, before every compaction. For an automatic compaction it records the context size of the transcript's latest request for that request's model, in `compact-points.json` in the state folder (see Files), when that request is less than 55 minutes old: after a longer gap Claude Code compacts a session for being idle, not for being large, and that says nothing about the size limit. It records nothing for a manual `/compact`, for a size of 0 or the model `<synthetic>`, and with `session_rotate_at: off`. Five sizes are kept per model. The point is the median of those that lie within 25% of the newest, so a changed window (a different `/autocompact` setting, a 1M model) is followed after one compaction. Until a size is recorded for the model the point is 367000, the documented default for a 1M-context model. The files are plain: delete `compact-points.json` to start again.
+
+**The lines.** The `sync inbox --hook` command reads the end of the session's transcript (the hook input names it), takes the context size of the latest request (its input, cache-read and cache-creation tokens) and compares it with the point of that request's model. At most one line is added to the prompt's context, in the order ceiling, phase, prepare:
+
+| Line | When | What the agent is told |
+|---|---|---|
+| **Prepare** | A session on a change reaches 55% of the point (`session_rotate_at_phase`), below the ceiling, and no phase line is due. Once per session, and once more after each compaction | Run `qrtx change handoff`, write the Notes, keep them current, and carry on |
+| **Phase** | A change with two or more phases has a fully ticked phase and an open one with no ticked task, and the context is between 55% and the ceiling. Once per number of finished phases | Do not start the next phase: run `qrtx change handoff`, fill the Notes, give the user the prompt and stop |
+| **Ceiling** | Any session, with or without a change or phases, reaches 85% of the point (`session_rotate_at`). It comes back at each further half of the ceiling | Finish the task in hand, run `qrtx change handoff`, give the user the prompt and stop. Outside a change it asks for a commit and a fresh session |
 
 ```
-qrtx: this session's context is about 138k tokens (limit 100k). Finish the task in hand, run `qrtx change handoff --change <slug>`, fill the Notes of the handoff.md it writes, give the user the prompt it prints for a fresh session, and stop.
+qrtx: this session's context is about 315k tokens (86% of the 367k where Claude Code compacts the conversation). Finish the task in hand, run `qrtx change handoff --change <slug>`, fill the Notes of the handoff.md it writes, give the user the prompt it prints for a fresh session, and stop. Do it now: the handoff comes before the conversation is compacted.
 ```
 
-The line comes back at each further half of the limit (150k, 200k, …) and again after the context fell below the limit and grew past it. It works in every front-end that runs Claude Code with these hooks (terminal, desktop app, IDE extensions, Orca). It is silent with `session_rotate_at: off`, when the transcript cannot be read, with `--json`, and outside a qrtx project. When no change can be picked, the line asks only for a commit and a fresh session.
+```
+qrtx: this session's context is about 210k tokens (57% of the 367k where Claude Code compacts the conversation). Phase "Phase limits" is finished. Do not start the next phase: run `qrtx change handoff --change <slug>`, fill the Notes of the handoff.md it writes, give the user the prompt it prints for a fresh session, and stop.
+```
+
+```
+qrtx: this session's context is about 205k tokens (56% of the 367k where Claude Code compacts the conversation). Prepare the handoff now: run `qrtx change handoff --change <slug>`, fill the Notes of the handoff.md it writes with what the plan does not hold, keep them current as you decide things, and carry on with the task.
+```
+
+A session on a change is not asked to stop below the ceiling unless a phase was just finished; outside a change there is no line below the ceiling. A phase finished before the context reached 55% is remembered without a line, so it is not advised in the middle of the next phase's first task. The shares are estimates from one machine's sessions (below); `session_rotate_at` and `session_rotate_at_phase` in `.sdd.yaml` override them with token counts, and `off` silences the lines (see [config.md](config.md)).
+
+**Right after a tick.** A long `/sdd-apply` turn can reach the compaction with no prompt in between, so two hooks give the due line as hook context right after a task is ticked: `sync rotate --hook` on `PostToolUse` for `Edit` and `Write` of a file of the picked change under `sdd/changes/`, and the existing `sync edit-guard --hook` when a Bash command holds `change tick`. Both print nothing for every other call, so an edit outside `sdd/changes/` costs only the start of the process.
+
+**After a compaction.** `sync compact --hook` also writes `handoff.md` as `qrtx change handoff` does (keeping the Notes) when a change can be picked, and prints instructions that the summary keep the change, the task in hand and every decision made outside the plan. It never blocks a compaction. Then `sync begin --hook` on `SessionStart` with the source `compact` prints one line, `qrtx: this conversation was compacted`, that tells the agent to read `handoff.md` and the open phase file again and not to take task state from the summary, and clears the session's marker so the prepare line can come again.
+
+All of it works in every front-end that runs Claude Code with these hooks (terminal, desktop app, IDE extensions, Orca). It is silent with `session_rotate_at: off`, when the transcript, the plan or `.sdd.yaml` cannot be read, with `--json`, and outside a qrtx project. `qrtx update` and `qrtx install` add the two new hooks (`sync rotate --hook`, `sync compact --hook`) to a settings file that lacks them; sessions that are already open keep their old hook list until they restart, and still get the lines at prompts and after `qrtx change tick`.
+
+**Where the shares come from.** `go run ./scripts/rotationbench` replays the transcripts of a machine through the earlier rule (a stop line at 100k, then every 50k) and the new one, with the same decision code as the hooks. On 2026-12-20, with `go run ./scripts/rotationbench --match mimile --since 2026-12-01` (qrtx work on one machine, 82 sessions and 56 automatic compactions; phase lines are not replayed):
+
+| Rule | Stop lines | Prepare lines | Sessions without a line | Compactions with a handoff asked beforehand |
+|---|---|---|---|---|
+| Earlier (100k, then every 50k) | 312 | 0 | 16 | 56 of 56 |
+| New (point 367000, prepare at 55%, stop at 85%) | 39 | 75 | 37 | 53 of 56 |
+
+The new rule asks to stop about an eighth as often and still asks for a handoff (a prepare or a stop line) before 53 of the 56 compactions; the sessions without a line are the short ones. The 85% and 55% come from measuring compactions: of 100 automatic ones, 43 came between 340k and 380k, and 50 between 201k and 340k, of which 49 followed a gap of more than 55 minutes. 85% leaves about 55k (some 35 requests) to finish a task and write the handoff, and 55% is where the idle compactions start. Rerun the script after a few weeks of sessions under the new rule and adjust the shares. The cost of the hooks, from `go test ./src/core/cli -run '^$' -bench BenchmarkRotation -benchtime 20x` on 2026-12-20 (Apple M1 Max, a transcript with a 512 KiB tail):
+
+| Benchmark | Time per call |
+|---|---|
+| `BenchmarkRotationPrompt` (the check at a prompt) | 45 ms |
+| `BenchmarkRotationTick` (after an edit of a file of the change) | 92 ms |
+| `BenchmarkRotationTickSkip` (after an edit outside `sdd/changes/`) | 0.4 µs |
 
 `qrtx change handoff [--change <slug>] [--session <id>] [--json]` writes `sdd/changes/<slug>/handoff.md`: the open tasks, the branch, commit and worktree, the uncommitted files, and a `## Notes` section. qrtx regenerates the facts on each run and keeps the Notes text, which the agent writes: what was decided or tried outside the plan, what failed, the next step. Without `--change` it takes the active change named like the branch, else the only active change.
 
 The command prints a prompt for the fresh session, and a ready launch line for each agent CLI it finds: the Orca CLI (`orca` on `PATH`, `orca-ide` on Linux, or the app bundle on macOS) and `claude`. It starts nothing; you open the session. `/sdd-apply` reads `handoff.md` first when it exists, and `qrtx change archive` removes it and says to start the next change in a new session.
 
-The step a session was last advised at is one small file per session in qrtx's state folder (the git common dir's `sdd`, or `.sdd` outside git), removed when the session ends or after seven days.
+What a session was last advised (the ceiling step, the number of finished phases, whether the prepare line was given) is one small file per session in qrtx's state folder (the git common dir's `sdd`, or `.sdd` outside git), removed when the session ends or after seven days.
 
 ## Commands
 
@@ -100,6 +142,8 @@ Everything lives in the shared state directory: `<git common dir>/sdd/` (all wor
 | `daemon.json`, `daemon.lock` | The running daemon |
 | `sync.log` | The daemon's log, rotated at 1 MB |
 | `hb-*` | Heartbeat markers for the debounce |
+| `compact-points.json`, `compact-points.lock` | The context sizes of the last automatic compactions, five per model (own lock; delete it to forget them) |
+| `rotation-*` | One marker per session: what the rotation lines already advised (removed when the session ends or after seven days) |
 
 Claims that early builds wrote under per-worktree keys are moved to the current format the next time the state is loaded for writing. Claims that turn out to be the same one are merged; one that loses to another session, or whose folder is gone, expires with a `claim_expired` event.
 

@@ -565,7 +565,7 @@ func syncHooks(t *testing.T, cfg string) int {
 	return n
 }
 
-// S6, S7, S15: a complete install with five of six hooks gets six, keeps
+// S6, S7, S15: a complete install with seven of eight hooks gets eight, keeps
 // plan_writes and every other tool's hooks, and a second run is unchanged;
 // every other config dir stays byte-identical; a temporary build is a skip; a
 // settings.json that is not valid JSON fails the step and not the others.
@@ -578,24 +578,24 @@ func TestUpdateGlobalInstall(t *testing.T) {
 
 	m := readJSON(t, filepath.Join(cfg, "settings.json"))
 	other := m["hooks"].(map[string]any)["PostToolUse"]
-	if syncHooks(t, cfg) != 6 {
-		t.Fatalf("installed %d sync hooks, want 6", syncHooks(t, cfg))
+	if syncHooks(t, cfg) != 8 {
+		t.Fatalf("installed %d sync hooks, want 8", syncHooks(t, cfg))
 	}
 	delete(m["hooks"].(map[string]any), "SessionEnd")
 	raw, _ := json.Marshal(m)
 	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if syncHooks(t, cfg) != 5 {
-		t.Fatalf("setup left %d sync hooks, want 5", syncHooks(t, cfg))
+	if syncHooks(t, cfg) != 7 {
+		t.Fatalf("setup left %d sync hooks, want 7", syncHooks(t, cfg))
 	}
 
 	out, _, err := run(t, "update", "--no-prompt", "--no-binary", root)
 	if err != nil || !strings.Contains(out, "global install: updated hooks") || !strings.Contains(out, "load the new hooks") {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if syncHooks(t, cfg) != 6 {
-		t.Fatalf("%d sync hooks after update, want 6", syncHooks(t, cfg))
+	if syncHooks(t, cfg) != 8 {
+		t.Fatalf("%d sync hooks after update, want 8", syncHooks(t, cfg))
 	}
 	if !reflect.DeepEqual(readJSON(t, filepath.Join(cfg, "settings.json"))["hooks"].(map[string]any)["PostToolUse"], other) {
 		t.Fatal("another tool's hooks changed")
