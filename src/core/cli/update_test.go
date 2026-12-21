@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -382,7 +383,7 @@ func TestUpdateDryRun(t *testing.T) {
 	if len(*binary) != 1 || !(*binary)[0].Check {
 		t.Fatalf("a dry run must only look the release up: %+v", *binary)
 	}
-	for _, want := range []string{"qrtx: would update v0.11.0 -> v0.12.0", "global install: left alone", "would update", "would keep", "would set option pr_mode", "would run: qrtx plugin update", gone + ": gone (would be removed from the list)"} {
+	for _, want := range []string{"qrtx: would update v0.11.0 -> v0.12.0", "global install: none in", "would update", "would keep", "would set option pr_mode", "would run: qrtx plugin update", gone + ": gone (would be removed from the list)"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -456,7 +457,7 @@ func TestUpdateBinaryStep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	order := []string{"qrtx v0.12.0 is up to date", "global install: left alone", root + ": updated", "plugins: done"}
+	order := []string{"qrtx v0.12.0 is up to date", "global install: none in", root + ": updated", "plugins: done"}
 	last := -1
 	for _, want := range order {
 		i := strings.Index(out, want)
@@ -630,31 +631,36 @@ func TestUpdateGlobalInstall(t *testing.T) {
 		t.Fatalf("dry run: %v\n%s", err, out)
 	}
 
-	// The three left-alone cases: no manifest, opted out, not all four parts.
-	leave := func(name string, prepare func(cfg string)) {
+	// An opted-out install is left alone; a manifest that is missing or lists
+	// fewer parts, with every file whole, is adopted and recorded as complete.
+	cfg = completeInstall(t)
+	if _, _, err := run(t, "remove"); err != nil {
+		t.Fatal(err)
+	}
+	snap = tree(t, cfg)
+	out, _, err = run(t, "update", "--no-prompt", "--no-binary", root)
+	if err != nil || !strings.Contains(out, "global install: left alone") || !strings.Contains(out, "run: qrtx install to add it back") || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("opted out: %v\n%s", err, out)
+	}
+	adopt := func(name string, prepare func(cfg string)) {
 		t.Helper()
 		cfg := completeInstall(t)
 		prepare(cfg)
-		snap := tree(t, cfg)
 		out, _, err := run(t, "update", "--no-prompt", "--no-binary", root)
-		if err != nil || !strings.Contains(out, "global install: left alone") || !strings.Contains(out, "run: qrtx install") {
+		if err != nil || !strings.Contains(out, "recording the install found in") || !strings.Contains(out, "global install: updated manifest, checked") {
 			t.Fatalf("%s: %v\n%s", name, err, out)
 		}
-		if !reflect.DeepEqual(snap, tree(t, cfg)) {
-			t.Fatalf("%s: the config dir changed", name)
+		claude := readJSON(t, filepath.Join(cfg, "qrtx-install.json"))["tools"].(map[string]any)["claude"].(map[string]any)
+		if parts, _ := claude["parts"].([]any); len(parts) != 4 || claude["plan_writes"] != true {
+			t.Fatalf("%s: manifest %v", name, claude)
 		}
 	}
-	leave("no manifest", func(cfg string) {
+	adopt("no manifest", func(cfg string) {
 		if err := os.Remove(filepath.Join(cfg, "qrtx-install.json")); err != nil {
 			t.Fatal(err)
 		}
 	})
-	leave("opted out", func(string) {
-		if _, _, err := run(t, "remove"); err != nil {
-			t.Fatal(err)
-		}
-	})
-	leave("some parts", func(cfg string) {
+	adopt("some parts", func(cfg string) {
 		p := filepath.Join(cfg, "qrtx-install.json")
 		man := readJSON(t, p)
 		man["tools"].(map[string]any)["claude"].(map[string]any)["parts"] = []string{"skills", "hooks"}
@@ -750,8 +756,10 @@ func TestUpdateInstallCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap = tree(t, cfg)
-	if out, _, err := run(t, "update", "--no-prompt", "--no-binary", root); err != nil || calls != 0 || !strings.Contains(out, "left alone") || !reflect.DeepEqual(snap, tree(t, cfg)) {
-		t.Fatalf("S4 left alone: %v, %d calls\n%s", err, calls, out)
+	// No manifest, every part whole: adoption writes hook commands, so a
+	// temporary build leaves it alone with its reason (D7).
+	if out, _, err := run(t, "update", "--no-prompt", "--no-binary", root); err != nil || calls != 0 || !strings.Contains(out, "temporary build") || !reflect.DeepEqual(snap, tree(t, cfg)) {
+		t.Fatalf("S4 adoption on a temporary build: %v, %d calls\n%s", err, calls, out)
 	}
 }
 
@@ -1056,4 +1064,351 @@ func TestUpdateSkillsDirOutsideAndWorktree(t *testing.T) {
 	if got, _ := qrtx.Projects(); !reflect.DeepEqual(got, []string{wt}) {
 		t.Fatalf("a linked worktree is remembered once: got %v, want [%s]", got, wt)
 	}
+}
+
+// stampOld makes the global skill name an untouched copy of an older bundle:
+// the file holds old text and the stamp holds its hash.
+func stampOld(t *testing.T, cfg, name string) {
+	t.Helper()
+	body := []byte("old " + name + "\n")
+	if err := os.WriteFile(filepath.Join(cfg, "skills", name, "SKILL.md"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(cfg, "skills", skills.StampFile)
+	st := readJSON(t, p)
+	st["skills"].(map[string]any)[name] = sha(body)
+	raw, _ := json.Marshal(st)
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setParts rewrites the parts the manifest lists.
+func setParts(t *testing.T, cfg string, parts ...string) {
+	t.Helper()
+	p := filepath.Join(cfg, "qrtx-install.json")
+	man := readJSON(t, p)
+	man["tools"].(map[string]any)["claude"].(map[string]any)["parts"] = parts
+	raw, _ := json.Marshal(man)
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// dropSyncHooks removes every qrtx sync hook and keeps another tool's.
+func dropSyncHooks(t *testing.T, cfg string) {
+	t.Helper()
+	p := filepath.Join(cfg, "settings.json")
+	m := readJSON(t, p)
+	hooks := m["hooks"].(map[string]any)
+	for ev, groups := range hooks {
+		var keep []any
+		for _, g := range groups.([]any) {
+			if !strings.Contains(fmt.Sprint(g), "qrtx sync ") {
+				keep = append(keep, g)
+			}
+		}
+		if len(keep) == 0 {
+			delete(hooks, ev)
+		} else {
+			hooks[ev] = keep
+		}
+	}
+	raw, _ := json.Marshal(m)
+	if err := os.WriteFile(p, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S1-S13 of update-partial-install: what update does with a global install
+// that is complete, whole on disk, partial, empty or opted out.
+func TestUpdatePartialInstall(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	plugins := fakePlugins(t)
+	root := staleProject(t, false)
+	update := func(t *testing.T, extra ...string) (string, error) {
+		t.Helper()
+		out, _, err := run(t, append([]string{"update", "--no-binary"}, append(extra, root)...)...)
+		return out, err
+	}
+	same := func(t *testing.T, cfg string, snap map[string]string) {
+		t.Helper()
+		if !reflect.DeepEqual(snap, tree(t, cfg)) {
+			t.Fatalf("the config dir changed")
+		}
+	}
+	read := func(t *testing.T, p string) string {
+		t.Helper()
+		b, _ := os.ReadFile(p)
+		return string(b)
+	}
+	// partialS6 is the state of S6: hooks and skills listed, no CLAUDE.md block,
+	// sdd-apply an untouched older copy.
+	partialS6 := func(t *testing.T) string {
+		cfg := completeInstall(t)
+		setParts(t, cfg, "hooks", "skills")
+		if err := os.Remove(filepath.Join(cfg, "CLAUDE.md")); err != nil {
+			t.Fatal(err)
+		}
+		stampOld(t, cfg, "sdd-apply")
+		return cfg
+	}
+	hooksOnly := func(t *testing.T) string {
+		cfg := installSetup(t)
+		if _, _, err := run(t, "skills", "install", "--hooks", "--global"); err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	s1 := func(t *testing.T) string {
+		cfg := completeInstall(t)
+		if err := os.RemoveAll(filepath.Join(cfg, "skills", "sdd-archive")); err != nil {
+			t.Fatal(err)
+		}
+		dropSyncHooks(t, cfg)
+		return cfg
+	}
+	s2 := func(t *testing.T) string {
+		cfg := completeInstall(t)
+		if err := os.Remove(filepath.Join(cfg, "qrtx-install.json")); err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+
+	t.Run("S1 restored line", func(t *testing.T) {
+		cfg := s1(t)
+		out, err := update(t, "--no-prompt")
+		_, want, _ := skills.CountSyncHooks(filepath.Join(cfg, "settings.json"))
+		if err != nil || !strings.Contains(out, fmt.Sprintf("global install: updated skills, hooks, checked (%s)\nglobal install: restored skill sdd-archive, %d of %d sync hooks\n", cfg, want, want)) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if _, _, err := run(t, "install", "--check"); err != nil {
+			t.Fatalf("install --check after update: %v", err)
+		}
+	})
+	t.Run("S2 adopted without a manifest", func(t *testing.T) {
+		cfg := s2(t)
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "global install: no manifest held all four parts; recording the install found in "+cfg+"\nglobal install: updated manifest, checked ("+cfg+")") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		claude := readJSON(t, filepath.Join(cfg, "qrtx-install.json"))["tools"].(map[string]any)["claude"].(map[string]any)
+		if parts, _ := claude["parts"].([]any); len(parts) != 4 {
+			t.Fatalf("manifest %v", claude)
+		}
+		out, err = update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "global install: unchanged, checked ("+cfg+")\n") || strings.Contains(out, "recording") {
+			t.Fatalf("second run: %v\n%s", err, out)
+		}
+	})
+	t.Run("S3 subset manifest keeps plan_writes", func(t *testing.T) {
+		cfg := completeInstall(t)
+		setParts(t, cfg, "hooks", "skills")
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "recording the install found in") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		claude := readJSON(t, filepath.Join(cfg, "qrtx-install.json"))["tools"].(map[string]any)["claude"].(map[string]any)
+		if parts, _ := claude["parts"].([]any); len(parts) != 4 || claude["plan_writes"] != true {
+			t.Fatalf("manifest %v", claude)
+		}
+	})
+	t.Run("S4 hooks only", func(t *testing.T) {
+		cfg := hooksOnly(t)
+		snap := tree(t, cfg)
+		out, err := update(t, "--no-prompt")
+		want := "global install: partial in " + cfg + ": has hooks; missing CLAUDE.md block, permission rules, skills; run: qrtx install\n"
+		if err != nil || !strings.Contains(out, want) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		same(t, cfg, snap)
+	})
+	t.Run("S5 a held skill that is gone stays gone", func(t *testing.T) {
+		cfg := completeInstall(t)
+		setParts(t, cfg, "hooks", "skills")
+		if err := os.RemoveAll(filepath.Join(cfg, "skills", "sdd-archive")); err != nil {
+			t.Fatal(err)
+		}
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "; missing skill sdd-archive; run: qrtx install") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if _, err := os.Stat(filepath.Join(cfg, "skills", "sdd-archive")); err == nil {
+			t.Fatal("sdd-archive was recreated")
+		}
+	})
+	t.Run("S6 stale held skill refreshed", func(t *testing.T) {
+		cfg := partialS6(t)
+		snap := tree(t, cfg)
+		out, err := update(t, "--no-prompt")
+		want := "global install: partial in " + cfg + ": has hooks, permissions, skills; refreshed skill sdd-apply; missing CLAUDE.md block; run: qrtx install\n"
+		if err != nil || !strings.Contains(out, want) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		bundled, _ := skills.Read("sdd-apply")
+		if read(t, filepath.Join(cfg, "skills", "sdd-apply", "SKILL.md")) != string(bundled) {
+			t.Fatal("sdd-apply not refreshed")
+		}
+		after := tree(t, cfg)
+		for _, name := range []string{"settings.json", "qrtx-install.json"} {
+			p := filepath.Join(cfg, name)
+			if after[p] != snap[p] {
+				t.Fatalf("%s changed", name)
+			}
+		}
+		if _, ok := after[filepath.Join(cfg, "CLAUDE.md")]; ok {
+			t.Fatal("CLAUDE.md was written")
+		}
+		check, _, _ := run(t, "install", "--check")
+		if !strings.Contains(check, "ok "+filepath.Join(cfg, "skills", "sdd-apply", "SKILL.md")) {
+			t.Fatalf("sdd-apply not ok:\n%s", check)
+		}
+	})
+	t.Run("S7 skills only", func(t *testing.T) {
+		cfg := completeInstall(t)
+		for _, f := range []string{"settings.json", "CLAUDE.md", "qrtx-install.json"} {
+			if err := os.Remove(filepath.Join(cfg, f)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stampOld(t, cfg, "sdd-apply")
+		edited := filepath.Join(cfg, "skills", "sdd-propose", "SKILL.md")
+		if err := os.WriteFile(edited, []byte("mine\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "has skills; refreshed skill sdd-apply; missing CLAUDE.md block, sync hooks, permission rules; run: qrtx install") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		bundled, _ := skills.Read("sdd-apply")
+		if read(t, filepath.Join(cfg, "skills", "sdd-apply", "SKILL.md")) != string(bundled) || read(t, edited) != "mine\n" {
+			t.Fatal("the stale skill was not refreshed, or the edited one changed")
+		}
+		for _, f := range []string{"settings.json", "CLAUDE.md", "qrtx-install.json"} {
+			if _, err := os.Stat(filepath.Join(cfg, f)); err == nil {
+				t.Fatalf("%s was created", f)
+			}
+		}
+	})
+	t.Run("S8 opted out", func(t *testing.T) {
+		cfg := completeInstall(t)
+		if _, _, err := run(t, "remove"); err != nil {
+			t.Fatal(err)
+		}
+		snap := tree(t, cfg)
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "global install: left alone, qrtx was removed from "+cfg+" with qrtx remove; run: qrtx install to add it back\n") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		same(t, cfg, snap)
+	})
+	t.Run("S9 another tool's settings only", func(t *testing.T) {
+		cfg := installSetup(t)
+		if err := os.MkdirAll(cfg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(settingsOrca), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		snap := tree(t, cfg)
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "global install: none in "+cfg+"; run: qrtx install\n") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		same(t, cfg, snap)
+	})
+	t.Run("invalid settings.json on a non-complete install exits 0", func(t *testing.T) {
+		optedOut := func(t *testing.T) string {
+			cfg := completeInstall(t)
+			if _, _, err := run(t, "remove"); err != nil {
+				t.Fatal(err)
+			}
+			return cfg
+		}
+		skillsOnly := func(t *testing.T) string {
+			cfg := completeInstall(t)
+			if err := os.Remove(filepath.Join(cfg, "qrtx-install.json")); err != nil {
+				t.Fatal(err)
+			}
+			return cfg
+		}
+		for _, c := range []struct {
+			name  string
+			setup func(*testing.T) string
+			want  string
+		}{
+			{"opted out", optedOut, "global install: left alone, qrtx was removed from "},
+			{"skills only", skillsOnly, "global install: left alone, cannot read the install in "},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				cfg := c.setup(t)
+				if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte("{bad"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				snap := tree(t, cfg)
+				out, err := update(t, "--no-prompt")
+				if err != nil || !strings.Contains(out, c.want) || strings.Contains(out, "global install: failed") {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				same(t, cfg, snap)
+			})
+		}
+	})
+	t.Run("S10 dry run writes nothing", func(t *testing.T) {
+		for _, c := range []struct {
+			name  string
+			setup func(*testing.T) string
+			want  string
+		}{
+			{"S1", s1, "global install: would update"},
+			{"S2", s2, "would record the install found in"},
+			{"S4", hooksOnly, "global install: partial in"},
+			{"S6", partialS6, "refreshed skill sdd-apply"},
+		} {
+			cfg := c.setup(t)
+			snap := tree(t, cfg)
+			out, err := update(t, "--dry-run")
+			want := c.want
+			if c.name == "S6" {
+				want = "would refresh skill sdd-apply"
+			}
+			if err != nil || !strings.Contains(out, want) {
+				t.Fatalf("%s: %v\n%s", c.name, err, out)
+			}
+			same(t, cfg, snap)
+		}
+	})
+	t.Run("S11 a failed refresh fails the step only", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes a read-only file")
+		}
+		cfg := partialS6(t)
+		if err := os.Chmod(filepath.Join(cfg, "skills", "sdd-apply", "SKILL.md"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		before := *plugins
+		out, err := update(t, "--no-prompt")
+		if err == nil || !strings.Contains(out, "global install: failed: ") || !strings.Contains(out, root+":") || *plugins != before+1 {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+	t.Run("S13 a healthy install prints one unchanged line", func(t *testing.T) {
+		cfg := completeInstall(t)
+		if _, err := update(t, "--no-prompt"); err != nil {
+			t.Fatal(err)
+		}
+		snap := tree(t, cfg)
+		out, err := update(t, "--no-prompt")
+		if err != nil || !strings.Contains(out, "global install: unchanged, checked ("+cfg+")\n") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for _, bad := range []string{"restored", "partial", "recording"} {
+			if strings.Contains(out, bad) {
+				t.Fatalf("unexpected %q:\n%s", bad, out)
+			}
+		}
+		same(t, cfg, snap)
+	})
 }

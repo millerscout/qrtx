@@ -1,13 +1,18 @@
 package install
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/src/core/skills"
 )
 
 func env(t *testing.T) Env {
@@ -262,5 +267,177 @@ func TestToolStateHoldsAll(t *testing.T) {
 		if got := tc.s.HoldsAll(); got != tc.want {
 			t.Errorf("%s: HoldsAll = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// makeStale writes an older stamped copy of a bundled skill.
+func makeStale(t *testing.T, e Env, name string) {
+	t.Helper()
+	old := []byte("old " + name + "\n")
+	if err := os.WriteFile(filepath.Join(e.skillsDir(), name, "SKILL.md"), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(e.skillsDir(), skills.StampFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]any
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(old)
+	st["skills"].(map[string]any)[name] = hex.EncodeToString(sum[:])
+	out, _ := json.Marshal(st)
+	if err := os.WriteFile(filepath.Join(e.skillsDir(), skills.StampFile), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// snapshot reads every file under dir.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := os.ReadFile(p)
+			out[p] = string(b)
+		}
+		return nil
+	})
+	return out
+}
+
+// S4, S5: the inventory names what is held and what is missing.
+func TestInventory(t *testing.T) {
+	t.Run("full install is whole", func(t *testing.T) {
+		e := env(t)
+		if _, err := InstallClaude(e); err != nil {
+			t.Fatal(err)
+		}
+		inv, err := Inventory(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !inv.Whole || len(inv.Missing) > 0 || len(inv.MissingParts) > 0 || !reflect.DeepEqual(inv.Present, allParts) {
+			t.Fatalf("inventory of a full install: %+v", inv)
+		}
+	})
+	t.Run("hooks only", func(t *testing.T) {
+		e := env(t)
+		if _, err := skills.InstallHooks(e.settingsPath(), "qrtx"); err != nil {
+			t.Fatal(err)
+		}
+		inv, err := Inventory(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inv.Whole || !reflect.DeepEqual(inv.Present, []string{"hooks"}) {
+			t.Fatalf("present: %+v", inv)
+		}
+		want := []string{"CLAUDE.md block", "permission rules", "skills"}
+		if !reflect.DeepEqual(inv.MissingParts, want) || len(inv.MissingItems) != 0 {
+			t.Fatalf("missing parts %v items %v", inv.MissingParts, inv.MissingItems)
+		}
+	})
+	t.Run("deleted skill is an item", func(t *testing.T) {
+		e := env(t)
+		if _, err := InstallClaude(e); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.RemoveAll(filepath.Join(e.skillsDir(), "sdd-archive"))
+		inv, err := Inventory(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inv.Whole || !reflect.DeepEqual(inv.MissingItems, []string{"skill sdd-archive"}) || len(inv.MissingParts) != 0 {
+			t.Fatalf("inventory: %+v", inv)
+		}
+	})
+	t.Run("broken block", func(t *testing.T) {
+		e := env(t)
+		if _, err := InstallClaude(e); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(e.claudeMD(), []byte(BlockBegin+"\n"), 0o644)
+		inv, err := Inventory(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inv.Whole || !slices.Contains(inv.MissingItems, "CLAUDE.md block (markers do not pair up)") {
+			t.Fatalf("inventory: %+v", inv)
+		}
+	})
+	t.Run("invalid settings of another tool is empty", func(t *testing.T) {
+		e := env(t)
+		_ = os.MkdirAll(e.ConfigDir, 0o755)
+		_ = os.WriteFile(e.settingsPath(), []byte("{not json"), 0o644)
+		inv, err := Inventory(e)
+		if err != nil || !inv.Empty() {
+			t.Fatalf("inventory: %+v %v", inv, err)
+		}
+	})
+	t.Run("plan writes inferred without a manifest", func(t *testing.T) {
+		e := env(t)
+		e.PlanWrites = true
+		if _, err := InstallClaude(e); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(e.manifest())
+		e.PlanWrites = false
+		inv, err := Inventory(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !inv.Whole || !inv.PlanWrites || inv.HasRecord {
+			t.Fatalf("inventory: %+v", inv)
+		}
+	})
+}
+
+// S6, S7: only a held, stamped, untouched skill is refreshed.
+func TestRefreshHeld(t *testing.T) {
+	e := env(t)
+	if _, err := InstallClaude(e); err != nil {
+		t.Fatal(err)
+	}
+	makeStale(t, e, "sdd-apply")
+	edited := filepath.Join(e.skillsDir(), "sdd-propose", "SKILL.md")
+	_ = os.WriteFile(edited, []byte("mine\n"), 0o644)
+	_ = os.RemoveAll(filepath.Join(e.skillsDir(), "sdd-archive"))
+	_ = os.Remove(e.claudeMD())
+	before := snapshot(t, e.ConfigDir)
+
+	e.DryRun = true
+	items, err := RefreshHeld(e)
+	if err != nil || len(items) != 1 || items[0].Note != "sdd-apply" || items[0].Action != "would update" {
+		t.Fatalf("dry run: %+v %v", items, err)
+	}
+	if !reflect.DeepEqual(before, snapshot(t, e.ConfigDir)) {
+		t.Fatal("a dry run wrote")
+	}
+
+	e.DryRun = false
+	items, err = RefreshHeld(e)
+	if err != nil || len(items) != 1 || items[0].Note != "sdd-apply" {
+		t.Fatalf("refresh: %+v %v", items, err)
+	}
+	after := snapshot(t, e.ConfigDir)
+	want, _ := skills.Read("sdd-apply")
+	if after[filepath.Join(e.skillsDir(), "sdd-apply", "SKILL.md")] != string(want) {
+		t.Fatal("sdd-apply not refreshed")
+	}
+	for p, v := range before {
+		if strings.HasSuffix(p, "sdd-apply/SKILL.md") || strings.HasSuffix(p, skills.StampFile) {
+			continue
+		}
+		if after[p] != v {
+			t.Fatalf("%s changed", p)
+		}
+	}
+	if _, ok := after[filepath.Join(e.skillsDir(), "sdd-archive", "SKILL.md")]; ok {
+		t.Fatal("sdd-archive was created")
+	}
+	if _, ok := after[e.claudeMD()]; ok {
+		t.Fatal("CLAUDE.md was written")
 	}
 }

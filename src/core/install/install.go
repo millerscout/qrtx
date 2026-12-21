@@ -588,6 +588,177 @@ func CheckClaude(env Env) (items []Item, ok bool, err error) {
 	return items, ok, nil
 }
 
+// Survey is what a config dir holds, read with the same per-item check
+// `qrtx install --check` runs and without writing anything.
+type Survey struct {
+	// State is the manifest's record for the claude tool (zero when none).
+	State ToolState
+	// HasRecord reports that the manifest holds an entry for the claude tool.
+	HasRecord bool
+	// PlanWrites is the manifest's value when there is a record, else it is
+	// inferred from settings.json allowing `qrtx change new`.
+	PlanWrites bool
+	// Present lists the parts found on disk, in allParts order.
+	Present []string
+	// MissingParts names each part with nothing on disk (D9 wording).
+	MissingParts []string
+	// MissingItems names each missing item of a part that is held (D9 wording).
+	MissingItems []string
+	// Missing lists every missing item (parts and items) in allParts order, as
+	// update prints them after it restores them.
+	Missing []string
+	// Gaps is what the partial line lists (D9): a missing part by name, a held
+	// part's missing items by item, in allParts order.
+	Gaps []string
+	// Whole reports every part present with no missing item.
+	Whole bool
+}
+
+// OptedOut reports that qrtx was taken out with `qrtx remove`.
+func (i Survey) OptedOut() bool { return i.State.OptedOut }
+
+// Empty reports that no part is on disk.
+func (i Survey) Empty() bool { return len(i.Present) == 0 }
+
+// Holds reports whether part is on disk.
+func (i Survey) Holds(part string) bool { return slices.Contains(i.Present, part) }
+
+// Inventory surveys env.ConfigDir. env.PlanWrites is ignored: the manifest, or
+// the settings file when there is no manifest entry, decides it.
+func Inventory(env Env) (Survey, error) {
+	var inv Survey
+	m, err := ReadManifest(env.ConfigDir)
+	if err != nil {
+		return inv, err
+	}
+	inv.State, inv.HasRecord = m.Tools[ToolClaude]
+	if inv.State.OptedOut {
+		// `qrtx remove` took it out: nothing on disk is read, so a settings
+		// file that no longer parses cannot fail a dir update leaves alone.
+		return inv, nil
+	}
+	if inv.HasRecord {
+		inv.PlanWrites = inv.State.PlanWrites
+	} else {
+		rules, err := missingAllowRules(env.settingsPath(), PlanWritesAllow)
+		if err != nil && !skills.Installed(env.skillsDir()) {
+			return inv, nil // another tool's settings file; see the check below
+		}
+		if err != nil {
+			return inv, err
+		}
+		inv.PlanWrites = len(rules) == 0
+	}
+	env.PlanWrites = inv.PlanWrites
+	items, _, err := CheckClaude(env)
+	if err != nil {
+		// A settings file that does not parse, in a dir with no record and no
+		// skill, is another tool's file: no qrtx part is there.
+		if !inv.HasRecord && !skills.Installed(env.skillsDir()) {
+			return inv, nil
+		}
+		return inv, err
+	}
+	var skillsMissing, skillsTotal int
+	var skillNames []string
+	byPart := map[string][]string{}
+	present := map[string]bool{}
+	for _, it := range items {
+		switch it.Name {
+		case "skills":
+			skillsTotal++
+			if it.Action == "missing" {
+				skillsMissing++
+				skillNames = append(skillNames, "skill "+it.Note)
+			}
+		case "hooks":
+			var have, want int
+			_, _ = fmt.Sscanf(it.Note, "%d of %d", &have, &want)
+			if have > 0 {
+				present["hooks"] = true
+			}
+			if have < want {
+				byPart["hooks"] = []string{fmt.Sprintf("%d of %d sync hooks", want-have, want)}
+			}
+		case "permissions":
+			var miss []string
+			if it.Note != "" {
+				miss = strings.Split(it.Note, ", ")
+			}
+			if len(miss) < len(env.wantAllow()) {
+				present["permissions"] = true
+			}
+			if len(miss) > 0 {
+				byPart["permissions"] = []string{fmt.Sprintf("%d permission rules", len(miss))}
+			}
+		case "block":
+			switch it.Action {
+			case "ok":
+				present["block"] = true
+			case "missing":
+				byPart["block"] = []string{"CLAUDE.md block"}
+			case "broken":
+				present["block"] = true
+				byPart["block"] = []string{"CLAUDE.md block (markers do not pair up)"}
+			}
+		}
+	}
+	if skillsMissing < skillsTotal {
+		present["skills"] = true
+	}
+	if skillsMissing > 0 {
+		byPart["skills"] = skillNames
+	}
+	whole := true
+	for _, part := range allParts {
+		if present[part] {
+			inv.Present = append(inv.Present, part)
+			inv.MissingItems = append(inv.MissingItems, byPart[part]...)
+			inv.Gaps = append(inv.Gaps, byPart[part]...)
+			if len(byPart[part]) > 0 {
+				whole = false
+			}
+			continue
+		}
+		whole = false
+		name := map[string]string{"block": "CLAUDE.md block", "hooks": "sync hooks", "permissions": "permission rules", "skills": "skills"}[part]
+		inv.MissingParts = append(inv.MissingParts, name)
+		inv.Gaps = append(inv.Gaps, name)
+	}
+	// The restored line follows the order install writes the parts in.
+	for _, part := range []string{"skills", "hooks", "permissions", "block"} {
+		inv.Missing = append(inv.Missing, byPart[part]...)
+	}
+	inv.Whole = whole
+	return inv, nil
+}
+
+// RefreshHeld refreshes the bundled skills that are on disk and still an
+// untouched copy of an older bundle. It creates no skill, keeps an edited or
+// linked one, and writes no settings, CLAUDE.md or manifest. The stamp is
+// written only when a skill was refreshed. With env.DryRun it writes nothing
+// and returns what it would refresh.
+func RefreshHeld(env Env) ([]Item, error) {
+	dir := env.skillsDir()
+	dry, err := skills.RefreshWith(dir, skills.RefreshOptions{Version: env.Version, DryRun: true})
+	if err != nil {
+		return nil, err
+	}
+	var items []Item
+	for _, r := range dry {
+		if strings.HasPrefix(r.Action, "would update") {
+			items = append(items, Item{Name: "skills", Path: r.Path, Action: env.verb("update"), Note: r.Name})
+		}
+	}
+	if len(items) == 0 || env.DryRun {
+		return items, nil
+	}
+	if _, err := skills.RefreshWith(dir, skills.RefreshOptions{Version: env.Version}); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 // preflight reads the files install and remove edit and refuses, before anything
 // is written, a settings.json that is not valid JSON or whose hooks, permissions
 // or allow list has an unexpected type (it would be replaced and lose its
