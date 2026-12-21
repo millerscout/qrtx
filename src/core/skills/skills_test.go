@@ -124,6 +124,24 @@ func TestSkillsMentionHandoff(t *testing.T) {
 // sessions-by-role S8, S9, S10, S12, S13, S14: the skills hand a phased change
 // from planning to build to validate by following the handoff command's output,
 // and name no host tool.
+func TestSkillsHandoffToggle(t *testing.T) { // handoff-toggle S7
+	for _, name := range []string{"sdd-apply", "sdd-propose"} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, want := range []string{"`handoff_in_app: true` in `.sdd.yaml`", "Where the project does not set `handoff_in_app: true` in `.sdd.yaml` (the default)", "lists none", "lists no steps"} {
+			if name == "sdd-apply" && want == "lists no steps" || name == "sdd-propose" && want == "lists none" {
+				continue
+			}
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+}
+
 func TestSkillsByRole(t *testing.T) {
 	const release = "release this session's claims (`qrtx sync claim <key> --release` for each task key and each issue ref it holds) because the next session claims the same keys while this one is still alive"
 	read := func(name string) string {

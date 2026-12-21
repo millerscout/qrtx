@@ -18,6 +18,7 @@ Optional, at the repository root. Every key is optional.
 | `edit_guard` | `off` or unset | `sync edit-guard --hook` (the Bash reminder hook) | on; `off` silences the reminder after a scripted edit |
 | `session_rotate_at` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook`, `sync compact --hook` (the ceiling line, see [sync.md](sync.md#session-rotation)) | 85% of the compaction point of the model (367k until a compaction was seen, so 311950); `off` or `0` silences every rotation line and makes the two hooks do nothing; any other value counts as unset |
 | `session_rotate_at_phase` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook` (the prepare and phase lines) | 55% of the compaction point; `off` or `0` silences those two lines and keeps the ceiling line; any other value counts as unset |
+| `handoff_in_app` | `true` or `false` | `change handoff`, `sync inbox --hook`, `sync rotate --hook` (the steps for starting the next session in the Claude desktop app, and the phase and ceiling lines that point at them; see [sync.md](sync.md#session-rotation)) | off; `true`, `yes` and `on` turn it on, any other value counts as off |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
 | `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |

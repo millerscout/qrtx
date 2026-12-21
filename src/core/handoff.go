@@ -37,8 +37,9 @@ type Handoff struct {
 	Path   string          `json:"path"`
 	Prompt string          `json:"prompt"`
 	Launch []HandoffLaunch `json:"launch"`
-	// App is set only inside the Claude desktop app: the steps by which the
-	// agent starts the fresh session itself. It is nil everywhere else.
+	// App is set only inside the Claude desktop app, and only when
+	// handoff_in_app is true in .sdd.yaml: the steps by which the agent starts
+	// the fresh session itself. It is nil everywhere else.
 	App *HandoffApp `json:"app,omitempty"`
 }
 
@@ -187,7 +188,9 @@ func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Hand
 		return Handoff{}, err
 	}
 	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Launch: handoffLaunch(worktree, prompt)}
-	if os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
+	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
+	// the desktop app. An unreadable config reads as off.
+	if cfg, err := LoadRepoConfig(repoRoot); err == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
 		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt)}
 	}
 	return h, nil
