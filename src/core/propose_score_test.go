@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/millerscout/qrtx/internal/testgit"
 )
 
 func TestMain(m *testing.M) {
@@ -29,7 +31,10 @@ func TestMain(m *testing.M) {
 	os.Setenv("QRTX_PROJECTS_FILE", filepath.Join(pluginDir, "projects.json"))
 	querySymbolHits = func(string, string, int) []CodeHit { return nil }
 	queryEmbeddingHits = func(string, string, int) []CodeHit { return nil }
-	os.Exit(m.Run())
+	restoreGit := testgit.Use()
+	code := m.Run()
+	restoreGit()
+	os.Exit(code)
 }
 
 func TestGraphHitCount(t *testing.T) {
