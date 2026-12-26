@@ -17,7 +17,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|install|remove|sync|telemetry|version [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|telemetry|version [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--json] | archive <slug> [--run-validate] [--quick-check]\n"
@@ -27,7 +27,13 @@ const (
 		"       %[1]s constitution list [--pending] [--json]\n" +
 		"       %[1]s constitution accept <id> --answer \"<the user's reply>\"\n" +
 		"       %[1]s constitution reject <id> --why \"<reason>\"\n"
-	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
+	configUsage = "Usage: %s config list [--json] | get <key> | set <key> <value> | unset <key>\n" +
+		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
+		"  diff_check, edit_guard, handoff_in_app, handoff_model, session_rotate_at,\n" +
+		"  session_rotate_at_phase and tracker.mirror. unset goes back to the default.\n"
+	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
+		"  On a terminal it asks about each `config` option that is not set; Enter keeps the\n" +
+		"  default. --set sets one without asking.\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
 		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
@@ -54,6 +60,7 @@ var subUsage = map[string]string{
 	"domain":         domainUsage,
 	"tracker":        trackerUsage,
 	"init":           initUsage,
+	"config":         configUsage,
 	"install":        installUsage,
 	"remove":         installUsage,
 	"sync":           syncUsage,
@@ -147,6 +154,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "init" {
 		return runInit(args[1:], stdout, stderr)
+	}
+	if args[0] == "config" {
+		return runConfig(args[1:], stdout, stderr)
 	}
 	if args[0] == "install" {
 		return runInstall(args[1:], stdout, stderr)

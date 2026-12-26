@@ -44,6 +44,14 @@ The architecture scan never enters dot directories, `vendor`, `node_modules`, `t
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
 
+### `qrtx config` and `qrtx init`
+
+`qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
+
+Only the key's own line is edited, so comments and the rest of the file stay. A file that cannot be edited that way (not valid YAML, flow style, several documents, a value over several lines, or a link out of the project) is left alone with a message.
+
+On a terminal `qrtx init` asks about each of these options that is not set. Enter keeps the default: for `pr_mode` and `pr_sync` it is written, so it is asked once, and the others stay unset and are asked again by the next `init`. `qrtx init --set key=value` (repeatable) sets an option without asking. Without a terminal `init` asks nothing.
+
 ### `pr_sync`
 
 Unstable until v1. `qrtx change sync-base` brings the current branch up to date with the default branch before a PR opens, and the `sdd-archive` skill runs it after the archive commit (constitution Rule 9 in this repository).
@@ -133,6 +141,6 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 - `.sdd-graph.json` — written by `qrtx graph` and `propose-context --refresh-graph`.
 - `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`, `init` and `skills refresh`; `.claude/skills/.qrtx-skills.json` beside them records the version and a hash of each.
 - `projects.json` (in the qrtx config directory, or `$QRTX_PROJECTS_FILE`) — the projects `init`, `skills install`, `skills refresh` and `update` have run in, which `qrtx update --all` walks.
-- `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; nothing else in it is touched.
+- `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; `config set`, `config unset` and `init` add, replace or remove the line of one option. Nothing else in it is touched.
 - `sdd/constitution.md` — written by `qrtx constitution init`.
 - The user's Claude Code settings and the telemetry store — written by `qrtx telemetry enable`; see [telemetry](telemetry.md).

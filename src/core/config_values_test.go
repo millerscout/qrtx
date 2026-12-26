@@ -1,0 +1,184 @@
+package qrtx
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func configRoot(t *testing.T, content string) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	path := filepath.Join(root, RepoConfigFile)
+	if content != "" {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, path
+}
+
+func TestConfigOptionSetEditsOneLine(t *testing.T) {
+	const base = "# top\npr_mode: change # keep me\n\ntracker:\n  backend: file\n  applied:\n    backend: file\n"
+	for _, tc := range []struct{ name, in, key, value, want string }{
+		{"replace keeps comment", base, "pr_mode", "phase", strings.Replace(base, "pr_mode: change", "pr_mode: phase", 1)},
+		{"append", base, "handoff_in_app", "true", base + "handoff_in_app: true\n"},
+		{"no file", "", "diff_check", "off", "diff_check: off\n"},
+		{"empty value", "pr_sync:\n", "pr_sync", "merge", "pr_sync: merge\n"},
+		{"crlf", "pr_sync: off\r\nx: 1\r\n", "pr_sync", "merge", "pr_sync: merge\r\nx: 1\r\n"},
+		{"mirror in block", base, "tracker.mirror", "phases", strings.Replace(base, "tracker:\n", "tracker:\n  mirror: phases\n", 1)},
+		{"mirror no tracker", "x: 1\n", "tracker.mirror", "phases", "x: 1\ntracker:\n  mirror: phases\n"},
+		{"model with brackets", "", "handoff_model", "claude-x[1m]", "handoff_model: claude-x[1m]\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, path := configRoot(t, tc.in)
+			if err := SetConfigValue(root, tc.key, tc.value); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+	root, _ := configRoot(t, "")
+	if err := SetConfigValue(root, "handoff_in_app", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := LoadRepoConfig(root); err != nil || !cfg.HandoffInAppOn() {
+		t.Fatalf("handoff_in_app is not read as on: %v", err)
+	}
+}
+
+func TestConfigOptionSetRefuses(t *testing.T) {
+	for _, tc := range []struct{ name, in, key, value, says string }{
+		{"unknown", "x: 1\n", "nope", "1", "unknown key"},
+		{"tracker setup key", "x: 1\n", "tracker.backend", "file", "tracker setup"},
+		{"bad enum", "x: 1\n", "pr_mode", "per-phase", "change or phase"},
+		{"negative", "x: 1\n", "session_rotate_at", "-5", "positive token count"},
+		{"spaced model", "x: 1\n", "handoff_model", "a b", "model id"},
+		{"list-like model", "x: 1\n", "handoff_model", "[abc]", "by hand"},
+		{"colon model", "x: 1\n", "handoff_model", "abc:", "by hand"},
+		{"not yaml", "a: [\n", "pr_mode", "phase", RepoConfigFile},
+		{"flow top", "{x: 1}\n", "pr_mode", "phase", "flow-style"},
+		{"two documents", "x: 1\n---\ny: 2\n", "pr_mode", "phase", "more than one"},
+		{"list value", "pr_mode:\n  - a\n", "pr_mode", "phase", "by hand"},
+		{"block scalar", "pr_mode: |\n  change\n", "pr_mode", "phase", "by hand"},
+		{"multi-line", "pr_mode: change\n  more\n", "pr_mode", "phase", "by hand"},
+		{"flow tracker", "tracker: {backend: file}\n", "tracker.mirror", "phases", "by hand"},
+		{"flow tracker set", "tracker: {mirror: change}\n", "tracker.mirror", "phases", "by hand"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, path := configRoot(t, tc.in)
+			err := SetConfigValue(root, tc.key, tc.value)
+			if err == nil || !strings.Contains(err.Error(), tc.says) {
+				t.Fatalf("err=%v, want %q", err, tc.says)
+			}
+			if got, _ := os.ReadFile(path); string(got) != tc.in {
+				t.Fatalf("the file changed: %q", got)
+			}
+		})
+	}
+	outside, target := configRoot(t, "x: 1\n")
+	_ = outside
+	root := t.TempDir()
+	if err := os.Symlink(target, filepath.Join(root, RepoConfigFile)); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	if err := SetConfigValue(root, "pr_mode", "phase"); err == nil || !strings.Contains(err.Error(), "outside the project") {
+		t.Fatalf("followed a link out: %v", err)
+	}
+	if _, err := UnsetConfigValue(root, "pr_mode"); err == nil {
+		t.Fatal("unset followed a link out")
+	}
+}
+
+func TestConfigOptionUnset(t *testing.T) {
+	root, path := configRoot(t, "# c\nsession_rotate_at: 5\ntracker:\n  mirror: phases\nx: 1\n")
+	for _, key := range []string{"session_rotate_at", "tracker.mirror"} {
+		if was, err := UnsetConfigValue(root, key); err != nil || !was {
+			t.Fatalf("%s: %v %v", key, was, err)
+		}
+	}
+	if got, _ := os.ReadFile(path); string(got) != "# c\nx: 1\n" {
+		t.Fatalf("got %q", got)
+	}
+	if was, err := UnsetConfigValue(root, "pr_mode"); err != nil || was {
+		t.Fatalf("unset key: %v %v", was, err)
+	}
+}
+
+func TestConfigOptionMergeKeysAndLineEnds(t *testing.T) {
+	root, path := configRoot(t, "d: &d\n  pr_mode: phase\n<<: *d\n")
+	values, err := ReadConfigValues(root)
+	if err != nil || values[0].Value != "phase" || values[0].Source != "file" {
+		t.Fatalf("merged key: %+v %v", values, err)
+	}
+	if missing, _ := MissingConfigOptions(root); len(missing) != 1 {
+		t.Fatalf("merged key counted as missing: %v", missing)
+	}
+	if _, err := UnsetConfigValue(root, "pr_mode"); err == nil {
+		t.Fatal("unset a merged key")
+	}
+	if err := SetConfigValue(root, "pr_mode", "change"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := LoadRepoConfig(root); err != nil || cfg.PRMode != "change" {
+		t.Fatalf("override: %q %v", cfg.PRMode, err)
+	}
+	for in, want := range map[string]string{
+		"x: 1\r\n":                     "x: 1\r\npr_mode: phase\r\n",
+		"tracker:\r\n  backend: f\r\n": "tracker:\r\n  backend: f\r\npr_mode: phase\r\n",
+	} {
+		root, path = configRoot(t, in)
+		if err := SetConfigValue(root, "pr_mode", "phase"); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	root, path = configRoot(t, "tracker: # hdr\n  mirror: phases\n")
+	if _, err := UnsetConfigValue(root, "tracker.mirror"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "# hdr\n" {
+		t.Fatalf("comment lost: %q", got)
+	}
+	for _, in := range []string{"pr_mode: change\npr_mode: phase\n", "edit_guard: [a]\n"} {
+		root, _ = configRoot(t, in)
+		if _, err := ReadConfigValues(root); err == nil {
+			t.Fatalf("listed a file the commands cannot load: %q", in)
+		}
+	}
+}
+
+func TestConfigOptionValues(t *testing.T) {
+	root, _ := configRoot(t, "pr_mode: x\nsession_rotate_at: lots\nsession_rotate_at_phase: false\nhandoff_in_app: \"true\"\nedit_guard: off\ntracker:\n  mirror: nope\n")
+	values, err := ReadConfigValues(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][3]string{
+		"pr_mode":                 {"x", "file", ConfigRefused},
+		"pr_sync":                 {"off", "default", ""},
+		"session_rotate_at":       {"85% of the compaction point", "file", ConfigIgnored},
+		"session_rotate_at_phase": {"off", "file", ""},
+		"handoff_in_app":          {"false", "file", ConfigIgnored},
+		"edit_guard":              {"off", "file", ""},
+		"handoff_model":           {DefaultHandoffModel, "default", ""},
+		"tracker.mirror":          {"nope", "file", ConfigRefused},
+	}
+	for _, v := range values {
+		if w, ok := want[v.Key]; ok && w != [3]string{v.Value, v.Source, v.Invalid} {
+			t.Errorf("%s: %+v, want %v", v.Key, v, w)
+		}
+	}
+	root, _ = configRoot(t, "handoff_in_app: yes\n")
+	values, _ = ReadConfigValues(root)
+	for _, v := range values {
+		if v.Key == "handoff_in_app" && (v.Value != "true" || v.Invalid != "") {
+			t.Errorf("yes: %+v", v)
+		}
+	}
+}
