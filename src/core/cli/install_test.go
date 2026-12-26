@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	qrtx "github.com/millerscout/qrtx/src/core"
 	"github.com/millerscout/qrtx/src/core/install"
 	"github.com/millerscout/qrtx/src/core/settingsfile"
+	"github.com/millerscout/qrtx/src/core/skills"
 )
 
 // settingsOrca is a settings file as the author's machine has it: hooks that
@@ -203,6 +205,48 @@ func TestInstallCheck(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(cfg, "skills", "sdd-apply")); statErr == nil {
 		t.Fatal("--check recreated the skill")
+	}
+}
+
+// lean-build-sessions S8: only `qrtx install` writes the builder agent; the
+// project commands write none.
+func TestBuilderAgentNotInProjectInstall(t *testing.T) {
+	noTerminal(t)
+	cfg := installSetup(t)
+	other := filepath.Join(t.TempDir(), "skills")
+	repo := newGitRepo(t, nil)
+	t.Setenv(qrtx.EnvRepo, repo)
+	chdir(t, repo)
+	tempCreds(t)
+	for _, args := range [][]string{{"skills", "install"}, {"skills", "install", "--dir", other}, {"init"}} {
+		out, _, err := run(t, args...)
+		if err != nil || strings.Contains(out, skills.AgentName) {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	for _, dir := range []string{cfg, filepath.Join(repo, ".claude"), filepath.Dir(other)} {
+		if _, err := os.Stat(filepath.Join(dir, "agents")); err == nil {
+			t.Errorf("an agents folder was made in %s", dir)
+		}
+	}
+}
+
+// lean-build-sessions S10: `qrtx update` on an install without the agent file
+// succeeds and creates none.
+func TestBuilderAgentUpdateKeepsItAbsent(t *testing.T) {
+	projectsFile(t)
+	release(t, "v0.12.0")
+	fakePlugins(t)
+	cfg := completeInstall(t)
+	if err := os.Remove(skills.AgentPath(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, "update", "--no-prompt", "--no-binary")
+	if err != nil || !strings.Contains(out, "global install: unchanged, checked") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Stat(skills.AgentPath(cfg)); err == nil {
+		t.Fatal("update created the agent file")
 	}
 }
 

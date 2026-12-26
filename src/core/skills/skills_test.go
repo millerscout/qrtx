@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,6 +119,92 @@ func TestSkillsMentionHandoff(t *testing.T) {
 		if strings.Contains(string(raw), gone) {
 			t.Errorf("sdd-apply still says %q", gone)
 		}
+	}
+}
+
+// lean-build-sessions S8: the bundled agent file.
+func TestBuilderAgentFile(t *testing.T) {
+	text := string(ReadAgent())
+	front, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	if !ok || !strings.HasPrefix(text, "---\n") {
+		t.Fatalf("no frontmatter:\n%s", text)
+	}
+	lines := strings.Split(front, "\n")
+	for _, want := range []string{"name: qrtx-builder", "tools: Read, Edit, Write, Bash, Grep, Glob"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("frontmatter lacks %q:\n%s", want, front)
+		}
+	}
+	if !strings.Contains(front, "\ndescription: ") {
+		t.Errorf("no description:\n%s", front)
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "model:") {
+			t.Errorf("a model is set: %s", l)
+		}
+	}
+	for _, want := range []string{
+		"Edit tool", "Never chain an edit with a test, commit or push",
+		"Never tick a task, never commit and never push", "read the lines around it",
+		"files you changed", "commands you ran", "left undone",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}
+
+// lean-build-sessions S8, S9: created, unchanged, kept, stale and edited.
+func TestBuilderAgentState(t *testing.T) {
+	cfg := t.TempDir()
+	if _, err := Install(filepath.Join(cfg, "skills"), false); err != nil {
+		t.Fatal(err)
+	}
+	state := func(want string) {
+		t.Helper()
+		got, err := AgentState(cfg)
+		if err != nil || got != want {
+			t.Fatalf("state %q, want %q (%v)", got, want, err)
+		}
+	}
+	write := func(create bool, want string) {
+		t.Helper()
+		got, err := WriteAgent(cfg, "v1", create)
+		if err != nil || got != want {
+			t.Fatalf("write %q, want %q (%v)", got, want, err)
+		}
+	}
+	state(AgentMissing)
+	write(false, "")
+	state(AgentMissing)
+	write(true, "created")
+	state(AgentOK)
+	write(true, "unchanged")
+	// an older bundled copy: the stamp holds its hash
+	old := []byte("an older bundle\n")
+	if err := os.WriteFile(AgentPath(cfg), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(cfg, "skills")
+	st := readStamp(dir)
+	st.Agents[AgentName] = hashOf(old)
+	if err := writeStamp(dir, "v0", st); err != nil {
+		t.Fatal(err)
+	}
+	// a skills refresh keeps the record
+	if _, err := Refresh(dir, "v1", nil); err != nil {
+		t.Fatal(err)
+	}
+	state(AgentStale)
+	write(false, "updated")
+	state(AgentOK)
+	if err := os.WriteFile(AgentPath(cfg), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state(AgentEdited)
+	write(true, "kept")
+	if raw, _ := os.ReadFile(AgentPath(cfg)); string(raw) != "mine\n" {
+		t.Fatalf("an edited copy was replaced: %q", raw)
 	}
 }
 

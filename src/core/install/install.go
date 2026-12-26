@@ -74,6 +74,9 @@ type Env struct {
 	// ReplaceHooks swaps the qrtx hook commands for the current ones instead of
 	// adding beside them; heal sets it when a hook points at a binary that is gone.
 	ReplaceHooks bool
+	// NoNewAgent keeps an absent agent file absent: only `qrtx install` creates
+	// it, so update and heal set it. A stale copy is still replaced.
+	NoNewAgent bool
 	// Now is the clock; nil means time.Now. Tests set it.
 	Now func() time.Time
 	// StateDir is qrtx's own state dir, where heal keeps its rate-limit stamp.
@@ -342,8 +345,42 @@ func dropAllow(settings map[string]any, added []string) bool {
 	return true
 }
 
+// agentItem is the line for the agent file, which belongs to the skills part.
+func (e Env) agentItem(action string) Item {
+	return Item{Name: "agent", Path: skills.AgentPath(e.ConfigDir), Action: action, Note: skills.AgentName}
+}
+
+// installAgent writes the builder agent file: see skills.WriteAgent. It returns
+// no item when an absent file stays absent.
+func installAgent(env Env) ([]Item, error) {
+	if env.DryRun {
+		state, err := skills.AgentState(env.ConfigDir)
+		if err != nil {
+			return nil, err
+		}
+		action := "unchanged"
+		switch state {
+		case skills.AgentMissing:
+			if env.NoNewAgent {
+				return nil, nil
+			}
+			action = "would create"
+		case skills.AgentStale:
+			action = "would update"
+		case skills.AgentEdited, skills.AgentLinked:
+			action = "kept"
+		}
+		return []Item{env.agentItem(action)}, nil
+	}
+	action, err := skills.WriteAgent(env.ConfigDir, env.Version, !env.NoNewAgent)
+	if err != nil || action == "" {
+		return nil, err
+	}
+	return []Item{env.agentItem(action)}, nil
+}
+
 // installSkills creates the missing skills and refreshes the untouched stale
-// ones. A skill the user edited is kept.
+// ones, and the agent file with them. A file the user edited is kept.
 func installSkills(env Env) ([]Item, error) {
 	dir := env.skillsDir()
 	var items []Item
@@ -360,7 +397,8 @@ func installSkills(env Env) ([]Item, error) {
 			}
 			items = append(items, it)
 		}
-		return items, nil
+		agent, err := installAgent(env)
+		return append(items, agent...), err
 	}
 	kept, err := skills.InstallKeep(dir)
 	if err != nil {
@@ -390,7 +428,8 @@ func installSkills(env Env) ([]Item, error) {
 	if err := skills.RecordStamp(dir, env.Version); err != nil {
 		return items, err
 	}
-	return items, nil
+	agent, err := installAgent(env)
+	return append(items, agent...), err
 }
 
 type skillState struct {
@@ -511,6 +550,21 @@ func RemoveClaude(env Env) ([]Item, error) {
 func removeSkills(env Env) ([]Item, error) {
 	dir := env.skillsDir()
 	var items []Item
+	// The agent file first: the stamp, removed below, tells an older copy from
+	// an edited one. It has its own branch, because the loop below deletes the
+	// folder of each item and this one's folder is the user's agents/.
+	state, err := skills.RemoveAgent(env.ConfigDir, env.DryRun)
+	if err != nil {
+		return items, err
+	}
+	switch state {
+	case skills.AgentOK, skills.AgentStale:
+		items = append(items, env.agentItem(env.verb("remove")))
+	case skills.AgentEdited, skills.AgentLinked:
+		it := env.agentItem("kept")
+		it.Note += " (" + state + ")"
+		items = append(items, it)
+	}
 	for _, s := range skillStates(env) {
 		it := Item{Name: "skills", Path: filepath.Dir(s.path), Note: s.name}
 		switch s.state {
@@ -554,6 +608,11 @@ func CheckClaude(env Env) (items []Item, ok bool, err error) {
 		// An edit is yours to keep, so it does not fail the check.
 		mark(Item{Name: "skills", Path: s.path, Action: s.state, Note: s.name}, s.state == "ok" || s.state == "edited" || s.state == "linked")
 	}
+	agent, err := skills.AgentState(env.ConfigDir)
+	if err != nil {
+		return items, false, err
+	}
+	mark(env.agentItem(agent), agent == skills.AgentOK || agent == skills.AgentEdited || agent == skills.AgentLinked)
 	have, want, err := skills.CountSyncHooks(env.settingsPath())
 	if err != nil {
 		return items, false, err
@@ -612,6 +671,9 @@ type Survey struct {
 	Gaps []string
 	// Whole reports every part present with no missing item.
 	Whole bool
+	// Agent is the state of the builder agent file. It does not count toward
+	// Missing, Gaps or Whole: update creates no agent file.
+	Agent string
 }
 
 // OptedOut reports that qrtx was taken out with `qrtx remove`.
@@ -665,6 +727,8 @@ func Inventory(env Env) (Survey, error) {
 	present := map[string]bool{}
 	for _, it := range items {
 		switch it.Name {
+		case "agent":
+			inv.Agent = it.Action
 		case "skills":
 			skillsTotal++
 			if it.Action == "missing" {
@@ -733,8 +797,8 @@ func Inventory(env Env) (Survey, error) {
 	return inv, nil
 }
 
-// RefreshHeld refreshes the bundled skills that are on disk and still an
-// untouched copy of an older bundle. It creates no skill, keeps an edited or
+// RefreshHeld refreshes the bundled skills and agent file that are on disk and
+// still an untouched copy of an older bundle. It creates none, keeps an edited or
 // linked one, and writes no settings, CLAUDE.md or manifest. The stamp is
 // written only when a skill was refreshed. With env.DryRun it writes nothing
 // and returns what it would refresh.
@@ -750,11 +814,26 @@ func RefreshHeld(env Env) ([]Item, error) {
 			items = append(items, Item{Name: "skills", Path: r.Path, Action: env.verb("update"), Note: r.Name})
 		}
 	}
+	agent, err := skills.AgentState(env.ConfigDir)
+	if err != nil {
+		return nil, err
+	}
+	skillsStale := len(items) > 0
+	if agent == skills.AgentStale {
+		items = append(items, env.agentItem(env.verb("update")))
+	}
 	if len(items) == 0 || env.DryRun {
 		return items, nil
 	}
-	if _, err := skills.RefreshWith(dir, skills.RefreshOptions{Version: env.Version}); err != nil {
-		return nil, err
+	if skillsStale {
+		if _, err := skills.RefreshWith(dir, skills.RefreshOptions{Version: env.Version}); err != nil {
+			return nil, err
+		}
+	}
+	if agent == skills.AgentStale {
+		if _, err := skills.WriteAgent(env.ConfigDir, env.Version, false); err != nil {
+			return nil, err
+		}
 	}
 	return items, nil
 }

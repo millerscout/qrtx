@@ -22,6 +22,8 @@ const StampFile = ".qrtx-skills.json"
 type stamp struct {
 	Version string            `json:"version"`
 	Skills  map[string]string `json:"skills"`
+	// Agents is the same record for the agent file (see agent.go).
+	Agents map[string]string `json:"agents,omitempty"`
 }
 
 func hashOf(b []byte) string {

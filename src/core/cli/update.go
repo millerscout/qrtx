@@ -421,6 +421,7 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 		}
 	}
 	env.PlanWrites = inv.PlanWrites
+	env.NoNewAgent = true // update refreshes an agent file and creates none
 	items, err := installGlobal(env, dry, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
@@ -432,14 +433,18 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 	if !dry {
 		env.QrtxCmd = hookCommand()
 		checkItems, ok, err := checkInstall(env)
-		switch {
-		case err != nil:
+		if err != nil {
 			_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
 			return true
-		case !ok:
+		}
+		if !ok {
 			var bad []string
 			for _, it := range checkItems {
 				if it.Action == "ok" || it.Action == "edited" || it.Action == "linked" {
+					continue
+				}
+				// update creates no agent file, so its absence is no failure
+				if it.Name == "agent" && it.Action == skills.AgentMissing {
 					continue
 				}
 				s := it.Name + " " + it.Action
@@ -450,8 +455,10 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 					bad = append(bad, s)
 				}
 			}
-			_, _ = fmt.Fprintf(stdout, "global install: failed: still not whole after the update: %s; run: %s install --check\n", strings.Join(bad, ", "), qrtx.CLIName)
-			return true
+			if len(bad) > 0 {
+				_, _ = fmt.Fprintf(stdout, "global install: failed: still not whole after the update: %s; run: %s install --check\n", strings.Join(bad, ", "), qrtx.CLIName)
+				return true
+			}
 		}
 		checked = ", checked"
 	}
@@ -494,16 +501,24 @@ func updatePartial(stdout io.Writer, env install.Env, inv install.Survey) (faile
 		return true
 	}
 	line := fmt.Sprintf("global install: partial in %s: has %s", env.ConfigDir, strings.Join(inv.Present, ", "))
-	if len(items) > 0 {
-		var names []string
-		for _, it := range items {
-			names = append(names, it.Note)
+	verb := "refreshed"
+	if env.DryRun {
+		verb = "would refresh"
+	}
+	var names []string
+	agent := ""
+	for _, it := range items {
+		if it.Name == "agent" {
+			agent = it.Note
+			continue
 		}
-		verb := "refreshed"
-		if env.DryRun {
-			verb = "would refresh"
-		}
+		names = append(names, it.Note)
+	}
+	if len(names) > 0 {
 		line += fmt.Sprintf("; %s skill %s", verb, strings.Join(names, ", "))
+	}
+	if agent != "" {
+		line += fmt.Sprintf("; %s agent %s", verb, agent)
 	}
 	line += fmt.Sprintf("; missing %s; run: %s install", strings.Join(inv.Gaps, ", "), qrtx.CLIName)
 	_, _ = fmt.Fprintln(stdout, line)
