@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "faster-short-suite",
+  "scenario": "S7",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "b712ecca6b73732608cc21f8c3b340b1564b90ecd47a29d672bd10ea907d301a",
+  "test": {
+    "command": "go test ./internal/testgit -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "58e3c49d774c7df39e36f30aa88c4d3bd6b48df0",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

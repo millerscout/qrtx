@@ -16,7 +16,7 @@ CGO_ENABLED=0 go test ./...   # the pure-Go build must pass too
 The full `go test ./...` takes minutes uncached, and CI runs it on every push, so locally:
 
 - While working on one change, run only what it touches, with an anchored filter and `-short`: `go test -short ./src/core/cli/ -run '^TestName'`. A bare word such as `-run Config` also matches slow tests that have nothing to do with the change.
-- Before committing, run `go test -short ./...`. It skips the slowest tests (daemon, tracker migration, telemetrybench, animated docs images), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
+- Before committing, run `go run ./scripts/shorttest`. It runs the same tests as `go test -short ./...` in less time, because it splits the two slowest packages over several processes (`-workers <n>`, default half the CPUs). `-short` skips the slowest tests (daemon, tracker migration, telemetrybench, animated docs images), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
 - Leave the complete `go test ./...` to CI. Never add `-short` to a workflow.
 - A change's Validate lines are re-run by `finish-apply`, so make them targeted `-run` commands, not `go test ./...`.
 

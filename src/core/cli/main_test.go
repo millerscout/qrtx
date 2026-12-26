@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/millerscout/qrtx/internal/testgit"
 	"github.com/millerscout/qrtx/src/core"
 	"github.com/millerscout/qrtx/src/qrtx-telemetry"
 )
@@ -45,7 +46,9 @@ func TestMain(m *testing.M) {
 		panic("handOver called by a test that did not replace it")
 	}
 	telemetry.ServeCommand = func() (string, []string, error) { return "", nil, errors.New("no receiver in this test") }
+	restoreGit := testgit.Use()
 	code := m.Run()
+	restoreGit()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
 }
