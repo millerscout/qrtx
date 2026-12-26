@@ -629,6 +629,122 @@ func TestChangeHandoff(t *testing.T) {
 	})
 }
 
+// parent-handback S1-S7: --delegate keeps the starting session open as the
+// parent; without it, and wherever there are no steps, nothing changes.
+func TestChangeHandoffDelegate(t *testing.T) {
+	setup := func(t *testing.T, config, env string) string {
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", env)
+		return root
+	}
+	steps := func(t *testing.T, args ...string) []string {
+		t.Helper()
+		out, _ := mustRun(t, append([]string{"change", "handoff", "--json"}, args...)...)
+		var h qrtx.Handoff
+		if err := json.Unmarshal([]byte(out), &h); err != nil || h.App == nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		return h.App.Steps
+	}
+
+	t.Run("delegating steps", func(t *testing.T) { // S1, S3, S4, S5
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		got := strings.Join(steps(t, "--delegate"), "\n")
+		for _, bad := range []string{"detach_session", "Archive this session with", "this session stays open.", "continues in the other session"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("delegating steps hold %q:\n%s", bad, got)
+			}
+		}
+		last := -1
+		for _, want := range []string{
+			// S1
+			"mcp__ccd_session_mgmt__get_session and session_id self",
+			"mcp__ccd_session__start_session",
+			"with <parent> replaced by the id from step 1",
+			// S3
+			"You are a child of session <parent>, which stays open as your parent",
+			"Before anything else read it with mcp__ccd_session_mgmt__get_session",
+			"archived or missing, or you cannot read it, say so in one line",
+			"put your questions to the user instead of messaging it",
+			// S4
+			"your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent",
+			"Archive nothing, yourself included",
+			// S1
+			"Keep this session open as the parent",
+			// S5
+			"mcp__ccd_session_mgmt__archive_session and its session id, only after that report and only when the user's go-ahead named archiving",
+			"denied or unanswered, leave the child open",
+		} {
+			i := strings.Index(got, want)
+			if i <= last {
+				t.Fatalf("%q is missing or out of order:\n%s", want, got)
+			}
+			last = i
+		}
+		if strings.Count(handoffChildText(got), `"`) != 0 {
+			t.Errorf("child brief holds a quote:\n%s", got)
+		}
+	})
+
+	t.Run("steps without the flag are unchanged", func(t *testing.T) { // S2
+		root := setup(t, "handoff_in_app: true\n", "claude-desktop")
+		want := []string{
+			"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + root + ", so pass no cwd, target, host, environment or preset), context fresh, model " + qrtx.DefaultHandoffModel + ", prompt \"Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\", and a background that names change demo, its plan sdd/changes/demo/change.sdd.md and handoff.md. Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
+			"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
+			"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
+			"If the move to top level is refused, do not archive: the new session works in this folder.",
+			"If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it.",
+			"If the user denies the archive's approval or does not answer, this session stays open.",
+			"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
+			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+		}
+		got := steps(t)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("steps changed:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+
+	t.Run("no steps without the toggle or outside the app", func(t *testing.T) { // S6
+		for _, c := range []struct{ config, env string }{
+			{"", "claude-desktop"},
+			{"handoff_in_app: false\n", "claude-desktop"},
+			{"handoff_in_app: true\n", "cli"},
+		} {
+			setup(t, c.config, c.env)
+			for _, extra := range [][]string{nil, {"--json"}} {
+				args := append([]string{"change", "handoff"}, extra...)
+				plain, _ := mustRun(t, args...)
+				got, _ := mustRun(t, append(args, "--delegate")...)
+				if got != plain || strings.Contains(got, "mcp__") {
+					t.Fatalf("%+v %v:\n%s\nwant\n%s", c, extra, got, plain)
+				}
+			}
+		}
+	})
+
+	t.Run("unknown role writes nothing", func(t *testing.T) { // S7
+		root := setup(t, "handoff_in_app: true\n", "claude-desktop")
+		_, _, err := run(t, "change", "handoff", "--delegate", "--role", "plan")
+		if err == nil || !strings.Contains(err.Error(), "build") || !strings.Contains(err.Error(), "validate") {
+			t.Fatalf("err=%v", err)
+		}
+		if exists(handoffPath(root, "demo")) {
+			t.Fatal("handoff.md was written")
+		}
+	})
+}
+
+// handoffChildText is the child brief quoted inside the delegating steps.
+func handoffChildText(steps string) string {
+	_, rest, _ := strings.Cut(steps, "You are a child of session")
+	text, _, _ := strings.Cut(rest, "yourself included.")
+	return text
+}
+
 // handoff-session-model S1-S6: the model rides in the text, the launch lines,
 // the in-app step and --json; off removes it; the handoff file never holds it.
 func TestChangeHandoffModel(t *testing.T) {
