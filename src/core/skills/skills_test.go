@@ -471,10 +471,26 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 		"background":   "Run a test run longer than about a minute in the background",
 		"one go-ahead": "A change needs at most one go-ahead between its accepted plan and its pull request",
 		"stands in":    "stands in for `accepted` on every roadmap line",
+		"anchored":     "Anchor a `-run` filter to the tests you mean",
+		"critic wait":  "While the reviewer reads, write what does not depend on its answer",
+		"suite once":   "once, in the background, after the last code edit",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
 		}
+	}
+	if strings.Contains(text, "While iterating, `go test -short ./...` is the fast whole-tree check") {
+		t.Error("the whole-tree check is still described as an iterating step")
+	}
+}
+
+func TestSkillArchiveNoRepeatSuite(t *testing.T) {
+	raw, err := Read("sdd-archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a whole-tree run that passed in this session after the last code edit is not repeated"; !strings.Contains(string(raw), want) {
+		t.Errorf("missing %q", want)
 	}
 }
 
