@@ -14,7 +14,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--read-only | --allow-writes] [--json] | init | setup <file|github|jira|planka|kaneo|plugin> [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--read-only | --allow-writes] [--json] | init | setup [file|github|jira|planka|kaneo|plugin, a list on a terminal when left out] [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -957,7 +957,9 @@ func parsePriority(s string) (int, error) {
 }
 
 var valueFlags = map[string]bool{"--priority": true, "--status": true, "--change": true, "--description": true, "--backend": true, "--drop": true,
-	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--token-keychain": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true, "--label": true, "--parent": true}
+	"--repo": true, "--api-url": true, "--url": true, "--board": true, "--project": true, "--issue-type": true, "--token-env": true, "--email-env": true, "--token-command": true, "--token-keychain": true, "--tracker": true, "--session": true, "--config": true, "--migrate": true, "--migrate-scope": true, "--label": true, "--parent": true,
+	"--oidc-helper": true, "--oidc-token": true, "--audience": true, "--login-issuer": true, "--login-client-id": true, "--login-client-secret-env": true, "--login-scope": true,
+	"--login-as": true, "--login-exchange-audience": true, "--login-exchange-resource": true, "--oauth-client": true, "--oauth-client-command": true}
 
 // positionals returns the arguments that are neither flags nor flag values.
 func positionals(args []string, extraValueFlags ...string) []string {

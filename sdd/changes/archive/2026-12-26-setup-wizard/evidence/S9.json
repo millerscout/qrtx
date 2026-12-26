@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "setup-wizard",
+  "scenario": "S9",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "7592df00e018975d371fa20d89ee467582c8671a9d2f45d53cd37b41ff8b8ba8",
+  "test": {
+    "command": "go test ./src/core/cli -run 'Widget|Wizard' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "54a22235992b61daa8918e5954821c754cecf30e",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

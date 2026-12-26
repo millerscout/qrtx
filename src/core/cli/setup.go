@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -49,6 +50,14 @@ func need(args []string, flag, question string, stdout io.Writer) (string, error
 	if v := flagValue(args, flag); v != "" {
 		return v, nil
 	}
+	if w := activeWizard; w != nil {
+		return w.text(w.backend+"/"+flag, question, func(v string) error {
+			if v == "" {
+				return errors.New("a value is needed here")
+			}
+			return nil
+		})
+	}
 	if isTerminal() {
 		if v := ask(stdout, question+": "); v != "" {
 			return v, nil
@@ -87,16 +96,59 @@ type setupPlan struct {
 	root        string
 	rep         qrtx.SwitchReport
 	migrate     qrtx.MigrateOptions
+	confirmed   *bool // the wizard's answer to the credential question
+}
+
+// binder is the function that writes p's credential binding.
+func (p *setupPlan) binder() func(*setupPlan, []string, io.Writer) ([]step, bool, error) {
+	switch {
+	case p.googleIAP:
+		return bindGoogleIAP
+	case p.login != nil:
+		return bindLogin
+	case p.oidc != nil:
+		return bindOIDC
+	}
+	return bindCredentials
 }
 
 // trackerSetup writes the tracker block, binds credentials and runs a
 // read-only check. It prints its steps and returns them for `qrtx init`.
 func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) {
-	p, err := planSetup(root, args, stdout)
-	if err != nil {
+	var p *setupPlan
+	var err error
+	wizardOn := wizardCapable(stdout)
+	if wizardOn {
+		p, args, err = wizardPlan(root, args, stdout)
+	} else {
+		p, err = planSetup(root, args, stdout)
+	}
+	if err != nil || p == nil {
 		return nil, err
 	}
-	return applySetup(root, p, args, stdout)
+	steps, err := applySetup(root, p, args, stdout)
+	if wizardOn {
+		err = withWritten(err, steps)
+	}
+	return steps, err
+}
+
+// withWritten adds to a failed apply what it had written by then: only cancel
+// and a signal, which end the questions, leave the repository untouched.
+func withWritten(err error, steps []step) error {
+	if err == nil {
+		return nil
+	}
+	var done []string
+	for _, s := range steps {
+		if s.action == "created" || s.action == "updated" {
+			done = append(done, s.action+" "+s.what)
+		}
+	}
+	if len(done) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w (already written: %s)", err, strings.Join(done, "; "))
 }
 
 // planSetup parses the setup flags and, when the backend changes, decides
@@ -106,6 +158,9 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	p := &setupPlan{root: root}
 	if len(pos) > 0 {
 		p.backend = pos[0]
+	}
+	if activeWizard != nil {
+		activeWizard.backend = p.backend
 	}
 	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command"), TokenKeychain: flagValue(args, "--token-keychain")}
 	googleOn := hasFlag(args, "--login-google-iap")
@@ -382,7 +437,12 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 		if !isTerminal() {
 			return fmt.Errorf("tracker setup: switching from %s to %s would leave %d issues and %d queued writes behind; pass --migrate copy|keep|none (and --migrate-scope open|all for copy)%s", from, rep.ToPlace(), rep.Total, rep.Queued, scopeNote(rep))
 		}
-		if rep.Resume != "" && rep.Unreachable == nil {
+		if w := activeWizard; w != nil {
+			var err error
+			if mode, err = w.migration(p.backend, rep); err != nil {
+				return err
+			}
+		} else if rep.Resume != "" && rep.Unreachable == nil {
 			if a := strings.ToLower(ask(stdout, "Resume that copy? [Y/n] ")); a == "" || strings.HasPrefix(a, "y") {
 				mode = qrtx.MigrateCopy
 			}
@@ -421,7 +481,16 @@ func decideMigration(p *setupPlan, args []string, stdout io.Writer) error {
 	p.migrate.Resume = mode == qrtx.MigrateCopy && rep.Resume != ""
 	if mode == qrtx.MigrateCopy {
 		scope := strings.ToLower(strings.TrimSpace(flagValue(args, "--migrate-scope")))
-		if scope == "" && isTerminal() && !p.migrate.Resume {
+		if w := activeWizard; scope == "" && w != nil && !p.migrate.Resume {
+			var err error
+			scope, err = w.choose("migrate/"+p.backend+"/scope", "Copy which issues?", qrtx.MigrateScopeOpen, []row{
+				{label: fmt.Sprintf("open only (%d)", rep.Open), value: qrtx.MigrateScopeOpen},
+				{label: fmt.Sprintf("all (%d)", rep.Total), value: qrtx.MigrateScopeAll},
+			})
+			if err != nil {
+				return err
+			}
+		} else if scope == "" && isTerminal() && !p.migrate.Resume {
 			scope = strings.ToLower(ask(stdout, fmt.Sprintf("Copy open only (%d) or all (%d)? [open] ", rep.Open, rep.Total)))
 		}
 		switch scope {
@@ -529,17 +598,7 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 	}
 	var bindSteps []step
 	if !p.noBind {
-		bindFn := bindCredentials
-		if p.oidc != nil {
-			bindFn = bindOIDC
-		}
-		if p.login != nil {
-			bindFn = bindLogin
-		}
-		if p.googleIAP {
-			bindFn = bindGoogleIAP
-		}
-		st, declined, err := bindFn(p, args, stdout)
+		st, declined, err := p.binder()(p, args, stdout)
 		if err != nil {
 			if switching {
 				printSteps(stdout, steps)
@@ -553,7 +612,7 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 			}
 			if switching {
 				if err := runMigrate(root, p, stdout); err != nil {
-					return steps, err
+					return append(steps, bindSteps...), err
 				}
 				steps = append(steps, blockStep(true))
 			}
@@ -564,7 +623,7 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 	}
 	if switching {
 		if err := runMigrate(root, p, stdout); err != nil {
-			return steps, err
+			return append(steps, bindSteps...), err
 		}
 		steps = append(steps, blockStep(true))
 	}
@@ -572,7 +631,7 @@ func applySetup(root string, p *setupPlan, args []string, stdout io.Writer) ([]s
 		// The place can be read once its credentials are bound.
 		changed, err := qrtx.SetTrackerConfig(root, p.migrate.Next)
 		if err != nil {
-			return steps, err
+			return append(steps, bindSteps...), err
 		}
 		if changed {
 			steps[0] = blockStep(true)
@@ -662,12 +721,10 @@ func bindCredentials(p *setupPlan, args []string, stdout io.Writer) (steps []ste
 	if have, ok := binds[p.host]; ok && sameSources(have, p.bind) && containsFold(have.Scopes, p.scope) {
 		return []step{{"unchanged", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
 	}
-	fmt.Fprintf(stdout, "credentials file %s will bind host %s:\n  %s\n", path, p.host, describeBinding(p.bind))
-	ok := hasFlag(args, "--yes")
-	if !ok && isTerminal() {
-		ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write this binding? [y/N] ")), "y")
-	} else if !ok {
-		return nil, false, fmt.Errorf("pass --yes to write the credentials binding (no terminal to ask)")
+	show := fmt.Sprintf("credentials file %s will bind host %s:\n  %s\n", path, p.host, describeBinding(p.bind))
+	ok, err := confirmWrite(p, args, stdout, show, "Write this binding?", "pass --yes to write the credentials binding (no terminal to ask)")
+	if err != nil {
+		return nil, false, err
 	}
 	if !ok {
 		fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\n", path, p.host, describeBinding(p.bind))
@@ -724,12 +781,10 @@ func bindOIDC(p *setupPlan, args []string, stdout io.Writer) (steps []step, decl
 	if have, ok := f.Hosts[p.host]; ok && describeOIDC(have) == describeOIDC(b) {
 		return []step{{"unchanged", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
 	}
-	fmt.Fprintf(stdout, "oidc file %s will bind host %s:\n  %s\n", path, p.host, describeOIDC(b))
-	ok := hasFlag(args, "--yes")
-	if !ok && isTerminal() {
-		ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write this binding? [y/N] ")), "y")
-	} else if !ok {
-		return nil, false, fmt.Errorf("pass --yes to write the oidc binding (no terminal to ask)")
+	show := fmt.Sprintf("oidc file %s will bind host %s:\n  %s\n", path, p.host, describeOIDC(b))
+	ok, err := confirmWrite(p, args, stdout, show, "Write this binding?", "pass --yes to write the oidc binding (no terminal to ask)")
+	if err != nil {
+		return nil, false, err
 	}
 	if !ok {
 		fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\n", path, p.host, describeOIDC(b))
@@ -815,7 +870,7 @@ func inGit(root string) bool {
 
 // runInit sets up a repository or folder: skills, constitution, the
 // issues.jsonl merge driver and, with --tracker, the tracker.
-func runInit(args []string, stdout, stderr io.Writer) error {
+func runInit(args []string, stdout, stderr io.Writer) (err error) {
 	root, err := qrtx.RepoRoot()
 	if err != nil {
 		return err
@@ -838,21 +893,28 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	var plan *setupPlan
 	backend := flagValue(args, "--tracker")
 	setupArgs := append([]string{backend}, args...)
-	if backend != "" {
+	// On a capable terminal the wizard asks everything here, before any write.
+	wizardOn := wizardCapable(stdout)
+	if wizardOn {
+		got, err := wizardInit(root, args, sets, stdout)
+		if err != nil {
+			return err
+		}
+		plan, setupArgs, sets = got.setup, got.setupArgs, got.options
+	} else if backend != "" {
 		if plan, err = planSetup(root, setupArgs, stdout); err != nil {
 			return err
 		}
 	}
 	var steps []step
+	if wizardOn {
+		defer func() { err = withWritten(err, steps) }()
+	}
 	if !hasFlag(args, "--no-skills") {
 		res, err := skills.InstallKeep(filepath.Join(root, ".claude", "skills"))
 		if err != nil {
 			return err
 		}
-		if err := skills.RecordStamp(filepath.Join(root, ".claude", "skills"), qrtx.CurrentVersion()); err != nil {
-			return err
-		}
-		rememberProject(root, stdout)
 		for _, r := range res {
 			what := "skill " + r.Name
 			if r.Action == "skipped" {
@@ -860,6 +922,10 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 			}
 			steps = append(steps, step{r.Action, what})
 		}
+		if err := skills.RecordStamp(filepath.Join(root, ".claude", "skills"), qrtx.CurrentVersion()); err != nil {
+			return err
+		}
+		rememberProject(root, stdout)
 	}
 	if !hasFlag(args, "--no-constitution") {
 		files, err := qrtx.ConstitutionFiles(root)
@@ -893,12 +959,20 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "warning: %s\n", driverWarn)
 	}
 	if plan != nil {
-		if _, err := applySetup(root, plan, setupArgs, stdout); err != nil {
+		applied, err := applySetup(root, plan, setupArgs, stdout)
+		steps = append(steps, applied...)
+		if err != nil {
 			if len(sets) > 0 {
+				if wizardOn {
+					return fmt.Errorf("%w (no option was written)", err)
+				}
 				return fmt.Errorf("%w (no --set value was written)", err)
 			}
 			return err
 		}
+	}
+	if wizardOn {
+		return writeOptions(root, sets, stdout)
 	}
 	for _, s := range sets {
 		if err := qrtx.SetConfigValue(root, s[0], s[1]); err != nil {
@@ -907,6 +981,25 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "set %s: %s in %s\n", s[0], s[1], qrtx.RepoConfigFile)
 	}
 	return askConfigOptions(root, stdout)
+}
+
+// writeOptions writes the wizard's options in one replacement, after the
+// tracker block: applying the plan rewrites tracker.mirror.
+func writeOptions(root string, options [][2]string, stdout io.Writer) error {
+	if len(options) == 0 {
+		return nil
+	}
+	edits := make([]qrtx.ConfigEdit, len(options))
+	for i := range options {
+		edits[i] = qrtx.ConfigEdit{Key: options[i][0], Value: &options[i][1]}
+	}
+	if err := qrtx.EditConfig(root, edits); err != nil {
+		return fmt.Errorf("init: %w", err)
+	}
+	for _, o := range options {
+		fmt.Fprintf(stdout, "set %s: %s in %s\n", o[0], o[1], qrtx.RepoConfigFile)
+	}
+	return nil
 }
 
 // stdinIsNull reports whether stdin is the null device, which passes as a

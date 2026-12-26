@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "setup-wizard",
+  "scenario": "S14",
+  "requirements": [
+    "Q7"
+  ],
+  "scenario_sha": "f08ab810c9f063e0a6510d5bf9b51a9e0b8f9d25e6c33b507e693fa6f2d88adf",
+  "test": {
+    "command": "go test ./src/core/cli -run 'Config|Init|Setup|SkillsRefresh|Picker|Help' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "54a22235992b61daa8918e5954821c754cecf30e",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

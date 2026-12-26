@@ -45,6 +45,10 @@ Setup runs these steps in order:
 
 Without a terminal (agents, CI), a missing value is an error that names the flag; setup never guesses.
 
+### Arrow keys
+
+On a terminal that can move the cursor, setup asks with lists and text fields instead of typed lines: up and down move, Enter accepts, left goes back to the previous question (in a text field, only when it is empty) and Esc or Ctrl-C cancels, leaving everything as it was. `qrtx tracker setup` with no backend opens the backend list; when the repository's backend is one the list does not offer, a highlighted "keep current" row changes nothing. The project and board lists filter as you type, Backspace widens them again, and the last row, "type the id by hand", asks for the id. A migration highlights `keep` (and open only), and a credential binding highlights No; it shows references only (variable, command and keychain names), and is asked before anything is written. A flag that answers a question skips it. With `QRTX_PLAIN=1`, `TERM=dumb`, a pipe or on Windows, setup uses the line prompts described above, and no backend is an error.
+
 ## Switching backends
 
 `qrtx tracker setup <backend>` (and `qrtx init --tracker <backend>`) checks whether the backend, or the place within it (another GitHub repository, Jira project, Planka board or Kaneo project), changes while the current one still holds issues or queued writes. If so, it prints what it found and asks:
