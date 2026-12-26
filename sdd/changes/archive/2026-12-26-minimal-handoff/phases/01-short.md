@@ -1,0 +1,6 @@
+# Phase Short handoff file
+
+- [x] 1.1 `src/core/handoff.go`: cut the open-task list to 10 entries of 120 characters and the uncommitted list to 10, each with a final line naming what was left out; count the non-blank lines of the kept Notes, expose the count and print a warning above 20. `src/core/cli/cli.go`: print the warning after the file is written. verify: `go test ./src/core/cli -run 'Handoff' -count=1`; covers S1,S2,S3,S4,S6
+- [x] 1.2 `src/core/cli/handoff_test.go`: tests for the cut lists, the unchanged short lists, the warning at 21 lines, no warning at 20, and the unchanged JSON fields; update the cases that assert the old limits. verify: `go test ./src/core/cli -run 'Handoff' -count=1`; covers S1,S2,S3,S4,S6
+- [x] 1.3 `src/core/skills/sdd-apply/SKILL.md` and `src/core/skills/skills_test.go`: the rotation lines say to replace the Notes, keep them to 15 lines and leave out what the plan, the phase file or git hold; the test asserts the wording. verify: `go test ./src/core/skills -count=1`; covers S5
+- [x] 1.4 The changelog fragment `changelog.d/minimal-handoff.md`: say the handoff file is shorter and warns on long Notes, and to run `qrtx update` for the skill; describe the limits in `docs/sync.md`. verify: the fragment's text names the shorter handoff file

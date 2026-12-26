@@ -20,8 +20,13 @@ var OrcaBundleCLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 
 const (
 	handoffNotesHeading = "## Notes"
-	handoffMaxLines     = 30
-	handoffMaxTask      = 200
+	// The most open tasks and uncommitted files listed, and the most runes of
+	// one task, its closing ellipsis included.
+	handoffMaxLines = 10
+	handoffMaxTask  = 120
+	// HandoffMaxNotes is the number of non-blank Notes lines above which
+	// `change handoff` warns. The Notes are never cut.
+	HandoffMaxNotes = 20
 )
 
 // HandoffLaunch is one ready command that opens a fresh session.
@@ -44,6 +49,8 @@ type Handoff struct {
 	// handoff_in_app is true in .sdd.yaml: the steps by which the agent starts
 	// the fresh session itself. It is nil everywhere else.
 	App *HandoffApp `json:"app,omitempty"`
+	// NotesLines counts the non-blank lines of the Notes kept from the file.
+	NotesLines int `json:"-"`
 }
 
 // HandoffApp carries the in-app steps of a handoff.
@@ -223,9 +230,14 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	fmt.Fprintf(&b, "Written by `%s change handoff` on %s for the session that continues this change. The facts below are regenerated on each run; the agent writes under Notes what the plan does not hold: what was decided or tried outside it, what failed, and the next step.\n\n", CLIName, now.Format("2006-01-02"))
 	fmt.Fprintf(&b, "- Session: %s\n- Branch: %s\n- Commit: %s\n- Worktree: %s\n\n", session, branch, commit, worktree)
 	b.WriteString("## Open tasks\n\n")
-	b.WriteString(handoffList(handoffOpenTasks(repoRoot, slug)))
+	// A change without phases keeps its tasks in the manifest.
+	rest := "in change.sdd.md"
+	if phases, _ := filepath.Glob(filepath.Join(changeDir(repoRoot, slug), "phases", "*.md")); len(phases) > 0 {
+		rest = "in the phase files"
+	}
+	b.WriteString(handoffList(handoffOpenTasks(repoRoot, slug), rest))
 	b.WriteString("\n## Uncommitted files\n\n")
-	b.WriteString(handoffList(handoffUncommitted(repoRoot, rel)))
+	b.WriteString(handoffList(handoffUncommitted(repoRoot, rel), ": run git status"))
 	b.WriteString("\n" + handoffNotesHeading + "\n")
 	b.WriteString(notes)
 
@@ -240,6 +252,11 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 		model = cfg.HandoffModelID()
 	}
 	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model)}
+	for _, line := range strings.Split(notes, "\n") {
+		if strings.TrimSpace(line) != "" {
+			h.NotesLines++
+		}
+	}
 	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
 	// the desktop app. An unreadable config reads as off.
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
@@ -306,7 +323,7 @@ func handoffOpenTasks(repoRoot, slug string) []string {
 		}
 		text := strings.Join(strings.Fields(it.Text), " ")
 		if r := []rune(text); len(r) > handoffMaxTask {
-			text = string(r[:handoffMaxTask]) + "…"
+			text = string(r[:handoffMaxTask-1]) + "…"
 		}
 		out = append(out, "- "+text)
 	}
@@ -333,7 +350,8 @@ func handoffUncommitted(repoRoot, rel string) []string {
 	return out
 }
 
-func handoffList(lines []string) string {
+// handoffList cuts lines to handoffMaxLines; where says how to read the rest.
+func handoffList(lines []string, where string) string {
 	if len(lines) == 0 {
 		return "(none)\n"
 	}
@@ -344,7 +362,11 @@ func handoffList(lines []string) string {
 	}
 	out := strings.Join(lines, "\n") + "\n"
 	if more > 0 {
-		out += fmt.Sprintf("… and %d more\n", more)
+		sep := " "
+		if strings.HasPrefix(where, ":") {
+			sep = ""
+		}
+		out += fmt.Sprintf("… and %d more%s%s\n", more, sep, where)
 	}
 	return out
 }

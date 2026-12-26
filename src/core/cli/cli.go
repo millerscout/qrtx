@@ -556,6 +556,10 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		// On stderr, so that --json output stays valid.
+		if h.NotesLines > qrtx.HandoffMaxNotes {
+			_, _ = fmt.Fprintf(stderr, "warning: Notes are %d lines; keep them under %d\n", h.NotesLines, qrtx.HandoffMaxNotes)
+		}
 		if asJSON {
 			return writeJSON(stdout, h)
 		}
