@@ -413,6 +413,19 @@ func SetConfigValue(repoRoot, key, value string) error {
 	return replaceFile(path, next)
 }
 
+// CheckConfigUnset returns the error UnsetConfigValue would, writing nothing.
+func CheckConfigUnset(repoRoot, key string) error {
+	if _, err := FindConfigOption(key); err != nil {
+		return err
+	}
+	_, raw, m, err := editableConfig(repoRoot)
+	if err != nil {
+		return err
+	}
+	_, err = unsetBytes(raw, m, key)
+	return err
+}
+
 // UnsetConfigValue removes one option's line. It reports false when the key
 // was not set.
 func UnsetConfigValue(repoRoot, key string) (bool, error) {
@@ -423,22 +436,81 @@ func UnsetConfigValue(repoRoot, key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	next, err := unsetBytes(raw, m, key)
+	if err != nil || next == nil {
+		return false, err
+	}
+	return true, replaceFile(path, next)
+}
+
+// ConfigEdit sets one option, or unsets it when Value is nil.
+type ConfigEdit struct {
+	Key   string
+	Value *string
+}
+
+// EditConfig applies the edits to .sdd.yaml in order and replaces the file
+// once. Any edit that is refused leaves the file as it was.
+func EditConfig(repoRoot string, edits []ConfigEdit) error {
+	for _, e := range edits {
+		o, err := FindConfigOption(e.Key)
+		if err != nil {
+			return err
+		}
+		if e.Value != nil {
+			if err := o.Check(*e.Value); err != nil {
+				return err
+			}
+		}
+	}
+	path, raw, _, err := editableConfig(repoRoot)
+	if err != nil {
+		return err
+	}
+	next := raw
+	for _, e := range edits {
+		m, err := topMapping(next)
+		if err != nil {
+			return err
+		}
+		var edited []byte
+		if e.Value == nil {
+			edited, err = unsetBytes(next, m, e.Key)
+		} else {
+			edited, err = setBytes(next, m, e.Key, *e.Value)
+		}
+		if err != nil {
+			return err
+		}
+		if edited != nil {
+			next = edited
+		}
+	}
+	if bytes.Equal(raw, next) {
+		return nil
+	}
+	return replaceFile(path, next)
+}
+
+// unsetBytes returns raw without the option's line, or nil when the key is not
+// set. m is the top mapping of raw.
+func unsetBytes(raw []byte, m *yaml.Node, key string) ([]byte, error) {
 	k, v := lookup(m, key)
 	if k == nil {
 		if optionNode(m, key) != nil {
-			return false, errByHand(key)
+			return nil, errByHand(key)
 		}
-		return false, nil
+		return nil, nil
 	}
 	if !onKeyLine(k, v) {
-		return false, errByHand(key)
+		return nil, errByHand(key)
 	}
 	lines := strings.SplitAfter(string(raw), "\n")
 	drop := map[int]bool{k.Line - 1: true}
 	if parent, _, nested := strings.Cut(key, "."); nested {
 		pk, pv := pair(m, parent)
 		if pv.Style&yaml.FlowStyle != 0 {
-			return false, errByHand(key)
+			return nil, errByHand(key)
 		}
 		if len(pv.Content) == 2 {
 			// The emptied parent goes; a comment on its line stays.
@@ -458,9 +530,9 @@ func UnsetConfigValue(repoRoot, key string) (bool, error) {
 	}
 	next := []byte(b.String())
 	if err := sameBut(raw, next, key, nil); err != nil {
-		return false, err
+		return nil, err
 	}
-	return true, replaceFile(path, next)
+	return next, nil
 }
 
 func errByHand(key string) error {
@@ -530,17 +602,27 @@ func planSet(repoRoot, key, value string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	next, err := setBytes(raw, m, key, value)
+	if err != nil {
+		return "", nil, err
+	}
+	return path, next, nil
+}
+
+// setBytes returns raw with the option set to value, or nil when nothing would
+// change. m is the top mapping of raw.
+func setBytes(raw []byte, m *yaml.Node, key, value string) ([]byte, error) {
 	parent, child, nested := strings.Cut(key, ".")
 	k, v := lookup(m, key)
 	var next []byte
 	switch {
 	case k != nil:
 		if !onKeyLine(k, v) {
-			return "", nil, errByHand(key)
+			return nil, errByHand(key)
 		}
 		if nested {
 			if _, pv := pair(m, parent); pv.Style&yaml.FlowStyle != 0 {
-				return "", nil, errByHand(key)
+				return nil, errByHand(key)
 			}
 		}
 		next = replaceValue(raw, k, v, value)
@@ -556,16 +638,16 @@ func planSet(repoRoot, key, value string) (string, []byte, error) {
 		case pv.Kind == yaml.ScalarNode && pv.Tag == "!!null" && pv.Value == "":
 			next = insertAfter(raw, pk.Line, "  "+child+": "+value)
 		default:
-			return "", nil, errByHand(key)
+			return nil, errByHand(key)
 		}
 	}
 	if bytes.Equal(raw, next) {
-		return path, nil, nil
+		return nil, nil
 	}
 	if err := sameBut(raw, next, key, &value); err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	return path, next, nil
+	return next, nil
 }
 
 // replaceValue rewrites the key's line with the new value, keeping the key,

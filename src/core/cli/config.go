@@ -16,7 +16,7 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && args[0] != "--json" {
 		sub, args = args[0], args[1:]
 	}
-	want := map[string]int{"list": 0, "get": 1, "set": 2, "unset": 1}
+	want := map[string]int{"list": 0, "get": 1, "set": 2, "unset": 1, "edit": 0}
 	n, known := want[sub]
 	asJSON := sub == "list" && len(args) == 1 && args[0] == "--json"
 	if asJSON {
@@ -61,6 +61,12 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 	}
 	if isGlobalSkillsRoot(root) {
 		return fmt.Errorf("config: %s is %s; run it in a project", root, notProject)
+	}
+	if sub == "edit" {
+		if !wizardCapable(stdout) {
+			return fmt.Errorf("config edit: it needs a terminal that can move the cursor; use: %s config set <key> <value>", qrtx.CLIName)
+		}
+		return configEditWizard(root, stdout)
 	}
 	if sub == "set" {
 		if err := qrtx.SetConfigValue(root, args[0], args[1]); err != nil {

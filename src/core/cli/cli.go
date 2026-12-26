@@ -27,13 +27,16 @@ const (
 		"       %[1]s constitution list [--pending] [--json]\n" +
 		"       %[1]s constitution accept <id> --answer \"<the user's reply>\"\n" +
 		"       %[1]s constitution reject <id> --why \"<reason>\"\n"
-	configUsage = "Usage: %s config list [--json] | get <key> | set <key> <value> | unset <key>\n" +
+	configUsage = "Usage: %s config list [--json] | get <key> | set <key> <value> | unset <key> | edit\n" +
+		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
 		"  diff_check, edit_guard, handoff_in_app, handoff_model, session_rotate_at,\n" +
 		"  session_rotate_at_phase and tracker.mirror. unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
-		"  On a terminal it asks about each `config` option that is not set; Enter keeps the\n" +
-		"  default. --set sets one without asking.\n" +
+		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
+		"  set are lists (up/down, Enter, left goes back, Esc cancels), and a summary is confirmed\n" +
+		"  before anything is written. With QRTX_PLAIN=1, TERM=dumb or on Windows it asks line\n" +
+		"  questions instead. --set sets an option without asking.\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
 		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +

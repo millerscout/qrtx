@@ -19,6 +19,32 @@ func configRoot(t *testing.T, content string) (string, string) {
 	return root, path
 }
 
+// S8: several edits land in one replacement, other bytes keep, and one refused
+// edit leaves the file as it was.
+func TestConfigOptionBatchEdit(t *testing.T) {
+	const base = "# top\npr_mode: change # keep me\ndiff_check: fail\nx:   'as is'\n"
+	str := func(s string) *string { return &s }
+	root, path := configRoot(t, base)
+	if err := EditConfig(root, []ConfigEdit{{"pr_mode", str("phase")}, {"diff_check", nil}, {"tracker.mirror", str("phases")}, {"pr_sync", nil}}); err != nil {
+		t.Fatal(err)
+	}
+	want := "# top\npr_mode: phase # keep me\nx:   'as is'\ntracker:\n  mirror: phases\n"
+	if got, _ := os.ReadFile(path); string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, bad := range [][]ConfigEdit{
+		{{"pr_mode", str("change")}, {"pr_sync", str("never")}},
+		{{"pr_mode", str("change")}, {"nope", nil}},
+	} {
+		if err := EditConfig(root, bad); err == nil {
+			t.Fatalf("%v was accepted", bad)
+		}
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Fatalf("a refused batch changed the file: %q", got)
+		}
+	}
+}
+
 func TestConfigOptionSetEditsOneLine(t *testing.T) {
 	const base = "# top\npr_mode: change # keep me\n\ntracker:\n  backend: file\n  applied:\n    backend: file\n"
 	for _, tc := range []struct{ name, in, key, value, want string }{
