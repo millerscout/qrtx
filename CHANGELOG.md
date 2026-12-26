@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.11.69 — 2026-12-26
+
+### Changed
+
+- **Faster local test run** (change `faster-short-suite`): `go run ./scripts/shorttest` runs the tests of `go test -short ./...` with `src/core` and `src/core/cli` split over several processes. On macOS the tests of both packages call the real git instead of the slower `/usr/bin/git` wrapper. Nothing changes in the `qrtx` binary.
+
+### Fixed
+
+- **Rotation no longer reads a doubled context after an advisor call** (change `context-last-iteration`): on such a request the transcript's top-level usage adds two passes together, so the hook could tell a session to hand off far too early, and a compaction could record the doubled size. qrtx now reads the last message pass. Run `qrtx update` to get the fix.
+
 ## v0.11.68 — 2026-12-26
 
 ### Added
