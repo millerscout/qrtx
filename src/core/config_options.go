@@ -598,6 +598,13 @@ func planSet(repoRoot, key, value string) (string, []byte, error) {
 	if err := o.Check(value); err != nil {
 		return "", nil, err
 	}
+	if key == "tracker.mirror" {
+		// A tracker block, even one holding only mirror, switches the
+		// repository's rule off.
+		if r, rerr := RuleInForce(repoRoot); rerr == nil && r != nil {
+			return "", nil, fmt.Errorf("tracker.mirror would write a tracker block and turn off the rule %s in %s: set mirror in that rule instead", r.Match, r.File)
+		}
+	}
 	path, raw, m, err := editableConfig(repoRoot)
 	if err != nil {
 		return "", nil, err
