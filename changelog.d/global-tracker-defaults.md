@@ -1,0 +1,3 @@
+### Added
+
+- **One tracker rule for many repositories** (change `global-tracker-defaults`): `qrtx tracker setup kaneo --global --match 'github.com/<owner>/*' --url <url> --workspace <id>` writes a rule to the user-level `trackers.yaml`. A repository whose origin matches and has no `tracker:` block uses it, in a Kaneo project named after the repository that qrtx finds or creates on first use (new plugin op `ensure_place`; run `qrtx plugin update`). The setup wizard lists the rules, searches projects and can create one. `qrtx tracker setup --global --forget <repository>` clears a stored project.

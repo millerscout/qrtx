@@ -21,6 +21,16 @@ func identityPath() (string, error) {
 	if p := strings.TrimSpace(os.Getenv("QRTX_IDENTITY")); p != "" {
 		return p, nil
 	}
+	dir, err := userQrtxDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, IdentityFileName), nil
+}
+
+// userQrtxDir is <user config dir>/qrtx: $XDG_CONFIG_HOME or ~/.config on
+// Unix, %AppData% on Windows.
+func userQrtxDir() (string, error) {
 	var dir string
 	switch x := os.Getenv("XDG_CONFIG_HOME"); {
 	case runtime.GOOS == "windows":
@@ -38,7 +48,7 @@ func identityPath() (string, error) {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "qrtx", IdentityFileName), nil
+	return filepath.Join(dir, "qrtx"), nil
 }
 
 // identityEnvName is QRTX_ASSIGNEE_<BACKEND>: the backend name upper-cased,

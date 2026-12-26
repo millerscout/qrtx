@@ -323,7 +323,7 @@ func TestWizardPlanReused(t *testing.T) {
 	w := newWizard(io.Discard)
 	var plans []*setupPlan
 	err := w.run(func() error {
-		p, err := w.plan(root, []string{"file"})
+		p, err := w.plan(func() (*setupPlan, error) { return planSetup(root, []string{"file"}, w) })
 		if err != nil {
 			return err
 		}

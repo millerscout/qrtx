@@ -30,9 +30,12 @@ type Columns struct {
 
 // Config is .sdd.yaml tracker.config for backend kaneo.
 type Config struct {
-	URL     string  `json:"url"`
-	Project string  `json:"project"`
-	Columns Columns `json:"columns"`
+	URL     string `json:"url"`
+	Project string `json:"project"`
+	// Workspace, when set, is the credential scope in place of the project,
+	// and the project must belong to it.
+	Workspace string  `json:"workspace"`
+	Columns   Columns `json:"columns"`
 }
 
 // pageSize is the most tasks Kaneo lists per page.
@@ -47,6 +50,8 @@ type Provider struct {
 	client   *kit.Client
 	deadline time.Time
 	denied   *permissionTransport
+	// project is the configured project once read.
+	project *kProject
 }
 
 // permissionTransport keeps the missingPermissions of a 403, which kit's
@@ -106,6 +111,9 @@ func (p *Provider) Init(raw json.RawMessage) error {
 	if c.Project != "" && !validID(c.Project) {
 		return invalid(fmt.Sprintf("tracker.config.project %q must be a Kaneo project id", c.Project))
 	}
+	if c.Workspace != "" && !validID(c.Workspace) {
+		return invalid(fmt.Sprintf("tracker.config.workspace %q must be a Kaneo workspace id", c.Workspace))
+	}
 	if c.Columns.Unstarted == "" {
 		c.Columns.Unstarted = "to-do"
 	}
@@ -113,9 +121,12 @@ func (p *Provider) Init(raw json.RawMessage) error {
 		c.Columns.Started = []string{"in-progress", "in-review"}
 	}
 	p.cfg, p.deadline = c, kit.Deadline()
+	if c.Workspace != "" {
+		return p.openClient(c.Workspace)
+	}
 	if c.Project == "" {
 		// No project yet: no credential is resolved for one. Ready refuses
-		// every op but list_places, which opens its own client.
+		// every op but list_places and ensure_place, which open their own.
 		return nil
 	}
 	return p.openClient(c.Project)
@@ -137,6 +148,45 @@ func (p *Provider) openClient(scope string) error {
 func (p *Provider) Ready() error {
 	if !validID(p.cfg.Project) {
 		return invalid(fmt.Sprintf("tracker.config.project %q must be a Kaneo project id", p.cfg.Project))
+	}
+	return p.checkWorkspace()
+}
+
+// kProject is what a project read says about where the project sits.
+type kProject struct {
+	WorkspaceID string  `json:"workspaceId"`
+	Name        string  `json:"name"`
+	ArchivedAt  *string `json:"archivedAt"`
+}
+
+func (p *Provider) readProject() (kProject, error) {
+	if p.project != nil {
+		return *p.project, nil
+	}
+	var pr kProject
+	if err := p.get("/api/project/"+p.cfg.Project, &pr); err != nil {
+		return pr, err
+	}
+	p.project = &pr
+	return pr, nil
+}
+
+// checkWorkspace refuses a project that is outside the configured workspace,
+// which the credential scope does not cover, or archived. A config without a
+// workspace is not checked.
+func (p *Provider) checkWorkspace() error {
+	if p.cfg.Workspace == "" {
+		return nil
+	}
+	pr, err := p.readProject()
+	if err != nil {
+		return err
+	}
+	if pr.WorkspaceID != p.cfg.Workspace {
+		return invalid(fmt.Sprintf("project %s is not in workspace %s (tracker.config.workspace)", p.cfg.Project, p.cfg.Workspace))
+	}
+	if pr.ArchivedAt != nil {
+		return notFound(fmt.Sprintf("project %q (%s) is archived", pr.Name, p.cfg.Project))
 	}
 	return nil
 }
@@ -169,7 +219,7 @@ func (p *Provider) Capabilities() (tracker.TrackerCaps, error) {
 		// An assignee is the task's user, set with the task assignee endpoint.
 		Assign: true,
 		Ops: []string{tracker.OpCapabilities, tracker.OpListIssues, tracker.OpGetIssue, tracker.OpCreateIssue,
-			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment, tracker.OpListPlaces},
+			tracker.OpUpdateIssue, tracker.OpTransitionIssue, tracker.OpComment, tracker.OpListPlaces, tracker.OpListParents, tracker.OpEnsurePlace},
 	}, nil
 }
 

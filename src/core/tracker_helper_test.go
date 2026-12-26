@@ -83,13 +83,18 @@ func fakeTrackerMain() int {
 		Args       json.RawMessage `json:"args"`
 		Credential json.RawMessage `json:"credential"`
 		Config     struct {
-			Scope  string `json:"scope"`
-			Parent bool   `json:"parent"`
-			Broken bool   `json:"broken"`
+			Scope     string `json:"scope"`
+			Parent    bool   `json:"parent"`
+			Broken    bool   `json:"broken"`
+			Project   string `json:"project"`
+			Workspace string `json:"workspace"`
 		} `json:"config"`
 	}
 	_ = json.Unmarshal(raw, &req)
 	fakePlace = req.Config.Scope
+	if fakePlace == "" {
+		fakePlace = req.Config.Project
+	}
 	if p, err := os.OpenFile(filepath.Join(fakeDir(), "places"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 		fmt.Fprintln(p, req.Op+" "+fakePlace)
 		p.Close()
@@ -134,6 +139,11 @@ func fakeTrackerMain() int {
 	if b, err := os.ReadFile(filepath.Join(fakeDir(), "bound")); err == nil && !containsString(strings.Fields(string(b)), fakePlace) {
 		return fakeReply(nil, ErrCodeAuth)
 	}
+	// "gone" is a project that was deleted: every op on it says so.
+	if mode == "gone" && req.Op != OpCapabilities {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeNotFound, "message": "project " + fakePlace + " was not found"}})
+		return 1
+	}
 	switch mode {
 	case "down":
 		return fakeReply(nil, ErrCodeUnavailable)
@@ -169,6 +179,16 @@ func fakeTrackerMain() int {
 		// "assign-error" file holds the code a set_assignee update fails with.
 		_, noAssign := os.Stat(filepath.Join(fakeDir(), "assign"))
 		caps.Assign = noAssign == nil
+		// With a workspace the credential is scoped to it, and the fake can
+		// ensure places unless "noensure" mode plays an older plugin.
+		if w := req.Config.Workspace; w != "" {
+			if caps.CredScope == "" {
+				caps.CredScope = w
+			}
+			if mode != "noensure" {
+				caps.Ops = append(caps.Ops, OpEnsurePlace)
+			}
+		}
 		if mode == "v2" {
 			caps.Protocols = []string{"sdd.adapter/v2"}
 		}
@@ -193,6 +213,20 @@ func fakeTrackerMain() int {
 	_ = json.Unmarshal(req.Args, &a)
 	str := func(k string) string { var v string; _ = json.Unmarshal(a[k], &v); return v }
 	switch req.Op {
+	case OpEnsurePlace:
+		var in EnsurePlaceArgs
+		_ = json.Unmarshal(req.Args, &in)
+		made := map[string]string{}
+		file := filepath.Join(fakeDir(), "projects.json")
+		b, _ := os.ReadFile(file)
+		_ = json.Unmarshal(b, &made)
+		key := in.Parent + "/" + in.Name
+		if made[key] == "" {
+			made[key] = fmt.Sprintf("p%d", len(made)+1)
+			b, _ = json.Marshal(made)
+			_ = os.WriteFile(file, b, 0o644)
+		}
+		return fakeReply(Place{ID: made[key], Label: in.Name}, "")
 	case OpListIssues:
 		if mode == "endless" {
 			// A listing that never ends: every page has a next cursor.

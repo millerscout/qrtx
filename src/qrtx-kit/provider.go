@@ -28,9 +28,23 @@ type Placer interface {
 	ListPlaces() ([]tracker.Place, error)
 }
 
+// PlaceEnsurer is implemented by a provider that can find a place by name
+// inside a parent, or create it. It is optional: without it the kit answers
+// ensure_place as unsupported.
+type PlaceEnsurer interface {
+	EnsurePlace(name, parent string) (tracker.Place, error)
+}
+
+// ParentLister is implemented by a provider that can list what its places are
+// made inside. It is optional: without it the kit answers list_parents as
+// unsupported.
+type ParentLister interface {
+	ListParents() ([]tracker.Place, error)
+}
+
 // Readier is implemented by a provider whose Init accepts a config that is not
-// yet complete (for list_places). Ready is checked before every op except
-// capabilities and list_places.
+// yet complete (for list_places, list_parents and ensure_place). Ready is
+// checked before every op except capabilities and those three.
 type Readier interface {
 	Ready() error
 }
@@ -62,6 +76,34 @@ func TrackerHandler(p Provider) Handler {
 				places = []tracker.Place{}
 			}
 			return map[string]any{"places": places}, nil
+		}
+		if op == tracker.OpListParents {
+			pl, ok := p.(ParentLister)
+			if !ok {
+				return nil, &tracker.AdapterError{Code: tracker.ErrCodeUnsupported, Message: fmt.Sprintf("op %q", op)}
+			}
+			parents, err := pl.ListParents()
+			if err != nil {
+				return nil, err
+			}
+			if parents == nil {
+				parents = []tracker.Place{}
+			}
+			return map[string]any{"places": parents}, nil
+		}
+		if op == tracker.OpEnsurePlace {
+			pe, ok := p.(PlaceEnsurer)
+			if !ok {
+				return nil, &tracker.AdapterError{Code: tracker.ErrCodeUnsupported, Message: fmt.Sprintf("op %q", op)}
+			}
+			var a tracker.EnsurePlaceArgs
+			if err := json.Unmarshal(args, &a); err != nil {
+				return nil, invalidf("ensure_place args: %v", err)
+			}
+			if a.Name == "" || a.Parent == "" {
+				return nil, invalidf("ensure_place needs a name and a parent")
+			}
+			return pe.EnsurePlace(a.Name, a.Parent)
 		}
 		if r, ok := p.(Readier); ok && op != tracker.OpCapabilities {
 			if err := r.Ready(); err != nil {

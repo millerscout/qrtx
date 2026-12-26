@@ -17,6 +17,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("QRTX_NO_DAEMON", "1")
 	// No test reads the developer's tracker credentials.
 	os.Setenv("QRTX_CREDENTIALS", filepath.Join(os.TempDir(), "qrtx-test-no-credentials", "credentials.yaml"))
+	// No test reads the developer's tracker rules or the places kept beside them.
+	os.Setenv("QRTX_TRACKERS", filepath.Join(os.TempDir(), "qrtx-test-no-trackers", "trackers.yaml"))
 	// No test sees plugins the developer installed with `qrtx plugin install`.
 	pluginDir, err := os.MkdirTemp("", "qrtx-plugin-test-")
 	if err != nil {

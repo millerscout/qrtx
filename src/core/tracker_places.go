@@ -29,6 +29,28 @@ func PluginListsPlaces(name string, config map[string]any, timeout time.Duration
 // calls it, and the plugin must declare list_places. The credential is
 // resolved as for any other op.
 func ListPlaces(name string, config map[string]any, timeout time.Duration) ([]Place, error) {
+	return listFrom(OpListPlaces, name, config, timeout)
+}
+
+// ListParents is ListPlaces for what places are made inside, such as Kaneo's
+// workspaces. A plugin that does not declare list_parents is refused.
+func ListParents(name string, config map[string]any, timeout time.Duration) ([]Place, error) {
+	e, err := newExecTracker(name, config, timeout)
+	if err != nil {
+		return nil, err
+	}
+	caps, err := e.Capabilities()
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Has(OpListParents) {
+		return nil, e.fail(OpListParents, &AdapterError{Code: ErrCodeUnsupported,
+			Message: e.bin() + " cannot list workspaces; run `qrtx plugin update`"})
+	}
+	return listFrom(OpListParents, name, config, timeout)
+}
+
+func listFrom(op, name string, config map[string]any, timeout time.Duration) ([]Place, error) {
 	e, err := newExecTracker(name, config, timeout)
 	if err != nil {
 		return nil, err
@@ -36,7 +58,7 @@ func ListPlaces(name string, config map[string]any, timeout time.Duration) ([]Pl
 	var out struct {
 		Places []Place `json:"places"`
 	}
-	if err := e.call(OpListPlaces, struct{}{}, &out); err != nil {
+	if err := e.call(op, struct{}{}, &out); err != nil {
 		return nil, err
 	}
 	return out.Places, nil
