@@ -2,10 +2,12 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +207,106 @@ func TestChangeHandoff(t *testing.T) {
 			}
 			if !strings.HasSuffix(got, "## Notes\n") {
 				t.Fatalf("Notes is not empty and last:\n%s", got)
+			}
+		}
+	})
+
+	t.Run("long lists are cut", func(t *testing.T) { // minimal-handoff S1
+		for _, phased := range []bool{false, true} {
+			root := handoffProject(t, phased)
+			path := filepath.Join(root, "sdd", "changes", "demo", "change.sdd.md")
+			where := "in change.sdd.md"
+			if phased {
+				path = filepath.Join(root, "sdd", "changes", "demo", "phases", "01-x.md")
+				where = "in the phase files"
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 14 tasks are open in all. 3 are already, and in a change without
+			// phases 2 Validate lines too. The first two added are at and past
+			// the length limit, in multibyte runes.
+			exact := "1.6 " + strings.Repeat("é", 116)
+			long := "1.7 " + strings.Repeat("é", 117)
+			extra := "- [ ] " + exact + "\n- [ ] " + long + "\n"
+			last := 14
+			if phased {
+				last = 16
+			}
+			for i := 8; i <= last; i++ {
+				extra += fmt.Sprintf("- [ ] 1.%d More\n", i)
+			}
+			// The long tasks go first, so that they are among those listed.
+			writeFile(t, path, strings.Replace(string(raw), "- [ ] 1.3 Third open\n", extra+"- [ ] 1.3 Third open\n", 1))
+			// a.txt is modified already: add 24 untracked files.
+			for i := 0; i < 24; i++ {
+				writeFile(t, filepath.Join(root, fmt.Sprintf("f%02d.txt", i)), "x\n")
+			}
+			gitIn(t, root, "add", "f00.txt")
+			if _, _, err := run(t, "change", "handoff"); err != nil {
+				t.Fatal(err)
+			}
+			got := readHandoff(t, root, "demo")
+			open := strings.Split(strings.TrimSpace(section(got, "Open tasks")), "\n")
+			if len(open) != 11 || open[10] != "… and 4 more "+where {
+				t.Fatalf("open tasks:\n%s", strings.Join(open, "\n"))
+			}
+			if open[0] != "- "+exact {
+				t.Fatalf("a task of 120 characters was cut: %q", open[0])
+			}
+			if want := "- " + string([]rune(long)[:119]) + "…"; open[1] != want {
+				t.Fatalf("a task of 121 characters: %q", open[1])
+			}
+			files := strings.Split(strings.Trim(section(got, "Uncommitted files"), "\n"), "\n")
+			// 24 new files, a.txt and the edited task file are 26.
+			if len(files) != 11 || files[10] != "… and 16 more: run git status" {
+				t.Fatalf("uncommitted files:\n%s", strings.Join(files, "\n"))
+			}
+		}
+	})
+
+	t.Run("long notes warn and are kept", func(t *testing.T) { // minimal-handoff S2, S3, S4, S6
+		root := handoffProject(t, false)
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		head := readHandoff(t, root, "demo")
+		for _, n := range []int{20, 21, 40} {
+			// Blank lines do not count.
+			notes := strings.Repeat("\nnote\n", n)
+			writeFile(t, handoffPath(root, "demo"), head+notes)
+			warning := ""
+			if n > 20 {
+				warning = fmt.Sprintf("warning: Notes are %d lines; keep them under 20\n", n)
+			}
+			for _, args := range [][]string{{"change", "handoff"}, {"change", "handoff", "--json"}} {
+				out, errOut, err := run(t, args...)
+				if err != nil || errOut != warning {
+					t.Fatalf("%d lines, %v: err=%v stderr=%q", n, args, err, errOut)
+				}
+				if len(args) == 3 {
+					var fields map[string]any
+					if err := json.Unmarshal([]byte(out), &fields); err != nil {
+						t.Fatalf("%v:\n%s", err, out)
+					}
+					var keys []string
+					for k := range fields {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					if strings.Join(keys, ",") != "launch,model,path,prompt,slug" {
+						t.Fatalf("json fields: %v", keys)
+					}
+				}
+				got := readHandoff(t, root, "demo")
+				if !strings.HasSuffix(got, "## Notes\n"+notes) {
+					t.Fatalf("%d lines: notes not kept byte for byte:\n%q", n, got)
+				}
+				// A short change lists everything, with no "more" line.
+				if section(got, "Open tasks") != section(head, "Open tasks") || section(got, "Uncommitted files") != "\n     M a.txt\n" {
+					t.Fatalf("short lists changed:\n%s", got)
+				}
 			}
 		}
 	})

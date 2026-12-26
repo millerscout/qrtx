@@ -98,6 +98,8 @@ func TestSkillsMentionHandoff(t *testing.T) {
 			"`qrtx: this conversation was compacted`",
 			"read `sdd/changes/<slug>/handoff.md` and the open phase file it names again",
 			"right after you tick a task or edit any file of the project",
+			// minimal-handoff S5
+			"replace the Notes, do not append to them: keep them to 15 lines and leave out history and whatever the plan, the phase file or git already hold",
 		},
 		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
 	} {

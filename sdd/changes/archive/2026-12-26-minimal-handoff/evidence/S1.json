@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "minimal-handoff",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "a8b922b5a13a8f05b71bcf6f07642abcffe5ef16a74190314bd546bdc75e265e",
+  "test": {
+    "command": "go test ./src/core/cli -run 'Handoff' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "3c9baa2ad2c3a84dac22dbd1adc33dd849bd8cb6",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}
