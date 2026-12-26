@@ -80,6 +80,8 @@ func TestGitCallsCommands(t *testing.T) {
 	}{
 		{[]string{"sync", "inbox", "--hook", "--session", "A"}, 2,
 			"Other qrtx sessions since your last prompt:\n- B claimed demo/1.1 in repo (main)\n"},
+		// C was never seen, so this is not the debounced heartbeat.
+		{[]string{"sync", "heartbeat", "--hook", "--session", "C"}, 2, ""},
 		{[]string{"sync", "heartbeat", "--hook", "--session", "A"}, 2, ""},
 		{[]string{"sync", "status"}, 2, ""},
 		{[]string{"sync", "claim", "demo/1.2", "--session", "A"}, 2, ""},

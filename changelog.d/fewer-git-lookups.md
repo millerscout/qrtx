@@ -1,6 +1,6 @@
 ### Changed
 
-- **Faster hooks and sync daemon** (change `fewer-git-lookups`): qrtx asks git where the repository is once per process instead of before every use of its state folder, which on macOS halves what a sync hook or `qrtx tracker list` takes. A running daemon may take up to 30 seconds to notice a changed git setting.
+- **Faster hooks and sync daemon** (change `fewer-git-lookups`): qrtx asks git where the repository is once per process instead of before every use of its state folder, which on macOS cuts up to about half of what a sync hook or `qrtx tracker list` takes. A running daemon may take up to 30 seconds to notice a changed git setting.
 
 ### Fixed
 
