@@ -207,6 +207,25 @@ type tokenUsage struct {
 	Input       int `json:"input_tokens"`
 	CacheCreate int `json:"cache_creation_input_tokens"`
 	CacheRead   int `json:"cache_read_input_tokens"`
+	// Iterations are the passes of one request. A tool the API runs itself,
+	// such as the advisor, makes the fields above add up the message passes.
+	Iterations []struct {
+		Type        string `json:"type"`
+		Input       int    `json:"input_tokens"`
+		CacheCreate int    `json:"cache_creation_input_tokens"`
+		CacheRead   int    `json:"cache_read_input_tokens"`
+	} `json:"iterations"`
+}
+
+// context is the size of the conversation at the request: that of its last
+// message pass, as the rotation hook reads it.
+func (u tokenUsage) context() int {
+	for i := len(u.Iterations) - 1; i >= 0; i-- {
+		if it := u.Iterations[i]; it.Type == "message" {
+			return it.Input + it.CacheCreate + it.CacheRead
+		}
+	}
+	return u.Input + u.CacheCreate + u.CacheRead
 }
 
 type entry struct {
@@ -327,7 +346,7 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 
 func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, tokens *int, hasChange *bool, earlier, next *ruleRun, res *fileResult) {
 	if u := e.Message.Usage; u != nil {
-		*tokens = u.Input + u.CacheCreate + u.CacheRead
+		*tokens = u.context()
 	}
 	if e.Type == "system" && e.Subtype == "compact_boundary" {
 		*tokens = 0 // the context starts over; the next usage entry sets it

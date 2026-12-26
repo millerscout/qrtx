@@ -33,10 +33,42 @@ type ctxUsage struct {
 	Model string
 }
 
+// passTokens are the context fields of a usage, or of one of its passes.
+type passTokens struct {
+	Input       int `json:"input_tokens"`
+	CacheCreate int `json:"cache_creation_input_tokens"`
+	CacheRead   int `json:"cache_read_input_tokens"`
+}
+
+// transcriptUsage is message.usage of a transcript entry.
+type transcriptUsage struct {
+	passTokens
+	// Iterations are the passes of one request. A tool the API runs itself,
+	// such as the advisor, makes the fields above add up the message passes.
+	Iterations []struct {
+		Type string `json:"type"`
+		passTokens
+	} `json:"iterations"`
+}
+
+// context is the size of the conversation at the request: that of its last
+// message pass, or the top-level fields where the usage lists none.
+func (u transcriptUsage) context() int {
+	p := u.passTokens
+	for i := len(u.Iterations) - 1; i >= 0; i-- {
+		if it := u.Iterations[i]; it.Type == "message" {
+			p = it.passTokens
+			break
+		}
+	}
+	return p.Input + p.CacheCreate + p.CacheRead
+}
+
 // contextTokens returns the context size of the conversation's latest
 // request: the input, cache-read and cache-creation tokens of the last
 // main-conversation entry with a usage in the tail of the transcript at
-// path, with that entry's timestamp and model. Sidechain (subagent) entries
+// path (of its last message pass, where it lists several), with that entry's
+// timestamp and model. Sidechain (subagent) entries
 // are skipped, and so is everything before the last compact_boundary. ok is
 // false when the file cannot be read, the tail holds no
 // such entry, or the last line that could be one is not valid JSON.
@@ -84,12 +116,8 @@ func contextTokens(path string) (u ctxUsage, ok bool) {
 			IsSidechain bool   `json:"isSidechain"`
 			Timestamp   string `json:"timestamp"`
 			Message     struct {
-				Model string `json:"model"`
-				Usage *struct {
-					Input       int `json:"input_tokens"`
-					CacheCreate int `json:"cache_creation_input_tokens"`
-					CacheRead   int `json:"cache_read_input_tokens"`
-				} `json:"usage"`
+				Model string           `json:"model"`
+				Usage *transcriptUsage `json:"usage"`
 			} `json:"message"`
 		}
 		if err := json.Unmarshal(line, &entry); err != nil {
@@ -98,8 +126,7 @@ func contextTokens(path string) (u ctxUsage, ok bool) {
 		if entry.IsSidechain || entry.Message.Usage == nil {
 			continue
 		}
-		m := entry.Message.Usage
-		u.Tokens = m.Input + m.CacheCreate + m.CacheRead
+		u.Tokens = entry.Message.Usage.context()
 		u.Model = entry.Message.Model
 		if t, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
 			u.Time = t
