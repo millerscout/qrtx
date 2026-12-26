@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -436,11 +435,8 @@ func syncScope(repoRoot string) string {
 }
 
 func gitToplevel(repoRoot string) string {
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
-	cmd.Dir = repoRoot
-	hideWindow(cmd)
-	if out, err := cmd.Output(); err == nil {
-		return strings.TrimSpace(string(out))
+	if places, _ := lookupGitPlaces(repoRoot); places.top != "" {
+		return places.top
 	}
 	return canonicalRoot(repoRoot)
 }

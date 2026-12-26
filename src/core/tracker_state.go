@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 // StateDir is trackerStateDir for callers outside this package: the folder
@@ -22,18 +20,8 @@ func StateDir(repoRoot string) string {
 // the outbox and lock files. Inside git it is <git common dir>/sdd, shared by
 // every worktree; outside git it is <repoRoot>/.sdd. It is not created here.
 func trackerStateDir(repoRoot string) (dir string, inGit bool) {
-	cmd := exec.Command("git", "rev-parse", "--git-common-dir")
-	cmd.Dir = repoRoot
-	hideWindow(cmd)
-	out, err := cmd.Output()
-	if err == nil {
-		common := strings.TrimSpace(string(out))
-		if common != "" {
-			if !filepath.IsAbs(common) {
-				common = filepath.Join(repoRoot, common)
-			}
-			return filepath.Join(common, "sdd"), true
-		}
+	if common := gitCommonDir(repoRoot); common != "" {
+		return filepath.Join(common, "sdd"), true
 	}
 	return filepath.Join(repoRoot, ".sdd"), false
 }
