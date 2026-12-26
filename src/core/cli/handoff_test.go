@@ -646,7 +646,7 @@ func TestChangeHandoffModel(t *testing.T) {
 		}
 		return root
 	}
-	const def = "claude-sonnet-5-5"
+	const def = "claude-sonnet-5-6"
 	t.Run("default names sonnet for both roles", func(t *testing.T) {
 		setup(t, "handoff_in_app: true\n")
 		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
@@ -720,4 +720,52 @@ func TestChangeHandoffModel(t *testing.T) {
 			t.Fatalf("handoff file differs or holds a model:\n%s\n---\n%s", a, b)
 		}
 	})
+}
+
+// lean-build-sessions S5: an unset handoff_model names claude-sonnet-5-6 in
+// the text, --json, each launch line and the in-app step; a set one replaces
+// it everywhere.
+func TestHandoffDefaultModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stubs")
+	}
+	orcaName := "orca"
+	if runtime.GOOS == "linux" {
+		orcaName = "orca-ide"
+	}
+	for _, tc := range []struct{ config, model string }{
+		{"handoff_in_app: true\n", "claude-sonnet-5-6"},
+		{"handoff_in_app: true\nhandoff_model: claude-sonnet-5-5\n", "claude-sonnet-5-5"},
+	} {
+		root := handoffProject(t, false)
+		bin := t.TempDir()
+		for _, name := range []string{orcaName, "claude"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		writeConfig(t, root, tc.config)
+		out, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Model: " + tc.model, "context fresh, model " + tc.model + ", prompt"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: output lacks %q:\n%s", tc.model, want, out)
+			}
+		}
+		if n := strings.Count(out, "--model "+tc.model) + strings.Count(out, "--model '"+tc.model+"'"); n != 2 {
+			t.Errorf("%s: %d launch lines name it, want 2:\n%s", tc.model, n, out)
+		}
+		js, _, err := run(t, "change", "handoff", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h qrtx.Handoff
+		if err := json.Unmarshal([]byte(js), &h); err != nil || h.Model != tc.model {
+			t.Errorf("%s: json model %q: %v", tc.model, h.Model, err)
+		}
+	}
 }

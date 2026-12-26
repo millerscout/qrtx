@@ -245,7 +245,7 @@ func (c RepoConfig) HandoffInAppOn() bool {
 }
 
 // DefaultHandoffModel is the model a handoff names when handoff_model is unset.
-const DefaultHandoffModel = "claude-sonnet-5-5"
+const DefaultHandoffModel = "claude-sonnet-5-6"
 
 // HandoffModelID resolves handoff_model: the id to name, or "" for off and
 // inherit (any case). Unset, empty, quoted-odd, non-scalar or any value that
