@@ -179,6 +179,45 @@ func TestConfigOptionMergeKeysAndLineEnds(t *testing.T) {
 	}
 }
 
+// lean-build-sessions S11: apply_builder is off or phase, default off.
+func TestConfigApplyBuilder(t *testing.T) {
+	value := func(content string) ConfigValue {
+		t.Helper()
+		root, _ := configRoot(t, content)
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range values {
+			if v.Key == "apply_builder" {
+				return v
+			}
+		}
+		t.Fatal("apply_builder is not listed")
+		return ConfigValue{}
+	}
+	for _, tc := range []struct{ content, value, source, invalid string }{
+		{"", "off", "default", ""},
+		{"apply_builder: phase\n", "phase", "file", ""},
+		{"apply_builder: off\n", "off", "file", ""},
+		{"apply_builder: always\n", "off", "file", ConfigIgnored},
+		{"apply_builder: [phase]\n", "off", "file", ConfigIgnored},
+	} {
+		if v := value(tc.content); v.Value != tc.value || v.Source != tc.source || v.Invalid != tc.invalid {
+			t.Errorf("%q: %+v", tc.content, v)
+		}
+	}
+	o, err := FindConfigOption("apply_builder")
+	if err != nil || o.Default != "off" {
+		t.Fatalf("%+v %v", o, err)
+	}
+	for v, ok := range map[string]bool{"off": true, "phase": true, "on": false, "": false} {
+		if got := o.Check(v) == nil; got != ok {
+			t.Errorf("Check(%q) = %v", v, got)
+		}
+	}
+}
+
 func TestConfigOptionValues(t *testing.T) {
 	root, _ := configRoot(t, "pr_mode: x\nsession_rotate_at: lots\nsession_rotate_at_phase: false\nhandoff_in_app: \"true\"\nedit_guard: off\ntracker:\n  mirror: nope\n")
 	values, err := ReadConfigValues(root)

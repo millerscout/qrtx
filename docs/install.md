@@ -14,6 +14,7 @@ It works in the Claude Code config dir: `$CLAUDE_CONFIG_DIR` when set, else `~/.
 | Part | Where | What |
 |---|---|---|
 | Skills | `skills/sdd-propose`, `sdd-apply`, `sdd-archive` | Created when missing, refreshed when they are an untouched copy of an older bundle, kept when you edited them |
+| Builder agent (part of the skills) | `agents/qrtx-builder.md` | The agent `/sdd-apply` can hand a phase to when a project sets `apply_builder: phase` (off by default, unmeasured; see [config.md](config.md)). Only `qrtx install` creates it; `qrtx update` refreshes an untouched older copy and creates none, and an edited copy is kept |
 | Hooks | `settings.json` | The eight `qrtx sync … --hook` hooks, merged beside your other hooks. One is a PostToolUse hook on Bash (`sync edit-guard`) that reminds the agent to use the Edit tool after a `sed -i`, `perl -pi` or heredoc edit; it blocks nothing, and `edit_guard: off` in `.sdd.yaml` silences it. Two more serve session rotation: a PostToolUse hook on `Edit\|Write` (`sync rotate --hook`) and a `PreCompact` hook (`sync compact --hook`); `qrtx update` or `qrtx install` adds them to a settings file that lacks them, and a session opened earlier needs a restart to load them |
 | Block | `CLAUDE.md` | A `<!-- qrtx:begin -->` … `<!-- qrtx:end -->` block that says to use `/sdd-propose`, `/sdd-apply` and `/sdd-archive` inside a qrtx project and to ignore it elsewhere |
 | Manifest | `qrtx-install.json` | What was installed, and whether you removed it |
@@ -25,14 +26,14 @@ Run `qrtx install` again whenever something broke. After upgrading qrtx, `qrtx u
 ## Check and preview
 
 ```bash
-qrtx install --check     # changes nothing; exit 1 when a skill, hook or the block is missing or stale
+qrtx install --check     # changes nothing; exit 1 when a skill, the builder agent, a hook or the block is missing or stale
 qrtx install --dry-run   # prints what would change and writes nothing
 qrtx remove --dry-run
 ```
 
 ## What `qrtx remove` does
 
-It deletes the qrtx sync hooks, the marker block and the bundled skills that are still as qrtx wrote them. It keeps your other hooks (legacy `sdd sync` hooks included), your settings, skills you edited and skills you wrote. It records that you removed qrtx in `qrtx-install.json`.
+It deletes the qrtx sync hooks, the marker block and the bundled skills and builder agent file that are still as qrtx wrote them (`agents/` goes only when that leaves it empty). It keeps your other hooks (legacy `sdd sync` hooks included), your settings, skills you edited and skills you wrote. It records that you removed qrtx in `qrtx-install.json`.
 
 It works the same on a machine set up before these commands existed, because it recognises what qrtx owns from the files, not from the manifest.
 

@@ -8,10 +8,13 @@
 //	    [--since <time>] [--learn]
 //
 // Both rules go through qrtx.RotationDecide, the function the hooks call, at
-// each user prompt (the earlier rule) and at each user prompt and each tick of
-// a task, an Edit or Write under sdd/changes/ or a `qrtx change tick`
-// command (the new rule). A session counts as working on a change from its
-// first edit of a file under sdd/changes/ or its first `qrtx change` command.
+// each user prompt (the earlier rule) and at each user prompt, each Edit or
+// Write of a session that works on a change, except under
+// sdd/changes/archive/, and each `qrtx change tick` command (the new rule). A
+// session counts as working on a change from its first edit of a file under
+// sdd/changes/ or its first `qrtx change` command. A transcript does not name
+// the picked change or the project root, so the bench cannot tell another
+// change's folder, or a file outside the project, from the session's own.
 // Phase lines are not replayed: a transcript does not say which phase a tick
 // finished. A request stored in more than one file (a resumed or forked
 // session copies the earlier entries) counts once.
@@ -40,6 +43,9 @@ const usage = `Usage: rotationbench [--dir <folder>] [--match <text>] [--since <
   --since  read sessions whose first entry is at or after this time (RFC 3339 or a UTC date)
   --learn  give the new rule the compaction point learned from the session's own automatic compactions
            (default: 367000 for the whole session)
+The new rule also replays each Edit or Write of a session that works on a change, except under
+sdd/changes/archive/. A transcript does not name the picked change or the project root, so the
+bench cannot tell another change's folder, or a file outside the project, from the session's own.
 `
 
 const (
@@ -252,6 +258,11 @@ func (e entry) blocks() (bs []block, text bool) {
 	return bs, text
 }
 
+// archived reports whether path names a file below sdd/changes/archive/.
+func archived(path string) bool {
+	return strings.Contains("/"+filepath.ToSlash(path), "/sdd/changes/archive/")
+}
+
 // replayFile replays one transcript. seen holds the request keys already
 // counted in other files.
 func replayFile(path string, since time.Time, learn bool, seen map[string]bool) (fileResult, error) {
@@ -359,8 +370,10 @@ func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, 
 			tick, changeWork := false, false
 			switch b.Name {
 			case "Edit", "Write":
-				tick = qrtx.UnderChanges(b.Input.FilePath)
-				changeWork = tick
+				changeWork = qrtx.UnderChanges(b.Input.FilePath)
+				// any file the session edits once it works on a change,
+				// but the archive
+				tick = (changeWork || *hasChange) && !archived(b.Input.FilePath)
 			case "Bash":
 				tick = tickRE.MatchString(b.Input.Command)
 				changeWork = changeCmdRE.MatchString(b.Input.Command)

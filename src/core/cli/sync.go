@@ -28,6 +28,9 @@ type hookInput struct {
 	// to judge the size of the context (see rotationAdvice).
 	TranscriptPath string `json:"transcript_path"`
 	ToolName       string `json:"tool_name"`
+	// AgentID is set only on the hooks of a call made by an agent inside the
+	// session.
+	AgentID string `json:"agent_id"`
 	// Trigger is auto or manual on PreCompact; Source is startup, resume,
 	// clear, compact or fork on SessionStart.
 	Trigger   string `json:"trigger"`

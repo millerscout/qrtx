@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,7 +97,7 @@ func TestSkillsMentionHandoff(t *testing.T) {
 			"do not start the next task or phase",
 			"`qrtx: this conversation was compacted`",
 			"read `sdd/changes/<slug>/handoff.md` and the open phase file it names again",
-			"right after you tick a task",
+			"right after you tick a task or edit any file of the project",
 		},
 		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
 	} {
@@ -117,6 +118,139 @@ func TestSkillsMentionHandoff(t *testing.T) {
 	for _, gone := range []string{"The user starts the fresh session", "do not start one yourself"} {
 		if strings.Contains(string(raw), gone) {
 			t.Errorf("sdd-apply still says %q", gone)
+		}
+	}
+}
+
+// lean-build-sessions S8: the bundled agent file.
+func TestBuilderAgentFile(t *testing.T) {
+	text := string(ReadAgent())
+	front, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	if !ok || !strings.HasPrefix(text, "---\n") {
+		t.Fatalf("no frontmatter:\n%s", text)
+	}
+	lines := strings.Split(front, "\n")
+	for _, want := range []string{"name: qrtx-builder", "tools: Read, Edit, Write, Bash, Grep, Glob"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("frontmatter lacks %q:\n%s", want, front)
+		}
+	}
+	if !strings.Contains(front, "\ndescription: ") {
+		t.Errorf("no description:\n%s", front)
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "model:") {
+			t.Errorf("a model is set: %s", l)
+		}
+	}
+	for _, want := range []string{
+		"Edit tool", "Never chain an edit with a test, commit or push",
+		"Never tick a task, never commit and never push", "read the lines around it",
+		"files you changed", "commands you ran", "left undone",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}
+
+// lean-build-sessions S8, S9: created, unchanged, kept, stale and edited.
+func TestBuilderAgentState(t *testing.T) {
+	cfg := t.TempDir()
+	if _, err := Install(filepath.Join(cfg, "skills"), false); err != nil {
+		t.Fatal(err)
+	}
+	state := func(want string) {
+		t.Helper()
+		got, err := AgentState(cfg)
+		if err != nil || got != want {
+			t.Fatalf("state %q, want %q (%v)", got, want, err)
+		}
+	}
+	write := func(create bool, want string) {
+		t.Helper()
+		got, err := WriteAgent(cfg, "v1", create)
+		if err != nil || got != want {
+			t.Fatalf("write %q, want %q (%v)", got, want, err)
+		}
+	}
+	state(AgentMissing)
+	write(false, "")
+	state(AgentMissing)
+	write(true, "created")
+	state(AgentOK)
+	write(true, "unchanged")
+	// an older bundled copy: the stamp holds its hash
+	old := []byte("an older bundle\n")
+	if err := os.WriteFile(AgentPath(cfg), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(cfg, "skills")
+	st := readStamp(dir)
+	st.Agents[AgentName] = hashOf(old)
+	if err := writeStamp(dir, "v0", st); err != nil {
+		t.Fatal(err)
+	}
+	// a skills refresh keeps the record
+	if _, err := Refresh(dir, "v1", nil); err != nil {
+		t.Fatal(err)
+	}
+	state(AgentStale)
+	write(false, "updated")
+	state(AgentOK)
+	if err := os.WriteFile(AgentPath(cfg), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state(AgentEdited)
+	write(true, "kept")
+	if raw, _ := os.ReadFile(AgentPath(cfg)); string(raw) != "mine\n" {
+		t.Fatalf("an edited copy was replaced: %q", raw)
+	}
+}
+
+// lean-build-sessions S12: one paragraph hands phases to the builder, only
+// where apply_builder is phase.
+func TestSkillApplyBuilder(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paras []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.Contains(l, AgentName) || strings.Contains(l, "apply_builder") {
+			paras = append(paras, l)
+		}
+	}
+	if len(paras) != 1 || !strings.HasPrefix(paras[0], "**Builder per phase:**") {
+		t.Fatalf("want one builder paragraph, got %q", paras)
+	}
+	for _, want := range []string{
+		"`qrtx config get apply_builder`", "Unless it prints `phase`", "an error included", "skip this paragraph",
+		"`qrtx-builder` agent", "one builder at a time", "`git status --short`", "run the test the phase names", "tick the tasks only when it passes",
+		"the builder fails", "the test fails", "no agent named `qrtx-builder` is available", "build the phase in this session", "`qrtx install`",
+	} {
+		if !strings.Contains(paras[0], want) {
+			t.Errorf("builder paragraph lacks %q", want)
+		}
+	}
+}
+
+// lean-build-sessions S6, S7: the apply skill reads source by search and
+// range, leaves the next session a list of where to look, and says that a
+// go-ahead which named archiving covers archiving each child that hands back and
+// a session replaced for a full context.
+func TestSkillApplyReadRules(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"read rule":  "find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command",
+		"Notes rule": "the files and symbols the next open phase touches, so the next session searches for them instead of reading around",
+		"archiving":  "Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each child that hands back (and a session replaced because its context is full)",
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("%s: sdd-apply lacks %q", name, want)
 		}
 	}
 }

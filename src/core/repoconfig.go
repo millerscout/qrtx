@@ -67,6 +67,10 @@ type RepoConfig struct {
 	// DefaultHandoffModel. A node so that no value can fail the load; read it
 	// with HandoffModelID.
 	HandoffModel yaml.Node `yaml:"handoff_model"`
+	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the
+	// qrtx-builder agent; off (the default) does not. A node so that no value
+	// can fail the load; read it with ApplyBuilder.
+	BuilderKey yaml.Node `yaml:"apply_builder"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -245,7 +249,7 @@ func (c RepoConfig) HandoffInAppOn() bool {
 }
 
 // DefaultHandoffModel is the model a handoff names when handoff_model is unset.
-const DefaultHandoffModel = "claude-sonnet-5-5"
+const DefaultHandoffModel = "claude-sonnet-5-6"
 
 // HandoffModelID resolves handoff_model: the id to name, or "" for off and
 // inherit (any case). Unset, empty, quoted-odd, non-scalar or any value that
@@ -270,6 +274,21 @@ func (c RepoConfig) HandoffModelID() string {
 		}
 	}
 	return v
+}
+
+// The values of apply_builder.
+const (
+	BuilderOff   = "off"
+	BuilderPhase = "phase"
+)
+
+// ApplyBuilder resolves apply_builder: phase only when the key says so, else
+// off.
+func (c RepoConfig) ApplyBuilder() string {
+	if c.BuilderKey.Kind == yaml.ScalarNode && strings.TrimSpace(c.BuilderKey.Value) == BuilderPhase {
+		return BuilderPhase
+	}
+	return BuilderOff
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

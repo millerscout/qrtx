@@ -18,3 +18,20 @@ One small two-phase change, main session on `opus` at medium effort, routing off
 ## What would change this
 
 Results that hold on real runs: a baseline that was run rather than estimated, costs measured as time or money, and a benchmark that other people can run. Then a measurement like the one above, on a task with a known spread of step difficulty, would be worth planning as a new change.
+
+## Builder per phase
+
+`apply_builder: phase` has `/sdd-apply` hand each phase to the `qrtx-builder` agent, which has only file, search and shell tools and runs on the session's model. **It is off by default and unmeasured:** nothing below used it, and nothing shows yet that it saves context or money.
+
+The baseline is the change `global-tracker-defaults`, built without it on 2026-12-26 at a compaction point of 319000 tokens, as printed by `go run ./scripts/buildbench --change global-tracker-defaults`. A row is a session that ticked a task of the change, in start order. The first two built it; the third ticked tasks while finishing it, and its other requests are those of the agents it started.
+
+| session | first request | peak | at first edit | requests | output | cache read | cache create | builder requests | other agent requests | other agent tokens | all tokens |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 74420 | 289067 | 156249 | 40 | 63437 | 8071458 | 249984 | 0 | 0 | 0 | 8384963 |
+| 2 | 74563 | 300171 | 195997 | 42 | 78068 | 9613632 | 260412 | 0 | 0 | 0 | 9952200 |
+| 3 | 74030 | 221582 | 103978 | 124 | 50223 | 18676562 | 175000 | 0 | 31 | 3959790 | 22861841 |
+| total | | | | 206 | 191728 | 36361652 | 685396 | 0 | 31 | 3959790 | 41199004 |
+
+The token columns are what the transcripts report, which leaves out the advisor tool's own tokens.
+
+The builder would become the default if a change of similar size built with it takes fewer build sessions and a total token count no higher than this baseline. One change is a small sample, so a result near that line decides nothing.

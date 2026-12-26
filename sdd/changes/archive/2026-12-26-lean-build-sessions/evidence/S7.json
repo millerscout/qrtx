@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "lean-build-sessions",
+  "scenario": "S7",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "07103af0b4691eb9f35bf74bb5d355afc13eed5ab94fdbea8a66cea06476c2ba",
+  "test": {
+    "command": "go test ./src/core/skills -run '^TestSkillApplyReadRules$|^TestSkillApplyAgentHabits$' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a33a2cccc4cf6341c1e6a00963f832aa77c7e24b",
+    "dirty": false,
+    "line": "V3.1"
+  }
+}

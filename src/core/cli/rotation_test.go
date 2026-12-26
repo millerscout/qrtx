@@ -497,8 +497,22 @@ func TestBeginAfterCompact(t *testing.T) {
 // `sync edit-guard --hook`) and returns its stdout.
 func toolHook(t *testing.T, sub, cwd, session, transcript, tool, filePath, command string) string {
 	t.Helper()
+	return sendHook(t, sub, "", cwd, session, transcript, tool, filePath, command)
+}
+
+// agentHook is toolHook for a call made by an agent inside the session.
+func agentHook(t *testing.T, sub, cwd, session, transcript, tool, filePath, command string) string {
+	t.Helper()
+	return sendHook(t, sub, "agent-1", cwd, session, transcript, tool, filePath, command)
+}
+
+func sendHook(t *testing.T, sub, agent, cwd, session, transcript, tool, filePath, command string) string {
+	t.Helper()
 	in := map[string]any{"session_id": session, "cwd": cwd, "hook_event_name": "PostToolUse", "tool_name": tool,
 		"tool_input": map[string]string{"file_path": filePath, "command": command}}
+	if agent != "" {
+		in["agent_id"] = agent
+	}
 	if transcript != "" {
 		in["transcript_path"] = transcript
 	}
@@ -592,6 +606,54 @@ func TestRotateHook(t *testing.T) {
 			t.Fatalf("the prompt repeated the prepare line: %q", got)
 		}
 	})
+	t.Run("source edit inside the project", func(t *testing.T) { // S1
+		root := rotationProject(t)
+		phasedDemo(t, root, [2]int{3, 0}, [2]int{1, 1})
+		src := filepath.Join(root, "src", "core", "x.go")
+		out := toolHook(t, "rotate", root, "A", transcriptOf(t, 205000), "Edit", src, "")
+		if line := hookContext(t, out); !strings.Contains(line, "Prepare") {
+			t.Fatalf("prepare: %q", line)
+		}
+		if out := toolHook(t, "rotate", root, "A", transcriptOf(t, 210000), "Edit", src, ""); out != "" {
+			t.Fatalf("second edit: %q", out)
+		}
+		// the same through Write, with a relative path
+		out = toolHook(t, "rotate", root, "W", transcriptOf(t, 205000), "Write", "README.md", "")
+		if !strings.Contains(hookContext(t, out), "Prepare") {
+			t.Fatalf("Write: %q", out)
+		}
+	})
+	t.Run("source edit at the ceiling", func(t *testing.T) { // S3
+		root := rotationProject(t)
+		phasedDemo(t, root, [2]int{3, 0}, [2]int{1, 1})
+		out := toolHook(t, "rotate", root, "A", transcriptOf(t, 315000), "Edit", filepath.Join(root, "x.go"), "")
+		if line := hookContext(t, out); !strings.Contains(line, "315k") || !strings.Contains(line, "stop") {
+			t.Fatalf("ceiling: %q", line)
+		}
+		if got := promptLine(t, root, "A", 316000); got != "" {
+			t.Fatalf("the next prompt repeated the ceiling line: %q", got)
+		}
+	})
+	t.Run("call made by an agent", func(t *testing.T) { // S2
+		root := rotationProject(t)
+		phasedDemo(t, root, [2]int{3, 0}, [2]int{0, 2})
+		src := filepath.Join(root, "x.go")
+		for _, c := range []struct{ name, sub, tool, file, command string }{
+			{"edit", "rotate", "Edit", src, ""},
+			{"write", "rotate", "Write", phaseFile(root), ""},
+			{"tick", "edit-guard", "Bash", "", "qrtx change tick --change demo 1.3"},
+		} {
+			transcript := transcriptOf(t, 220000)
+			if out := agentHook(t, c.sub, root, c.name, transcript, c.tool, c.file, c.command); out != "" {
+				t.Errorf("%s by an agent printed %q", c.name, out)
+			}
+			// the main conversation's next call still gets the line
+			out := toolHook(t, c.sub, root, c.name, transcript, c.tool, c.file, c.command)
+			if !strings.Contains(hookContext(t, out), "Phase p1") {
+				t.Errorf("%s after an agent: %q", c.name, out)
+			}
+		}
+	})
 	t.Run("nothing to say", func(t *testing.T) { // S11
 		root := rotationProject(t)
 		phasedDemo(t, root, [2]int{3, 0}, [2]int{0, 2})
@@ -605,7 +667,8 @@ func TestRotateHook(t *testing.T) {
 				t.Errorf("%s: printed %q", name, out)
 			}
 		}
-		silent("outside sdd/changes", toolHook(t, "rotate", root, "A", big, "Edit", filepath.Join(root, "a.txt"), ""))
+		silent("outside the root", toolHook(t, "rotate", root, "A", big, "Edit", filepath.Join(t.TempDir(), "a.txt"), ""))
+		silent("outside the root, relative", toolHook(t, "rotate", root, "A", big, "Write", "../a.txt", ""))
 		silent("archive", toolHook(t, "rotate", root, "A", big, "Edit", filepath.Join(root, "sdd", "changes", "archive", "demo", "x.md"), ""))
 		silent("another change", toolHook(t, "rotate", root, "A", big, "Edit", filepath.Join(root, "sdd", "changes", "other", "change.sdd.md"), ""))
 		silent("another tool", toolHook(t, "rotate", root, "A", big, "Read", phaseFile(root), ""))
@@ -697,12 +760,12 @@ func BenchmarkRotationTick(b *testing.B) {
 	}
 }
 
-// BenchmarkRotationTickSkip is the hook after an Edit of a file outside
-// sdd/changes/, which is nearly every edit.
+// BenchmarkRotationTickSkip is the hook after an Edit it leaves alone, here
+// of an archived change.
 func BenchmarkRotationTickSkip(b *testing.B) {
 	root, transcript := benchProject(b)
 	hook := hookInput{SessionID: "bench", Cwd: root, TranscriptPath: transcript, ToolName: "Edit"}
-	hook.ToolInput.FilePath = filepath.Join(root, "src", "main.go")
+	hook.ToolInput.FilePath = filepath.Join(root, "sdd", "changes", "archive", "demo", "x.md")
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = runRotate(hook, io.Discard)
