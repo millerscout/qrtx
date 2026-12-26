@@ -20,7 +20,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--json] | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -521,7 +521,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		}
 		return qrtx.RunValidateTasks(root, slug, stdout, stderr)
 	case "handoff":
-		slug, session, role, asJSON := "", "", qrtx.HandoffRoleBuild, false
+		slug, session, role, delegate, asJSON := "", "", qrtx.HandoffRoleBuild, false, false
 		for i := 1; i < len(args); i++ {
 			switch {
 			case args[i] == "--change" && i+1 < len(args):
@@ -536,10 +536,12 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 				}
 				role = args[i+1]
 				i++
+			case args[i] == "--delegate":
+				delegate = true
 			case args[i] == "--json":
 				asJSON = true
 			default:
-				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--json]", args[i])
+				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json]", args[i])
 			}
 		}
 		slug, err := qrtx.PickChange(root, slug)
@@ -550,7 +552,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if who.Unattributed {
 			who.ID = ""
 		}
-		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, time.Now())
+		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, delegate, time.Now())
 		if err != nil {
 			return err
 		}
