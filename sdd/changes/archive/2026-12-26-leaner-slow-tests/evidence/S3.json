@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "leaner-slow-tests",
+  "scenario": "S3",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "64f4bc58a1e3106ac394184467e385eb30c5f4e928404151b1048977646d1179",
+  "test": {
+    "command": "go test ./src/core -run '^(TestDocsGenAnimationFormats|TestDocsGenHTMLAnimLink|TestAnimLimitPerFormat|TestEncode.*|TestSyncBase.*)$' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "9131d7680ff0a9100e975e551ccf5954e18080e0",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

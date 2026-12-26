@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,12 +19,7 @@ func TestSetupKeyless(t *testing.T) {
 	t.Setenv(qrtx.EnvRepo, root)
 	creds := tempCreds(t)
 	t.Setenv("QRTX_OIDC", filepath.Join(filepath.Dir(creds), "oidc.yaml"))
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build kaneo plugin: %v\n%s", err, out)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pluginPath(t, "qrtx-tracker-kaneo")
 
 	base := []string{"tracker", "setup", "kaneo", "--url", "https://kaneo.example.test", "--project", "p1", "--yes"}
 	with := func(extra ...string) []string { return append(append([]string{}, base...), extra...) }

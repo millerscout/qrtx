@@ -2,21 +2,26 @@ package qrtx
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
-// syncFixture makes an origin with one commit on main, a clone on a feature
-// branch with one commit of its own, then advances origin/main by one commit
-// (ahead.go) that the clone has not fetched. It returns the clone.
-func syncFixture(t *testing.T, mode string) string {
+// syncTemplate is the repositories syncFixture copies, built once per process.
+// dir stays empty until they are complete.
+var syncTemplate struct {
+	once sync.Once
+	dir  string
+}
+
+// buildSyncTemplate makes, in base, an origin with one commit on main, a clone
+// (work) on a feature branch with one commit of its own, then advances
+// origin/main by one commit (ahead.go) that work has not fetched. Both clones
+// name their origin by a relative path, so a copy of base pushes to itself.
+func buildSyncTemplate(t *testing.T, base string) {
 	t.Helper()
-	// SyncBase runs git itself, and a merge commit needs an identity.
-	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": "/dev/null"} {
-		t.Setenv(k, v)
-	}
-	base := t.TempDir()
 	origin := filepath.Join(base, "origin.git")
 	gitT(t, base, "init", "-q", "--bare", "-b", "main", origin)
 	seed := filepath.Join(base, "seed")
@@ -35,6 +40,35 @@ func syncFixture(t *testing.T, mode string) string {
 	gitT(t, seed, "add", ".")
 	gitT(t, seed, "commit", "-q", "-m", "ahead")
 	gitT(t, seed, "push", "-q", "origin", "HEAD:main")
+	for _, clone := range []string{work, seed} {
+		gitT(t, clone, "remote", "set-url", "origin", "../origin.git")
+	}
+}
+
+// syncFixture returns the clone of a fresh copy of the sync template, with
+// pr_sync set to mode. The copy's seed and origin.git are beside it.
+func syncFixture(t *testing.T, mode string) string {
+	t.Helper()
+	// SyncBase runs git itself, and a merge commit needs an identity.
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": "/dev/null"} {
+		t.Setenv(k, v)
+	}
+	syncTemplate.once.Do(func() {
+		dir := filepath.Join(testDir, "sync-template")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		buildSyncTemplate(t, dir)
+		syncTemplate.dir = dir
+	})
+	if syncTemplate.dir == "" {
+		t.Fatal("the shared repositories were not built; see the first failure")
+	}
+	base := t.TempDir()
+	if err := os.CopyFS(base, os.DirFS(syncTemplate.dir)); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(base, "work")
 	if mode != "" {
 		writeT(t, work, RepoConfigFile, "pr_sync: "+mode+"\n")
 	}
@@ -58,6 +92,33 @@ func headOf(t *testing.T, root string) string {
 }
 
 func TestSyncBase(t *testing.T) {
+	t.Run("a push stays in its own copy", func(t *testing.T) {
+		root := syncFixture(t, "")
+		base := filepath.Dir(root)
+		seed, own := filepath.Join(base, "seed"), filepath.Join(base, "origin.git")
+		shared := filepath.Join(syncTemplate.dir, "origin.git")
+		rev := func(repo, ref string) string {
+			out, _ := gitOut(repo, "rev-parse", "--verify", "-q", ref)
+			return strings.TrimSpace(out)
+		}
+		sharedMain := rev(shared, "main")
+
+		writeT(t, seed, "more.txt", "more\n")
+		gitT(t, seed, "add", ".")
+		gitT(t, seed, "commit", "-q", "-m", "more")
+		gitT(t, seed, "push", "-q", "origin", "HEAD:main")
+		gitT(t, root, "push", "-q", "origin", "feature")
+
+		if got := rev(own, "main"); got != headOf(t, seed) {
+			t.Errorf("the seed did not push to its copy's origin: main is %q", got)
+		}
+		if got := rev(own, "feature"); got != headOf(t, root) {
+			t.Errorf("the clone did not push to its copy's origin: feature is %q", got)
+		}
+		if got := rev(shared, "main"); got == "" || got != sharedMain || rev(shared, "feature") != "" {
+			t.Errorf("a push reached the template: main %q (was %q), feature %q", got, sharedMain, rev(shared, "feature"))
+		}
+	})
 	t.Run("S1 bad value", func(t *testing.T) {
 		root := syncFixture(t, "squash")
 		_, err := runSync(t, root)

@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "leaner-slow-tests",
+  "scenario": "S6",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "ff95df0c69e814ec95e979e31a6346368f81717fc67999b0b63a789bc7e1cc42",
+  "test": {
+    "command": "go test ./src/core -run '^TestRelease(Cut|Tag|Hand)' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "9131d7680ff0a9100e975e551ccf5954e18080e0",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}
