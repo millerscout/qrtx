@@ -127,7 +127,8 @@ PRs: one for the change
 ## Deferred
 
 - `lean-builder-trial`: build the next phased change with `apply_builder: phase`, run `buildbench` on it, compare with the baseline in `docs/routing-evidence.md`, and either make `phase` the default or remove the builder.
-- The backlog card `kaneo:di9aktb9y2werz6wh9rn5m7x` (rerun `scripts/rotationbench` and adjust the two shares) owns any change to 85% and 55%; it now replays the rule of D1.
+
+Not a new card: the backlog card `kaneo:di9aktb9y2werz6wh9rn5m7x` (rerun `scripts/rotationbench` and adjust the two shares) owns any change to 85% and 55%; it now replays the rule of D1.
 
 ## Tasks
 
