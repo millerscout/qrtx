@@ -5,6 +5,7 @@
 ### Changed
 
 - **Rotation lines after any edit** (change `lean-build-sessions`): `sync rotate --hook` now gives the due line after an edit of any file of the project, not only of the change's own files, and stays silent for calls made by an agent inside the session.
+- **Leaner apply sessions** (change `lean-build-sessions`): `/sdd-apply` now reads source by search and line range, lists in the handoff Notes where the next phase looks, and says that a go-ahead which named archiving covers archiving each session that hands off (with `handoff_in_app` on). Run `qrtx skills refresh` to get the new skill text.
 - **Newer default model for the handoff session** (change `lean-build-sessions`): an unset `handoff_model` now names `claude-sonnet-5-6`.
 
 ## v0.11.66 — 2026-12-26

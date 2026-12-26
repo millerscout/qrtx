@@ -121,6 +121,25 @@ func TestSkillsMentionHandoff(t *testing.T) {
 	}
 }
 
+// lean-build-sessions S6, S7: the apply skill reads source by search and
+// range, leaves the next session a list of where to look, and says that a
+// go-ahead which named archiving covers archiving each session that hands off.
+func TestSkillApplyReadRules(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"read rule":  "find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command",
+		"Notes rule": "the files and symbols the next open phase touches, so the next session searches for them instead of reading around",
+		"archiving":  "Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each session that hands off",
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("%s: sdd-apply lacks %q", name, want)
+		}
+	}
+}
+
 // sessions-by-role S8, S9, S10, S12, S13, S14: the skills hand a phased change
 // from planning to build to validate by following the handoff command's output,
 // and name no host tool.
