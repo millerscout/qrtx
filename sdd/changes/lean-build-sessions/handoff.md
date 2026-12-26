@@ -2,20 +2,20 @@
 
 Written by `qrtx change handoff` on 2026-12-26 for the session that continues this change. The facts below are regenerated on each run; the agent writes under Notes what the plan does not hold: what was decided or tried outside it, what failed, and the next step.
 
-- Session: a18651aa-1a07-4918-8b33-d4ea0d2b869b
+- Session: 2d216344-a254-471b-9ed2-4ddee0977384
 - Branch: lean-build-sessions
-- Commit: 446eaa0
+- Commit: 458096a
 - Worktree: /Users/aurora/projects/mimile/qrtx-lean-build-sessions
 
 ## Open tasks
 
-- 5.1 Add `scripts/buildbench/main.go` with `scripts/buildbench/main_test.go` and fixtures under `scripts/buildbench/testdata`: `buildbench [--dir <transcript folder>] --change <slug>` reads the transcr…
-- 5.2 Run `go run ./scripts/buildbench --change global-tracker-defaults` and copy its rows, as numbers only, into a new section **Builder per phase** of `docs/routing-evidence.md`, with the date, the co…
-- 5.3 Add `lean-builder-trial` and the bench rerun to the backlog with `qrtx tracker from-deferred --change lean-build-sessions`. verify: `qrtx tracker list` shows a card for the trial
+(none)
 
 ## Uncommitted files
 
-(none)
+     M sdd/changes/lean-build-sessions/change.sdd.md
+     M sdd/changes/lean-build-sessions/phases/04-builder-agent.md
+     M sdd/changes/lean-build-sessions/phases/05-bench-baseline.md
 
 ## Notes
 
@@ -38,5 +38,11 @@ Written by `qrtx change handoff` on 2026-12-26 for the session that continues th
 - Rule 4 slips to report to the user: one test appended with a shell heredoc, and the two wizard test files edited with `perl -pi` (diff reviewed, tests pass). Use the Edit tool only.
 - Phase 5 touches: new `scripts/buildbench/{main.go,main_test.go,testdata/}` (model it on `scripts/rotationbench/main.go`: `defaultDir`, `entry`, `block`, `replayFile`), `docs/routing-evidence.md`, then `qrtx tracker from-deferred`.
 - Phase 5 traps: match `change tick --change <slug>` only in Bash `tool_use` commands with the exact slug (skill and plan text hold the string too); dedupe by request id and keep the final `output_tokens` of repeats; check which project folders the worktree sessions of `global-tracker-defaults` are stored under; compare with Observed (first request 74k/75k, peaks 289k/300k) and explain a third session's row; the bench rerun already has card `kaneo:di9aktb9y2werz6wh9rn5m7x`, so do not duplicate it.
+
+### Second build session (2026-12-26)
+
+- Done and committed: merge of `origin/main` (go-ahead sentence, Q4, S7, D12 reworded; changelog moved to `changelog.d/lean-build-sessions.md`), phase 5 (`scripts/buildbench`, docs section, card `kaneo:v4g64khpjgkmul4l5bp036k4`), targeted tests of skills, cli, install, core pass.
+- `buildbench` reads the last message iteration for context: advisor calls double the top-level usage. `contextTokens` in `src/core/cli/rotation.go` has the same flaw (out of scope, a follow-up to report).
+- Now: critic running (haiku, packet in scratchpad); then fix findings, `go test -short ./...` once in background, `finish-apply`, `/sdd-archive`, commit, ask about `millerscout`, push, PR. Do not merge.
 
 - Where to look (from planning): `src/core/cli/rotate.go` (`runRotate`, `midTurnLine`), `src/core/cli/rotation_test.go` (`TestRotateHook`), `scripts/rotationbench/main.go:359-365`, `src/core/repoconfig.go:248`, `src/core/skills/sdd-apply/SKILL.md` (step 3 bullets, lines 41-45), `src/core/skills/skills.go` (`Install`, `InstallKeep`), `src/core/install/install.go` (`installSkills`, `removeSkills`, `skillStates`, `CheckClaude`, `Inventory`), `src/core/config_options.go` (`enumOption`, `ConfigOptions`).

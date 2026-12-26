@@ -158,7 +158,7 @@ Not a new card: the backlog card `kaneo:di9aktb9y2werz6wh9rn5m7x` (rerun `script
 - [ ] V4.3 `go test ./src/core -run '^TestConfigApplyBuilder' -count=1` covers S11
 - [ ] V4.4 `go test ./src/core/skills -run '^TestSkillApplyBuilder$|^TestSkillApplyHasNoRouting$' -count=1` covers S12
 - [ ] V5.1 `go test ./scripts/buildbench -count=1` covers S13,S14
-- [ ] V5.2 manual: `docs/routing-evidence.md` has the builder section with the baseline rows, no session id and no home path covers S15
+- [x] V5.2 manual: `docs/routing-evidence.md` has the builder section with the baseline rows, no session id and no home path covers S15
 
 ## Constitution
 
