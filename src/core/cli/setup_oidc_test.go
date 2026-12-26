@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,12 +19,7 @@ func TestSetupOIDC(t *testing.T) {
 	oidc := filepath.Join(filepath.Dir(creds), "oidc.yaml")
 	t.Setenv("QRTX_OIDC", oidc)
 	// Use the kaneo plugin built from this tree, not whatever release is on PATH.
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build kaneo plugin: %v\n%s", err, out)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pluginPath(t, "qrtx-tracker-kaneo")
 	if _, err := kit.BindHost(creds, "other.example.com", kit.Binding{TokenEnv: "OTHER_KEY", Scopes: []string{"x"}}); err != nil {
 		t.Fatal(err)
 	}

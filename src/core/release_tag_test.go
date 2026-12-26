@@ -16,8 +16,18 @@ type relRepo struct {
 	dir string
 }
 
+// skipReleaseShort skips a test of the release scripts with -short: they
+// matter only when a script changes.
+func skipReleaseShort(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("release scripts; skipped with -short, run: go test ./src/core -run '^TestRelease(Cut|Tag|Hand)'")
+	}
+}
+
 func newRelRepo(t *testing.T) *relRepo {
 	t.Helper()
+	skipReleaseShort(t)
 	r := &relRepo{t: t, dir: t.TempDir()}
 	r.git("init", "-q", "-b", "main")
 	return r
@@ -115,6 +125,7 @@ func TestReleaseTagUnreleased(t *testing.T) {
 
 // S6, S7: a bad heading on the commit that introduces it fails the run.
 func TestReleaseTagBadHeading(t *testing.T) {
+	skipReleaseShort(t) // the subtests alone would leave this one passing
 	for _, c := range []struct{ name, heading string }{
 		{"two parts", "## v0.10 — 2026-12-02"},
 		{"hyphen", "## v0.10.1 - 2026-12-02"},

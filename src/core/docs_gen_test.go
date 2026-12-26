@@ -683,10 +683,22 @@ func TestDocsGenGIFWriteTwice(t *testing.T) {
 	}
 }
 
-// S19, S20, S21: several formats at once. The page embeds the first one asked
-// for that was written, a format that fails does not stop the others, and each
-// format is held to the size limit on its own.
+// fakeSlowEncoders replaces the WebP and APNG encoders for one test that only
+// checks how a page is wired; their own tests run the real ones. GIF stays
+// real: it is cheap.
+func fakeSlowEncoders(t *testing.T) {
+	t.Helper()
+	for _, format := range []string{AnimWebP, AnimAPNG} {
+		old := animEncoders[format]
+		animEncoders[format] = func(animation) ([]byte, error) { return []byte("fake " + format), nil }
+		t.Cleanup(func() { animEncoders[format] = old })
+	}
+}
+
+// S19, S20: several formats at once. The page embeds the first one asked for
+// that was written, and a format that fails does not stop the others.
 func TestDocsGenAnimationFormats(t *testing.T) {
+	fakeSlowEncoders(t)
 	embedded := func(out DocsOutput) string {
 		for _, line := range strings.Split(out.Pages["generated/spec-shop.md"], "\n") {
 			if strings.HasPrefix(line, "![") && strings.Contains(line, "shop__") && strings.Contains(line, "\"1. ") {
@@ -734,9 +746,11 @@ func TestDocsGenAnimationFormats(t *testing.T) {
 	if !warned || !apng {
 		t.Errorf("warned %v, apng written %v, warnings %v", warned, apng, out.Warnings)
 	}
-	animEncoders[AnimWebP] = old
+}
 
-	// S21: a limit the webp fits under at full size and the gif does not
+// S21: a limit the webp fits under at full size and the gif does not. This
+// compares real sizes, so it runs the real encoders.
+func TestAnimLimitPerFormat(t *testing.T) {
 	s, f := gifTestSpec(5)
 	w, err := RenderFlowAnimation(s, f, AnimWebP, 0)
 	if err != nil {
@@ -747,7 +761,8 @@ func TestDocsGenAnimationFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(w.Data) >= len(g.Data) {
-		t.Skipf("webp %d bytes is not smaller than gif %d", len(w.Data), len(g.Data))
+		// A skip would leave the per-format limit with no test.
+		t.Fatalf("webp %d bytes is not smaller than gif %d: pick a flow where it is", len(w.Data), len(g.Data))
 	}
 	limit := len(w.Data)
 	if r, err := RenderFlowAnimation(s, f, AnimWebP, limit); err != nil || r.Percent != animScales[0] {
@@ -810,6 +825,7 @@ func TestDocsGenGIFSequence(t *testing.T) {
 // to their images, in the format named first; a view with no image has no link
 // and a run without a flag writes no link at all.
 func TestDocsGenHTMLAnimLink(t *testing.T) {
+	fakeSlowEncoders(t)
 	root := fixtureModule(t, map[string]string{"cmd/app/main.go": pkgSrc("main")})
 	flow, f := gifTestSpec(3)
 	flow.ID = "fl"

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -26,12 +25,7 @@ func googleSetupEnv(t *testing.T) (home, client, creds, login, oidc string) {
 	root := t.TempDir()
 	t.Setenv(qrtx.EnvRepo, root)
 	// Build the plugin before HOME moves: go keeps its caches under HOME.
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build kaneo plugin: %v\n%s", err, out)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pluginPath(t, "qrtx-tracker-kaneo")
 	home = t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

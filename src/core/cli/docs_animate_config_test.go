@@ -168,13 +168,13 @@ func TestDocsAnimateConfigGen(t *testing.T) {
 }
 
 // bigSequence is a sequence diagram whose animated image is over the default
-// size limit.
+// size limit: as a GIF it is over it even at the smallest size.
 func bigSequence() string {
 	var parts, msgs []string
 	for i := 0; i < 16; i++ {
 		parts = append(parts, fmt.Sprintf(`{"id":"p%d","label":"participant number %d"}`, i, i))
 	}
-	for i := 0; i < 64; i++ {
+	for i := 0; i < 48; i++ {
 		msgs = append(msgs, fmt.Sprintf(`{"from":"p%d","to":"p%d","label":"message number %d of the run"}`, i%16, (i+7)%16, i))
 	}
 	return `{"id":"big","title":"Big","kind":"sequence","participants":[` + strings.Join(parts, ",") +
@@ -186,12 +186,12 @@ func TestDocsAnimateConfigPublish(t *testing.T) {
 		t.Skip("renders animated images; skipped with -short")
 	}
 	// a publish names an image it leaves out, as docs gen does
-	root := animateRepo(t, "[apng]")
+	root := animateRepo(t, "[gif]")
 	writeFile(t, filepath.Join(root, "sdd", "changes", "demo", "diagrams", "big.json"), bigSequence())
 	if err := qrtx.QueueDocsPublish(root, "demo"); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, err := run(t, "docs", "publish", "--retry"); err != nil || !strings.Contains(out, "demo__big.apng skipped:") {
+	if out, _, err := run(t, "docs", "publish", "--retry"); err != nil || !strings.Contains(out, "demo__big.gif skipped:") {
 		t.Fatalf("oversize: %v\n%s", err, out)
 	}
 
@@ -209,13 +209,16 @@ func TestDocsAnimateConfigPublish(t *testing.T) {
 	}
 
 	// S3: the queued publish is animated like a gen run
-	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    root: docs/wiki\n  animate: [local, wiki, gif]\n")
+	writeFile(t, filepath.Join(root, ".sdd.yaml"), "docs:\n  wiki:\n    root: docs/wiki\n  animate: [local, wiki, gif, apng]\n")
 	if out, _, err = run(t, "docs", "publish", "--retry"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	wiki := wikiText(t, root)
 	if !strings.Contains(wiki, "animate: true") || !strings.Contains(wiki, ".gif ") {
 		t.Errorf("the wiki is not animated:\n%s", wiki)
+	}
+	if len(globAll(t, root, "docs", "generated", "anim", "*.apng")) == 0 {
+		t.Errorf("no apng written:\n%s", out)
 	}
 	html := htmlText(t, root)
 	if !strings.Contains(html, localMotion) {

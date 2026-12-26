@@ -7,9 +7,27 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/millerscout/qrtx/internal/testgit"
 )
+
+// testDir is this run's own temporary folder. TestMain removes it, so a fixture
+// shared by several tests can live in it.
+var testDir string
+
+// removeStaleTestDirs removes the folders of test runs that a panic, a timeout
+// or a kill ended before their cleanup. A day is far longer than any run.
+func removeStaleTestDirs() {
+	for _, prefix := range []string{"qrtx-bin-", "qrtx-plugin-test-", "qrtx-telemetry-test-"} {
+		dirs, _ := filepath.Glob(filepath.Join(os.TempDir(), prefix+"*"))
+		for _, dir := range dirs {
+			if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > 24*time.Hour {
+				_ = os.RemoveAll(dir)
+			}
+		}
+	}
+}
 
 func TestMain(m *testing.M) {
 	if runTestHelper() {
@@ -22,18 +40,21 @@ func TestMain(m *testing.M) {
 	// No test reads the developer's tracker rules or the places kept beside them.
 	os.Setenv("QRTX_TRACKERS", filepath.Join(os.TempDir(), "qrtx-test-no-trackers", "trackers.yaml"))
 	// No test sees plugins the developer installed with `qrtx plugin install`.
-	pluginDir, err := os.MkdirTemp("", "qrtx-plugin-test-")
+	removeStaleTestDirs()
+	dir, err := os.MkdirTemp("", "qrtx-plugin-test-")
 	if err != nil {
 		panic(err)
 	}
-	os.Setenv("QRTX_PLUGIN_DIR", pluginDir)
+	testDir = dir
+	os.Setenv("QRTX_PLUGIN_DIR", testDir)
 	// No test adds its temp projects to the developer's list of projects.
-	os.Setenv("QRTX_PROJECTS_FILE", filepath.Join(pluginDir, "projects.json"))
+	os.Setenv("QRTX_PROJECTS_FILE", filepath.Join(testDir, "projects.json"))
 	querySymbolHits = func(string, string, int) []CodeHit { return nil }
 	queryEmbeddingHits = func(string, string, int) []CodeHit { return nil }
 	restoreGit := testgit.Use()
 	code := m.Run()
 	restoreGit()
+	_ = os.RemoveAll(testDir)
 	os.Exit(code)
 }
 
