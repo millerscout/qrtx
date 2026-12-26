@@ -823,6 +823,16 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	if isGlobalSkillsRoot(root) {
 		return fmt.Errorf("init: %s is %s; run it in a project, or run: %s install for the global skills", root, notProject, qrtx.CLIName)
 	}
+	// Every --set is checked first, so a bad one leaves the folder untouched.
+	args, sets, err := setFlags(args)
+	if err != nil {
+		return fmt.Errorf("init: %w", err)
+	}
+	for _, s := range sets {
+		if err := qrtx.CheckConfigValue(root, s[0], s[1]); err != nil {
+			return fmt.Errorf("init: %w", err)
+		}
+	}
 	// A tracker switch is decided before anything is written, so a refusal
 	// (no terminal, no --migrate) leaves the folder untouched.
 	var plan *setupPlan
@@ -884,7 +894,73 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	}
 	if plan != nil {
 		if _, err := applySetup(root, plan, setupArgs, stdout); err != nil {
+			if len(sets) > 0 {
+				return fmt.Errorf("%w (no --set value was written)", err)
+			}
 			return err
+		}
+	}
+	for _, s := range sets {
+		if err := qrtx.SetConfigValue(root, s[0], s[1]); err != nil {
+			return fmt.Errorf("init: %w", err)
+		}
+		fmt.Fprintf(stdout, "set %s: %s in %s\n", s[0], s[1], qrtx.RepoConfigFile)
+	}
+	return askConfigOptions(root, stdout)
+}
+
+// stdinIsNull reports whether stdin is the null device, which passes as a
+// character device and so as a terminal.
+var stdinIsNull = func() bool {
+	in, err := os.Stdin.Stat()
+	null, nullErr := os.Stat(os.DevNull)
+	return err == nil && nullErr == nil && os.SameFile(in, null)
+}
+
+// askConfigOptions asks init's questions: one per option .sdd.yaml does not
+// set. Without a terminal it says where they are set instead.
+func askConfigOptions(root string, stdout io.Writer) error {
+	if err := qrtx.ConfigEditable(root); err != nil {
+		fmt.Fprintf(stdout, "note: %v; options were not asked\n", err)
+		return nil
+	}
+	unset, err := qrtx.UnsetConfigOptions(root)
+	if err != nil || len(unset) == 0 {
+		return err
+	}
+	if !isTerminal() || stdinIsNull() {
+		fmt.Fprintf(stdout, "note: %d options use their defaults; see: %s config\n", len(unset), qrtx.CLIName)
+		return nil
+	}
+	for _, o := range unset {
+		// Never ask what could not be saved.
+		if err := qrtx.ConfigWritable(root, o); err != nil {
+			fmt.Fprintf(stdout, "note: %v; not asked\n", err)
+			continue
+		}
+		question := fmt.Sprintf("%s (%s) [%s]: ", o.Question, o.Allowed, o.Default)
+		for try := 0; try < 2; try++ {
+			answer := ask(stdout, question)
+			if promptEOF() {
+				fmt.Fprintf(stdout, "\nno answer; the rest keep their defaults, see: %s config\n", qrtx.CLIName)
+				return nil
+			}
+			if answer == "" {
+				// The refresh options are written so they are asked once.
+				if !o.AskOnRefresh {
+					break
+				}
+				answer = o.Default
+			}
+			err := qrtx.SetConfigValue(root, o.Key, answer)
+			if err == nil {
+				fmt.Fprintf(stdout, "set %s: %s in %s\n", o.Key, answer, qrtx.RepoConfigFile)
+				break
+			}
+			fmt.Fprintf(stdout, "%v\n", err)
+			if try == 1 {
+				fmt.Fprintf(stdout, "%s left unset\n", o.Key)
+			}
 		}
 	}
 	return nil

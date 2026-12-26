@@ -267,8 +267,9 @@ func TestInit(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-			// A warning (the test binary is not the qrtx on PATH) changes nothing.
-			if !strings.HasPrefix(line, "unchanged") && !strings.HasPrefix(line, "warning:") {
+			// A warning (the test binary is not the qrtx on PATH) and a note
+			// change nothing.
+			if !strings.HasPrefix(line, "unchanged") && !strings.HasPrefix(line, "warning:") && !strings.HasPrefix(line, "note:") {
 				t.Fatalf("re-run changed something: %q\n%s", line, out)
 			}
 		}
