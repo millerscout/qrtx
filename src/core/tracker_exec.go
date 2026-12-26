@@ -34,6 +34,11 @@ type execTracker struct {
 	keyFrom, keyName string
 	// guard, when set, refuses writes (see Tracker.checkHandEdit).
 	guard func() error
+	// resolve, when set, completes config before the first plugin call: it is
+	// how a tracker built from a trackers.yaml rule gets its project.
+	resolve func(*execTracker) error
+	// placeID and placeRepo name a project resolved that way.
+	placeID, placeRepo string
 }
 
 func (e *execTracker) refused() error {
@@ -190,6 +195,10 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		}
 	}
 	if err != nil {
+		// The plugin's messages about the project itself start "project ".
+		if e.placeID != "" && errors.As(err, &ae) && ae.Code == ErrCodeNotFound && strings.HasPrefix(ae.Message, "project ") {
+			ae.Message += "; if it is gone for good, run " + forgetHint(e.placeRepo)
+		}
 		return nil, e.fail(op, err)
 	}
 	return raw, nil
@@ -816,6 +825,12 @@ func (e *execTracker) call(op string, args any, out any) error {
 func (e *execTracker) Capabilities() (TrackerCaps, error) {
 	if e.caps != nil {
 		return *e.caps, nil
+	}
+	if e.resolve != nil {
+		if err := e.resolve(e); err != nil {
+			return TrackerCaps{}, e.fail(OpEnsurePlace, err)
+		}
+		e.resolve = nil
 	}
 	raw, err := e.run(OpCapabilities, struct{}{})
 	if err != nil {

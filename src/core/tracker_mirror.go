@@ -63,7 +63,15 @@ type mirrorPlan struct {
 // other setting, a bad .sdd.yaml included, makes no tracker request.
 func mirrorEnabled(repoRoot string) bool {
 	cfg, err := LoadRepoConfig(repoRoot)
-	return err == nil && strings.TrimSpace(cfg.Tracker.Mirror) == mirrorPhases
+	if err != nil {
+		return false
+	}
+	if strings.TrimSpace(cfg.Tracker.Mirror) == mirrorPhases {
+		return true
+	}
+	// A repository with no block takes its rule's mirror.
+	s, _, err := loadTrackerSettings(repoRoot)
+	return err == nil && s.Rule != nil && s.Mirror == mirrorPhases
 }
 
 var archivedChangeRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-(.+)$`)

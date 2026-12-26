@@ -12,19 +12,27 @@ import (
 // RepoName is the repository's normalized origin remote
 // (github.com/owner/name), or its directory name without one.
 func RepoName(repoRoot string) string {
-	cmd := exec.Command("git", "remote", "get-url", "origin")
-	cmd.Dir = repoRoot
-	hideWindow(cmd)
-	if out, err := cmd.Output(); err == nil {
-		if n := normalizeRemote(strings.TrimSpace(string(out))); n != "" {
-			return n
-		}
+	if n, ok := originRepo(repoRoot); ok {
+		return n
 	}
 	abs, err := filepath.Abs(repoRoot)
 	if err != nil {
 		return filepath.Base(repoRoot)
 	}
 	return filepath.Base(abs)
+}
+
+// originRepo is the normalized origin remote, when the repository has one.
+func originRepo(repoRoot string) (string, bool) {
+	cmd := exec.Command("git", "remote", "get-url", "origin")
+	cmd.Dir = repoRoot
+	hideWindow(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	n := normalizeRemote(strings.TrimSpace(string(out)))
+	return n, n != ""
 }
 
 var scpRemoteRE = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):(.+)$`)

@@ -19,6 +19,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("QRTX_NO_DAEMON", "1")
 	// No test reads the developer's tracker credentials.
 	os.Setenv("QRTX_CREDENTIALS", filepath.Join(os.TempDir(), "qrtx-test-no-credentials", "credentials.yaml"))
+	// No test reads the developer's tracker rules or the places kept beside them.
+	os.Setenv("QRTX_TRACKERS", filepath.Join(os.TempDir(), "qrtx-test-no-trackers", "trackers.yaml"))
 	// Run records commands when telemetry is enabled: never use the
 	// developer's own store, and never run the test binary as the receiver.
 	dir, err := os.MkdirTemp("", "qrtx-telemetry-test-")

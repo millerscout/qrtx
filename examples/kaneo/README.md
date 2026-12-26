@@ -64,6 +64,16 @@ This writes the `tracker:` block to `.sdd.yaml` and binds `localhost:5173` to th
 
 A repo that already has issues in another tracker is asked whether to copy them; add `--migrate copy --migrate-scope all` to copy without a prompt. Kaneo allows 100 requests a minute per key, so a large copy pauses and continues. If it stops, run the same command again. Comments and attachments are not copied.
 
+### All repositories at once (`--global`)
+
+To use this Kaneo for every repository under one owner, each in a project of its own created the first time a tracker command runs, write one rule instead of running setup per repository:
+
+```bash
+qrtx tracker setup kaneo --global --match 'github.com/<owner>/*' --url http://localhost:5173 --workspace <workspace id> --token-env KANEO_API_KEY
+```
+
+The workspace id is in the project URL (`…/workspace/<workspace id>/…`). See "One tracker for every repository" in `docs/providers.md`.
+
 ## 5. Sign in with OIDC instead of a key (optional)
 
 The local Kaneo above uses an API key. For a shared Kaneo, qrtx can sign in with OIDC so no long-lived key sits on your machine. The addresses, project id and audience below are placeholders; use your own.

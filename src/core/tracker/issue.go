@@ -435,13 +435,29 @@ const (
 	// boards) its credential reaches declares it, and only `tracker setup`
 	// sends it.
 	OpListPlaces = "list_places"
+	// OpEnsurePlace is optional: a plugin that can find a place by name, or
+	// create it, declares it. Args are EnsurePlaceArgs, the result a Place.
+	OpEnsurePlace = "ensure_place"
+	// OpListParents is optional: a plugin that can list what a place is made
+	// inside (Kaneo workspaces), empty ones included, declares it. The result
+	// is that of list_places, and only `tracker setup` sends it.
+	OpListParents = "list_parents"
 )
+
+// EnsurePlaceArgs names the place ensure_place finds or creates inside
+// parent (a Kaneo workspace id).
+type EnsurePlaceArgs struct {
+	Name   string `json:"name"`
+	Parent string `json:"parent"`
+}
 
 // Place is one place a backend credential can reach, such as a project.
 type Place struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	Detail string `json:"detail,omitempty"`
+	// Name is the place's own name, where Label also names what holds it.
+	Name string `json:"name,omitempty"`
 }
 
 // IssueTracker is a tracker backend. The built-in file backend, exec plugins

@@ -56,16 +56,16 @@ type wizard struct {
 	plannedLog []answer
 }
 
-// plan is planSetup, once per set of its answers: Back on a later step must
-// not run its plugin calls and commands again.
-func (w *wizard) plan(root string, args []string) (*setupPlan, error) {
+// plan is build, once per set of its answers: Back on a later step must not
+// run its plugin calls and commands again.
+func (w *wizard) plan(build func() (*setupPlan, error)) (*setupPlan, error) {
 	if n := len(w.plannedLog); w.planned != nil && len(w.log) >= n && slices.Equal(w.log[:n], w.plannedLog) {
 		w.pos = n
 		w.planned.confirmed = nil // asked again, from the log or the user
 		return w.planned, nil
 	}
-	p, err := planSetup(root, args, w)
-	if err != nil {
+	p, err := build()
+	if err != nil || p == nil {
 		return nil, err
 	}
 	w.planned, w.plannedLog = p, slices.Clone(w.log[:w.pos])
@@ -205,24 +205,32 @@ func (w *wizard) summary(lines []string) error {
 	return err
 }
 
-// chooseBackend offers the backends; current is highlighted. With keep, or
-// when current is a plugin the list does not offer, the first row keeps the
-// repository as it is and answers "".
-func (w *wizard) chooseBackend(current string, keep bool) (string, error) {
+// chooseBackend offers the configured trackers of trackers.yaml and then the
+// backends; current is highlighted, or the rule in force. With keep, or when
+// current is a plugin the list does not offer, the first row keeps the
+// repository as it is and answers "". Where a rule is in force, keeping would
+// keep the rule, so the file backend is a row that writes its block.
+func (w *wizard) chooseBackend(root, current string, keep bool) (string, error) {
 	var rows []row
 	def := current
 	if def == "" {
 		def = "file"
 	}
-	if keep || current != "" && !slices.Contains(backends, current) {
+	configured, inForce := w.ruleRows(root)
+	keepsFile := keep && current == "" && !inForce
+	if keep && !inForce || current != "" && (keep || !slices.Contains(backends, current)) {
 		label := "keep current (" + current + ")"
 		if current == "" {
 			label = "keep the file backend"
 		}
 		rows, def = []row{{label: label}}, ""
 	}
+	if inForce {
+		def = configured[0].value
+	}
+	rows = append(rows, configured...)
 	for _, b := range backends {
-		if keep && current == "" && b == "file" {
+		if keepsFile && b == "file" {
 			continue
 		}
 		rows = append(rows, row{label: b, value: b})
@@ -281,6 +289,10 @@ func askBinding(p *setupPlan, args []string, stdout io.Writer) error {
 	if !errors.Is(err, errAsked) {
 		return err // nil: the binding is already there
 	}
+	// A rule pick is nothing without its binding: stop before any write.
+	if !*p.confirmed && p.rule != nil {
+		return fmt.Errorf("tracker setup: declined; nothing was changed")
+	}
 	if !*p.confirmed && p.migrate.Mode == qrtx.MigrateCopy {
 		return fmt.Errorf("tracker setup: copying to %s needs its credentials binding; nothing was changed", p.backend)
 	}
@@ -300,7 +312,7 @@ func wizardPlan(root string, args []string, stdout io.Writer) (p *setupPlan, ful
 				return err
 			}
 			current := strings.TrimSpace(have.Tracker.Backend)
-			b, err := w.chooseBackend(current, false)
+			b, err := w.chooseBackend(root, current, false)
 			if err != nil {
 				return err
 			}
@@ -308,9 +320,19 @@ func wizardPlan(root string, args []string, stdout io.Writer) (p *setupPlan, ful
 				fmt.Fprintf(w, "unchanged  %s tracker block (%s)\n", qrtx.RepoConfigFile, current)
 				return nil
 			}
+			if strings.HasPrefix(b, ruleRow) {
+				if p, err = w.rulePick(root, b, args); err != nil || p == nil {
+					return err
+				}
+				full = append([]string{p.backend}, args...)
+				if err := w.summary(append([]string{"About to write in " + root + ":"}, ruleSummary(root, p)...)); err != nil {
+					return err
+				}
+				return askBinding(p, full, w)
+			}
 			full = append([]string{b}, args...)
 		}
-		if p, err = w.plan(root, full); err != nil {
+		if p, err = w.plan(func() (*setupPlan, error) { return planSetup(root, full, w) }); err != nil {
 			return err
 		}
 		return askBinding(p, full, w)
@@ -336,14 +358,22 @@ func wizardInit(root string, args []string, sets [][2]string, stdout io.Writer) 
 			if err != nil {
 				return err
 			}
-			if backend, err = w.chooseBackend(strings.TrimSpace(have.Tracker.Backend), true); err != nil {
+			if backend, err = w.chooseBackend(root, strings.TrimSpace(have.Tracker.Backend), true); err != nil {
 				return err
 			}
 		}
-		if backend != "" {
+		if strings.HasPrefix(backend, ruleRow) {
+			var err error
+			if res.setup, err = w.rulePick(root, backend, args); err != nil {
+				return err
+			}
+			if res.setup != nil {
+				res.setupArgs = append([]string{res.setup.backend}, args...)
+			}
+		} else if backend != "" {
 			res.setupArgs = append([]string{backend}, args...)
 			var err error
-			if res.setup, err = w.plan(root, res.setupArgs); err != nil {
+			if res.setup, err = w.plan(func() (*setupPlan, error) { return planSetup(root, res.setupArgs, w) }); err != nil {
 				return err
 			}
 		}
@@ -379,7 +409,8 @@ func (w *wizard) askOptions(root string, sets [][2]string, res *initPlan) error 
 		given[s[0]] = true
 	}
 	for _, o := range unset {
-		if given[o.Key] {
+		// Writing tracker.mirror would make a block, which turns the rule off.
+		if given[o.Key] || o.Key == "tracker.mirror" && ruleStays(root, res.setup) {
 			continue
 		}
 		if err := qrtx.ConfigWritable(root, o); err != nil {
@@ -461,6 +492,8 @@ func initSummary(root string, args []string, res initPlan) []string {
 	}
 	if p := res.setup; p == nil {
 		lines = append(lines, "  tracker: unchanged")
+	} else if p.rule != nil {
+		lines = append(lines, ruleSummary(root, p)...)
 	} else {
 		var cfg []string
 		for k, v := range p.cfg {

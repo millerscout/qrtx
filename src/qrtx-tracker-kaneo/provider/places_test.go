@@ -57,6 +57,39 @@ func TestListPlaces(t *testing.T) {
 	}
 }
 
+// S23, S29: list_parents names every workspace, an empty one too, and
+// list_places keeps to a configured workspace.
+func TestListParentsAndListPlacesOfWorkspace(t *testing.T) {
+	fake := fakeapi.New("key")
+	defer fake.Close()
+	fake.AddProject("ws2", "Beta", "proj2", "Billing", false)
+	fake.AddWorkspace("ws3", "Empty")
+	list := func(op, cfg string) string {
+		t.Helper()
+		resp := serveOp(t, fake.URL, op, cfg, "key")
+		if resp.Error != nil {
+			t.Fatal(resp.Error)
+		}
+		var got struct {
+			Places []tracker.Place `json:"places"`
+		}
+		if err := json.Unmarshal(resp.Result, &got); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range got.Places {
+			out = append(out, p.Name+"="+p.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	if got, want := list("list_parents", fmt.Sprintf(`{"url":%q}`, fake.URL)), "Acme=ws1,Beta=ws2,Empty=ws3"; got != want {
+		t.Errorf("parents %s, want %s", got, want)
+	}
+	if got, want := list("list_places", fmt.Sprintf(`{"url":%q,"workspace":"ws2"}`, fake.URL)), "Billing=proj2"; got != want {
+		t.Errorf("places %s, want %s", got, want)
+	}
+}
+
 // D8: with no project every op except capabilities and list_places is invalid.
 func TestEmptyProjectRefused(t *testing.T) {
 	fake := fakeapi.New("key")
@@ -69,7 +102,7 @@ func TestEmptyProjectRefused(t *testing.T) {
 	var c tracker.TrackerCaps
 	_ = json.Unmarshal(caps.Result, &c)
 	for _, op := range c.Ops {
-		if op == "capabilities" || op == "list_places" {
+		if op == "capabilities" || op == "list_places" || op == "list_parents" {
 			continue
 		}
 		resp := serveOp(t, fake.URL, op, cfg, "key")

@@ -97,6 +97,24 @@ type Project struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Archived    bool   `json:"-"`
+	// ArchivedAt is what Kaneo answers for an archived project.
+	ArchivedAt *string `json:"archivedAt"`
+}
+
+// AddWorkspace adds a workspace, with no project, unless it is already there.
+func (s *Server) AddWorkspace(id, name string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.addWorkspace(id, name)
+}
+
+func (s *Server) addWorkspace(id, name string) {
+	for _, w := range s.Workspaces {
+		if w.ID == id {
+			return
+		}
+	}
+	s.Workspaces = append(s.Workspaces, &Workspace{ID: id, Name: name, Slug: strings.ToLower(name)})
 }
 
 // AddProject adds a project (and its workspace when new) to the lists
@@ -104,14 +122,35 @@ type Project struct {
 func (s *Server) AddProject(workspaceID, workspaceName, id, name string, archived bool) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	known := false
-	for _, w := range s.Workspaces {
-		known = known || w.ID == workspaceID
+	s.addWorkspace(workspaceID, workspaceName)
+	pr := &Project{ID: id, WorkspaceID: workspaceID, Name: name, Slug: strings.ToUpper(name[:3])}
+	s.Projects = append(s.Projects, pr)
+	if archived {
+		s.archive(pr)
 	}
-	if !known {
-		s.Workspaces = append(s.Workspaces, &Workspace{ID: workspaceID, Name: workspaceName, Slug: strings.ToLower(workspaceName)})
+}
+
+// Archive archives project id.
+func (s *Server) Archive(id string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if p := s.project(id); p != nil {
+		s.archive(p)
 	}
-	s.Projects = append(s.Projects, &Project{ID: id, WorkspaceID: workspaceID, Name: name, Slug: strings.ToUpper(name[:3]), Archived: archived})
+}
+
+func (s *Server) archive(p *Project) {
+	at := s.now()
+	p.Archived, p.ArchivedAt = true, &at
+}
+
+func (s *Server) project(id string) *Project {
+	for _, p := range s.Projects {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
 }
 
 // Server is the fake. Lock Mu before touching fields while it serves.
@@ -354,11 +393,30 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, 200, out)
 	case route == "GET project" && len(seg) == 2:
-		if seg[1] != s.ProjectID {
+		p := s.project(seg[1])
+		if p == nil {
 			fail(w, 404, "Project not found")
 			return
 		}
-		reply(w, 200, map[string]any{"id": s.ProjectID, "workspaceId": s.WorkspaceID, "name": "fake"})
+		reply(w, 200, p)
+	case route == "POST project" && len(seg) == 1:
+		name, ok1 := str("name")
+		ws, ok2 := str("workspaceId")
+		slug, ok3 := str("slug")
+		_, ok4 := str("icon")
+		if !ok1 || !ok2 || !ok3 || !ok4 {
+			fail(w, 400, "invalid project")
+			return
+		}
+		for _, p := range s.Projects {
+			if p.WorkspaceID == ws && strings.EqualFold(p.Slug, slug) {
+				reply(w, 409, map[string]any{"message": "This workspace already has a project using the key \"" + slug + "\"", "code": "CONFLICT"})
+				return
+			}
+		}
+		p := &Project{ID: s.id("proj"), WorkspaceID: ws, Name: name, Slug: slug}
+		s.Projects = append(s.Projects, p)
+		reply(w, 200, p)
 	case route == "GET column" && len(seg) == 2 && seg[1] == s.ProjectID:
 		reply(w, 200, s.Columns)
 	case route == "GET task" && len(seg) == 3 && seg[1] == "tasks" && seg[2] == s.ProjectID:

@@ -97,11 +97,21 @@ type setupPlan struct {
 	rep         qrtx.SwitchReport
 	migrate     qrtx.MigrateOptions
 	confirmed   *bool // the wizard's answer to the credential question
+	// grant, a workspace id, is added to every binding the host has instead
+	// of replacing one binding: a trackers.yaml rule's scope.
+	grant string
+	// rule is set for a rule picked in the wizard; newProject names the
+	// project to create there before anything is written.
+	rule       *qrtx.TrackerRuleInfo
+	project    string // the picked project's name
+	newProject string
 }
 
 // binder is the function that writes p's credential binding.
 func (p *setupPlan) binder() func(*setupPlan, []string, io.Writer) ([]step, bool, error) {
 	switch {
+	case p.grant != "":
+		return bindGrant
 	case p.googleIAP:
 		return bindGoogleIAP
 	case p.login != nil:
@@ -115,6 +125,11 @@ func (p *setupPlan) binder() func(*setupPlan, []string, io.Writer) ([]step, bool
 // trackerSetup writes the tracker block, binds credentials and runs a
 // read-only check. It prints its steps and returns them for `qrtx init`.
 func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) {
+	for _, f := range []string{"--match", "--workspace", "--forget"} {
+		if hasFlag(args, f) {
+			return nil, fmt.Errorf("tracker setup: %s goes with --global", f)
+		}
+	}
 	var p *setupPlan
 	var err error
 	wizardOn := wizardCapable(stdout)
@@ -126,7 +141,7 @@ func trackerSetup(root string, args []string, stdout io.Writer) ([]step, error) 
 	if err != nil || p == nil {
 		return nil, err
 	}
-	steps, err := applySetup(root, p, args, stdout)
+	steps, err := apply(root, p, args, stdout)
 	if wizardOn {
 		err = withWritten(err, steps)
 	}
@@ -151,6 +166,75 @@ func withWritten(err error, steps []step) error {
 	return fmt.Errorf("%w (already written: %s)", err, strings.Join(done, "; "))
 }
 
+// sourceFlags reads the flags that name a credential source into p.bind and
+// refuses the combinations that cannot be.
+func sourceFlags(p *setupPlan, args []string) (googleOn, oidcOn, loginOn bool, err error) {
+	fail := func(format string, a ...any) (bool, bool, bool, error) {
+		return false, false, false, fmt.Errorf("tracker setup: "+format, a...)
+	}
+	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command"), TokenKeychain: flagValue(args, "--token-keychain")}
+	googleOn = hasFlag(args, "--login-google-iap")
+	if !googleOn && hasFlag(args, "--oauth-client-command") {
+		return fail("--oauth-client-command is part of --login-google-iap; add that flag")
+	}
+	if googleOn {
+		// One call writes the Google login (login.yaml) and the keyless host
+		// (credentials.yaml); it replaces the flags that pick another source.
+		if err := checkGoogleIAPFlags(args, p.backend); err != nil {
+			return false, false, false, err
+		}
+		p.bind.Keyless = true
+	}
+	if p.bind.TokenKeychain != "" {
+		// The key lives in the OS keychain (stored with `tracker secret set`),
+		// never in a flag, and is the only key source of the binding.
+		if !validSecretName(p.bind.TokenKeychain) {
+			return fail("--token-keychain %q is not a name (letters, digits, . _ -)", p.bind.TokenKeychain)
+		}
+		if p.bind.TokenEnv != "" || p.bind.TokenCommand != "" || hasFlag(args, "--keyless") || flagValue(args, "--oidc-helper") != "" || flagValue(args, "--login-issuer") != "" {
+			return fail("--token-keychain cannot be combined with --token-env, --token-command, --keyless, --oidc-helper or --login-issuer")
+		}
+	}
+	// oidcOn means a short-lived-token binding (oidc.yaml helper or login.yaml
+	// login) instead of a static credential; loginOn narrows it to login.yaml.
+	loginOn = flagValue(args, "--login-issuer") != ""
+	oidcOn = flagValue(args, "--oidc-helper") != "" || loginOn
+	if hasFlag(args, "--login-as") && !loginOn {
+		return fail("--login-as needs --login-issuer (it says where the signed-in token goes)")
+	}
+	for _, f := range []string{"--login-exchange-audience", "--login-exchange-resource"} {
+		if hasFlag(args, f) && !loginOn {
+			return fail("%s needs --login-issuer (the exchange belongs to a login host)", f)
+		}
+	}
+	if loginOn && flagValue(args, "--oidc-helper") != "" {
+		return fail("choose --oidc-helper or --login-issuer, not both")
+	}
+	if oidcOn && (p.bind.TokenEnv != "" || p.bind.TokenCommand != "") {
+		return fail("choose --oidc-helper, --login-issuer or --token-env/--token-command, not several")
+	}
+	if hasFlag(args, "--keyless") {
+		// A keyless host sends a gateway identity alone, so it takes no key flag
+		// and is not an oidc or login binding itself: a login host is set up in
+		// a separate call with --login-as gateway.
+		switch {
+		case p.backend != "kaneo":
+			return fail("--keyless is supported for kaneo only")
+		case oidcOn:
+			return fail("--keyless cannot be combined with --oidc-helper or --login-issuer; run the login or oidc setup in a separate call (--login-as gateway)")
+		case p.bind.TokenEnv != "" || p.bind.TokenCommand != "" || p.bind.EmailEnv != "":
+			return fail("--keyless cannot be combined with --token-env, --token-command or --email-env")
+		}
+		p.bind.Keyless = true
+	}
+	for _, f := range []string{"--login-client-secret", "--client-secret", "--login-refresh-token", "--login-token"} {
+		if hasFlag(args, f) {
+			return fail("%s is refused: qrtx never stores a secret or token in a file; name an environment variable with --login-client-secret-env", f)
+		}
+	}
+	return googleOn, oidcOn, loginOn, nil
+}
+
 // planSetup parses the setup flags and, when the backend changes, decides
 // how to migrate (asking on a terminal). It writes nothing.
 func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error) {
@@ -162,65 +246,9 @@ func planSetup(root string, args []string, stdout io.Writer) (*setupPlan, error)
 	if activeWizard != nil {
 		activeWizard.backend = p.backend
 	}
-	p.bind = kit.Binding{TokenEnv: flagValue(args, "--token-env"), EmailEnv: flagValue(args, "--email-env"), TokenCommand: flagValue(args, "--token-command"), TokenKeychain: flagValue(args, "--token-keychain")}
-	googleOn := hasFlag(args, "--login-google-iap")
-	if !googleOn && hasFlag(args, "--oauth-client-command") {
-		return nil, fmt.Errorf("tracker setup: --oauth-client-command is part of --login-google-iap; add that flag")
-	}
-	if googleOn {
-		// One call writes the Google login (login.yaml) and the keyless host
-		// (credentials.yaml); it replaces the flags that pick another source.
-		if err := checkGoogleIAPFlags(args, p.backend); err != nil {
-			return nil, err
-		}
-		p.bind.Keyless = true
-	}
-	if p.bind.TokenKeychain != "" {
-		// The key lives in the OS keychain (stored with `tracker secret set`),
-		// never in a flag, and is the only key source of the binding.
-		if !validSecretName(p.bind.TokenKeychain) {
-			return nil, fmt.Errorf("tracker setup: --token-keychain %q is not a name (letters, digits, . _ -)", p.bind.TokenKeychain)
-		}
-		if p.bind.TokenEnv != "" || p.bind.TokenCommand != "" || hasFlag(args, "--keyless") || flagValue(args, "--oidc-helper") != "" || flagValue(args, "--login-issuer") != "" {
-			return nil, fmt.Errorf("tracker setup: --token-keychain cannot be combined with --token-env, --token-command, --keyless, --oidc-helper or --login-issuer")
-		}
-	}
-	// oidcOn means a short-lived-token binding (oidc.yaml helper or login.yaml
-	// login) instead of a static credential; loginOn narrows it to login.yaml.
-	loginOn := flagValue(args, "--login-issuer") != ""
-	oidcOn := flagValue(args, "--oidc-helper") != "" || loginOn
-	if hasFlag(args, "--login-as") && !loginOn {
-		return nil, fmt.Errorf("tracker setup: --login-as needs --login-issuer (it says where the signed-in token goes)")
-	}
-	for _, f := range []string{"--login-exchange-audience", "--login-exchange-resource"} {
-		if hasFlag(args, f) && !loginOn {
-			return nil, fmt.Errorf("tracker setup: %s needs --login-issuer (the exchange belongs to a login host)", f)
-		}
-	}
-	if loginOn && flagValue(args, "--oidc-helper") != "" {
-		return nil, fmt.Errorf("tracker setup: choose --oidc-helper or --login-issuer, not both")
-	}
-	if oidcOn && (p.bind.TokenEnv != "" || p.bind.TokenCommand != "") {
-		return nil, fmt.Errorf("tracker setup: choose --oidc-helper, --login-issuer or --token-env/--token-command, not several")
-	}
-	if hasFlag(args, "--keyless") {
-		// A keyless host sends a gateway identity alone, so it takes no key flag
-		// and is not an oidc or login binding itself: a login host is set up in
-		// a separate call with --login-as gateway.
-		switch {
-		case p.backend != "kaneo":
-			return nil, fmt.Errorf("tracker setup: --keyless is supported for kaneo only")
-		case oidcOn:
-			return nil, fmt.Errorf("tracker setup: --keyless cannot be combined with --oidc-helper or --login-issuer; run the login or oidc setup in a separate call (--login-as gateway)")
-		case p.bind.TokenEnv != "" || p.bind.TokenCommand != "" || p.bind.EmailEnv != "":
-			return nil, fmt.Errorf("tracker setup: --keyless cannot be combined with --token-env, --token-command or --email-env")
-		}
-		p.bind.Keyless = true
-	}
-	for _, f := range []string{"--login-client-secret", "--client-secret", "--login-refresh-token", "--login-token"} {
-		if hasFlag(args, f) {
-			return nil, fmt.Errorf("tracker setup: %s is refused: qrtx never stores a secret or token in a file; name an environment variable with --login-client-secret-env", f)
-		}
+	googleOn, oidcOn, loginOn, err := sourceFlags(p, args)
+	if err != nil {
+		return nil, err
 	}
 	timeout := 0
 	switch p.backend {
@@ -959,7 +987,7 @@ func runInit(args []string, stdout, stderr io.Writer) (err error) {
 		fmt.Fprintf(stdout, "warning: %s\n", driverWarn)
 	}
 	if plan != nil {
-		applied, err := applySetup(root, plan, setupArgs, stdout)
+		applied, err := apply(root, plan, setupArgs, stdout)
 		steps = append(steps, applied...)
 		if err != nil {
 			if len(sets) > 0 {
@@ -1026,6 +1054,9 @@ func askConfigOptions(root string, stdout io.Writer) error {
 		return nil
 	}
 	for _, o := range unset {
+		if o.Key == "tracker.mirror" && ruleStays(root, nil) {
+			continue
+		}
 		// Never ask what could not be saved.
 		if err := qrtx.ConfigWritable(root, o); err != nil {
 			fmt.Fprintf(stdout, "note: %v; not asked\n", err)

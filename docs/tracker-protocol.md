@@ -69,8 +69,14 @@ qrtx always calls `capabilities` first, and never calls an operation the plugin 
 | `transition_issue` | `{"id","category","native"}`; `native` is set when `status_map` names one | the issue |
 | `comment` | `{"id","markdown","client_ref"}` | `{}` |
 | `list_places` (optional) | `{}` | `{"places":[{"id","label","detail"}]}` |
+| `list_parents` (optional) | `{}` | `{"places":[…]}` (same shape as `list_places`) |
+| `ensure_place` (optional) | `{"name":"…","parent":"…"}` | a place: `{"id","label","detail"}` |
 
 `list_places` lists the places (projects, boards) the credential can read, for `qrtx tracker setup`'s picker. It is the one op that may run with a `config` that names no place yet (a Kaneo `url` with no `project`, a Planka `url` with no `board`); a plugin MUST refuse every other op in that case with `invalid`. `label` is what the user searches and reads, such as `Workspace / Project`; `id` is the value written to the config. Only `qrtx tracker setup` sends it, and only to a plugin that lists it in `ops`.
+
+`list_parents` lists what a place lives inside (Kaneo workspaces), empty ones included, so `qrtx tracker setup --global` can offer a workspace before it has any project. Only `qrtx tracker setup` sends it.
+
+`ensure_place` finds or creates the place called `name` inside `parent` (a Kaneo workspace id) and returns it. qrtx sends it the first time a repository that matches a rule in `trackers.yaml` uses its tracker, and when the wizard creates a project. A plugin MUST make it idempotent: a live place of that name is returned, never duplicated. An archived place of that name is an error that names it (`invalid`), not a second place and not an unarchive. A `parent` that does not exist or cannot be read is `not_found` or `auth`; an empty `name` or `parent` is `invalid`. A plugin that does not list the op in `ops` is refused by qrtx with a message that names `qrtx plugin update`; nothing is stored.
 
 ### Version negotiation
 
