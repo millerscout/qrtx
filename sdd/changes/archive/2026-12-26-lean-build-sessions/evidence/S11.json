@@ -11,7 +11,7 @@
     "command": "go test ./src/core -run '^TestConfigApplyBuilder' -count=1",
     "exit": 0,
     "result": "pass",
-    "base": "1ca8cfc19d841d3c3b4d141a3e7e8a8712d92b42",
+    "base": "a33a2cccc4cf6341c1e6a00963f832aa77c7e24b",
     "dirty": false,
     "line": "V4.3"
   }
