@@ -11,6 +11,13 @@ import (
 	"strings"
 )
 
+// StateDir is trackerStateDir for callers outside this package: the folder
+// for per-machine state that is never committed. It is not created here.
+func StateDir(repoRoot string) string {
+	dir, _ := trackerStateDir(repoRoot)
+	return dir
+}
+
 // trackerStateDir is where qrtx keeps tracker state that is never committed:
 // the outbox and lock files. Inside git it is <git common dir>/sdd, shared by
 // every worktree; outside git it is <repoRoot>/.sdd. It is not created here.

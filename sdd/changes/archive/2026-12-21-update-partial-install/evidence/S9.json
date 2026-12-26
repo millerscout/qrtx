@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "update-partial-install",
+  "scenario": "S9",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "d0c458ac5b4bbb2697e6bc2a9abcc58ec2b6f66a369fc884edfb6639d42c9e83",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestUpdatePartialInstall|TestUpdateGlobalInstall|TestUpdateInstallCheck|TestUpdateDryRun|TestUpdateBinaryStep' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "78497a3b79bc0d26b2ff765dde0e57a146c2e30c",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

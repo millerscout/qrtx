@@ -13,10 +13,10 @@ CGO_ENABLED=0 go test ./...   # the pure-Go build must pass too
 
 ### Local test loop
 
-The full `go test ./...` takes minutes uncached, and CI and the nightly job run it on every push, so locally:
+The full `go test ./...` takes minutes uncached, and CI runs it on every push, so locally:
 
-- While working on one change, run only what it touches: `go test ./src/core/cli/ -run TestName`.
-- Before committing, run `go test -short ./...`. It skips the slowest tests (daemon, tracker migration, telemetrybench), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
+- While working on one change, run only what it touches, with an anchored filter and `-short`: `go test -short ./src/core/cli/ -run '^TestName'`. A bare word such as `-run Config` also matches slow tests that have nothing to do with the change.
+- Before committing, run `go test -short ./...`. It skips the slowest tests (daemon, tracker migration, telemetrybench, animated docs images), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
 - Leave the complete `go test ./...` to CI. Never add `-short` to a workflow.
 - A change's Validate lines are re-run by `finish-apply`, so make them targeted `-run` commands, not `go test ./...`.
 
@@ -25,6 +25,8 @@ Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 ### Measuring the edit guard
 
 `go run ./scripts/editguardcount` reads the Claude Code transcripts on this machine (never changing them) and prints how many edits were made with the Edit or Write tool and how many by script (`sed -i`, `perl -pi`, python or shell heredocs), before and after the edit-guard hook went live, with a table by UTC day and the number of reminders the hook showed. By default it counts the leadhype project from 2026-12-05 and splits at the first edit-guard reminder in any transcript. `--match <text>` picks other project folders, `--since` and `--split` take a time (RFC 3339) or a UTC date, `--subagents` adds subagent transcripts and `--dir` reads another transcript folder. Before the hook, leadhype was at 59% scripted in the first one-off count and 60% here, where a tool call stored in two files counts once; compare the script's before and after lines with each other. The daily share swings widely, so rerun it after a week or two of sessions before drawing a conclusion.
+
+`go run ./scripts/rotationbench` reads the same transcripts (never changing them) and replays each through the session rotation rule of before and after `rotation-phase-boundary`, with `qrtx.RotationDecide`, the function the hooks call. It prints, for each rule, the stop lines, the prepare lines, the sessions that never got a line, and for how many automatic compactions a handoff had been asked for beforehand. `--dir`, `--match` and `--since` pick the transcripts and `--learn` gives the new rule the compaction point learned from the session's own compactions. Phase lines are not replayed. The Go benchmarks of the hooks run with `go test ./src/core/cli -run '^$' -bench BenchmarkRotation`.
 
 ## Guidelines
 

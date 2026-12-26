@@ -20,8 +20,11 @@ const updateUsage = "Usage: %[1]s update [<dir>...] [--all] [--list] [--dry-run]
 	"  One command after a release. It updates, in this order and with one line per step:\n" +
 	"  1. the qrtx binary (go install of the latest release; skipped with a reason when this\n" +
 	"     build cannot be replaced), after which the new binary runs the rest;\n" +
-	"  2. the global Claude Code install (skills, hooks, permissions, note), only on a complete\n" +
-	"     install; any other config dir is left alone, run `%[1]s install` for that;\n" +
+	"  2. the global Claude Code install (skills, hooks, permissions, note): refreshed and checked\n" +
+	"     when it is complete (recorded, or every part found on disk, which update then records).\n" +
+	"     A partial install gains nothing: update refreshes its untouched older skills and names\n" +
+	"     what is missing; `%[1]s install` adds it. No install, or one taken out with\n" +
+	"     `%[1]s remove`, is left alone;\n" +
 	"  3. the projects: the sdd skills already installed there (never one you edited), then a\n" +
 	"     question about each .sdd.yaml option not set yet. With no <dir> it covers the current\n" +
 	"     project (outside one it only says so); --all covers every project qrtx remembers;\n" +
@@ -383,21 +386,41 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
 		return true
 	}
-	m, err := install.ReadManifest(env.ConfigDir)
+	inv, err := install.Inventory(env)
 	if err != nil {
+		if m, merr := install.ReadManifest(env.ConfigDir); merr == nil && !m.Tools[install.ToolClaude].HoldsAll() {
+			// Not a complete install: update would write nothing here, so a
+			// file it cannot read is reported, not failed (exit 0, Q6).
+			_, _ = fmt.Fprintf(stdout, "global install: left alone, cannot read the install in %s: %v; run: %s install --check\n", env.ConfigDir, err, qrtx.CLIName)
+			return false
+		}
 		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
 		return true
 	}
-	state := m.Tools[install.ToolClaude]
-	if !state.HoldsAll() {
-		_, _ = fmt.Fprintf(stdout, "global install: left alone, %s does not hold a complete qrtx install; run: %s install\n", env.ConfigDir, qrtx.CLIName)
+	complete := inv.State.HoldsAll()
+	switch {
+	case inv.OptedOut():
+		_, _ = fmt.Fprintf(stdout, "global install: left alone, qrtx was removed from %s with qrtx remove; run: %s install to add it back\n", env.ConfigDir, qrtx.CLIName)
 		return false
+	case !complete && inv.Empty():
+		_, _ = fmt.Fprintf(stdout, "global install: none in %s; run: %s install\n", env.ConfigDir, qrtx.CLIName)
+		return false
+	case !complete && !inv.Whole:
+		return updatePartial(stdout, env, inv)
 	}
 	if refusesTempBuild(env) {
 		_, _ = fmt.Fprintf(stdout, "global install: not updated, this qrtx is a temporary build and %s is not on PATH\n", qrtx.CLIName)
 		return false
 	}
-	env.PlanWrites = state.PlanWrites
+	if !complete {
+		// Every part is on disk and the manifest does not say so: record it.
+		if dry {
+			_, _ = fmt.Fprintf(stdout, "global install: would record the install found in %s\n", env.ConfigDir)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "global install: no manifest held all four parts; recording the install found in %s\n", env.ConfigDir)
+		}
+	}
+	env.PlanWrites = inv.PlanWrites
 	items, err := installGlobal(env, dry, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
@@ -450,10 +473,40 @@ func updateGlobal(stdout, stderr io.Writer, dry bool) (failed bool) {
 		_, _ = fmt.Fprintf(stdout, "global install: would update %s (%s)\n", strings.Join(parts, ", "), env.ConfigDir)
 	default:
 		_, _ = fmt.Fprintf(stdout, "global install: updated %s%s (%s)\n", strings.Join(parts, ", "), checked, env.ConfigDir)
+		if len(inv.Missing) > 0 {
+			_, _ = fmt.Fprintf(stdout, "global install: restored %s\n", strings.Join(inv.Missing, ", "))
+		}
 		if hooks {
 			_, _ = fmt.Fprintln(stdout, "global install: Claude Code sessions started from now on load the new hooks")
 		}
 	}
+	return false
+}
+
+// updatePartial is step 2 on an install that holds some parts and not all. It
+// adds no part and no item: it refreshes the held skills that are untouched
+// copies of an older bundle, then says what is held, what is missing and what
+// to run. It reports whether the refresh failed.
+func updatePartial(stdout io.Writer, env install.Env, inv install.Survey) (failed bool) {
+	items, err := install.RefreshHeld(env)
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "global install: failed: %v\n", err)
+		return true
+	}
+	line := fmt.Sprintf("global install: partial in %s: has %s", env.ConfigDir, strings.Join(inv.Present, ", "))
+	if len(items) > 0 {
+		var names []string
+		for _, it := range items {
+			names = append(names, it.Note)
+		}
+		verb := "refreshed"
+		if env.DryRun {
+			verb = "would refresh"
+		}
+		line += fmt.Sprintf("; %s skill %s", verb, strings.Join(names, ", "))
+	}
+	line += fmt.Sprintf("; missing %s; run: %s install", strings.Join(inv.Gaps, ", "), qrtx.CLIName)
+	_, _ = fmt.Fprintln(stdout, line)
 	return false
 }
 

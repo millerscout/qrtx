@@ -1,0 +1,723 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/millerscout/qrtx/src/core"
+)
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+const handoffTasks = "- [x] 1.1 First done\n- [x] 1.2 Second done\n- [ ] 1.3 Third open\n- [ ] 1.4 Fourth open\n- [ ] 1.5 Fifth open\n"
+
+// handoffProject makes a git project on branch b with one change, demo, that
+// has five tasks (two ticked), everything committed, and then one modified
+// tracked file. With phased, the tasks sit in phases/01-x.md.
+func handoffProject(t *testing.T, phased bool) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(qrtx.EnvRepo, root)
+	t.Setenv("QRTX_SESSION", "sess-1")
+	// The suite may run inside the desktop app, which would add the in-app block.
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "")
+	gitInit(t, root)
+	gitIn(t, root, "checkout", "-q", "-b", "b")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "change", "new", "demo"); err != nil {
+		t.Fatal(err)
+	}
+	setHandoffTasks(t, root, "demo", phased)
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "init")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func setHandoffTasks(t *testing.T, root, slug string, phased bool) {
+	t.Helper()
+	dir := filepath.Join(root, "sdd", "changes", slug)
+	path := filepath.Join(dir, "change.sdd.md")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const stub = "- [ ] 1.1 First implementation task\n"
+	if !strings.Contains(string(raw), stub) {
+		t.Fatalf("scaffold has no stub task:\n%s", raw)
+	}
+	tasks := handoffTasks
+	if phased {
+		tasks = "### Phase x\n{: id=\"phase-01\" status=\"accepted\" file=\"phases/01-x.md\"}\n"
+		if err := os.MkdirAll(filepath.Join(dir, "phases"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "phases", "01-x.md"), []byte("# Phase x\n\n"+handoffTasks), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), stub, tasks, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func handoffPath(root, slug string) string {
+	return filepath.Join(root, "sdd", "changes", slug, "handoff.md")
+}
+
+func readHandoff(t *testing.T, root, slug string) string {
+	t.Helper()
+	raw, err := os.ReadFile(handoffPath(root, slug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// section returns the text of one "## <name>" section of a handoff file.
+func section(text, name string) string {
+	_, rest, ok := strings.Cut(text, "## "+name+"\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n## "); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
+}
+
+// noAgentCLIs leaves only git on PATH and points the Orca bundle path at a
+// missing file, so no agent CLI can be found.
+func noAgentCLIs(t *testing.T) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	t.Setenv("PATH", bin)
+	prev := qrtx.OrcaBundleCLI
+	qrtx.OrcaBundleCLI = filepath.Join(bin, "missing-orca")
+	t.Cleanup(func() { qrtx.OrcaBundleCLI = prev })
+}
+
+// S15: archive drops the handoff only when the archive goes through.
+func TestArchiveDropsHandoff(t *testing.T) {
+	const line = "start the next change in a new session"
+	archived := func(root string) string {
+		m, _ := filepath.Glob(filepath.Join(root, "sdd", "changes", "archive", "*-demo"))
+		if len(m) != 1 {
+			t.Fatalf("archived folder not found: %v", m)
+		}
+		return m[0]
+	}
+
+	t.Run("with a handoff", func(t *testing.T) {
+		root, dir := docsArchiveRepo(t, false)
+		writeFile(t, filepath.Join(dir, qrtx.HandoffFile), "## Notes\n\nkeep going\n")
+		out, _ := mustRun(t, "change", "archive", "demo")
+		if exists(filepath.Join(archived(root), qrtx.HandoffFile)) {
+			t.Fatal("handoff.md was archived")
+		}
+		if !exists(filepath.Join(archived(root), "change.sdd.md")) || !strings.Contains(out, line) {
+			t.Fatalf("out=%q", out)
+		}
+	})
+
+	t.Run("without a handoff", func(t *testing.T) {
+		root, _ := docsArchiveRepo(t, false)
+		out, _ := mustRun(t, "change", "archive", "demo")
+		if !exists(filepath.Join(archived(root), "change.sdd.md")) || !strings.Contains(out, "archived sdd/changes/demo") || !strings.Contains(out, line) {
+			t.Fatalf("out=%q", out)
+		}
+	})
+
+	t.Run("refused archive keeps it", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv(qrtx.EnvRepo, root)
+		dir := mirrorPlanFile(t, root, "demo")
+		writeFile(t, filepath.Join(dir, qrtx.HandoffFile), "## Notes\n\nkeep going\n")
+		out, _, err := run(t, "change", "archive", "demo")
+		if err == nil {
+			t.Fatal("an unfinished change was archived")
+		}
+		if !exists(filepath.Join(dir, qrtx.HandoffFile)) || strings.Contains(out, line) {
+			t.Fatalf("handoff lost or line printed on a refused archive: %q", out)
+		}
+	})
+}
+
+func TestChangeHandoff(t *testing.T) {
+	t.Run("content", func(t *testing.T) {
+		for _, phased := range []bool{false, true} {
+			root := handoffProject(t, phased)
+			out, _, err := run(t, "change", "handoff")
+			if err != nil {
+				t.Fatalf("phased=%v: %v", phased, err)
+			}
+			if !strings.Contains(out, "sdd/changes/demo/handoff.md") {
+				t.Fatalf("output names no path: %q", out)
+			}
+			got := readHandoff(t, root, "demo")
+			sha := gitIn(t, root, "rev-parse", "--short", "HEAD")
+			for _, want := range []string{"demo", time.Now().Format("2006-01-02"), "sess-1", "Branch: b", sha, root} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("phased=%v: handoff lacks %q:\n%s", phased, want, got)
+				}
+			}
+			open := section(got, "Open tasks")
+			for _, want := range []string{"1.3 Third open", "1.4 Fourth open", "1.5 Fifth open"} {
+				if !strings.Contains(open, want) {
+					t.Fatalf("phased=%v: open tasks lack %q:\n%s", phased, want, open)
+				}
+			}
+			if strings.Contains(open, "First done") || strings.Contains(open, "Second done") {
+				t.Fatalf("phased=%v: ticked task listed as open:\n%s", phased, open)
+			}
+			if un := section(got, "Uncommitted files"); !strings.Contains(un, "a.txt") {
+				t.Fatalf("uncommitted lacks a.txt:\n%s", un)
+			}
+			if !strings.HasSuffix(got, "## Notes\n") {
+				t.Fatalf("Notes is not empty and last:\n%s", got)
+			}
+		}
+	})
+
+	t.Run("rerun keeps notes and leaves itself out", func(t *testing.T) {
+		root := handoffProject(t, false)
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		const notes = "\nTried X, it failed.\n\n- next: do Y\n"
+		f, err := os.OpenFile(handoffPath(root, "demo"), os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString(notes)
+		_ = f.Close()
+		if _, _, err := run(t, "change", "tick", "--change", "demo", "1.3"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		got := readHandoff(t, root, "demo")
+		if !strings.HasSuffix(got, "## Notes\n"+notes) {
+			t.Fatalf("notes not kept byte for byte:\n%q", got)
+		}
+		open := section(got, "Open tasks")
+		if strings.Contains(open, "1.3 Third open") || !strings.Contains(open, "1.4 Fourth open") || !strings.Contains(open, "1.5 Fifth open") {
+			t.Fatalf("open tasks after a tick:\n%s", open)
+		}
+		if un := section(got, "Uncommitted files"); strings.Contains(un, "handoff.md") {
+			t.Fatalf("handoff.md lists itself:\n%s", un)
+		}
+	})
+
+	t.Run("notes that hold a Notes heading, and a loose heading line", func(t *testing.T) {
+		root := handoffProject(t, false)
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		const notes = "first\n## Notes\ninner\nlast\n"
+		path := handoffPath(root, "demo")
+		if err := os.WriteFile(path, []byte(readHandoff(t, root, "demo")+notes), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			if _, _, err := run(t, "change", "handoff"); err != nil {
+				t.Fatal(err)
+			}
+			if got := readHandoff(t, root, "demo"); !strings.HasSuffix(got, "## Uncommitted files\n\n    "+" M a.txt\n\n## Notes\n"+notes) {
+				t.Fatalf("run %d: notes with an inner heading not kept:\n%q", i, got)
+			}
+		}
+		// A heading line with trailing spaces and CRLF is still the heading.
+		loose := strings.Replace(readHandoff(t, root, "demo"), "\n## Notes\nfirst", "\n## Notes  \r\nfirst", 1)
+		if err := os.WriteFile(path, []byte(loose), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		got := readHandoff(t, root, "demo")
+		if strings.Count(got, "## Open tasks") != 1 || !strings.HasSuffix(got, "## Notes\n"+notes) {
+			t.Fatalf("loose heading not recognised:\n%q", got)
+		}
+	})
+
+	t.Run("hand-written file without a Notes heading", func(t *testing.T) {
+		root := handoffProject(t, false)
+		if err := os.WriteFile(handoffPath(root, "demo"), []byte("free text\nsecond line\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readHandoff(t, root, "demo"); !strings.HasSuffix(got, "## Notes\n\nfree text\nsecond line\n") {
+			t.Fatalf("old text not kept under Notes:\n%q", got)
+		}
+	})
+
+	t.Run("failed write leaves the old file", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a read-only directory")
+		}
+		root := handoffProject(t, false)
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		before := readHandoff(t, root, "demo")
+		dir := filepath.Dir(handoffPath(root, "demo"))
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		if _, _, err := run(t, "change", "handoff"); err == nil {
+			t.Fatal("write into a read-only folder succeeded")
+		}
+		if after := readHandoff(t, root, "demo"); after != before {
+			t.Fatalf("old file changed:\n%s", after)
+		}
+	})
+
+	t.Run("detached HEAD", func(t *testing.T) {
+		root := handoffProject(t, false)
+		gitIn(t, root, "checkout", "-q", "--detach")
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readHandoff(t, root, "demo"); !strings.Contains(got, "Branch: (detached)") {
+			t.Fatalf("branch line:\n%s", got)
+		}
+	})
+
+	t.Run("launch lines for the CLIs found", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("shell stubs")
+		}
+		root := handoffProject(t, false)
+		bin := t.TempDir()
+		mark := filepath.Join(bin, "started")
+		orcaName := "orca"
+		if runtime.GOOS == "linux" {
+			orcaName = "orca-ide"
+		}
+		for _, name := range []string{orcaName, "claude"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\ntouch "+mark+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt := "read sdd/changes/demo/handoff.md first, then run /sdd-apply demo"
+		for _, want := range []string{prompt, filepath.Join(bin, orcaName) + " agent launch --agent claude", "path:" + root, "claude --model", qrtx.DefaultHandoffModel + " '"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("output lacks %q:\n%s", want, out)
+			}
+		}
+		if exists(mark) {
+			t.Fatal("handoff started a CLI")
+		}
+	})
+
+	t.Run("no CLI found", func(t *testing.T) {
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		out, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "sdd/changes/demo/handoff.md") || !strings.Contains(out, "/sdd-apply demo") || !strings.Contains(out, "paste it into a new session") {
+			t.Fatalf("output:\n%s", out)
+		}
+		if strings.Contains(out, "agent launch") {
+			t.Fatalf("launch line without a CLI:\n%s", out)
+		}
+		out, _, err = run(t, "change", "handoff", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, `"launch":[]`) && !strings.Contains(out, `"launch": []`) {
+			t.Fatalf("launch is not an empty list:\n%s", out)
+		}
+		_ = root
+	})
+
+	t.Run("json", func(t *testing.T) {
+		handoffProject(t, false)
+		out, _, err := run(t, "change", "handoff", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Path   string `json:"path"`
+			Prompt string `json:"prompt"`
+			Launch []struct {
+				Host    string `json:"host"`
+				Command string `json:"command"`
+			} `json:"launch"`
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		if got.Path != "sdd/changes/demo/handoff.md" || !strings.Contains(got.Prompt, "/sdd-apply demo") || got.Launch == nil {
+			t.Fatalf("json: %+v", got)
+		}
+		for _, l := range got.Launch {
+			if l.Host == "" || l.Command == "" {
+				t.Fatalf("launch entry: %+v", l)
+			}
+		}
+	})
+
+	t.Run("picking the change", func(t *testing.T) {
+		root := handoffProject(t, false)
+		if _, _, err := run(t, "change", "new", "other"); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := run(t, "change", "handoff")
+		if err == nil || !strings.Contains(err.Error(), "demo") || !strings.Contains(err.Error(), "other") {
+			t.Fatalf("two active changes, no branch match: %v", err)
+		}
+		for _, bad := range []string{"nope", "../demo"} {
+			if _, _, err := run(t, "change", "handoff", "--change", bad); err == nil || !strings.Contains(err.Error(), "demo") {
+				t.Fatalf("--change %s: %v", bad, err)
+			}
+		}
+		if exists(handoffPath(root, "demo")) || exists(handoffPath(root, "other")) {
+			t.Fatal("a refused handoff wrote a file")
+		}
+		gitIn(t, root, "checkout", "-q", "-b", "other")
+		if _, _, err := run(t, "change", "handoff"); err != nil || !exists(handoffPath(root, "other")) {
+			t.Fatalf("branch named like the change: %v", err)
+		}
+		if _, _, err := run(t, "change", "handoff", "--change", "demo"); err != nil || !exists(handoffPath(root, "demo")) {
+			t.Fatalf("--change demo: %v", err)
+		}
+		if _, _, err := run(t, "change", "handoff", "--bogus"); err == nil {
+			t.Fatal("unknown flag accepted")
+		}
+	})
+
+	t.Run("default role output is exactly today's", func(t *testing.T) { // S3
+		handoffProject(t, false)
+		noAgentCLIs(t)
+		want := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n" +
+			"Model: " + qrtx.DefaultHandoffModel + "\n" +
+			"No agent CLI found on this machine: paste it into a new session.\n"
+		for _, env := range []string{"empty", "cli", "unset"} {
+			switch env {
+			case "cli":
+				t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+			case "unset":
+				prev, had := os.LookupEnv("CLAUDE_CODE_ENTRYPOINT")
+				_ = os.Unsetenv("CLAUDE_CODE_ENTRYPOINT")
+				t.Cleanup(func() {
+					if had {
+						_ = os.Setenv("CLAUDE_CODE_ENTRYPOINT", prev)
+					}
+				})
+			}
+			for _, args := range [][]string{{"change", "handoff"}, {"change", "handoff", "--role", "build"}} {
+				out, _, err := run(t, args...)
+				if err != nil || out != want {
+					t.Fatalf("env %s, %v: err=%v out=%q", env, args, err, out)
+				}
+			}
+		}
+	})
+
+	t.Run("roles", func(t *testing.T) { // S4, S5
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		out, _, err := run(t, "change", "handoff", "--role", "validate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"sdd/changes/demo/handoff.md", "tasks are built", "qrtx change finish-apply --change demo", "/sdd-archive demo"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("validate prompt lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "/sdd-apply") {
+			t.Fatalf("validate prompt asks for apply:\n%s", out)
+		}
+		prompt, err := qrtx.HandoffPromptFor("demo", "validate")
+		if err != nil || strings.ContainsAny(prompt, "`'\"") {
+			t.Fatalf("validate prompt %q: %v", prompt, err)
+		}
+		// every launch line carries the validate prompt
+		bin := t.TempDir()
+		for _, name := range []string{"claude", "orca", "orca-ide"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, _, err = run(t, "change", "handoff", "--role", "validate", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got qrtx.Handoff
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Launch) == 0 {
+			t.Fatalf("%v: %+v", err, got)
+		}
+		for _, l := range got.Launch {
+			if !strings.Contains(l.Command, got.Prompt) {
+				t.Fatalf("launch line lacks the prompt: %q", l.Command)
+			}
+		}
+		// an unknown role fails and writes nothing
+		if err := os.Remove(handoffPath(root, "demo")); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"--role", "plan"}, {"--role", ""}, {"--role"}} {
+			_, _, err := run(t, append([]string{"change", "handoff"}, args...)...)
+			if err == nil || !strings.Contains(err.Error(), "build") || !strings.Contains(err.Error(), "validate") {
+				t.Fatalf("%v: %v", args, err)
+			}
+			if exists(handoffPath(root, "demo")) {
+				t.Fatalf("%v wrote handoff.md", args)
+			}
+		}
+	})
+
+	// handoff-toggle S1, S3, S6: without handoff_in_app (unset or false) the
+	// desktop app gets what any other host gets; with it on, outside the app
+	// there are still no steps; --role stays accepted.
+	t.Run("toggle off or outside the app", func(t *testing.T) {
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "")
+		plain, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		plainJSON, _, err := run(t, "change", "handoff", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cfg := range []struct{ yaml, env string }{
+			{"", "claude-desktop"},
+			{"handoff_in_app: false\n", "claude-desktop"},
+			{"handoff_in_app: maybe\n", "claude-desktop"},
+			{"handoff_in_app: true\n", ""},
+			{"handoff_in_app: true\n", "cli"},
+		} {
+			if err := os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte(cfg.yaml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", cfg.env)
+			out, _, err := run(t, "change", "handoff")
+			if err != nil || out != plain || strings.Contains(out, "mcp__") {
+				t.Fatalf("%+v: %v\n%s\nwant\n%s", cfg, err, out, plain)
+			}
+			out, _, err = run(t, "change", "handoff", "--json")
+			if err != nil || out != plainJSON || strings.Contains(out, `"app"`) {
+				t.Fatalf("%+v json: %v\n%s", cfg, err, out)
+			}
+		}
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		if err := os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte("handoff_in_app: false\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := run(t, "change", "handoff", "--role", "validate")
+		if err != nil || !strings.Contains(out, "finish-apply") || strings.Contains(out, "mcp__") {
+			t.Fatalf("validate with the toggle off: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("in the desktop app", func(t *testing.T) { // S1, S2, S10
+		root := handoffProject(t, false)
+		if err := os.WriteFile(filepath.Join(root, ".sdd.yaml"), []byte("handoff_in_app: true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		noAgentCLIs(t)
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		out, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n"
+		if !strings.HasPrefix(out, head) {
+			t.Fatalf("path and prompt are not as today:\n%s", out)
+		}
+		last := -1
+		for _, want := range []string{"mcp__ccd_session__start_session", "mcp__ccd_session_mgmt__detach_session", "mcp__ccd_session_mgmt__archive_session"} {
+			i := strings.Index(out, want)
+			if i <= last {
+				t.Fatalf("%s is missing or out of order:\n%s", want, out)
+			}
+			last = i
+		}
+		for _, want := range []string{root, "use_worktree false", "not a new worktree", "pass no cwd", "context fresh", "sdd/changes/demo/change.sdd.md", "user_asked", "own_initiative", "session_id self",
+			"only after steps 1 and 2 both succeeded", "do not archive", "which step and why in one line", "do not retry", "stays open", "give the user the prompt and the launch lines", "continues in the other session"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("steps lack %q:\n%s", want, out)
+			}
+		}
+		// with a CLI found the launch lines follow under a heading
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, _, err = run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h, c := strings.Index(out, "for when the session could not be started"), strings.Index(out, "claude: cd "); h < 0 || c < h {
+			t.Fatalf("launch lines are not under their heading:\n%s", out)
+		}
+
+		var got struct {
+			Path   string `json:"path"`
+			Prompt string `json:"prompt"`
+			Launch []any  `json:"launch"`
+			App    *struct {
+				Host   string   `json:"host"`
+				Folder string   `json:"folder"`
+				Steps  []string `json:"steps"`
+			} `json:"app"`
+		}
+		out, _, err = run(t, "change", "handoff", "--json")
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		if got.App == nil || got.App.Host != "claude-desktop" || got.App.Folder != root || len(got.App.Steps) == 0 || got.Path == "" || got.Prompt == "" || got.Launch == nil {
+			t.Fatalf("json: %+v", got)
+		}
+		for _, env := range []string{"", "cli"} {
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", env)
+			out, _, err = run(t, "change", "handoff", "--json")
+			if err != nil || strings.Contains(out, `"app"`) {
+				t.Fatalf("env %q: %v\n%s", env, err, out)
+			}
+		}
+	})
+}
+
+// handoff-session-model S1-S6: the model rides in the text, the launch lines,
+// the in-app step and --json; off removes it; the handoff file never holds it.
+func TestChangeHandoffModel(t *testing.T) {
+	setup := func(t *testing.T, config string) string {
+		root := handoffProject(t, false)
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if config != "" {
+			if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte(config), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	const def = "claude-sonnet-5-5"
+	t.Run("default names sonnet for both roles", func(t *testing.T) {
+		setup(t, "handoff_in_app: true\n")
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		for _, args := range [][]string{{"change", "handoff"}, {"change", "handoff", "--role", "validate"}} {
+			out, _, err := run(t, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"Model: " + def, "--model '" + def + "'", "context fresh, model " + def + ", prompt"} {
+				if !strings.Contains(out, want) && !strings.Contains(out, strings.ReplaceAll(want, "'", "")) {
+					t.Fatalf("%v: output lacks %q:\n%s", args, want, out)
+				}
+			}
+			js, _, err := run(t, append(args, "--json")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var h qrtx.Handoff
+			if err := json.Unmarshal([]byte(js), &h); err != nil || h.Model != def {
+				t.Fatalf("%v json model %q: %v", args, h.Model, err)
+			}
+		}
+	})
+	t.Run("config id replaces default", func(t *testing.T) {
+		setup(t, "handoff_model: claude-haiku-5-5\n")
+		out, _, err := run(t, "change", "handoff")
+		if err != nil || !strings.Contains(out, "Model: claude-haiku-5-5") || strings.Contains(out, def) {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+	})
+	t.Run("off and inherit remove it and keep the old json keys", func(t *testing.T) {
+		for _, v := range []string{"off", "INHERIT"} {
+			setup(t, "handoff_in_app: true\nhandoff_model: "+v+"\n")
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+			out, _, err := run(t, "change", "handoff")
+			if err != nil || strings.Contains(out, "--model") || strings.Contains(out, "Model:") || strings.Contains(out, "model "+def) {
+				t.Fatalf("%s: %v:\n%s", v, err, out)
+			}
+			js, _, _ := run(t, "change", "handoff", "--json")
+			var m map[string]any
+			if err := json.Unmarshal([]byte(js), &m); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := m["model"]; ok {
+				t.Fatalf("%s: json has a model key: %s", v, js)
+			}
+		}
+	})
+	t.Run("odd values and an unreadable config use the default", func(t *testing.T) {
+		for _, body := range []string{"handoff_model: \"a;b\"\n", "handoff_model: [x]\n", "handoff_model: \"$(x)\"\n", "handoff_model: [unclosed\n"} {
+			setup(t, body)
+			out, _, err := run(t, "change", "handoff")
+			if err != nil || !strings.Contains(out, "Model: "+def) || strings.ContainsAny(out, ";$") && strings.Contains(out, "a;b") {
+				t.Fatalf("%q: %v:\n%s", body, err, out)
+			}
+		}
+	})
+	t.Run("handoff file is the same whatever the model", func(t *testing.T) {
+		root := setup(t, "handoff_model: claude-haiku-5-5\n")
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		a := readHandoff(t, root, "demo")
+		if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte("handoff_model: off\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		if b := readHandoff(t, root, "demo"); a != b || strings.Contains(a, "claude-") {
+			t.Fatalf("handoff file differs or holds a model:\n%s\n---\n%s", a, b)
+		}
+	})
+}

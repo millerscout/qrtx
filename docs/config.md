@@ -16,6 +16,10 @@ Optional, at the repository root. Every key is optional.
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
 | `pr_sync` | `off`, `rebase` or `merge` | `change sync-base` | `off` |
 | `edit_guard` | `off` or unset | `sync edit-guard --hook` (the Bash reminder hook) | on; `off` silences the reminder after a scripted edit |
+| `session_rotate_at` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook`, `sync compact --hook` (the ceiling line, see [sync.md](sync.md#session-rotation)) | 85% of the compaction point of the model (367k until a compaction was seen, so 311950); `off` or `0` silences every rotation line and makes the two hooks do nothing; any other value counts as unset |
+| `session_rotate_at_phase` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook` (the prepare and phase lines) | 55% of the compaction point; `off` or `0` silences those two lines and keeps the ceiling line; any other value counts as unset |
+| `handoff_in_app` | `true` or `false` | `change handoff`, `sync inbox --hook`, `sync rotate --hook` (the steps for starting the next session in the Claude desktop app, and the phase and ceiling lines that point at them; see [sync.md](sync.md#session-rotation)) | off; `true`, `yes` and `on` turn it on, any other value counts as off |
+| `handoff_model` | a model id, or `off` / `inherit` | `change handoff` (the model named in the in-app start step, the `claude` and `orca` launch lines and `--json`; see [sync.md](sync.md#session-rotation)) | `claude-sonnet-5-5`; `off` or `inherit` (any case) names no model; an empty, odd or non-scalar value counts as unset |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
 | `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |
@@ -39,6 +43,22 @@ The architecture scan never enters dot directories, `vendor`, `node_modules`, `t
 `docs.wiki.mode: pr` proposes generated pages as a draft pull request instead of writing the wiki root: a publish commits the changed pages and assets on a branch `docs/<slug>` in a temporary git worktree, pushes it without force and runs `gh pr create --draft`. It needs `docs.wiki.root` set to a directory git does not ignore (the default `docs/wiki` is ignored), `gh` logged in, and a remote named `origin`. `docs gen` keeps writing the wiki root in the working tree and does not retry the queue in this mode.
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
+
+### `qrtx config` and `qrtx init`
+
+`qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
+
+Only the key's own line is edited, so comments and the rest of the file stay. A file that cannot be edited that way (not valid YAML, flow style, several documents, a value over several lines, or a link out of the project) is left alone with a message.
+
+On a terminal `qrtx init` asks about each of these options that is not set. Enter keeps the default: for `pr_mode` and `pr_sync` it is written, so it is asked once, and the others stay unset and are asked again by the next `init`. `qrtx init --set key=value` (repeatable) sets an option without asking. Without a terminal `init` asks nothing.
+
+#### The wizard
+
+When stdin and stdout are a terminal that can move the cursor, `qrtx init` is a wizard. Up and down move, Enter accepts, left goes back one step (in a text field, only when it is empty) and Esc or Ctrl-C cancels. Without `--tracker` the first step is the tracker backend (`file`, `github`, `jira`, `planka`, `kaneo`, or keep the current one; another plugin is named with `qrtx tracker setup <name>`). A flag or `--set` that answers a step skips it. After the last step a summary offers Write, Back and Cancel, and nothing in the repository is written before Write. A credential binding is then asked on its own, default No, still before the first write. A cancelled run exits non-zero and says nothing was written. An error after that, while the answers are being written, is not undone: the message lists what was already written.
+
+`qrtx config edit` runs the same wizard over every option with the current value marked, "use default" unsets a key, and only what changed is written, in one replacement of the file. It needs such a terminal; elsewhere use `qrtx config set`.
+
+The line prompts are used instead when stdin or stdout is piped, `TERM` is `dumb`, `QRTX_PLAIN=1` is set, or on Windows.
 
 ### `pr_sync`
 
@@ -73,7 +93,7 @@ The base is the remote-tracking default branch (`origin/HEAD`, else `main` or `m
 `qrtx update [<dir>...] [--all] [--list] [--dry-run] [--no-prompt] [--no-binary] [--no-install] [--no-plugins]` is the one command to run after a release. It runs five steps in this order and prints one result line per step:
 
 1. **The binary.** `go install` of the latest release over this binary, as `qrtx updated v0.11.0 -> v0.12.0`, or `qrtx v0.12.0 is up to date`. A build that is not a release, a missing `go`, a binary outside the `go install` directory or another update in progress is a skip (`qrtx: not updated, <reason>`, exit 0); a failed lookup or an unwritable install directory is a failure (`qrtx: failed: <error>`, exit non-zero). After a replace the old process starts the new binary as `update --no-binary` with your other arguments, on your terminal, so steps 2 to 5 run with the new skills and hooks; if it cannot start it, the line names `qrtx update --no-binary`.
-2. **The global Claude Code install** (what `qrtx install` writes: skills, sync hooks, permissions, the plan-with-qrtx note), only when `qrtx-install.json` records a complete install. A config dir with no manifest, one you took qrtx out of with `qrtx remove` or one that holds only some parts is left byte for byte as it is, and one line says so and names `qrtx install`. A new hook only loads in Claude Code sessions started afterwards. A temporary build skips this step. After the refresh the step runs the same check as `qrtx install --check` and says so on its line (`global install: updated hooks, checked (<dir>)`); a part the check finds missing or stale fails the step and names the parts. `--dry-run` runs no check.
+2. **The global Claude Code install** (what `qrtx install` writes: skills, sync hooks, permissions, the plan-with-qrtx note), refreshed when `qrtx-install.json` records a complete install, or when every part is whole on disk and the manifest is missing or lists fewer parts (update then records all four; `global install: restored <item>` names anything it put back). A partial install gains nothing: update refreshes the global skills it holds that are untouched copies of an older bundle, and prints one line (`global install: partial in <dir>: has hooks; missing CLAUDE.md block, permission rules, skills; run: qrtx install`) that names the parts held, what is missing and the command that adds it. It exits 0. A config dir with no qrtx part, or one you took qrtx out of with `qrtx remove`, is left byte for byte as it is, and one line says so and names `qrtx install`. A new hook only loads in Claude Code sessions started afterwards. A temporary build skips the refresh of a complete or whole install (its hook commands would point at the temporary binary), but still refreshes the skills of a partial one. After the refresh the step runs the same check as `qrtx install --check` and says so on its line (`global install: updated hooks, checked (<dir>)`); a part the check finds missing or stale fails the step and names the parts. `--dry-run` runs no check.
 3. **The projects**: for each project it does what `skills refresh` does (skills, then the options `.sdd.yaml` does not set yet) and prints one line: `<path>: updated 3, unchanged 0, kept 0, options set 1, unset 1`.
 4. **How many other remembered projects are behind**, as `2 other projects have older sdd skills; run: qrtx update --all` (not with `--all`, or with a `<dir>`).
 5. **The plugins**: `plugin update` once.
@@ -129,6 +149,6 @@ Lines marked `manual:` are skipped. Set `QRTX_RUN_VALIDATE=1` to run any command
 - `.sdd-graph.json` — written by `qrtx graph` and `propose-context --refresh-graph`.
 - `.claude/skills/sdd-*/SKILL.md` — written by `qrtx skills install`, `init` and `skills refresh`; `.claude/skills/.qrtx-skills.json` beside them records the version and a hash of each.
 - `projects.json` (in the qrtx config directory, or `$QRTX_PROJECTS_FILE`) — the projects `init`, `skills install`, `skills refresh` and `update` have run in, which `qrtx update --all` walks.
-- `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; nothing else in it is touched.
+- `.sdd.yaml` — `skills refresh` appends a `key: value` line for an option you answer; `config set`, `config unset` and `init` add, replace or remove the line of one option. Nothing else in it is touched.
 - `sdd/constitution.md` — written by `qrtx constitution init`.
 - The user's Claude Code settings and the telemetry store — written by `qrtx telemetry enable`; see [telemetry](telemetry.md).

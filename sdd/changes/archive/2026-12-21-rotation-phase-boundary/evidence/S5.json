@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "rotation-phase-boundary",
+  "scenario": "S5",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "9f78cbb7f10b05e2908a200326a8362351e397f94b892f9c87e4c67fdd1e0375",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestRotationAdvice' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a6a4fe98e650e86e8444de36bb3d9b973b10c591",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

@@ -60,6 +60,9 @@ func htmlText(t *testing.T, root string) string {
 const localMotion = "prefers-reduced-motion: no-preference"
 
 func TestDocsAnimateConfigGen(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders animated images; skipped with -short")
+	}
 	// S1: the setting alone turns on all three
 	root := animateRepo(t, "[local, wiki, gif]")
 	out, err := genOut(t)
@@ -179,6 +182,9 @@ func bigSequence() string {
 }
 
 func TestDocsAnimateConfigPublish(t *testing.T) {
+	if testing.Short() {
+		t.Skip("renders animated images; skipped with -short")
+	}
 	// a publish names an image it leaves out, as docs gen does
 	root := animateRepo(t, "[apng]")
 	writeFile(t, filepath.Join(root, "sdd", "changes", "demo", "diagrams", "big.json"), bigSequence())

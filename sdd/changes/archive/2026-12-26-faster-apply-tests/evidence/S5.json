@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "faster-apply-tests",
+  "scenario": "S5",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "6c6ce4d071a1ff5e51f17c2ef939d3f690de55d8ce6bbaa7202180d253933198",
+  "test": {
+    "command": "go test ./src/core/skills -run '^(TestSkillApplyAgentHabits|TestSkillArchiveNoRepeatSuite)$' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "3f5a42df815e86cab953b8cfbf073d744cf1b896",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

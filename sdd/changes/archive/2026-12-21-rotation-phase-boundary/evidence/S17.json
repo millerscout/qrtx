@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "rotation-phase-boundary",
+  "scenario": "S17",
+  "requirements": [
+    "Q11"
+  ],
+  "scenario_sha": "b938825d4740ff2a147f4a6609ac4c5e646844cc40cc59830433dfcaf43e58b0",
+  "test": {
+    "command": "go test ./src/core/skills -run 'TestSyncHooksRotate|TestSkillsMentionHandoff' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a6a4fe98e650e86e8444de36bb3d9b973b10c591",
+    "dirty": true,
+    "line": "V3.2"
+  }
+}

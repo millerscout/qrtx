@@ -2,6 +2,74 @@
 
 ## Unreleased
 
+## v0.11.64 — 2026-12-26
+
+### Added
+
+- **A setup wizard with arrow keys** (change `setup-wizard`): on a terminal, `qrtx init` and `qrtx tracker setup` ask with lists you move with up and down, left goes back, and Esc or Ctrl-C cancels without writing. `init` offers the tracker backend and confirms a summary before it writes, `tracker setup` with no backend opens the backend list, and the new `qrtx config edit` changes every option with the current value marked. Set `QRTX_PLAIN=1` for the line prompts; pipes, `TERM=dumb` and Windows use them already.
+
+## v0.11.63 — 2026-12-26
+
+### Added
+
+- **Options in `init`, and `qrtx config`** (change `init-and-config-options`): on a terminal `qrtx init` asks about each `.sdd.yaml` option that is not set, and `--set key=value` sets one without asking. `qrtx config list|get|set|unset` shows and changes them later, editing only that line.
+
+### Changed
+
+- **Less waiting in `/sdd-apply`** (change `faster-apply-tests`): the skill now says to anchor `-run` filters and add `-short` while iterating, to write docs and ticks while the critic reads, and to run the whole-tree check once, after the last code edit; `/sdd-archive` does not repeat a whole-tree run that already passed. The two animated-image tests of `docs gen` and `docs publish` (48s together) are skipped under `go test -short`; CI still runs them. Run `qrtx skills refresh` to get the new skill text.
+
+## v0.11.62 — 2026-12-21
+
+### Added
+
+- **Model for the handoff session** (change `handoff-session-model`): `qrtx change handoff` now names a model, `claude-sonnet-5-5` by default, in the in-app start step, the `claude` and `orca` launch lines, a `Model:` line and the `model` key of `--json`, so a build or validate session no longer inherits the starting session's model. Set `handoff_model: <id>` in `.sdd.yaml` to change it, or `off` / `inherit` to name none.
+
+## v0.11.61 — 2026-12-21
+
+### Changed
+
+- **The desktop-app handoff is off unless `.sdd.yaml` sets `handoff_in_app: true`** (change `handoff-toggle`): `qrtx change handoff` prints only the prompt and the launch lines, with no `app` block and no steps, and the phase and ceiling rotation lines end "give the user the prompt it prints for a fresh session, and stop", as before `sessions-by-role`. Set `handoff_in_app: true` to get the steps that start the next session from the Claude desktop app. `--role build|validate` works either way.
+
+## v0.11.60 — 2026-12-21
+
+### Changed
+
+- **`qrtx update` handles a partial global install** (change `update-partial-install`): an install whose files are all there but whose manifest is missing or short is recorded and refreshed as complete, and anything it restores is named (`global install: restored <item>`). A partial install (hooks only, skills only) gains no part, but its untouched older skills are refreshed and one line names what is held, what is missing and `run: qrtx install`. A plugin recorded in `plugins.json` whose binary is gone is named with `run: qrtx plugin install <name>`.
+
+## v0.11.59 — 2026-12-21
+
+### Changed
+
+- **Handoffs start the next session inside the Claude desktop app** (change `sessions-by-role`): `qrtx change handoff` now prints the steps by which the agent starts the fresh session in the same checkout, moves it to top level and archives its own session, and takes `--role build|validate` so a phased change runs in a planning, a build and a validate session. Outside the app it prints what it printed before. The phase and ceiling rotation lines tell the agent to start the session when those steps are listed.
+
+## v0.11.58 — 2026-12-21
+
+### Changed
+
+- **Session rotation follows where Claude Code compacts** (change `rotation-phase-boundary`): the fixed 100000-token rotation line is gone. qrtx learns the context size at which Claude Code compacts each model (a `PreCompact` hook records it, 367000 until one was seen) and works from it: a prepare line at 55% asks a session on a change to run `qrtx change handoff` and write the Notes and carry on, a phase line asks to stop when a phase was just finished, and a ceiling line at 85% asks any session to hand off before the conversation is compacted. The lines also arrive right after a task is ticked in the middle of a turn. Before a compaction `handoff.md` is written for the change and the summary is told what to keep, and after it the agent is told to read `handoff.md` and the open phase again. `session_rotate_at` (default: 85% of the compaction point, no longer 100000) and the new `session_rotate_at_phase` override the shares with token counts, and `off` silences them. `qrtx update` or `qrtx install` adds the two new hooks (`sync rotate --hook`, `sync compact --hook`); open sessions need a restart. `go run ./scripts/rotationbench` replays your transcripts through the earlier and the new rule.
+
+## v0.11.57 — 2026-12-20
+
+### Fixed
+
+- **Edit guard: no reminder for a quoted commit message that mentions `sed -i`** (change `edit-guard-quoted-message`): the `sync edit-guard` hook now leaves the text of a plain quoted message argument (`-m "…"`, `-m '…'`, `-am`, `--message=`, `--body`, `--title`) of `git commit|tag|notes` and `gh pr|issue|release` out of the check, so `git add a b && git commit -q -m "… sed -i …"` no longer reminds. A double-quoted message that holds `$(…)` or a backtick still counts, and so does anything around the message.
+
+## v0.11.56 — 2026-12-20
+
+### Fixed
+
+- **Edit guard: no reminder for a data heredoc on a chained line** (change `edit-guard-heredoc-chains`): the `sync edit-guard` hook now judges each top-level `&&`/`;` segment on its own, so `mkdir -p /tmp/x && cat > /tmp/x/a <<'EOF'`, `cat > /tmp/a <<'EOF' && echo ok`, `git add -A && git commit -m "$(cat <<'EOF' …)" && git push`, `git -C dir commit -m`, `git commit -am`, `git commit -F - <<'EOF'`, `gh … --body-file - <<'EOF'` and a `2>&1` after the operator no longer remind when the body only mentions `sed -i` or similar. A relative target after `cd <literal temp dir> &&` counts as temporary. A chain that can run the body (`eval`, `bash -c`, a pipe, `||`, a lone `&`, `>&N`), redefine `cat` (`alias`, `source`, `trap`, `BASH_CMDS[cat]=`, a `PATH` or zsh `path` change) or open an editor (`-e`, `git config`, `GIT_EDITOR=`) still reminds.
+
+## v0.11.55 — 2026-12-20
+
+### Added
+
+- **Session rotation** (change `session-rotation`): when a Claude Code session's context passes `session_rotate_at` (default 100000 tokens; `off` to silence), the prompt hook tells the agent to hand off. `qrtx change handoff` writes `sdd/changes/<slug>/handoff.md` (open tasks, branch, commit, uncommitted files, Notes) and prints the prompt for a fresh session, with a launch line for the Orca CLI and for `claude` when found. `/sdd-apply` reads the handoff first; `qrtx change archive` removes it. Run `qrtx skills refresh` to get the new skill text.
+
+### Fixed
+
+- **Edit guard: no reminder for text inside a `cat` or `tee` heredoc** (change `edit-guard-heredoc-body`): the `sync edit-guard` hook no longer says a file was edited by script when a `cat > file <<'EOF'` or `tee file <<'EOF'` body only mentions `sed -i`, `perl -pi`, `cat > src/…` or python that writes, nor for a `git commit -m "$(cat <<'EOF' …)"` or `gh pr create --body "$(cat <<'EOF' …)"` message that does. A body is left out only when the shell cannot run it: the delimiter is quoted, `cat` or `tee` starts a top-level line, and it writes only to temporary files with nothing piped after it. Bodies that `bash`, `python`, `eval`, a pipe or a process substitution read are still checked.
+
 ## v0.11.54 — 2026-12-20
 
 ### Fixed

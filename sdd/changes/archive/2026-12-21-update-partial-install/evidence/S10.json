@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "update-partial-install",
+  "scenario": "S10",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "9c0ab1bd2bdf66c3ff005878fafdfb98f2b903f08dc474244776fd1997bf42c2",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestUpdatePartialInstall|TestUpdateGlobalInstall|TestUpdateInstallCheck|TestUpdateDryRun|TestUpdateBinaryStep' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "78497a3b79bc0d26b2ff765dde0e57a146c2e30c",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

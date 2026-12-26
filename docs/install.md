@@ -14,13 +14,13 @@ It works in the Claude Code config dir: `$CLAUDE_CONFIG_DIR` when set, else `~/.
 | Part | Where | What |
 |---|---|---|
 | Skills | `skills/sdd-propose`, `sdd-apply`, `sdd-archive` | Created when missing, refreshed when they are an untouched copy of an older bundle, kept when you edited them |
-| Hooks | `settings.json` | The six `qrtx sync … --hook` hooks, merged beside your other hooks. One is a PostToolUse hook on Bash (`sync edit-guard`) that reminds the agent to use the Edit tool after a `sed -i`, `perl -pi` or heredoc edit; it blocks nothing, and `edit_guard: off` in `.sdd.yaml` silences it |
+| Hooks | `settings.json` | The eight `qrtx sync … --hook` hooks, merged beside your other hooks. One is a PostToolUse hook on Bash (`sync edit-guard`) that reminds the agent to use the Edit tool after a `sed -i`, `perl -pi` or heredoc edit; it blocks nothing, and `edit_guard: off` in `.sdd.yaml` silences it. Two more serve session rotation: a PostToolUse hook on `Edit\|Write` (`sync rotate --hook`) and a `PreCompact` hook (`sync compact --hook`); `qrtx update` or `qrtx install` adds them to a settings file that lacks them, and a session opened earlier needs a restart to load them |
 | Block | `CLAUDE.md` | A `<!-- qrtx:begin -->` … `<!-- qrtx:end -->` block that says to use `/sdd-propose`, `/sdd-apply` and `/sdd-archive` inside a qrtx project and to ignore it elsewhere |
 | Manifest | `qrtx-install.json` | What was installed, and whether you removed it |
 
 A file it changes is backed up first, next to it, as `<file>.qrtx-bak-<time>` (the last five are kept). `settings.json` is written with its keys sorted and everything else in it kept; its mode is kept, a symlink is followed instead of replaced, and invalid JSON, or a file another program saved while qrtx was editing, makes the command stop without writing.
 
-Run `qrtx install` again whenever something broke. After upgrading qrtx, `qrtx update` refreshes a complete install for you (and leaves any other config dir alone, so `qrtx remove` stays removed). A healthy install reports `unchanged` for every part and writes nothing.
+Run `qrtx install` again whenever something broke. After upgrading qrtx, `qrtx update` refreshes a complete install for you. A partial install (hooks only, say) gains no part: update refreshes its untouched older skills and names what is missing and `qrtx install`. A config dir with no qrtx, or one you took qrtx out of, is left alone, so `qrtx remove` stays removed. A healthy install reports `unchanged` for every part and writes nothing.
 
 ## Check and preview
 

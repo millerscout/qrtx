@@ -1,0 +1,365 @@
+package qrtx
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// HandoffFile is the working note a session leaves in its change folder for
+// the session that continues the change. Archive removes it.
+const HandoffFile = "handoff.md"
+
+// OrcaBundleCLI is where the Orca app keeps its CLI on macOS; it is looked up
+// there when no orca is on PATH. Tests point it elsewhere.
+var OrcaBundleCLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
+
+const (
+	handoffNotesHeading = "## Notes"
+	handoffMaxLines     = 30
+	handoffMaxTask      = 200
+)
+
+// HandoffLaunch is one ready command that opens a fresh session.
+type HandoffLaunch struct {
+	Host    string `json:"host"`
+	Command string `json:"command"`
+}
+
+// Handoff is the result of WriteHandoff.
+type Handoff struct {
+	Slug string `json:"slug"`
+	// Path is the handoff file, relative to the project root.
+	Path   string          `json:"path"`
+	Prompt string          `json:"prompt"`
+	Launch []HandoffLaunch `json:"launch"`
+	// Model is the model named for the started session (handoff_model in
+	// .sdd.yaml, DefaultHandoffModel when unset); empty when opted out.
+	Model string `json:"model,omitempty"`
+	// App is set only inside the Claude desktop app, and only when
+	// handoff_in_app is true in .sdd.yaml: the steps by which the agent starts
+	// the fresh session itself. It is nil everywhere else.
+	App *HandoffApp `json:"app,omitempty"`
+}
+
+// HandoffApp carries the in-app steps of a handoff.
+type HandoffApp struct {
+	Host   string   `json:"host"`
+	Folder string   `json:"folder"`
+	Steps  []string `json:"steps"`
+}
+
+// Roles of the session a handoff starts.
+const (
+	HandoffRoleBuild    = "build"
+	HandoffRoleValidate = "validate"
+)
+
+// HandoffRoles lists the roles --role accepts, the default first.
+var HandoffRoles = []string{HandoffRoleBuild, HandoffRoleValidate}
+
+// handoffHostDesktop is the CLAUDE_CODE_ENTRYPOINT value of the Claude desktop app.
+const handoffHostDesktop = "claude-desktop"
+
+// PickChange picks the change a command without a clear target means: flag
+// when given, else the active change named like the branch, else the only
+// active change. It fails, naming the active changes, when none applies.
+func PickChange(repoRoot, flag string) (string, error) {
+	active, err := ListChanges(repoRoot)
+	if err != nil {
+		return "", err
+	}
+	has := func(slug string) bool {
+		for _, a := range active {
+			if a == slug {
+				return true
+			}
+		}
+		return false
+	}
+	list := "none"
+	if len(active) > 0 {
+		list = strings.Join(active, ", ")
+	}
+	if flag = strings.TrimSpace(flag); flag != "" {
+		if !has(flag) {
+			return "", fmt.Errorf("no active change %q; active changes: %s", flag, list)
+		}
+		return flag, nil
+	}
+	if b := gitBranch(repoRoot); b != "" && has(b) {
+		return b, nil
+	}
+	if len(active) == 1 {
+		return active[0], nil
+	}
+	return "", fmt.Errorf("pass --change <slug>; active changes: %s", list)
+}
+
+// HandoffPrompt is the prompt that starts the session continuing slug.
+func HandoffPrompt(slug string) string {
+	return fmt.Sprintf("Continue change %s: read sdd/changes/%s/%s first, then run /sdd-apply %s.", slug, slug, HandoffFile, slug)
+}
+
+// HandoffPromptFor is the prompt of the session in role. The validate prompt
+// holds no backtick or quote, so it reads as one argument in a launch line.
+func HandoffPromptFor(slug, role string) (string, error) {
+	switch role {
+	case HandoffRoleBuild:
+		return HandoffPrompt(slug), nil
+	case HandoffRoleValidate:
+		return fmt.Sprintf("Validate and archive change %s: read sdd/changes/%s/%s first. Its tasks are built. Run qrtx change finish-apply --change %s, fix what it finds, then run /sdd-archive %s.", slug, slug, HandoffFile, slug, slug), nil
+	}
+	return "", fmt.Errorf("unknown role %q; pass %s", role, strings.Join(HandoffRoles, " or "))
+}
+
+// handoffAppSteps is the block the agent follows inside the desktop app to
+// start the fresh session itself. It is plain text so the skills need no host
+// words: they say only to follow what the command prints.
+func handoffAppSteps(slug, folder, prompt, model string) []string {
+	modelArg := ""
+	if model != "" {
+		modelArg = "model " + model + ", "
+	}
+	return []string{
+		"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, " + modelArg + "prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
+		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
+		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
+		"If the move to top level is refused, do not archive: the new session works in this folder.",
+		"If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it.",
+		"If the user denies the archive's approval or does not answer, this session stays open.",
+		"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
+		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+	}
+}
+
+// WriteHandoff writes sdd/changes/<slug>/handoff.md: the facts a fresh
+// session needs (open tasks, branch, commit, worktree, uncommitted files) and
+// a Notes section whose text it keeps from the file already there. A file
+// without that heading is kept whole under it. The file is replaced
+// atomically. It starts nothing: Launch only names commands.
+func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error) {
+	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, now)
+}
+
+// WriteHandoffRole is WriteHandoff for the session in role (build or
+// validate). An unknown role fails before the file is read or written.
+func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Handoff, error) {
+	prompt, err := HandoffPromptFor(strings.TrimSpace(slug), role)
+	if err != nil {
+		return Handoff{}, err
+	}
+	slug = strings.TrimSpace(slug)
+	if !ValidChangeSlug(slug) {
+		return Handoff{}, fmt.Errorf("invalid change slug %q", slug)
+	}
+	if _, err := os.Stat(changeFilePath(repoRoot, slug)); err != nil {
+		return Handoff{}, fmt.Errorf("no active change %q", slug)
+	}
+	rel := filepath.ToSlash(filepath.Join(changesDirName, slug, HandoffFile))
+	path := filepath.Join(changeDir(repoRoot, slug), HandoffFile)
+	notes := ""
+	if old, err := os.ReadFile(path); err == nil {
+		notes = handoffNotes(string(old))
+	}
+
+	worktree := gitToplevel(repoRoot)
+	branch := gitBranch(repoRoot)
+	if branch == "" {
+		branch = "(detached)"
+	}
+	commit := gitOutput(repoRoot, "rev-parse", "--short", "HEAD")
+	if commit == "" {
+		commit = "(none)"
+	}
+	if strings.TrimSpace(session) == "" {
+		session = "(unknown)"
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Handoff: %s\n\n", slug)
+	fmt.Fprintf(&b, "Written by `%s change handoff` on %s for the session that continues this change. The facts below are regenerated on each run; the agent writes under Notes what the plan does not hold: what was decided or tried outside it, what failed, and the next step.\n\n", CLIName, now.Format("2006-01-02"))
+	fmt.Fprintf(&b, "- Session: %s\n- Branch: %s\n- Commit: %s\n- Worktree: %s\n\n", session, branch, commit, worktree)
+	b.WriteString("## Open tasks\n\n")
+	b.WriteString(handoffList(handoffOpenTasks(repoRoot, slug)))
+	b.WriteString("\n## Uncommitted files\n\n")
+	b.WriteString(handoffList(handoffUncommitted(repoRoot, rel)))
+	b.WriteString("\n" + handoffNotesHeading + "\n")
+	b.WriteString(notes)
+
+	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
+		return Handoff{}, err
+	}
+	// The model is the default when the config cannot be read: only an
+	// explicit off or inherit removes it.
+	cfg, cfgErr := LoadRepoConfig(repoRoot)
+	model := DefaultHandoffModel
+	if cfgErr == nil {
+		model = cfg.HandoffModelID()
+	}
+	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model)}
+	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
+	// the desktop app. An unreadable config reads as off.
+	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
+		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt, model)}
+	}
+	return h, nil
+}
+
+// handoffNotes returns what follows the Notes heading of an earlier handoff
+// file, byte for byte. A file without the heading is all notes.
+//
+// The heading is the first "## Notes" line after the "## Uncommitted files"
+// section qrtx writes (or the first one at all in a file without that
+// section), so a "## Notes" line inside the notes themselves stays notes.
+// Trailing spaces and a CR on the heading line are ignored.
+func handoffNotes(old string) string {
+	isHeading := func(line, heading string) bool {
+		return strings.TrimRight(line, " \t\r") == heading
+	}
+	from := 0
+	for pos := 0; pos < len(old); {
+		end := strings.IndexByte(old[pos:], '\n')
+		next := len(old)
+		line := old[pos:]
+		if end >= 0 {
+			line, next = old[pos:pos+end], pos+end+1
+		}
+		if isHeading(line, "## Uncommitted files") {
+			from = next
+			break
+		}
+		pos = next
+	}
+	for pos := from; pos < len(old); {
+		end := strings.IndexByte(old[pos:], '\n')
+		next := len(old)
+		line := old[pos:]
+		if end >= 0 {
+			line, next = old[pos:pos+end], pos+end+1
+		}
+		if isHeading(line, handoffNotesHeading) {
+			return old[next:]
+		}
+		pos = next
+	}
+	if strings.TrimSpace(old) == "" {
+		return ""
+	}
+	if !strings.HasSuffix(old, "\n") {
+		old += "\n"
+	}
+	return "\n" + old
+}
+
+func handoffOpenTasks(repoRoot, slug string) []string {
+	var out []string
+	for _, it := range ChangeProgress(repoRoot, slug).Items {
+		if it.Done || it.Prose {
+			continue
+		}
+		text := strings.Join(strings.Fields(it.Text), " ")
+		if r := []rune(text); len(r) > handoffMaxTask {
+			text = string(r[:handoffMaxTask]) + "…"
+		}
+		out = append(out, "- "+text)
+	}
+	return out
+}
+
+// handoffUncommitted lists `git status --short` without the handoff file
+// itself (rel, relative to the project root).
+func handoffUncommitted(repoRoot, rel string) []string {
+	cmd := exec.Command("git", "status", "--short")
+	cmd.Dir = repoRoot
+	hideWindow(cmd)
+	raw, err := cmd.Output()
+	if err != nil {
+		return []string{"(not a git repository)"}
+	}
+	var out []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasSuffix(strings.Trim(strings.TrimSpace(line), `"`), rel) {
+			continue
+		}
+		out = append(out, "    "+line)
+	}
+	return out
+}
+
+func handoffList(lines []string) string {
+	if len(lines) == 0 {
+		return "(none)\n"
+	}
+	more := 0
+	if len(lines) > handoffMaxLines {
+		more = len(lines) - handoffMaxLines
+		lines = lines[:handoffMaxLines]
+	}
+	out := strings.Join(lines, "\n") + "\n"
+	if more > 0 {
+		out += fmt.Sprintf("… and %d more\n", more)
+	}
+	return out
+}
+
+// handoffLaunch names one command per agent CLI found on this machine. On
+// Linux the Orca CLI is orca-ide, because orca there is the screen reader.
+func handoffLaunch(worktree, prompt, model string) []HandoffLaunch {
+	out := []HandoffLaunch{}
+	orcaName := "orca"
+	if runtime.GOOS == "linux" {
+		orcaName = "orca-ide"
+	}
+	orca, err := exec.LookPath(orcaName)
+	if err != nil {
+		orca = ""
+		if runtime.GOOS == "darwin" {
+			if st, serr := os.Stat(OrcaBundleCLI); serr == nil && !st.IsDir() {
+				orca = OrcaBundleCLI
+			}
+		}
+	}
+	if orca != "" {
+		cmd := shellQuote(orca) + " agent launch --agent claude"
+		if worktree != "" {
+			cmd += " --worktree " + shellQuote("path:"+worktree)
+		}
+		if model != "" {
+			cmd += " --model " + shellQuote(model)
+		}
+		out = append(out, HandoffLaunch{Host: "orca", Command: cmd + " --prompt " + handoffQuote(prompt) + " --focus"})
+	}
+	if _, err := exec.LookPath("claude"); err == nil {
+		cmd := "claude "
+		if model != "" {
+			cmd += "--model " + shellQuote(model) + " "
+		}
+		cmd += handoffQuote(prompt)
+		if worktree != "" {
+			cmd = "cd " + shellQuote(worktree) + " && " + cmd
+		}
+		out = append(out, HandoffLaunch{Host: "claude", Command: cmd})
+	}
+	return out
+}
+
+// handoffQuote always quotes, so a prompt reads as one argument at a glance.
+func handoffQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func gitOutput(repoRoot string, args ...string) string {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = repoRoot
+	hideWindow(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}

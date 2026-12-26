@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "handoff-session-model",
+  "scenario": "S2",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "4ba25507f501d4003f4a57e961ef0a085acd4a2d672420cd00bed6780f077e2e",
+  "test": {
+    "command": "go test ./src/core/cli/ -run TestChangeHandoffModel -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "3710e3e51c5695fa496cb91971bf258be1aadf83",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

@@ -26,6 +26,8 @@ var syncHooks = []hookSpec{
 	{event: "PostToolUse", matcher: "*", args: "sync heartbeat --hook --quiet", async: true},
 	{event: "SessionEnd", args: "sync end --hook"},
 	{event: "PostToolUse", matcher: "Bash", args: "sync edit-guard --hook"},
+	{event: "PostToolUse", matcher: "Edit|Write", args: "sync rotate --hook"},
+	{event: "PreCompact", args: "sync compact --hook"},
 }
 
 // InstallHooks merges the qrtx sync hooks into the Claude Code settings file

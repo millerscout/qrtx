@@ -1,0 +1,5 @@
+# Phase Options in qrtx init
+
+- [x] 2.1 `src/core/cli/setup.go` `runInit`: parse repeatable `--set key=value`, validate every pair and that the file can be edited before anything is written, remove the pairs from the args given to `planSetup`, write them after `applySetup`; tests in `src/core/cli/config_test.go`; covers S11,S12. verify: `go test ./src/core/cli -run 'Init|Config' -count=1`
+- [x] 2.2 `runInit`: on a terminal ask each unset option after the other steps (Enter per D6, one retry on a wrong answer, stop on `promptEOF`); without a terminal print one line naming `qrtx config`; update `initUsage` in `src/core/cli/cli.go` and the re-run check in `src/core/cli/setup_test.go`; covers S9,S10,S15 (D9: ask nothing when stdin is the null device). verify: `go test ./src/core/cli -run 'Init|Setup|SkillsRefresh|Update' -count=1`
+- [x] 2.3 `docs/config.md` (the `qrtx config` section and "Files qrtx writes"), `README.md` command table, `changelog.d/init-and-config-options.md`. verify: `grep -l 'qrtx config' docs/config.md README.md changelog.d/init-and-config-options.md` lists all three

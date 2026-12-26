@@ -385,6 +385,10 @@ func ArchiveChange(repoRoot, slug string) error {
 		_ = removeOutbox(repoRoot, queued)
 		return err
 	}
+	// The handoff is a working note for the next session of this change; the
+	// plan and the contract are its record. It goes only once the move has
+	// succeeded, so a refused archive keeps it.
+	_ = os.Remove(filepath.Join(dest, HandoffFile))
 	return nil
 }
 

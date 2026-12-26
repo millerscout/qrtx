@@ -15,7 +15,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const syncUsage = "Usage: %s sync heartbeat|begin|end [--session id] [--hook] [--quiet] [--no-daemon] | claim <key> [--release] | inbox [--json] [--brief] [--hook] | edit-guard --hook | watch [--json] | status [--json] | stop | serve\n"
+const syncUsage = "Usage: %s sync heartbeat|begin|end [--session id] [--hook] [--quiet] [--no-daemon] | claim <key> [--release] | inbox [--json] [--brief] [--hook] | edit-guard --hook | rotate --hook | compact --hook | watch [--json] | status [--json] | stop | serve\n"
 
 // hookStdin is where --hook commands read the Claude Code hook JSON.
 var hookStdin io.Reader = os.Stdin
@@ -24,9 +24,17 @@ type hookInput struct {
 	SessionID string `json:"session_id"`
 	Cwd       string `json:"cwd"`
 	Event     string `json:"hook_event_name"`
-	ToolName  string `json:"tool_name"`
+	// TranscriptPath is the session's transcript, which the inbox hook reads
+	// to judge the size of the context (see rotationAdvice).
+	TranscriptPath string `json:"transcript_path"`
+	ToolName       string `json:"tool_name"`
+	// Trigger is auto or manual on PreCompact; Source is startup, resume,
+	// clear, compact or fork on SessionStart.
+	Trigger   string `json:"trigger"`
+	Source    string `json:"source"`
 	ToolInput struct {
-		Command string `json:"command"`
+		Command  string `json:"command"`
+		FilePath string `json:"file_path"`
 	} `json:"tool_input"`
 }
 
@@ -228,6 +236,754 @@ func tempPath(p string) bool {
 	return false
 }
 
+// The kinds of span the heredoc scanner tracks.
+const (
+	spanSub     = iota // $( … ), <( … ), >( … ) or ` … `: an unquoted command
+	spanGroup          // ( … ) subshell
+	spanBrace          // { … } group
+	spanKeyword        // if, case, while, until, for, select … fi, esac, done
+	spanDQ             // " … "
+)
+
+type shSpan struct {
+	kind   int
+	close  byte // ')' or '`' for spanSub
+	dollar bool // spanSub opened by $(
+}
+
+// heredocOp is a heredoc operator the scanner found, with what the data test
+// needs to know about where it sits.
+type heredocOp struct {
+	start, end int // the operator, from << to the end of its delimiter
+	delim      string
+	quoted     bool
+	lineStart  int  // start of the top-level line that holds it
+	topLevel   bool // outside every span
+	inDQSub    bool // directly inside a "$( … )" at top level
+	unsafe     bool // something before it can run or redirect cat
+}
+
+// gitMessageCmd is a git or gh command that takes a message: git with at most
+// a -C <plain word> before commit, tag or notes (never -c, which can run the
+// message), or gh pr, issue or release.
+const gitMessageCmd = "(?:git(?:[ \t]+-C[ \t]+[^- \t\n$`()|;&<>'\"\\\\][^ \t\n$`()|;&<>'\"\\\\]*)?[ \t]+(?:commit|tag|notes)|gh[ \t]+(?:pr|issue|release))\\b"
+
+var (
+	shAssignWordRE  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\+?=`)
+	shArrayAssignRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\[[^]]*\]\+?=`)
+	shRedirRE       = regexp.MustCompile(`^[0-9]*>>?(.*)$`)
+	gitMessageRE    = regexp.MustCompile("^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^ \t$`()|;&<>]*[ \t]+)*" + gitMessageCmd + "[^\n$`()|;&<>]*[ \t](?:-[A-Za-z]*m|--message|--body|-b|--title|-t)(?:[ \t]+|=)\"\\$\\(cat[ \t]+$")
+	gitMessageEnd   = regexp.MustCompile(`^\)"[ \t]*(?:2>&1[ \t]*)?(?:$|\n|&&|;)`)
+	// gitFileRE is a git or gh command that reads its message from stdin
+	// (-F -, --file=-, --body-file -), with no NAME=value prefix (D6).
+	gitFileRE = regexp.MustCompile("^[ \t]*" + gitMessageCmd + "[^\n$`()|;&<>{}\\\\]*[ \t](?:-F[ \t]+-|--file(?:=|[ \t]+)-|--body-file(?:=|[ \t]+)-)(?:[ \t][^\n$`()|;&<>{}\\\\]*)?$")
+	// stderrToStdoutRE is a whole-word 2>&1, the one & a data segment may hold (D5).
+	stderrToStdoutRE = regexp.MustCompile(`(^|[ \t])2>&1([ \t]|$)`)
+	cdTempRE         = regexp.MustCompile(`^[ \t]*cd[ \t]+(\S+)[ \t]*$`)
+)
+
+// editorFlag reports whether s holds a flag that opens an editor on the
+// message (-e, --edit, --editor, -c, or a short cluster with e or c), which
+// may run it through GIT_EDITOR.
+func editorFlag(s string) bool {
+	for _, f := range strings.Fields(s) {
+		switch {
+		case f == "-e", f == "-c", strings.HasPrefix(f, "--editor"), strings.HasPrefix(f, "--reedit"),
+			// git takes any unambiguous abbreviation: --e, --ed, --edi.
+			len(f) >= 3 && strings.HasPrefix("--edit", f):
+			return true
+		case len(f) > 2 && f[0] == '-' && f[1] != '-' && strings.ContainsAny(f, "ec") && strings.Trim(f[1:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == "":
+			return true
+		}
+	}
+	return false
+}
+
+// relativeTarget reports whether t is a plain relative path that stays in
+// the current directory's tree: no leading /, ~, $ or -, and no .. part.
+func relativeTarget(t string) bool {
+	t = strings.Trim(t, `'"`)
+	if t == "" || strings.ContainsAny(t[:1], "/~$-") || strings.ContainsAny(t, "$`\\'\"") {
+		return false
+	}
+	for _, part := range strings.Split(t, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// cdTempDir reports whether the shell is surely in a literal temporary
+// directory at pos (D4): the last cd on pos's line before it is a whole
+// segment `cd <temp dir>` that starts the line or follows &&, and only && joins
+// it to the command at pos. Any other cd, pushd or popd, a ; or || after it, or
+// a subshell, brace, backtick or backslash on the line makes it unknown.
+func cdTempDir(cmd string, pos int) bool {
+	prefix := cmd[strings.LastIndexByte(cmd[:pos], '\n')+1 : pos]
+	if strings.ContainsAny(prefix, "(){}`\\") {
+		return false
+	}
+	type segment struct{ text, sep string }
+	var segs []segment
+	sep, start := "", 0
+	for i := 0; i < len(prefix); {
+		c := prefix[i]
+		switch {
+		case c == '\'' || c == '"':
+			end := strings.IndexByte(prefix[i+1:], c)
+			if end < 0 {
+				return false
+			}
+			i += end + 2
+		case c == '>' && i+1 < len(prefix) && prefix[i+1] == '&':
+			i += 2
+		case strings.HasPrefix(prefix[i:], "&&"), strings.HasPrefix(prefix[i:], "||"):
+			segs = append(segs, segment{prefix[start:i], sep})
+			sep = prefix[i : i+2]
+			i += 2
+			start = i
+		case c == ';' || c == '|' || c == '&':
+			segs = append(segs, segment{prefix[start:i], sep})
+			sep = string(c)
+			i++
+			start = i
+		default:
+			i++
+		}
+	}
+	// The last piece is the start of the command at pos: only its separator counts.
+	segs = append(segs, segment{prefix[start:], sep})
+	known := false
+	for k, s := range segs {
+		if s.sep != "" && s.sep != "&&" {
+			known = false
+		}
+		if k == len(segs)-1 {
+			break
+		}
+		if m := cdTempRE.FindStringSubmatch(s.text); m != nil {
+			known = (s.sep == "" || s.sep == "&&") && cdTempArg(m[1])
+			continue
+		}
+		for _, w := range strings.Fields(s.text) {
+			// A quote inside a word can spell cd (c""d), so it counts as one.
+			if strings.ContainsAny(strings.Trim(w, `'"`), `'"`) {
+				known = false
+			}
+			switch strings.Trim(w, `'"`) {
+			case "cd", "pushd", "popd", "chdir":
+				known = false
+			}
+		}
+	}
+	return known
+}
+
+// cdTempArg reports whether a is a literal temporary directory.
+func cdTempArg(a string) bool {
+	if len(a) >= 2 && (a[0] == '\'' || a[0] == '"') && a[len(a)-1] == a[0] {
+		a = a[1 : len(a)-1]
+	}
+	if !strings.HasPrefix(a, "/") || strings.HasPrefix(a, "/dev") || strings.ContainsAny(a, "$`\\'\"") {
+		return false
+	}
+	for _, part := range strings.Split(a, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	return tempPath(strings.TrimSuffix(a, "/") + "/")
+}
+
+// dataBodiesRemoved returns cmd without the bodies of heredocs that are data:
+// a cat or tee at the start of a top-level line, with a quoted delimiter,
+// writing only to plain files, or the "$(cat <<'EOF'" message of a git or gh
+// command. The shell never runs or expands such a body, so the edit guard
+// leaves it out. Every other body stays, and so does a body whose end line is
+// missing; when the scanner cannot follow the command it stops removing.
+func dataBodiesRemoved(cmd string) string {
+	var drop [][2]int
+	var stack []shSpan
+	var pending []heredocOp
+	var seps [][2]int // top-level && and ; (D1)
+	lineStart, cmdPos, unsafe := 0, true, false
+	n := len(cmd)
+	top := func() int {
+		if len(stack) == 0 {
+			return -1
+		}
+		return stack[len(stack)-1].kind
+	}
+	// skipBalanced returns the index after the byte that balances the open
+	// byte at i, or -1.
+	skipBalanced := func(i int, open, close byte) int {
+		depth := 0
+		for ; i < n; i++ {
+			switch cmd[i] {
+			case open:
+				depth++
+			case close:
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+		}
+		return -1
+	}
+	wordStart := func(i int) bool {
+		return i == 0 || strings.IndexByte(" \t\n;&|(", cmd[i-1]) >= 0
+	}
+	i := 0
+scan:
+	for i < n {
+		c := cmd[i]
+		if top() == spanDQ {
+			switch {
+			case c == '\\':
+				i += 2
+			case c == '"':
+				stack = stack[:len(stack)-1]
+				i++
+			case strings.HasPrefix(cmd[i:], "$(("):
+				if i = skipBalanced(i+1, '(', ')'); i < 0 {
+					break scan
+				}
+			case strings.HasPrefix(cmd[i:], "$("):
+				stack = append(stack, shSpan{kind: spanSub, close: ')', dollar: true})
+				cmdPos = true
+				i += 2
+			case strings.HasPrefix(cmd[i:], "${"):
+				if i = skipBalanced(i+1, '{', '}'); i < 0 {
+					break scan
+				}
+			case c == '`':
+				stack = append(stack, shSpan{kind: spanSub, close: '`'})
+				cmdPos = true
+				i++
+			default:
+				i++
+			}
+			continue
+		}
+		switch {
+		case c == '\\':
+			i += 2
+		case c == '\'':
+			end := strings.IndexByte(cmd[i+1:], '\'')
+			if end < 0 {
+				break scan
+			}
+			i += end + 2
+			cmdPos = false
+		case c == '"':
+			stack = append(stack, shSpan{kind: spanDQ})
+			cmdPos = false
+			i++
+		case c == '`':
+			if len(stack) > 0 && stack[len(stack)-1].close == '`' {
+				stack = stack[:len(stack)-1]
+			} else {
+				stack = append(stack, shSpan{kind: spanSub, close: '`'})
+				cmdPos = true
+			}
+			i++
+		case c == '#' && wordStart(i):
+			if nl := strings.IndexByte(cmd[i:], '\n'); nl >= 0 {
+				i += nl
+			} else {
+				i = n
+			}
+		case strings.HasPrefix(cmd[i:], "$(("), strings.HasPrefix(cmd[i:], "(("):
+			// Arithmetic: << in it is a shift, not an operator.
+			if c == '$' {
+				i++
+			}
+			if i = skipBalanced(i, '(', ')'); i < 0 {
+				break scan
+			}
+		case strings.HasPrefix(cmd[i:], "$("), strings.HasPrefix(cmd[i:], "<("), strings.HasPrefix(cmd[i:], ">("):
+			if c == '>' {
+				unsafe = true
+			}
+			stack = append(stack, shSpan{kind: spanSub, close: ')', dollar: c == '$'})
+			cmdPos = true
+			i += 2
+		case strings.HasPrefix(cmd[i:], "${"):
+			if i = skipBalanced(i+1, '{', '}'); i < 0 {
+				break scan
+			}
+		case c == '(':
+			// name() defines a function, which may shadow cat or tee.
+			if strings.HasPrefix(strings.TrimLeft(cmd[i+1:], " \t"), ")") {
+				unsafe = true
+			}
+			stack = append(stack, shSpan{kind: spanGroup})
+			cmdPos = true
+			i++
+		case c == ')':
+			if t := top(); t == spanGroup || (t == spanSub && stack[len(stack)-1].close == ')') {
+				stack = stack[:len(stack)-1]
+			}
+			cmdPos = true
+			i++
+		case strings.HasPrefix(cmd[i:], "<<<"):
+			i += 3
+		case strings.HasPrefix(cmd[i:], "<<"):
+			op := heredocOp{start: i, lineStart: lineStart, unsafe: unsafe}
+			j := i + 2
+			if j < n && cmd[j] == '-' {
+				j++
+			}
+			for j < n && (cmd[j] == ' ' || cmd[j] == '\t') {
+				j++
+			}
+			var delim strings.Builder
+			for j < n && strings.IndexByte(" \t\n;&|<>()", cmd[j]) < 0 {
+				switch cmd[j] {
+				case '\'', '"':
+					end := strings.IndexByte(cmd[j+1:], cmd[j])
+					if end < 0 {
+						break scan
+					}
+					delim.WriteString(cmd[j+1 : j+1+end])
+					op.quoted = true
+					j += end + 2
+				case '\\':
+					op.quoted = true
+					if j+1 < n {
+						delim.WriteByte(cmd[j+1])
+					}
+					j += 2
+				default:
+					delim.WriteByte(cmd[j])
+					j++
+				}
+			}
+			op.end, op.delim = j, delim.String()
+			op.topLevel = len(stack) == 0
+			op.inDQSub = len(stack) == 2 && stack[0].kind == spanDQ && stack[1].kind == spanSub && stack[1].dollar
+			if op.delim != "" {
+				pending = append(pending, op)
+			}
+			cmdPos = false
+			i = j
+		case c == '\n':
+			if len(pending) > 0 {
+				pos := i + 1
+				for _, op := range pending {
+					body, found := pos, false
+					for pos < n {
+						eol := strings.IndexByte(cmd[pos:], '\n')
+						line := cmd[pos:]
+						if eol >= 0 {
+							line = cmd[pos : pos+eol]
+						}
+						if strings.Trim(line, " \t") == op.delim {
+							found = true
+							break
+						}
+						if eol < 0 {
+							pos = n
+						} else {
+							pos += eol + 1
+						}
+					}
+					if !found {
+						break scan
+					}
+					if heredocData(cmd, op, pending, seps, i, pos) {
+						drop = append(drop, [2]int{body, pos})
+					}
+					if eol := strings.IndexByte(cmd[pos:], '\n'); eol >= 0 {
+						pos += eol + 1
+					} else {
+						pos = n
+					}
+				}
+				pending = nil
+				if len(stack) == 0 {
+					lineStart = pos
+				}
+				cmdPos = true
+				i = pos
+				continue
+			}
+			if len(stack) == 0 {
+				lineStart = i + 1
+			}
+			cmdPos = true
+			i++
+		case c == ';' || c == '&' || c == '|':
+			cmdPos = true
+			switch {
+			case strings.HasPrefix(cmd[i:], "&&"):
+				if len(stack) == 0 {
+					seps = append(seps, [2]int{i, i + 2})
+				}
+				i += 2
+			case strings.HasPrefix(cmd[i:], "||"), strings.HasPrefix(cmd[i:], ";;"):
+				i += 2
+			case c == ';' && len(stack) == 0:
+				seps = append(seps, [2]int{i, i + 1})
+				i++
+			default:
+				i++
+			}
+		case c == ' ' || c == '\t' || c == '<' || c == '>':
+			i++
+		default:
+			j := i
+			for j < n && strings.IndexByte(" \t\n;&|()<>'\"`$\\", cmd[j]) < 0 {
+				j++
+			}
+			if j == i {
+				i++
+				continue
+			}
+			word := cmd[i:j]
+			if cmdPos {
+				switch word {
+				case "{":
+					stack = append(stack, shSpan{kind: spanBrace})
+				case "}":
+					if top() == spanBrace {
+						stack = stack[:len(stack)-1]
+					}
+				case "if", "while", "until":
+					stack = append(stack, shSpan{kind: spanKeyword})
+				case "case", "for", "select":
+					stack = append(stack, shSpan{kind: spanKeyword})
+					cmdPos = false
+				case "fi", "esac", "done":
+					if top() == spanKeyword {
+						stack = stack[:len(stack)-1]
+					}
+				case "then", "do", "else", "elif", "!", "time":
+				case "exec", "alias", "function", "enable", "hash",
+					// These can define cat for the segments after them (D3).
+					"eval", "source", ".", "command", "builtin", "trap", "mapfile", "readarray":
+					unsafe = true
+					cmdPos = false
+				case "git":
+					// git config can set an editor or alias that runs a message.
+					rest := cmd[j:]
+					if end := strings.IndexAny(rest, "\n;&|"); end >= 0 {
+						rest = rest[:end]
+					}
+					for _, f := range strings.Fields(rest) {
+						if f == "config" {
+							unsafe = true
+						}
+					}
+					cmdPos = false
+				default:
+					if !shAssignWordRE.MatchString(word) {
+						cmdPos = false
+					}
+				}
+			}
+			// A PATH change anywhere (export PATH=…, declare PATH=…, zsh
+			// path=(…)) may make cat or tee another program; a command-table
+			// entry (BASH_CMDS[cat]=, functions[cat]=) may redefine it; an
+			// editor or GIT_* setting may run a git message (D3, D6).
+			if m := shAssignWordRE.FindStringSubmatch(word); m != nil {
+				switch {
+				case m[1] == "PATH", m[1] == "path", m[1] == "fpath", m[1] == "EDITOR", m[1] == "VISUAL", strings.HasPrefix(m[1], "GIT_"):
+					unsafe = true
+				}
+			}
+			if shArrayAssignRE.MatchString(word) {
+				unsafe = true
+			}
+			i = j
+		}
+	}
+	if len(drop) == 0 {
+		return cmd
+	}
+	var b strings.Builder
+	last := 0
+	for _, d := range drop {
+		b.WriteString(cmd[last:d[0]])
+		last = d[1]
+	}
+	b.WriteString(cmd[last:])
+	return b.String()
+}
+
+// heredocData reports whether the body of op is data. ops are the operators
+// of op's line, seps the top-level && and ; of the command, nl is the newline
+// that ends op's line, and bodyEnd is where op's end line starts. Only the
+// segment that owns op, between the separators around it, is judged (D1).
+func heredocData(cmd string, op heredocOp, ops []heredocOp, seps [][2]int, nl, bodyEnd int) bool {
+	if !op.quoted || op.unsafe {
+		return false
+	}
+	segStart, segEnd := op.lineStart, nl
+	for _, s := range seps {
+		if s[0] >= op.lineStart && s[1] <= op.start {
+			segStart = s[1]
+		}
+		if s[0] >= op.end && s[0] < segEnd {
+			segEnd = s[0]
+		}
+	}
+	if op.inDQSub {
+		head := cmd[segStart:op.start]
+		if len(ops) != 1 || strings.Trim(cmd[op.end:nl], " \t") != "" || !gitMessageRE.MatchString(head) || editorFlag(head) {
+			return false
+		}
+		rest := cmd[bodyEnd:]
+		if eol := strings.IndexByte(rest, '\n'); eol >= 0 {
+			rest = rest[eol+1:]
+		} else {
+			rest = ""
+		}
+		return gitMessageEnd.MatchString(rest)
+	}
+	if !op.topLevel {
+		return false
+	}
+	// The segment with every operator in it blanked out.
+	var line strings.Builder
+	last := segStart
+	for _, o := range ops {
+		if o.end <= segStart || o.start >= segEnd {
+			continue
+		}
+		if !o.topLevel || o.start < last {
+			return false
+		}
+		line.WriteString(cmd[last:o.start])
+		line.WriteByte(' ')
+		last = o.end
+	}
+	line.WriteString(cmd[last:segEnd])
+	rest := stderrToStdoutRE.ReplaceAllString(line.String(), "$1 $2")
+	if strings.ContainsAny(rest, "\n\\|;&`$()<{}") {
+		return false
+	}
+	// git commit -F - and the like read the body as their message (D6).
+	if gitFileRE.MatchString(rest) {
+		return !editorFlag(rest)
+	}
+	// A relative target counts as temporary after a trusted cd (D4).
+	temp := func(t string) bool {
+		return tempPath(t) || (relativeTarget(t) && cdTempDir(cmd, op.start))
+	}
+	fields := strings.Fields(rest)
+	k := 0
+	for k < len(fields) && shAssignWordRE.MatchString(fields[k]) {
+		k++
+	}
+	if k == len(fields) || (fields[k] != "cat" && fields[k] != "tee") {
+		return false
+	}
+	// Every file the line writes must be temporary: a body written to a repo
+	// file is an edit, and the header checks do not see every operand order.
+	tee := fields[k] == "tee"
+	for k++; k < len(fields); k++ {
+		f := fields[k]
+		if !strings.Contains(f, ">") {
+			if tee && !strings.HasPrefix(f, "-") && !temp(f) {
+				return false
+			}
+			continue
+		}
+		m := shRedirRE.FindStringSubmatch(f)
+		if m == nil {
+			return false
+		}
+		target := m[1]
+		if target == "" {
+			if k+1 == len(fields) {
+				return false
+			}
+			k++
+			target = fields[k]
+		}
+		target = strings.Trim(target, `'"`)
+		if strings.Contains(target, ">") || strings.HasPrefix(target, "/dev/") || !temp(target) {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	msgAssignRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	msgShortRE  = regexp.MustCompile(`^-[A-Za-z]*m$`)
+	msgLongRE   = regexp.MustCompile(`^(?:--message|--body|--title)=`)
+)
+
+// msgFlag reports whether w is a flag whose next word is a message.
+func msgFlag(w string) bool {
+	switch w {
+	case "--message", "--body", "-b", "--title", "-t":
+		return true
+	}
+	return msgShortRE.MatchString(w)
+}
+
+// wholeQuoted reports whether w is one quoted string, from its first byte to
+// its last.
+func wholeQuoted(w string) bool {
+	if len(w) < 2 || (w[0] != '\'' && w[0] != '"') {
+		return false
+	}
+	for k := 1; k < len(w); k++ {
+		switch {
+		case w[k] == '\\' && w[0] == '"':
+			k++
+		case w[k] == w[0]:
+			return k == len(w)-1
+		}
+	}
+	return false
+}
+
+// messageCommand judges the words of a command that starts with git or gh:
+// decided is false while more words are needed, ok says it takes a message
+// (git [-C <plain word>] commit|tag|notes, gh pr|issue|release).
+func messageCommand(words []string) (decided, ok bool) {
+	plain := func(w string) bool { return w != "" && !strings.ContainsAny(w, `'"$`+"`\\") }
+	switch words[0] {
+	case "gh":
+		if len(words) < 2 {
+			return false, false
+		}
+		return true, words[1] == "pr" || words[1] == "issue" || words[1] == "release"
+	case "git":
+		if len(words) < 2 {
+			return false, false
+		}
+		sub := words[1]
+		if sub == "-C" {
+			if len(words) < 4 {
+				return false, false
+			}
+			if !plain(words[2]) || strings.HasPrefix(words[2], "-") {
+				return true, false
+			}
+			sub = words[3]
+		}
+		return true, sub == "commit" || sub == "tag" || sub == "notes"
+	}
+	return true, false
+}
+
+// quotedMessagesRemoved returns cmd without the text of quoted message
+// arguments (-m "…", --body '…') of git commit|tag|notes and gh pr|issue|
+// release at command position: the shell hands that text to git as data, so
+// a `sed -i` inside it is no edit. A double-quoted text is cut only when it
+// holds no unescaped backtick or $( (D3). The scan stops, and leaves the rest
+// of cmd as it is, at anything it cannot follow: a heredoc, $' or $", an
+// unquoted $( or backtick, a comment, an unterminated quote (D4).
+func quotedMessagesRemoved(cmd string) string {
+	var out strings.Builder
+	n, last, i := len(cmd), 0, 0
+	cmdPos, decided, isMsg, flag := true, false, false, false
+	var words []string
+	bail := func() string {
+		out.WriteString(cmd[last:])
+		return out.String()
+	}
+	for i < n {
+		c := cmd[i]
+		switch c {
+		case ' ', '\t':
+			i++
+			continue
+		case '\n', ';', '&', '|', '(', ')':
+			cmdPos, decided, isMsg, flag, words = true, false, false, false, nil
+			i++
+			continue
+		case '<', '>':
+			if strings.HasPrefix(cmd[i:], "<<") {
+				return bail()
+			}
+			i++
+			continue
+		}
+		// Read one word.
+		j := i
+	word:
+		for j < n {
+			switch d := cmd[j]; d {
+			case ' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>':
+				break word
+			case '\\':
+				j += 2
+			case '`':
+				return bail()
+			case '#':
+				if j == i {
+					return bail()
+				}
+				j++
+			case '$':
+				if j+1 < n && strings.IndexByte("('\"", cmd[j+1]) >= 0 {
+					return bail()
+				}
+				j++
+			case '\'':
+				end := strings.IndexByte(cmd[j+1:], '\'')
+				if end < 0 {
+					return bail()
+				}
+				j += end + 2
+			case '"':
+				k := j + 1
+				for k < n && cmd[k] != '"' {
+					switch {
+					case cmd[k] == '\\':
+						k++
+					case cmd[k] == '`', cmd[k] == '$' && k+2 < n && (cmd[k+1] == '(' || cmd[k+1] == '{' && cmd[k+2] == '('):
+						// $(, a backtick, or the zsh ${(e)…} flags that evaluate text.
+						return bail()
+					}
+					k++
+				}
+				if k >= n {
+					return bail()
+				}
+				j = k + 1
+			default:
+				j++
+			}
+		}
+		if j > n {
+			return bail()
+		}
+		w := cmd[i:j]
+		switch {
+		case cmdPos && msgAssignRE.MatchString(w):
+		case cmdPos:
+			cmdPos, words = false, []string{w}
+			decided, isMsg = messageCommand(words)
+		case !decided:
+			words = append(words, w)
+			decided, isMsg = messageCommand(words)
+		case isMsg:
+			switch loc := msgLongRE.FindString(w); {
+			case flag && wholeQuoted(w):
+				out.WriteString(cmd[last : i+1])
+				last = j - 1
+				flag = false
+			case loc != "" && wholeQuoted(w[len(loc):]):
+				out.WriteString(cmd[last : i+len(loc)+1])
+				last = j - 1
+			default:
+				flag = msgFlag(w)
+			}
+		}
+		i = j
+	}
+	return bail()
+}
+
 // scriptedEdit reports whether a shell command edits a file by script instead
 // of with the Edit tool (sed -i, perl -pi, a python heredoc that writes, a cat
 // or tee heredoc), and whether it ticks a checkbox.
@@ -235,6 +991,10 @@ func scriptedEdit(cmd string) (hit, tick bool) {
 	if cmd == "" {
 		return false, false
 	}
+	// A quoted git or gh message is data too (edit-guard-quoted-message).
+	cmd = quotedMessagesRemoved(cmd)
+	// A cat or tee body is data: what it says is not run (D1).
+	cmd = dataBodiesRemoved(cmd)
 	header := cmdHeader(cmd)
 	switch {
 	case sedInPlaceRE.MatchString(cmd), perlInPlaceRE.MatchString(cmd):
@@ -268,7 +1028,7 @@ func scriptedEdit(cmd string) (hit, tick bool) {
 	case heredocRE.MatchString(cmd):
 		for _, m := range catTeeRE.FindAllStringSubmatchIndex(cmd, -1) {
 			target := expandVars(cmd[m[2]:m[3]], shellVars(header, m[0]))
-			if !tempPath(target) {
+			if !tempPath(target) && !(relativeTarget(target) && cdTempDir(cmd, m[0])) {
 				hit = true
 			}
 		}
@@ -299,6 +1059,13 @@ func runEditGuard(hook hookInput, stdout io.Writer) error {
 		return nil
 	}
 	hit, tick := scriptedEdit(hook.ToolInput.Command)
+	// A tick of a task may be what carries the context past a limit, also
+	// when the same command carries a scripted edit.
+	if slug, ok := tickSlug(hook.ToolInput.Command); ok {
+		if out := midTurnLine(hook, "", slug); out != "" {
+			fmt.Fprintln(stdout, out)
+		}
+	}
 	if !hit {
 		return nil
 	}
@@ -336,7 +1103,7 @@ func readHook(args []string) hookInput {
 // none, ignoring $QRTX_REPO) and root lie in a qrtx project.
 func hookSilent(cmd, cwd, root string) bool {
 	switch cmd {
-	case "heartbeat", "begin", "end", "inbox", "edit-guard":
+	case "heartbeat", "begin", "end", "inbox", "edit-guard", "compact":
 	default:
 		return false
 	}
@@ -361,6 +1128,12 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 	hook := readHook(args)
 	if args[0] == "edit-guard" {
 		return runEditGuard(hook, stdout)
+	}
+	if args[0] == "rotate" {
+		if !hasFlag(args, "--hook") {
+			return fmt.Errorf("sync rotate: run it as a hook (--hook)")
+		}
+		return runRotate(hook, stdout)
 	}
 	root, err := qrtx.RepoRoot()
 	if err != nil {
@@ -411,8 +1184,21 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		return soft(err)
 	case "begin":
-		return soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
+		err := soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
+		if hasFlag(args, "--hook") {
+			if line := compactedLine(root, hook, who); line != "" {
+				fmt.Fprintln(stdout, line)
+			}
+		}
+		return err
+	case "compact":
+		if !hasFlag(args, "--hook") {
+			return fmt.Errorf("sync compact: run it as a hook (--hook)")
+		}
+		runCompact(root, hook, who, now, stdout)
+		return nil
 	case "end":
+		endRotation(root, who)
 		return soft(qrtx.EndSession(root, who, now))
 	case "claim":
 		pos := positionals(args[1:], "--session")
@@ -449,10 +1235,18 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		evs, more, err := qrtx.InboxLimit(root, who, now, wait, limit)
 		offer := hasFlag(args, "--hook") && !hasFlag(args, "--json")
+		// The rotation line goes last, in text hook mode only, so every
+		// other line of the output stays as it was.
+		advise := func() {
+			if line := rotationAdvice(root, hook, who, now); line != "" {
+				fmt.Fprintln(stdout, line)
+			}
+		}
 		if err != nil {
 			if hasFlag(args, "--hook") {
 				if offer {
 					qrtx.OfferProposals(root, now, stdout)
+					advise()
 				}
 				return soft(err)
 			}
@@ -475,6 +1269,7 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		}
 		if offer {
 			qrtx.OfferProposals(root, now, stdout)
+			advise()
 		}
 		return nil
 	case "watch":

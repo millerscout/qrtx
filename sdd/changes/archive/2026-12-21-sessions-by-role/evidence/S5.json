@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "sessions-by-role",
+  "scenario": "S5",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "2f5af9ceff8e1672e7194bb61893657c5d67eadf361c799422b3a33aa1f40d65",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestChangeHandoff' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1d17f1eaa28d8f11e6d8156a7966f3803fe2be22",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

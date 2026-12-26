@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "sessions-by-role",
+  "scenario": "S10",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "2d704da5b80d89afa9eb4e8a82384203a06fca4ff3e2c2f69847ca6c64ccb143",
+  "test": {
+    "command": "go test ./src/core/skills -run 'TestSkillsMentionHandoff|TestSkillsByRole|TestSkillsHaveFrontmatterAndNoHostNames' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1d17f1eaa28d8f11e6d8156a7966f3803fe2be22",
+    "dirty": true,
+    "line": "V2.1"
+  }
+}

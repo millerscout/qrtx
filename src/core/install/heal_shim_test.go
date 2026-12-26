@@ -42,7 +42,7 @@ func TestHealKeepsShimHooks(t *testing.T) {
 	if !sameTimes(times, modTimes(t, e.ConfigDir)) {
 		t.Fatal("a healthy heal wrote a file")
 	}
-	if got := hooksOf(t, live); got != 6 {
-		t.Fatalf("launcher hooks counted as %d of 6", got)
+	if got := hooksOf(t, live); got != 8 {
+		t.Fatalf("launcher hooks counted as %d of 8", got)
 	}
 }

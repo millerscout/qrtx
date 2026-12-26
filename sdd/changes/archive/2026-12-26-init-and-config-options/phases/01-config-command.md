@@ -1,0 +1,5 @@
+# Phase qrtx config command
+
+- [x] 1.1 `src/core/config_options.go`: registry of the D2 keys with validator, default text, question and `AskOnRefresh`; `MissingConfigOptions` returns only the refresh keys, plus a function for all unset keys (nested `tracker.mirror` included). The existing option tests still pass unchanged; covers S6,S13. verify: `go test ./src/core -run ConfigOption -count=1`
+- [x] 1.2 `src/core/config_options.go`: read an option (value, source, invalid), set it by replacing or appending its line, unset it; temp file from `os.CreateTemp`, symlink resolved and refused outside the project, result parsed and compared before the write. Tests for each file shape in `src/core/config_values_test.go`; covers S2,S3,S4,S5,S7,S8. verify: `go test ./src/core -run ConfigOption -count=1`
+- [x] 1.3 New `src/core/cli/config.go` (`list [--json]`, `get`, `set`, `unset`) and `src/core/cli/config_test.go`; `set` and `unset` refuse the home folder as `init` does; `src/core/cli/cli.go` gets dispatch, `topUsage`, `subUsage` and the usage text; covers S1,S6,S8,S14. verify: `go test ./src/core/cli -run 'Config|Help' -count=1`

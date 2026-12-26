@@ -80,6 +80,117 @@ func TestSkillsHaveFrontmatterAndNoHostNames(t *testing.T) {
 	}
 }
 
+// session-rotation S16: the skills say when to write a handoff, to read one
+// first, and to start the next change in a new session.
+func TestSkillsMentionHandoff(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-apply": {
+			"when `sdd/changes/<slug>/handoff.md` exists, read it before anything else",
+			"`qrtx: this session's context is about`",
+			"`qrtx change handoff --change <slug>`",
+			"then follow the output of the handoff command. When it lists steps for starting the session, do them in order and obey their conditions",
+			"When it lists none, give the user the prompt and the launch lines it printed",
+			"**Prepare** (\"Prepare the handoff now\"): run `qrtx change handoff --change <slug>`",
+			"keep the Notes current whenever something is decided outside the plan, and carry on",
+			"**Phase** (a phase is finished and the next one is not started) and **ceiling**",
+			"do not start the next task or phase",
+			"`qrtx: this conversation was compacted`",
+			"read `sdd/changes/<slug>/handoff.md` and the open phase file it names again",
+			"right after you tick a task",
+		},
+		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"The user starts the fresh session", "do not start one yourself"} {
+		if strings.Contains(string(raw), gone) {
+			t.Errorf("sdd-apply still says %q", gone)
+		}
+	}
+}
+
+// sessions-by-role S8, S9, S10, S12, S13, S14: the skills hand a phased change
+// from planning to build to validate by following the handoff command's output,
+// and name no host tool.
+func TestSkillsHandoffToggle(t *testing.T) { // handoff-toggle S7
+	for _, name := range []string{"sdd-apply", "sdd-propose"} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		for _, want := range []string{"`handoff_in_app: true` in `.sdd.yaml`", "Where the project does not set `handoff_in_app: true` in `.sdd.yaml` (the default)", "lists none", "lists no steps"} {
+			if name == "sdd-apply" && want == "lists no steps" || name == "sdd-propose" && want == "lists none" {
+				continue
+			}
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+}
+
+func TestSkillsByRole(t *testing.T) {
+	const release = "release this session's claims (`qrtx sync claim <key> --release` for each task key and each issue ref it holds) because the next session claims the same keys while this one is still alive"
+	read := func(name string) string {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	check := func(name string, wants ...string) {
+		text := read(name)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	check("sdd-apply",
+		"**Sessions by role:**",
+		"run `qrtx change handoff --change <slug> --role validate`",
+		"When it lists none, or the change has no phases, ignore the rest of that output and go on to step 5 in this session",
+		"does steps 5 to 7: the critic, `finish-apply`, `/sdd-archive`, and then the base sync, push and PR",
+		"always follows the steps its output lists",
+		"adds `--role validate` to the handoff command when a rotation line asks it to hand off",
+		"archiving the first one removes them",
+		"hands off to a build session as `sdd-propose` step 10 says instead of building here",
+		"archive this session only after the new session has started and was moved to top level",
+		"report a refused step in one line without retrying it",
+		release,
+	)
+	check("sdd-propose",
+		"names, next to push and PR, starting the change's build and validate sessions and archiving each session that hands off",
+		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug>`",
+		"the go-ahead was given, the date, and what it named",
+		"ignore the rest of that output and suggest `/sdd-apply` as above",
+		"archive this session only after the new session has started and was moved to top level",
+		"report a refused step in one line without retrying it",
+		"Release this session's claims first (`qrtx sync claim <key> --release` for each task key and each issue ref it holds)",
+	)
+	for _, name := range Names {
+		text := strings.ToLower(read(name))
+		for _, bad := range []string{"mcp__", "desktop"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s holds %q", name, bad)
+			}
+		}
+	}
+}
+
 // S5: the shipped sdd-apply no longer routes phases to models, and keeps the
 // rules around claims, scenarios and finish-apply.
 func TestSkillApplyHasNoRouting(t *testing.T) {
@@ -360,10 +471,26 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 		"background":   "Run a test run longer than about a minute in the background",
 		"one go-ahead": "A change needs at most one go-ahead between its accepted plan and its pull request",
 		"stands in":    "stands in for `accepted` on every roadmap line",
+		"anchored":     "Anchor a `-run` filter to the tests you mean",
+		"critic wait":  "While the reviewer reads, write what does not depend on its answer",
+		"suite once":   "once, in the background, after the last code edit",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
 		}
+	}
+	if strings.Contains(text, "While iterating, `go test -short ./...` is the fast whole-tree check") {
+		t.Error("the whole-tree check is still described as an iterating step")
+	}
+}
+
+func TestSkillArchiveNoRepeatSuite(t *testing.T) {
+	raw, err := Read("sdd-archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a whole-tree run that passed in this session after the last code edit is not repeated"; !strings.Contains(string(raw), want) {
+		t.Errorf("missing %q", want)
 	}
 }
 
@@ -378,13 +505,13 @@ func TestHooksEditGuard(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fiveSyncHooks), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if have, want, err := CountSyncHooks(path); err != nil || have != 5 || want != 6 {
+	if have, want, err := CountSyncHooks(path); err != nil || have != 5 || want != 8 {
 		t.Fatalf("before: %d of %d %v", have, want, err)
 	}
 	if changed, err := InstallHooks(path, "qrtx"); err != nil || !changed {
 		t.Fatalf("install: %v %v", changed, err)
 	}
-	if have, want, err := CountSyncHooks(path); err != nil || have != 6 || want != 6 {
+	if have, want, err := CountSyncHooks(path); err != nil || have != 8 || want != 8 {
 		t.Fatalf("after: %d of %d %v", have, want, err)
 	}
 	var settings struct {
@@ -401,7 +528,7 @@ func TestHooksEditGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := settings.Hooks["PostToolUse"]
-	if len(groups) != 3 {
+	if len(groups) != 4 {
 		t.Fatalf("PostToolUse groups = %d:\n%s", len(groups), raw)
 	}
 	last := groups[2]
@@ -417,6 +544,58 @@ func TestHooksEditGuard(t *testing.T) {
 	raw, _ = os.ReadFile(path)
 	if strings.Contains(string(raw), "edit-guard") || !strings.Contains(string(raw), "echo other") {
 		t.Fatalf("after remove:\n%s", raw)
+	}
+}
+
+// rotation-phase-boundary S16: a settings file with the six earlier hooks
+// gains the rotate and compact hooks and keeps the rest; a second merge
+// changes nothing.
+func TestSyncHooksRotate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(fiveSyncHooks), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallHooks(path, "qrtx"); err != nil {
+		t.Fatal(err)
+	}
+	// Take the two new hooks out again: what is left is the earlier six.
+	raw, _ := os.ReadFile(path)
+	var settings map[string]any
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	hooks := settings["hooks"].(map[string]any)
+	delete(hooks, "PreCompact")
+	post := hooks["PostToolUse"].([]any)
+	hooks["PostToolUse"] = post[:len(post)-1]
+	raw, _ = json.Marshal(settings)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if have, want, err := CountSyncHooks(path); err != nil || have != 6 || want != 8 {
+		t.Fatalf("earlier install: %d of %d %v", have, want, err)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || !changed {
+		t.Fatalf("install: %v %v", changed, err)
+	}
+	raw, _ = os.ReadFile(path)
+	for _, want := range []string{`"matcher": "Edit|Write"`, "qrtx sync rotate --hook", `"PreCompact"`, "qrtx sync compact --hook", "echo other", "qrtx sync edit-guard --hook"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("settings lack %q:\n%s", want, raw)
+		}
+	}
+	if have, want, err := CountSyncHooks(path); err != nil || have != 8 || want != 8 {
+		t.Fatalf("after: %d of %d %v", have, want, err)
+	}
+	if changed, err := InstallHooks(path, "qrtx"); err != nil || changed {
+		t.Fatalf("second install: %v %v", changed, err)
+	}
+	if changed, err := RemoveHooks(path); err != nil || !changed {
+		t.Fatalf("remove: %v %v", changed, err)
+	}
+	raw, _ = os.ReadFile(path)
+	if strings.Contains(string(raw), "sync rotate") || strings.Contains(string(raw), "sync compact") {
+		t.Fatalf("remove left the new hooks:\n%s", raw)
 	}
 }
 

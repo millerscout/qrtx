@@ -540,6 +540,10 @@ func UpdatePlugins(name string, w io.Writer) error {
 	var failed []string
 	var causes []string
 	did := false
+	records, err := readPluginManifest(dir)
+	if err != nil {
+		return fmt.Errorf("plugin update: %w", err)
+	}
 	for _, r := range rows {
 		if short != "" && r.Name != short {
 			continue
@@ -548,6 +552,10 @@ func UpdatePlugins(name string, w io.Writer) error {
 		case !r.Installed:
 			if short != "" {
 				return fmt.Errorf("plugin update: %s is not installed; run: qrtx plugin install %s", r.Name, r.Name)
+			}
+			// Recorded, binary gone: say so. It may have been deleted on purpose, so no reinstall.
+			if rec, ok := records.Plugins[r.Name]; ok {
+				fmt.Fprintf(w, "%s: recorded at %s but %s is gone; run: qrtx plugin install %s\n", r.Name, rec.Version, filepath.Join(dir, pluginFile(r.Name)), r.Name)
 			}
 		case r.Pinned:
 			fmt.Fprintf(w, "%s is pinned at %s; left alone (qrtx plugin install %s unpins it)\n", r.Name, r.Version, r.Name)

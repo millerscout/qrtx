@@ -622,3 +622,48 @@ func TestPluginAutoFlag(t *testing.T) {
 		t.Fatal("not off")
 	}
 }
+
+// S12: a plugin that plugins.json records and whose binary is gone is named
+// with the command that installs it; it is no failure, and the outdated
+// installed plugins are still updated.
+func TestPluginUpdateNamesMissingBinary(t *testing.T) {
+	e := newPluginEnv(t, "v1.2.3")
+	if err := os.MkdirAll(e.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, e.dir, "qrtx-wiki-s3")
+	m := pluginManifest{Plugins: map[string]pluginRecord{
+		"wiki-s3":       {Version: "v1.2.2"},
+		"tracker-kaneo": {Version: "v0.11.50"},
+	}}
+	if err := writeJSONAtomic(filepath.Join(e.dir, pluginManifestFile), m); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := ListPlugins()
+
+	var out bytes.Buffer
+	if err := UpdatePlugins("", &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	want := "tracker-kaneo: recorded at v0.11.50 but " + filepath.Join(e.dir, pluginFile("tracker-kaneo")) + " is gone; run: qrtx plugin install tracker-kaneo\n"
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("missing line %q in:\n%s", want, out.String())
+	}
+	if strings.Count(out.String(), "is gone") != 1 {
+		t.Fatalf("a plugin with no record was named:\n%s", out.String())
+	}
+	if log, _ := os.ReadFile(e.log); !strings.Contains(string(log), "qrtx-wiki-s3@v1.2.3") || strings.Contains(string(log), "kaneo") {
+		t.Fatalf("update must reinstall wiki-s3 only:\n%s", log)
+	}
+	// With io.Discard (plugin update --quiet) nothing is written and nothing fails.
+	if err := UpdatePlugins("", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	// plugin list is unchanged: the plugin is still a row that is not installed.
+	after, _ := ListPlugins()
+	for i, r := range before {
+		if r.Name == "tracker-kaneo" && (r.Installed || after[i] != r) {
+			t.Fatalf("list row: before %+v, after %+v", r, after[i])
+		}
+	}
+}

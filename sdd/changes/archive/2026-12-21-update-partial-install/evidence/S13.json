@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "update-partial-install",
+  "scenario": "S13",
+  "requirements": [
+    "Q8"
+  ],
+  "scenario_sha": "f9ad35e1ff86c6d82684ebdee7c00f882e7ddbfd87922d9b04f0b5f5d6d3974c",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestUpdatePartialInstall|TestUpdateGlobalInstall|TestUpdateInstallCheck|TestUpdateDryRun|TestUpdateBinaryStep' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "78497a3b79bc0d26b2ff765dde0e57a146c2e30c",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

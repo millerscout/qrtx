@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,25 @@ type RepoConfig struct {
 	// EditGuard set to off silences the `sync edit-guard` hook, which reminds
 	// agents to use the Edit tool after a scripted file edit.
 	EditGuard string `yaml:"edit_guard"`
+	// SessionRotateAt is the context size, in tokens, at which every session
+	// is told to hand off: a number, or off. Unset it is 85% of the
+	// compaction point. It is a node so that no value of the key can fail the
+	// load; read it with RotateCeiling.
+	SessionRotateAt yaml.Node `yaml:"session_rotate_at"`
+	// SessionRotateAtPhase is the context size from which the prepare and
+	// phase lines appear: a number, or off. Unset it is 55% of the
+	// compaction point. Read it with RotatePhaseLimit.
+	SessionRotateAtPhase yaml.Node `yaml:"session_rotate_at_phase"`
+	// HandoffInApp turns on the steps by which `change handoff` has the agent
+	// start the next session inside the Claude desktop app, and the rotation
+	// lines that point at them. Off unless true. It is a node so that no value
+	// of the key can fail the load; read it with HandoffInAppOn.
+	HandoffInApp yaml.Node `yaml:"handoff_in_app"`
+	// HandoffModel names the model `change handoff` gives the session it
+	// starts: a model id, or off/inherit for none. Unset it is
+	// DefaultHandoffModel. A node so that no value can fail the load; read it
+	// with HandoffModelID.
+	HandoffModel yaml.Node `yaml:"handoff_model"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -174,6 +194,82 @@ func (c RepoConfig) ResolvePRMode() (string, error) {
 	default:
 		return PRModeChange, fmt.Errorf("%s: pr_mode must be change or phase, not %q", RepoConfigFile, c.PRMode)
 	}
+}
+
+// DefaultCompactPoint is the context size at which Claude Code compacts a
+// 1M-context model on its default window, used until a compaction of the
+// model was recorded (see CompactPoint).
+const DefaultCompactPoint = 367000
+
+// rotateSetting resolves one rotation key: a positive number is returned as
+// is; off, false, no or 0 give 0; unset, and anything else (negative, a word,
+// a list, a map), gives share percent of point.
+func rotateSetting(n yaml.Node, point, share int) int {
+	if n.Kind == yaml.ScalarNode {
+		v := strings.ToLower(strings.TrimSpace(n.Value))
+		switch v {
+		case "off", "false", "no", "0":
+			return 0
+		}
+		if i, err := strconv.Atoi(v); err == nil && i > 0 {
+			return i
+		}
+	}
+	return point * share / 100
+}
+
+// RotateCeiling resolves session_rotate_at: the context size at which any
+// session is told to hand off. 0 disables every rotation line.
+func (c RepoConfig) RotateCeiling(point int) int {
+	return rotateSetting(c.SessionRotateAt, point, 85)
+}
+
+// RotatePhaseLimit resolves session_rotate_at_phase: the context size from
+// which the prepare and phase lines may appear. 0 disables those two lines.
+func (c RepoConfig) RotatePhaseLimit(point int) int {
+	return rotateSetting(c.SessionRotateAtPhase, point, 55)
+}
+
+// HandoffInAppOn resolves handoff_in_app: true for true, yes or on (any
+// case), false for everything else, including no key and a value of another
+// type.
+func (c RepoConfig) HandoffInAppOn() bool {
+	if c.HandoffInApp.Kind != yaml.ScalarNode || c.HandoffInApp.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(c.HandoffInApp.Value)) {
+	case "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// DefaultHandoffModel is the model a handoff names when handoff_model is unset.
+const DefaultHandoffModel = "claude-sonnet-5-5"
+
+// HandoffModelID resolves handoff_model: the id to name, or "" for off and
+// inherit (any case). Unset, empty, quoted-odd, non-scalar or any value that
+// is not one plain model id gives DefaultHandoffModel.
+func (c RepoConfig) HandoffModelID() string {
+	n := c.HandoffModel
+	if n.Kind != yaml.ScalarNode {
+		return DefaultHandoffModel
+	}
+	v := strings.TrimSpace(n.Value)
+	switch strings.ToLower(v) {
+	case "off", "inherit":
+		return ""
+	}
+	if v == "" || len(v) > 100 {
+		return DefaultHandoffModel
+	}
+	for _, r := range v {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._:/[]", r)
+		if !ok {
+			return DefaultHandoffModel
+		}
+	}
+	return v
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

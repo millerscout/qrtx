@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "update-partial-install",
+  "scenario": "S4",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "93b45055c229cbbe5f72193ba06dd24e67da4dac4ebd60402134a34713cb5711",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestUpdatePartialInstall|TestUpdateGlobalInstall|TestUpdateInstallCheck|TestUpdateDryRun|TestUpdateBinaryStep' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "78497a3b79bc0d26b2ff765dde0e57a146c2e30c",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

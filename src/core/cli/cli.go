@@ -17,17 +17,26 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|install|remove|sync|workspace|telemetry|version [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--json] | archive <slug> [--run-validate] [--quick-check]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
 		"       %[1]s constitution list [--pending] [--json]\n" +
 		"       %[1]s constitution accept <id> --answer \"<the user's reply>\"\n" +
 		"       %[1]s constitution reject <id> --why \"<reason>\"\n"
-	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
+	configUsage = "Usage: %s config list [--json] | get <key> | set <key> <value> | unset <key> | edit\n" +
+		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
+		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
+		"  diff_check, edit_guard, handoff_in_app, handoff_model, session_rotate_at,\n" +
+		"  session_rotate_at_phase and tracker.mirror. unset goes back to the default.\n"
+	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
+		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
+		"  set are lists (up/down, Enter, left goes back, Esc cancels), and a summary is confirmed\n" +
+		"  before anything is written. With QRTX_PLAIN=1, TERM=dumb or on Windows it asks line\n" +
+		"  questions instead. --set sets an option without asking.\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
 		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
@@ -54,6 +63,7 @@ var subUsage = map[string]string{
 	"domain":         domainUsage,
 	"tracker":        trackerUsage,
 	"init":           initUsage,
+	"config":         configUsage,
 	"install":        installUsage,
 	"remove":         installUsage,
 	"sync":           syncUsage,
@@ -151,6 +161,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "init" {
 		return runInit(args[1:], stdout, stderr)
+	}
+	if args[0] == "config" {
+		return runConfig(args[1:], stdout, stderr)
 	}
 	if args[0] == "install" {
 		return runInstall(args[1:], stdout, stderr)
@@ -511,6 +524,65 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("qrtx change run-validate: pass --change <slug>")
 		}
 		return qrtx.RunValidateTasks(root, slug, stdout, stderr)
+	case "handoff":
+		slug, session, role, asJSON := "", "", qrtx.HandoffRoleBuild, false
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				slug = args[i+1]
+				i++
+			case args[i] == "--session" && i+1 < len(args):
+				session = args[i+1]
+				i++
+			case args[i] == "--role":
+				if i+1 >= len(args) {
+					return fmt.Errorf("qrtx change handoff: --role needs a value: %s", strings.Join(qrtx.HandoffRoles, " or "))
+				}
+				role = args[i+1]
+				i++
+			case args[i] == "--json":
+				asJSON = true
+			default:
+				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--json]", args[i])
+			}
+		}
+		slug, err := qrtx.PickChange(root, slug)
+		if err != nil {
+			return fmt.Errorf("qrtx change handoff: %w", err)
+		}
+		who := qrtx.ResolveSession(root, session, "")
+		if who.Unattributed {
+			who.ID = ""
+		}
+		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, time.Now())
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return writeJSON(stdout, h)
+		}
+		_, _ = fmt.Fprintf(stdout, "wrote %s\nFill its Notes section, then start a fresh session with this prompt:\n  %s\n", h.Path, h.Prompt)
+		if h.Model != "" {
+			_, _ = fmt.Fprintf(stdout, "Model: %s\n", h.Model)
+		}
+		// App is set only when handoff_in_app is true (and inside the desktop
+		// app); otherwise the output is the prompt and the launch lines.
+		if h.App != nil {
+			_, _ = fmt.Fprintf(stdout, "Start it yourself, in %s:\n", h.App.Folder)
+			for _, s := range h.App.Steps {
+				_, _ = fmt.Fprintf(stdout, "  %s\n", s)
+			}
+			if len(h.Launch) > 0 {
+				_, _ = fmt.Fprintln(stdout, "Launch lines, for when the session could not be started:")
+			}
+		}
+		for _, l := range h.Launch {
+			_, _ = fmt.Fprintf(stdout, "%s: %s\n", l.Host, l.Command)
+		}
+		if len(h.Launch) == 0 {
+			_, _ = fmt.Fprintln(stdout, "No agent CLI found on this machine: paste it into a new session.")
+		}
+		return nil
 	case "archive":
 		slug := ""
 		runValidate := false
@@ -559,6 +631,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "archived sdd/changes/%s\n", strings.TrimSpace(slug))
+		_, _ = fmt.Fprintln(stdout, "This change is done: start the next change in a new session, so it does not carry this one's context.")
 		publishDocsAfterArchive(root, strings.TrimSpace(slug), stdout, stderr)
 		if linked {
 			t, err := qrtx.OpenTracker(root)

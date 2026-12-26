@@ -7,6 +7,131 @@ import (
 	"testing"
 )
 
+// rotation-phase-boundary S1, S9: every value of session_rotate_at and
+// session_rotate_at_phase loads; a positive number is used as is, an off word
+// gives 0, and anything else gives a share of the compaction point.
+func TestRepoConfigSessionRotate(t *testing.T) {
+	const point = DefaultCompactPoint
+	ceil, phase := point*85/100, point*55/100
+	if ceil != 311950 {
+		t.Fatalf("default ceiling %d, want 311950", ceil)
+	}
+	for body, want := range map[string][2]int{
+		"":                                       {ceil, phase},
+		"pr_mode: change\n":                      {ceil, phase},
+		"session_rotate_at: 150000\n":            {150000, phase},
+		"session_rotate_at: 120000\n":            {120000, phase},
+		"session_rotate_at: off\n":               {0, phase},
+		"session_rotate_at: \"off\"\n":           {0, phase},
+		"session_rotate_at: false\n":             {0, phase},
+		"session_rotate_at: 0\n":                 {0, phase},
+		"session_rotate_at: -5\n":                {ceil, phase},
+		"session_rotate_at: soon\n":              {ceil, phase},
+		"session_rotate_at: 1.5\n":               {ceil, phase},
+		"session_rotate_at:\n":                   {ceil, phase},
+		"session_rotate_at: [1, 2]\n":            {ceil, phase},
+		"session_rotate_at:\n  a: 1\n":           {ceil, phase},
+		"session_rotate_at: 5\npr_mode: phase\n": {5, phase},
+		"session_rotate_at_phase: off\n":         {ceil, 0},
+		"session_rotate_at_phase: 0\n":           {ceil, 0},
+		"session_rotate_at_phase: no\n":          {ceil, 0},
+		"session_rotate_at_phase: 150000\n":      {ceil, 150000},
+		"session_rotate_at_phase: -1\n":          {ceil, phase},
+		"session_rotate_at_phase: [1]\n":         {ceil, phase},
+		"session_rotate_at_phase: soon\n":        {ceil, phase},
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.RotateCeiling(point); got != want[0] {
+			t.Errorf("%q: ceiling %d, want %d", body, got, want[0])
+		}
+		if got := cfg.RotatePhaseLimit(point); got != want[1] {
+			t.Errorf("%q: phase limit %d, want %d", body, got, want[1])
+		}
+	}
+	cfg := RepoConfig{}
+	if got := cfg.RotateCeiling(355000); got != 301750 {
+		t.Errorf("ceiling of 355000 is %d, want 301750", got)
+	}
+}
+
+// handoff-toggle S5: only true, yes and on switch the in-app handoff on; every
+// other value loads and reads as off.
+func TestRepoConfigHandoffInApp(t *testing.T) {
+	for body, want := range map[string]bool{
+		"":                           false,
+		"handoff_in_app: true\n":     true,
+		"handoff_in_app: True\n":     true,
+		"handoff_in_app: yes\n":      true,
+		"handoff_in_app: on\n":       true,
+		"handoff_in_app: false\n":    false,
+		"handoff_in_app: no\n":       false,
+		"handoff_in_app: off\n":      false,
+		"handoff_in_app: 0\n":        false,
+		"handoff_in_app: maybe\n":    false,
+		"handoff_in_app:\n":          false,
+		"handoff_in_app: [true]\n":   false,
+		"handoff_in_app: \"true\"\n": false,
+		"handoff_in_app: 'yes'\n":    false,
+		"handoff_in_app:\n  a: 1\n":  false,
+		"pr_mode: phase\n":           false,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffInAppOn(); got != want {
+			t.Errorf("%q: %v, want %v", body, got, want)
+		}
+	}
+}
+
+// handoff-session-model S1-S4: unset gives the default, a plain id replaces
+// it, off and inherit give none, and any odd value loads and gives the default.
+func TestRepoConfigHandoffModel(t *testing.T) {
+	d := DefaultHandoffModel
+	for body, want := range map[string]string{
+		"":                                  d,
+		"pr_mode: phase\n":                  d,
+		"handoff_model: claude-haiku-5-5\n": "claude-haiku-5-5",
+		"handoff_model: off\n":              "",
+		"handoff_model: Inherit\n":          "",
+		"handoff_model: OFF\n":              "",
+		"handoff_model:\n":                  d,
+		"handoff_model: \"\"\n":             d,
+		"handoff_model: [a, b]\n":           d,
+		"handoff_model:\n  a: 1\n":          d,
+		"handoff_model: a b\n":              d,
+		"handoff_model: \"a;b\"\n":          d,
+		"handoff_model: \"a$b\"\n":          d,
+		"handoff_model: \"a'b\"\n":          d,
+		"handoff_model: \"a\\\"b\"\n":       d,
+		"handoff_model: \"$(touch x)\"\n":   d,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffModelID(); got != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 func TestDefaultVerifyPackages(t *testing.T) {
 	root := t.TempDir()
 	got, err := DefaultVerifyPackages(root)

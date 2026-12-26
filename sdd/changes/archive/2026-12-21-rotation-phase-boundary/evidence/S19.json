@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "rotation-phase-boundary",
+  "scenario": "S19",
+  "requirements": [
+    "Q12"
+  ],
+  "scenario_sha": "e0e3f4d26b2c3dc5b946eda34cee09f45477f7182a12db4457187ceb95aa5451",
+  "test": {
+    "command": "go test ./src/core/cli -run '^$' -bench 'BenchmarkRotation' -benchtime 20x",
+    "exit": 0,
+    "result": "pass",
+    "base": "a6a4fe98e650e86e8444de36bb3d9b973b10c591",
+    "dirty": true,
+    "line": "V3.5"
+  }
+}

@@ -1,0 +1,2 @@
+{"parentUuid":null,"isSidechain":false,"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":2,"cache_creation_input_tokens":4793,"cache_read_input_tokens":133137,"output_tokens":1}},"uuid":"a1"}
+{"parentUuid":"a1","isSidechain":false,"type":"assistant","message":{"role":"assistant","usage":{"input_tokens":2,"cache_creation_input_tokens":4793,"cache_read_input_tok
