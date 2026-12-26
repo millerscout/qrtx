@@ -148,6 +148,8 @@ sync:
 
 Everything lives in the shared state directory: `<git common dir>/sdd/` (all worktrees share it), or `.sdd/` outside git. Nothing is committed.
 
+qrtx asks git where the repository is once for each root and remembers the answer while the process runs. A running daemon notices at once a repository that was created, removed or replaced anywhere between the root and the top of the file system, and within 30 seconds a git setting that leaves no trace there, such as a change of ownership or of `core.worktree`. A refusal or failure of git is never remembered. With `GIT_DIR`, `GIT_COMMON_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES` or `GIT_DISCOVERY_ACROSS_FILESYSTEM` set, even to an empty value, git is asked every time.
+
 | File | Contents |
 |---|---|
 | `state.json` | Sessions, claims, inbox cursors, the remote and watch snapshots |
