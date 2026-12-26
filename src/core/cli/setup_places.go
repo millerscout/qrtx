@@ -75,8 +75,7 @@ func pickFromSource(src placeSource, p *setupPlan, args []string, stdout io.Writ
 			p.oidc = &b
 		}
 	}
-	fmt.Fprintf(stdout, "Looking up the %ss on %s ...\n", src.noun, p.host)
-	places, err := listPlaces(src, p, site)
+	places, err := pickerPlaces(src, p, site, stdout)
 	switch {
 	case err != nil:
 		reason := err.Error()
@@ -89,8 +88,37 @@ func pickFromSource(src placeSource, p *setupPlan, args []string, stdout io.Writ
 		fmt.Fprintf(stdout, "this key sees no %ss; enter the %s id instead\n", src.noun, src.noun)
 		return "", nil
 	}
+	if w := activeWizard; w != nil {
+		return w.pick(src.backend+"/place", src.noun, places)
+	}
 	id, _ := pickPlace(stdout, src.noun, places)
 	return id, nil
+}
+
+// pickerPlaces is listPlaces, once per URL and credential source in a wizard:
+// Back runs the plan again and must not call the plugin again.
+func pickerPlaces(src placeSource, p *setupPlan, site string, stdout io.Writer) ([]qrtx.Place, error) {
+	list := func() ([]qrtx.Place, error) {
+		fmt.Fprintf(stdout, "Looking up the %ss on %s ...\n", src.noun, p.host)
+		return listPlaces(src, p, site)
+	}
+	w := activeWizard
+	if w == nil {
+		return list()
+	}
+	key := strings.Join([]string{src.backend, site, describeBinding(p.bind)}, "\x00")
+	if p.login != nil {
+		key += "\x00" + describeLogin(*p.login)
+	}
+	if p.oidc != nil {
+		key += "\x00" + describeOIDC(*p.oidc)
+	}
+	got, ok := w.places[key]
+	if !ok {
+		got.places, got.err = list()
+		w.places[key] = got
+	}
+	return got.places, got.err
 }
 
 // listPlaces runs the plugin's list_places with the plan's binding kept

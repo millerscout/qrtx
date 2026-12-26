@@ -215,12 +215,10 @@ func bindGoogleIAP(p *setupPlan, args []string, stdout io.Writer) (steps []step,
 			{"unchanged", fmt.Sprintf("%s binding for %s (%s)", credPath, p.host, p.scope)},
 		}, false, nil
 	}
-	fmt.Fprintf(stdout, "login file %s will bind host %s:\n  %s\ncredentials file %s will bind host %s:\n  %s\n", loginPath, p.host, describeLogin(b), credPath, p.host, describeBinding(p.bind))
-	ok := hasFlag(args, "--yes")
-	if !ok && isTerminal() {
-		ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write these bindings? [y/N] ")), "y")
-	} else if !ok {
-		return nil, false, fmt.Errorf("pass --yes to write the login and credentials bindings (no terminal to ask)")
+	show := fmt.Sprintf("login file %s will bind host %s:\n  %s\ncredentials file %s will bind host %s:\n  %s\n", loginPath, p.host, describeLogin(b), credPath, p.host, describeBinding(p.bind))
+	ok, err := confirmWrite(p, args, stdout, show, "Write these bindings?", "pass --yes to write the login and credentials bindings (no terminal to ask)")
+	if err != nil {
+		return nil, false, err
 	}
 	if !ok {
 		fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\nand in %s:\n  %s: {%s}\n", loginPath, p.host, describeLogin(b), credPath, p.host, describeBinding(p.bind))

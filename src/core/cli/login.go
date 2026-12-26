@@ -141,12 +141,10 @@ func bindLogin(p *setupPlan, args []string, stdout io.Writer) (steps []step, dec
 	if have, ok := f.Hosts[p.host]; ok && describeLogin(have) == describeLogin(b) {
 		return []step{{"unchanged", fmt.Sprintf("%s binding for %s (%s)", path, p.host, p.scope)}}, false, nil
 	}
-	fmt.Fprintf(stdout, "login file %s will bind host %s:\n  %s\n", path, p.host, describeLogin(b))
-	ok := hasFlag(args, "--yes")
-	if !ok && isTerminal() {
-		ok = strings.HasPrefix(strings.ToLower(ask(stdout, "Write this binding? [y/N] ")), "y")
-	} else if !ok {
-		return nil, false, fmt.Errorf("pass --yes to write the login binding (no terminal to ask)")
+	show := fmt.Sprintf("login file %s will bind host %s:\n  %s\n", path, p.host, describeLogin(b))
+	ok, err := confirmWrite(p, args, stdout, show, "Write this binding?", "pass --yes to write the login binding (no terminal to ask)")
+	if err != nil {
+		return nil, false, err
 	}
 	if !ok {
 		fmt.Fprintf(stdout, "not written. To bind it by hand, add under hosts: in %s:\n  %s: {%s}\n", path, p.host, describeLogin(b))

@@ -46,11 +46,19 @@ A `docs.wiki` block also turns on publishing at archive: `change archive` then q
 
 ### `qrtx config` and `qrtx init`
 
-`qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
+`qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
 
 Only the key's own line is edited, so comments and the rest of the file stay. A file that cannot be edited that way (not valid YAML, flow style, several documents, a value over several lines, or a link out of the project) is left alone with a message.
 
 On a terminal `qrtx init` asks about each of these options that is not set. Enter keeps the default: for `pr_mode` and `pr_sync` it is written, so it is asked once, and the others stay unset and are asked again by the next `init`. `qrtx init --set key=value` (repeatable) sets an option without asking. Without a terminal `init` asks nothing.
+
+#### The wizard
+
+When stdin and stdout are a terminal that can move the cursor, `qrtx init` is a wizard. Up and down move, Enter accepts, left goes back one step (in a text field, only when it is empty) and Esc or Ctrl-C cancels. Without `--tracker` the first step is the tracker backend (`file`, `github`, `jira`, `planka`, `kaneo`, or keep the current one; another plugin is named with `qrtx tracker setup <name>`). A flag or `--set` that answers a step skips it. After the last step a summary offers Write, Back and Cancel, and nothing in the repository is written before Write. A credential binding is then asked on its own, default No, still before the first write. A cancelled run exits non-zero and says nothing was written. An error after that, while the answers are being written, is not undone: the message lists what was already written.
+
+`qrtx config edit` runs the same wizard over every option with the current value marked, "use default" unsets a key, and only what changed is written, in one replacement of the file. It needs such a terminal; elsewhere use `qrtx config set`.
+
+The line prompts are used instead when stdin or stdout is piped, `TERM` is `dumb`, `QRTX_PLAIN=1` is set, or on Windows.
 
 ### `pr_sync`
 
