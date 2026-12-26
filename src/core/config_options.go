@@ -120,6 +120,7 @@ var ConfigOptions = []ConfigOption{
 	editGuardOption(),
 	handoffInAppOption(),
 	handoffModelOption(),
+	applyBuilderOption(),
 	rotateOption("session_rotate_at", 85, "Context size, in tokens, at which a session is told to hand off?"),
 	rotateOption("session_rotate_at_phase", 55, "Context size, in tokens, from which a finished phase hands off?"),
 	enumOption("tracker.mirror", mirrorChange,
@@ -184,6 +185,18 @@ func handoffModelOption() ConfigOption {
 			return DefaultHandoffModel, ConfigIgnored
 		},
 	}
+}
+
+func applyBuilderOption() ConfigOption {
+	o := enumOption("apply_builder", BuilderOff, "Hand each phase of a change to the builder agent?", BuilderOff, BuilderPhase)
+	o.resolve = func(n *yaml.Node) (string, string) {
+		got := (RepoConfig{BuilderKey: *n}).ApplyBuilder()
+		if got == BuilderOff && (n.Kind != yaml.ScalarNode || strings.TrimSpace(n.Value) != BuilderOff) {
+			return got, ConfigIgnored
+		}
+		return got, ""
+	}
+	return o
 }
 
 // FindConfigOption returns the option of key, or an error naming what is

@@ -20,6 +20,7 @@ Optional, at the repository root. Every key is optional.
 | `session_rotate_at_phase` | a token count, or `off` | `sync inbox --hook`, `sync rotate --hook` (the prepare and phase lines) | 55% of the compaction point; `off` or `0` silences those two lines and keeps the ceiling line; any other value counts as unset |
 | `handoff_in_app` | `true` or `false` | `change handoff`, `sync inbox --hook`, `sync rotate --hook` (the steps for starting the next session in the Claude desktop app, and the phase and ceiling lines that point at them; see [sync.md](sync.md#session-rotation)) | off; `true`, `yes` and `on` turn it on, any other value counts as off |
 | `handoff_model` | a model id, or `off` / `inherit` | `change handoff` (the model named in the in-app start step, the `claude` and `orca` launch lines and `--json`; see [sync.md](sync.md#session-rotation)) | `claude-sonnet-5-6`; `off` or `inherit` (any case) names no model; an empty, odd or non-scalar value counts as unset |
+| `apply_builder` | `off` or `phase` | `/sdd-apply` (`phase` hands each open phase of a change to the `qrtx-builder` agent, which `qrtx install` writes; the session keeps the claims, runs the phase's test and ticks, and builds the phase itself when the builder fails or is absent) | `off`; any other value counts as `off`. Whether the builder saves anything is not measured |
 | `docs.wiki.driver` | `fs`, or a plugin name (`s3`, `gcs`) | `docs` commands | `fs` |
 | `docs.wiki.root` | directory, relative to the repository | `docs` commands | `docs/wiki` |
 | `docs.wiki.config` | map passed to the driver's plugin | non-`fs` drivers | none |
@@ -46,7 +47,7 @@ A `docs.wiki` block also turns on publishing at archive: `change archive` then q
 
 ### `qrtx config` and `qrtx init`
 
-`qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
+`qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `apply_builder`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
 
 Only the key's own line is edited, so comments and the rest of the file stay. A file that cannot be edited that way (not valid YAML, flow style, several documents, a value over several lines, or a link out of the project) is left alone with a message.
 

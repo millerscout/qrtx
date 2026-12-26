@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A builder agent to try** (change `lean-build-sessions`): `qrtx install` writes `agents/qrtx-builder.md`, an agent with only file, search and shell tools, and a project that sets `apply_builder: phase` has `/sdd-apply` hand each phase to it. It is off by default and unmeasured: nothing shows yet that it saves context or money.
+
 ### Changed
 
 - **Rotation lines after any edit** (change `lean-build-sessions`): `sync rotate --hook` now gives the due line after an edit of any file of the project, not only of the change's own files, and stays silent for calls made by an agent inside the session.

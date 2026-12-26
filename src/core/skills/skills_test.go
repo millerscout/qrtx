@@ -208,6 +208,33 @@ func TestBuilderAgentState(t *testing.T) {
 	}
 }
 
+// lean-build-sessions S12: one paragraph hands phases to the builder, only
+// where apply_builder is phase.
+func TestSkillApplyBuilder(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paras []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.Contains(l, AgentName) || strings.Contains(l, "apply_builder") {
+			paras = append(paras, l)
+		}
+	}
+	if len(paras) != 1 || !strings.HasPrefix(paras[0], "**Builder per phase:**") {
+		t.Fatalf("want one builder paragraph, got %q", paras)
+	}
+	for _, want := range []string{
+		"`qrtx config get apply_builder`", "Unless it prints `phase`", "an error included", "skip this paragraph",
+		"`qrtx-builder` agent", "one builder at a time", "`git status --short`", "run the test the phase names", "tick the tasks only when it passes",
+		"the builder fails", "the test fails", "no agent named `qrtx-builder` is available", "build the phase in this session", "`qrtx install`",
+	} {
+		if !strings.Contains(paras[0], want) {
+			t.Errorf("builder paragraph lacks %q", want)
+		}
+	}
+}
+
 // lean-build-sessions S6, S7: the apply skill reads source by search and
 // range, leaves the next session a list of where to look, and says that a
 // go-ahead which named archiving covers archiving each session that hands off.
