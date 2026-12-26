@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "lean-build-sessions",
+  "scenario": "S8",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "da0526421b01e4208e322f546aa69ec6960af0b7c12c1c1d80bbe6bce8fb1c9d",
+  "test": {
+    "command": "go test ./src/core/install -run '^TestBuilderAgent' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "1ca8cfc19d841d3c3b4d141a3e7e8a8712d92b42",
+    "dirty": false,
+    "line": "V4.2"
+  }
+}

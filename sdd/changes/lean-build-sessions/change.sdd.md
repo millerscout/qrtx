@@ -1,6 +1,6 @@
 ```change
 name: lean-build-sessions
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:zqh9ffrr7or2j1panefy3lzo"]
 ```
