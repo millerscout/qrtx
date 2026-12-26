@@ -160,3 +160,30 @@ func TestRotationBenchNoTranscripts(t *testing.T) {
 		t.Errorf("bad --since: exit %d", code)
 	}
 }
+
+// lean-build-sessions S4: an edit of a source file gives the new rule its
+// line before the next tick; an edit under the archive does not.
+func TestRotationBenchSourceEdit(t *testing.T) {
+	edit := func(id, path string, size int) string {
+		return fmt.Sprintf(`{"type":"assistant","uuid":"%s","timestamp":"2026-12-10T10:00:00Z","isSidechain":false,"message":{"content":[{"type":"tool_use","id":"t-%s","name":"Edit","input":{"file_path":"%s"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":98,"cache_read_input_tokens":%d}}}`+"\n", id, id, path, size-100)
+	}
+	work := func(prefix string) string { return edit(prefix+"-plan", "/p/sdd/changes/demo/change.sdd.md", 50000) }
+	for name, tc := range map[string]struct {
+		body string
+		want string
+	}{
+		"source":  {work("s") + edit("s2", "/p/src/core/x.go", 220000), "0 1 0 0 of 0"},
+		"archive": {work("a") + edit("a2", "/p/sdd/changes/archive/demo/x.md", 220000), "0 0 1 0 of 0"},
+	} {
+		out, errOut, code := runBench(t, "--dir", writeTree(t, map[string]string{"proj-a/c.jsonl": tc.body}))
+		if code != 0 {
+			t.Fatalf("%s: exit %d: %s", name, code, errOut)
+		}
+		if got := strings.Join(row(t, out, "new"), " "); got != tc.want {
+			t.Errorf("%s: new row %q\n%s", name, got, out)
+		}
+		if got := strings.Join(row(t, out, "earlier"), " "); got != "0 0 1 0 of 0" {
+			t.Errorf("%s: earlier row %q\n%s", name, got, out)
+		}
+	}
+}

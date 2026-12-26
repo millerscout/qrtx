@@ -28,7 +28,7 @@ The hooks:
 | `UserPromptSubmit` | `qrtx sync inbox --hook --brief` | Puts what the other sessions did into the prompt's context (10 lines at most; the rest stay unread for the next one). It then lists pending constitution proposals (`qrtx constitution propose`), at most three, once an hour, outside that cap |
 | `PostToolUse` (async) | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive during long agent runs, without delaying any tool |
 | `PostToolUse` (`Bash`) | `qrtx sync edit-guard --hook` | Reminds the agent to use the Edit tool after a scripted edit, and gives the rotation line due after a `qrtx change tick` |
-| `PostToolUse` (`Edit\|Write`) | `qrtx sync rotate --hook` | Gives the rotation line due right after an edit of a file of the picked change (see Session rotation) |
+| `PostToolUse` (`Edit\|Write`) | `qrtx sync rotate --hook` | Gives the rotation line due right after an edit of a file of the project (see Session rotation) |
 | `PreCompact` | `qrtx sync compact --hook` | Records the size of an automatic compaction, writes `handoff.md` and tells the summary what to keep; never blocks the compaction |
 | `SessionEnd` | `qrtx sync end --hook` | Releases the session's claims at once; lease expiry still covers a crash |
 
@@ -70,7 +70,7 @@ qrtx: this session's context is about 205k tokens (56% of the 367k where Claude 
 
 A session on a change is not asked to stop below the ceiling unless a phase was just finished; outside a change there is no line below the ceiling. A phase finished before the context reached 55% is remembered without a line, so it is not advised in the middle of the next phase's first task. The shares are estimates from one machine's sessions (below); `session_rotate_at` and `session_rotate_at_phase` in `.sdd.yaml` override them with token counts, and `off` silences the lines (see [config.md](config.md)).
 
-**Right after a tick.** A long `/sdd-apply` turn can reach the compaction with no prompt in between, so two hooks give the due line as hook context right after a task is ticked: `sync rotate --hook` on `PostToolUse` for `Edit` and `Write` of a file of the picked change under `sdd/changes/`, and the existing `sync edit-guard --hook` when a Bash command holds `change tick`. Both print nothing for every other call, so an edit outside `sdd/changes/` costs only the start of the process.
+**In the middle of a turn.** A long `/sdd-apply` turn can reach the compaction with no prompt in between, so two hooks give the due line as hook context during the turn: `sync rotate --hook` on `PostToolUse` for `Edit` and `Write` of any file of the project, except under `sdd/changes/archive/` or under the folder of a change other than the picked one, and the existing `sync edit-guard --hook` when a Bash command holds `change tick`. Both print nothing for every other call, and for a call made by an agent inside the session, so that the line stays for the main conversation.
 
 **After a compaction.** `sync compact --hook` also writes `handoff.md` as `qrtx change handoff` does (keeping the Notes) when a change can be picked, and prints instructions that the summary keep the change, the task in hand and every decision made outside the plan. It never blocks a compaction. Then `sync begin --hook` on `SessionStart` with the source `compact` prints one line, `qrtx: this conversation was compacted`, that tells the agent to read `handoff.md` and the open phase file again and not to take task state from the summary, and clears the session's marker so the prepare line can come again.
 
@@ -88,8 +88,8 @@ The new rule asks to stop about an eighth as often and still asks for a handoff 
 | Benchmark | Time per call |
 |---|---|
 | `BenchmarkRotationPrompt` (the check at a prompt) | 45 ms |
-| `BenchmarkRotationTick` (after an edit of a file of the change) | 92 ms |
-| `BenchmarkRotationTickSkip` (after an edit outside `sdd/changes/`) | 0.4 µs |
+| `BenchmarkRotationTick` (after an edit of a file of the project; 2026-12-26) | 107 ms |
+| `BenchmarkRotationTickSkip` (after an edit the hook leaves alone, here an archived change; 2026-12-26) | 19 ms |
 
 `qrtx change handoff [--change <slug>] [--session <id>] [--role build|validate] [--json]` writes `sdd/changes/<slug>/handoff.md`: the open tasks, the branch, commit and worktree, the uncommitted files, and a `## Notes` section. qrtx regenerates the facts on each run and keeps the Notes text, which the agent writes: what was decided or tried outside the plan, what failed, the next step. Without `--change` it takes the active change named like the branch, else the only active change.
 
