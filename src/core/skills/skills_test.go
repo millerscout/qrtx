@@ -237,7 +237,8 @@ func TestSkillApplyBuilder(t *testing.T) {
 
 // lean-build-sessions S6, S7: the apply skill reads source by search and
 // range, leaves the next session a list of where to look, and says that a
-// go-ahead which named archiving covers archiving each session that hands off.
+// go-ahead which named archiving covers archiving each child that hands back and
+// a session replaced for a full context.
 func TestSkillApplyReadRules(t *testing.T) {
 	raw, err := Read("sdd-apply")
 	if err != nil {
@@ -246,7 +247,7 @@ func TestSkillApplyReadRules(t *testing.T) {
 	for name, want := range map[string]string{
 		"read rule":  "find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command",
 		"Notes rule": "the files and symbols the next open phase touches, so the next session searches for them instead of reading around",
-		"archiving":  "Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each session that hands off",
+		"archiving":  "Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each child that hands back (and a session replaced because its context is full)",
 	} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("%s: sdd-apply lacks %q", name, want)
@@ -294,23 +295,27 @@ func TestSkillsByRole(t *testing.T) {
 	}
 	check("sdd-apply",
 		"**Sessions by role:**",
-		"run `qrtx change handoff --change <slug> --role validate`",
 		"When it lists none, or the change has no phases, ignore the rest of that output and go on to step 5 in this session",
 		"does steps 5 to 7: the critic, `finish-apply`, `/sdd-archive`, and then the base sync, push and PR",
 		"always follows the steps its output lists",
 		"adds `--role validate` to the handoff command when a rotation line asks it to hand off",
+		"run `qrtx change handoff --change <slug> --role validate --delegate`",
+		"**Hand-back:**",
 		"archiving the first one removes them",
+		"your last message starts with the PR link and then lists the follow-ups left",
+		"Archive nothing, yourself included",
+		"archive the child only when the go-ahead named archiving (a refused or unanswered archive leaves it open)",
 		"hands off to a build session as `sdd-propose` step 10 says instead of building here",
 		"archive this session only after the new session has started and was moved to top level",
 		"report a refused step in one line without retrying it",
 		release,
 	)
 	check("sdd-propose",
-		"names, next to push and PR, starting the change's build and validate sessions and archiving each session that hands off",
-		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug>`",
+		"names, next to push and PR, starting the change's build and validate sessions and archiving each child that hands back",
+		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug> --delegate`",
 		"the go-ahead was given, the date, and what it named",
 		"ignore the rest of that output and suggest `/sdd-apply` as above",
-		"archive this session only after the new session has started and was moved to top level",
+		"this session stays open as the build session's parent",
 		"report a refused step in one line without retrying it",
 		"Release this session's claims first (`qrtx sync claim <key> --release` for each task key and each issue ref it holds)",
 	)

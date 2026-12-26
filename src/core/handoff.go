@@ -121,19 +121,55 @@ func HandoffPromptFor(slug, role string) (string, error) {
 // start the fresh session itself. It is plain text so the skills need no host
 // words: they say only to follow what the command prints.
 func handoffAppSteps(slug, folder, prompt, model string) []string {
+	return []string{
+		"1. " + handoffStartStep(slug, folder, prompt, model, "") + ", and do not archive.",
+		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
+		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
+		"If the move to top level is refused, do not archive: the new session works in this folder.",
+		handoffRefusedStep,
+		"If the user denies the archive's approval or does not answer, this session stays open.",
+		handoffNotStartedStep,
+		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+	}
+}
+
+const (
+	handoffRefusedStep    = "If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it."
+	handoffNotStartedStep = "If the session could not be started, give the user the prompt and the launch lines below, when there are any."
+)
+
+// handoffChildBrief is what a delegating handoff puts in the new session's
+// background; the starting session replaces <parent> with its own id. It holds
+// no double quote, because the step quotes it.
+const handoffChildBrief = "You are a child of session <parent>, which stays open as your parent. " +
+	"Before anything else read it with mcp__ccd_session_mgmt__get_session; if your own parentSessionId differs, use that one. " +
+	"When the parent is archived or missing, or you cannot read it, say so in one line in your first message and put your questions to the user instead of messaging it; otherwise send your questions to it with SendMessage. " +
+	"Once the change's PR is open, whether you or a session you started opened it, your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent. " +
+	"Archive nothing, yourself included."
+
+// handoffStartStep is the step that starts the new session, up to where the
+// two kinds of handoff differ. extra follows the files the background names.
+func handoffStartStep(slug, folder, prompt, model, extra string) string {
 	modelArg := ""
 	if model != "" {
 		modelArg = "model " + model + ", "
 	}
+	return "Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, " + modelArg + "prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + extra + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card"
+}
+
+// handoffDelegateSteps is handoffAppSteps for a handoff that keeps the starting
+// session open as the parent of the new one. The new session is not moved to
+// top level: the app relays its reports only while it is nested.
+func handoffDelegateSteps(slug, folder, prompt, model string) []string {
 	return []string{
-		"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, " + modelArg + "prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
-		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
-		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
-		"If the move to top level is refused, do not archive: the new session works in this folder.",
-		"If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it.",
-		"If the user denies the archive's approval or does not answer, this session stays open.",
-		"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
-		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+		"1. Read this session's id with mcp__ccd_session_mgmt__get_session and session_id self; do not copy an id from notes or " + HandoffFile + ".",
+		"2. " + handoffStartStep(slug, folder, prompt, model, ", and holds this text with <parent> replaced by the id from step 1: \""+handoffChildBrief+"\"") + ".",
+		"3. Keep this session open as the parent: do not move the new session to top level and do not archive this session.",
+		"4. Do no work on the change until a report from the child starts with the PR link; before that, only answer its questions.",
+		"5. When that report arrives and this session is itself a child, pass it up: start your last message with the PR link and what is left, and archive nothing. Otherwise continue the flow: check CI and fix what fails or send it to the child, and after the merge land the card with " + CLIName + " tracker land.",
+		"6. Then archive the child with mcp__ccd_session_mgmt__archive_session and its session id, only after that report and only when the user's go-ahead named archiving; if the archive is denied or unanswered, leave the child open. Clean up the merged branch and worktree last.",
+		handoffRefusedStep,
+		handoffNotStartedStep,
 	}
 }
 
@@ -143,12 +179,14 @@ func handoffAppSteps(slug, folder, prompt, model string) []string {
 // without that heading is kept whole under it. The file is replaced
 // atomically. It starts nothing: Launch only names commands.
 func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error) {
-	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, now)
+	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, false, now)
 }
 
 // WriteHandoffRole is WriteHandoff for the session in role (build or
-// validate). An unknown role fails before the file is read or written.
-func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Handoff, error) {
+// validate). With delegate the in-app steps keep the starting session open as
+// the parent of the new one. An unknown role fails before the file is read or
+// written.
+func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now time.Time) (Handoff, error) {
 	prompt, err := HandoffPromptFor(strings.TrimSpace(slug), role)
 	if err != nil {
 		return Handoff{}, err
@@ -205,7 +243,11 @@ func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Hand
 	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
 	// the desktop app. An unreadable config reads as off.
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
-		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt, model)}
+		steps := handoffAppSteps
+		if delegate {
+			steps = handoffDelegateSteps
+		}
+		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: steps(slug, worktree, prompt, model)}
 	}
 	return h, nil
 }
