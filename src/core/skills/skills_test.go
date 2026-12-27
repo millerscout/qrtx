@@ -697,6 +697,64 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 }
 
+// session-flow-fixes S12: both skills name the PR account in the go-ahead, run
+// `gh` with its token for one command and never switch the active account.
+func TestSkillsPRAccount(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-apply": {
+			"the go-ahead names it (see **PR account**)",
+			"open its PR as **PR account** says",
+			"the go-ahead question names that account",
+			"Never run `gh auth switch`, and never print the token",
+			"is not logged in (the command fails) or is not the one the user approved, ask the user",
+			"The root and each child make their `gh` writes as **PR account** says",
+		},
+		"sdd-propose": {
+			"the go-ahead question also names that account",
+			"never runs `gh auth switch` and never prints the token",
+			"asks the user when the account is not logged in or is not the one approved",
+		},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		wants = append(wants, "`qrtx config get pr_account`", "`t=$(gh auth token -u <login>) && GH_TOKEN=\"$t\" gh …`", "the setting alone is not approval")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+		if strings.Contains(text, "GH_TOKEN=$(") {
+			t.Errorf("%s gives the short form, which falls back to the active account", name)
+		}
+	}
+}
+
+// session-flow-fixes S13: a child waits inside its turn.
+func TestSkillsQuietChild(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for prefix, want := range map[string]string{
+		"   - Run a test run longer than": "A child (see **Hand-back**) does not end its turn to wait for it: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"   - While the reviewer reads":   "A child does not end its turn to wait for the reviewer: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"- **Child:** when you start":     "Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. End your turn only with `PHASE DONE`, `CONTEXT FULL`, `BUILT`, the PR link or a question.",
+	} {
+		found := false
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(line, prefix) {
+				found = strings.Contains(line, want)
+			}
+		}
+		if !found {
+			t.Errorf("the %q line lacks %q", prefix, want)
+		}
+	}
+}
+
 func TestSkillArchiveNoRepeatSuite(t *testing.T) {
 	raw, err := Read("sdd-archive")
 	if err != nil {

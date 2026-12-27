@@ -220,6 +220,89 @@ func TestConfigApplyBuilder(t *testing.T) {
 	}
 }
 
+// session-flow-fixes S11: pr_account is a login name, unset by default.
+func TestConfigOptionPRAccount(t *testing.T) {
+	value := func(root string) ConfigValue {
+		t.Helper()
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range values {
+			if v.Key == "pr_account" {
+				return v
+			}
+		}
+		t.Fatal("pr_account is not listed")
+		return ConfigValue{}
+	}
+	root, path := configRoot(t, "")
+	if v := value(root); v.Value != "" || v.Source != "default" || v.Invalid != "" {
+		t.Fatalf("unset: %+v", v)
+	}
+	for _, login := range []string{"millerscout", "a", "1", "a-b", "name_corp"} {
+		if err := SetConfigValue(root, "pr_account", login); err != nil {
+			t.Fatalf("set %s: %v", login, err)
+		}
+		if v := value(root); v.Value != login || v.Source != "file" || v.Invalid != "" {
+			t.Errorf("set %s: %+v", login, v)
+		}
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "-a", "a-", "_a", "a b", "a\"b", "a'b", "$x", "a$", "$(x)", "a\nb"} {
+		if err := SetConfigValue(root, "pr_account", bad); err == nil {
+			t.Errorf("set %q was accepted", bad)
+		}
+		if got, _ := os.ReadFile(path); string(got) != string(before) {
+			t.Errorf("set %q changed the file: %q", bad, got)
+		}
+	}
+	for _, content := range []string{"pr_account: \"-a\"\n", "pr_account: \"$(x)\"\n", "pr_account: [a]\n"} {
+		root, _ := configRoot(t, content)
+		if v := value(root); v.Value != "" || v.Invalid != ConfigIgnored {
+			t.Errorf("%q: %+v", content, v)
+		}
+	}
+	o, err := FindConfigOption("pr_account")
+	if err != nil || o.Default != "" || o.AskOnRefresh || ConfigWritable(t.TempDir(), o) != nil {
+		t.Fatalf("%+v %v", o, err)
+	}
+
+	longest := strings.Repeat("a", 39)
+	if err := SetConfigValue(root, "pr_account", longest); err != nil || value(root).Value != longest {
+		t.Fatalf("39 characters: %v %+v", err, value(root))
+	}
+	if before, err = os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	}
+	// Built from two parts so that no secret scanner reads them as tokens.
+	refused := []string{strings.Repeat("a", 40)}
+	for _, p := range [][2]string{{"gh", "p_"}, {"gh", "o_"}, {"gh", "u_"}, {"gh", "s_"}, {"gh", "r_"}, {"github", "_pat_"}, {"GH", "P_"}, {"GitHub", "_Pat_"}} {
+		refused = append(refused, p[0]+p[1]+"zzzzzzzz")
+	}
+	for _, bad := range refused {
+		for name, err := range map[string]error{
+			"set":   SetConfigValue(root, "pr_account", bad),
+			"check": o.Check(bad),
+			"edit":  EditConfig(root, []ConfigEdit{{Key: "pr_account", Value: &bad}}),
+		} {
+			if err == nil || strings.Contains(err.Error(), bad) {
+				t.Errorf("%s %q: %v", name, bad, err)
+			}
+		}
+		if got, _ := os.ReadFile(path); string(got) != string(before) {
+			t.Errorf("set %q changed the file: %q", bad, got)
+		}
+		hand, _ := configRoot(t, "pr_account: "+bad+"\n")
+		if v := value(hand); v.Value != "" || v.Invalid != ConfigIgnored {
+			t.Errorf("hand-edited %q: %+v", bad, v)
+		}
+	}
+}
+
 // propose-read-rule S5: a share is stored as typed and shown as N%.
 func TestConfigOptionRotationShare(t *testing.T) {
 	for typed, shown := range map[string]string{"78": "78%", "78%": "78%", "100": "100%", "101": "101", "off": "off"} {

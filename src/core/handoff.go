@@ -354,16 +354,20 @@ func handoffChildBrief(slug, role string) string {
 	// A validate child has no phase to report: the root would answer BUILT by
 	// starting a second validate session.
 	scope := "Build only the next open phase of change " + slug + ", then stop. "
+	ends := "PHASE DONE, CONTEXT FULL, BUILT, the PR link"
 	report := "PHASE DONE: " + slug + " <phase> (BUILT: " + slug + " instead when no task is open) or CONTEXT FULL: " + slug + " <next task>"
 	if role == HandoffRoleValidate {
 		scope = "Your only work is to validate and archive change " + slug + " and open its PR. "
 		report = "CONTEXT FULL: " + slug + " <next task> or, once the PR is open, the PR link"
+		ends = "CONTEXT FULL, the PR link"
 	}
 	return "You are a child of session <parent>, which stays open as your parent and is the root of change " + slug + ". " +
 		"Before anything else read it with mcp__ccd_session_mgmt__get_session; if your own parentSessionId differs, use that one. " +
 		"When the parent is archived or missing, or you cannot read it, say so in one line in your first message and put your questions to the user instead of messaging it; otherwise send your questions to it with SendMessage. " +
 		scope +
 		"Start no session and move none. " +
+		"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. " +
+		"End your turn only with " + ends + " or a question. " +
 		"When your work is done or your context is full, run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release your claims (once the change is archived, only release your claims), then end with a last message whose first line is " + report + ", followed by the ticked tasks, the checks run with their results, the uncommitted files and what is left. " +
 		"Once the change's PR is open, your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent. " +
 		"When the user wrote to you during that turn, send the same report with SendMessage as well. " +

@@ -31,7 +31,8 @@ const (
 		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
 		"  diff_check, edit_guard, handoff_in_app, handoff_model, apply_builder,\n" +
-		"  session_rotate_at, session_rotate_at_phase and tracker.mirror. unset goes back to the default.\n"
+		"  pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
+		"  unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
 		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
 		"  set are lists (up/down, Enter, left goes back, Esc cancels), and a summary is confirmed\n" +

@@ -175,6 +175,28 @@ func TestArchiveDropsHandoff(t *testing.T) {
 	})
 }
 
+// session-flow-fixes S13: the brief of a child tells it to wait inside its turn.
+func TestHandoffChildBriefWaits(t *testing.T) {
+	root := handoffProject(t, false)
+	noAgentCLIs(t)
+	write(t, filepath.Join(root, qrtx.RepoConfigFile), "handoff_in_app: true\n")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+	for role, ends := range map[string]string{
+		"build":    "End your turn only with PHASE DONE, CONTEXT FULL, BUILT, the PR link or a question.",
+		"validate": "End your turn only with CONTEXT FULL, the PR link or a question.",
+	} {
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--role", role, "--delegate")
+		for _, want := range []string{
+			"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs.",
+			ends,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the brief lacks %q:\n%s", role, want, out)
+			}
+		}
+	}
+}
+
 func TestChangeHandoff(t *testing.T) {
 	t.Run("content", func(t *testing.T) {
 		for _, phased := range []bool{false, true} {

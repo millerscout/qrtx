@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,28 @@ func answers(t *testing.T, input string) {
 	stdinIsNull = func() bool { return false }
 	promptIn, promptReader = strings.NewReader(input), nil
 	t.Cleanup(func() { isTerminal, promptIn, stdinIsNull, promptReader = prevTerm, prevIn, prevNull, nil })
+}
+
+func TestConfigPRAccountToken(t *testing.T) {
+	// Built from two parts so that no secret scanner reads it as a token.
+	bad := "gh" + "p_" + "zzzzzzzz"
+	_, file := configProject(t, "pr_account: "+bad+"\n")
+	quiet := func(args ...string) {
+		t.Helper()
+		out, errOut, err := run(t, args...)
+		if all := fmt.Sprint(out, errOut, err); strings.Contains(all, bad) {
+			t.Errorf("%v shows the value: %s", args, all)
+		}
+	}
+	quiet("config", "list")
+	quiet("config", "list", "--json")
+	quiet("config", "get", "pr_account")
+	quiet("config", "set", "pr_account", bad)
+	quiet("init", "--no-skills", "--set", "pr_account="+bad)
+	quiet("init", "--no-skills", "--set", bad)
+	if got := file(); got != "pr_account: "+bad+"\n" {
+		t.Errorf("file changed: %q", got)
+	}
 }
 
 func TestConfigCommands(t *testing.T) {
