@@ -22,16 +22,18 @@ func featureChange(t *testing.T, root, dir, manifest string) {
 const featureManifest = "```change\nname: demo\n```\n\n## Scenarios\n\n" +
 	"- S1 (Q1) WHEN the user runs `x` THEN two packages show\n" +
 	"- S2 (Q1, Q2) WHEN nothing maps THEN a two step flow\n" +
-	"- S3 (Q2) MODIFIES old/S1 WHEN it changes THEN it is not exported\n\n## Tasks\n"
+	"- S3 (Q2) MODIFIES old/S1 WHEN it changes THEN it is exported\n" +
+	"- S4 WHEN it has no requirement THEN it is not exported\n" +
+	"- S5 (Q2) WHEN it has no outcome\n\n## Tasks\n"
 
 func TestFeatureBuildGolden(t *testing.T) {
 	root := t.TempDir()
 	featureChange(t, root, "sdd/changes/demo", featureManifest)
 	text, n, unparsed, err := BuildFeature(root, "demo")
-	if err != nil || n != 2 {
+	if err != nil || n != 3 {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
-	if len(unparsed) != 1 || !strings.HasPrefix(unparsed[0], "- S3 ") {
+	if len(unparsed) != 2 || !strings.HasPrefix(unparsed[0], "- S4 ") || !strings.HasPrefix(unparsed[1], "- S5 ") {
 		t.Fatalf("unparsed = %q", unparsed)
 	}
 	golden := filepath.Join("testdata", "docs", "features", "sample.feature")
@@ -55,8 +57,8 @@ func TestFeatureWriteRerunAndRefuse(t *testing.T) {
 	if err := WriteFeatures(root, []string{"demo"}, false, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "not exported") || !strings.Contains(out.String(), "S3") {
-		t.Errorf("S3 not named: %s", out.String())
+	if !strings.Contains(out.String(), "not exported") || !strings.Contains(out.String(), "S4") || !strings.Contains(out.String(), "S5") {
+		t.Errorf("S4 and S5 not named: %s", out.String())
 	}
 	first, _ := os.ReadFile(path)
 	out.Reset()
