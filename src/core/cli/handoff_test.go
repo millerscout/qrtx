@@ -786,9 +786,6 @@ func TestChangeHandoffDelegate(t *testing.T) {
 			"Archive nothing, yourself included",
 			// S1
 			"Keep this session open as the parent",
-			// S5
-			"mcp__ccd_session_mgmt__archive_session and its session id, only after that report and only when the user's go-ahead named archiving",
-			"denied or unanswered, leave the child open",
 		} {
 			i := strings.Index(got, want)
 			if i <= last {
@@ -843,10 +840,10 @@ func TestChangeHandoffDelegate(t *testing.T) {
 			"report starts with the PR link",
 			"with tasks still open (pr_mode: phase) go on as for a finished phase",
 			"check CI and fix what fails or send it to the child",
+			"archive each child still open",
 			"once the children have ended their turns",
 			"qrtx change cleanup demo from the main checkout",
 			"do not work around it by hand",
-			"mcp__ccd_session_mgmt__archive_session and its session id",
 		} {
 			i := strings.Index(got, want)
 			if i <= last {
@@ -857,6 +854,60 @@ func TestChangeHandoffDelegate(t *testing.T) {
 		for _, bad := range []string{"is itself a child", "pass it up"} {
 			if strings.Contains(got, bad) {
 				t.Errorf("delegating steps hold %q:\n%s", bad, got)
+			}
+		}
+	})
+
+	// archive-confirmed-phases S1-S4: a phase child is archived once its
+	// report passed and the next session has started.
+	t.Run("the root archives a confirmed phase", func(t *testing.T) {
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		var confirm, final string
+		for _, step := range steps(t, "--delegate") {
+			switch {
+			case strings.HasPrefix(step, "5. "):
+				confirm = step
+			case strings.HasPrefix(step, "6. "):
+				final = step
+			}
+		}
+		for _, c := range []struct {
+			step  string
+			wants []string
+		}{
+			{confirm, []string{
+				// S1: after the start, a replaced child included
+				"Once the change is archived, skip those checks and that command",
+				"Once the next session has started, not when the start only showed a card, archive the reporting child, a child that was replaced included, with mcp__ccd_session_mgmt__archive_session",
+				// S3
+				"only when the user's go-ahead named archiving",
+				// S2
+				"Never archive a child whose check failed",
+				"read its state with mcp__ccd_session_mgmt__list_sessions and leave one that is working or waits for input",
+				// S1, S2, S3: tried again
+				"the start only showed a card, or because the app will not archive it yet (working, or open on screen) is archived the next time you act on a report, which is not a retry",
+				"denies the archive's approval or does not answer, leave that child open and do not ask for that child again",
+			}},
+			{final, []string{
+				"go on as for a finished phase, but leave open the child that handed back the PR",
+				// S4
+				"After the merge",
+				"archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered",
+				// S2: the last cleanup keeps the same limits
+				"never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input",
+				"only after that report and only when the user's go-ahead named archiving",
+				"denied or unanswered, leave the child open",
+				// session-flow-fixes: the cleanup lands the card, once no child is left
+				"qrtx change cleanup demo from the main checkout: it lands the card",
+			}},
+		} {
+			last := -1
+			for _, want := range c.wants {
+				i := strings.Index(c.step, want)
+				if i <= last {
+					t.Fatalf("%q is missing or out of order:\n%s", want, c.step)
+				}
+				last = i
 			}
 		}
 	})
