@@ -22,4 +22,6 @@ Written by `qrtx change handoff` on 2026-12-27 for the session that continues th
 - This session is the root of this change and of the parked `reports-reach-root` (worktree `../qrtx-reports-reach-root`, plan reviewed, nothing committed, card `kaneo:al40n7y2310kvfso6q1s63se` still In Progress).
 - 2026-12-27: the user chose to ship "Archive on confirmation" first and judge the report fixes after using it.
 - Go-ahead given 2026-12-27 ("Yes, build it"). It named push, PR, starting build and validation sessions, archiving them, and the V1.3 throwaway session.
+- V1.3 is NOT passed. 2026-12-27: a probe started with `use_worktree false` ran in `/Users/aurora/projects/mimile` (the root's app folder, not a git checkout), was archived, and this worktree's two scratch files stayed. It did not share this worktree, so it proves only the case where the session folder is not a worktree. A second probe with `cwd` set to this worktree was refused: the user has to name that place. Ask them before the PR.
+- Child sessions start in `/Users/aurora/projects/mimile`: work in this worktree by absolute path.
 - V1.3 is the root's to run, not a child's (a child starts no session). The build session leaves it alone: build tasks 1.1 to 1.3 and report `PHASE DONE`.
