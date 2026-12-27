@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.92 — 2026-12-27
+
 ### Changed
 
 - **`change handoff` says why it lists no start steps** (change `handoff-start-clarity`): a `No start steps: <reason>` line, and `no_steps` in `--json`, name the cause (toggle off, not inside Orca, Orca CLI not found, unreadable config) and the fix. The Orca steps say the session is the root for starting sessions, and the sdd-apply and sdd-propose skills tell an agent to run the command and read its output before concluding that no session can be started. Run `qrtx update` so the binary and the installed skills agree.
