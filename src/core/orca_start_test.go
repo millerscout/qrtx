@@ -786,6 +786,89 @@ func TestOrcaStartFailure(t *testing.T) {
 	}
 }
 
+// The agent always starts as a chat (S1, S2, S3, S8); a terminal answer is
+// still a start and is said so (S4, S5, S6).
+func TestOrcaStartSurface(t *testing.T) {
+	const surface = "--surface|chat|--prompt|"
+	t.Run("S1 S8 launch pins chat before the prompt", func(t *testing.T) {
+		root := pickRepo(t)
+		orcaPlan(t, root, "planning")
+		f := newFakeOrca(t, root)
+		if _, err := startOrca(t, root); err != nil {
+			t.Fatal(err)
+		}
+		launch := f.called("agent|launch|")
+		if len(launch) != 1 || !strings.Contains(launch[0], surface) || !strings.HasSuffix(launch[0], "--focus|--json|") {
+			t.Fatalf("launch %q", launch)
+		}
+	})
+
+	t.Run("S2 S8 create pins chat before the prompt", func(t *testing.T) {
+		root := pickRepo(t)
+		f := newFakeOrca(t, root)
+		f.created("demo")
+		if _, err := startOrca(t, root); err != nil {
+			t.Fatal(err)
+		}
+		made := f.called("worktree|create|")
+		if len(made) != 1 || !strings.Contains(made[0], "--agent|claude|") || !strings.Contains(made[0], "--setup|run|") || !strings.Contains(made[0], surface) {
+			t.Fatalf("create %q", made)
+		}
+	})
+
+	t.Run("S3 dry run prints the flag and calls nothing", func(t *testing.T) {
+		for name, checkout := range map[string]bool{"launch": true, "create": false} {
+			root := pickRepo(t)
+			if checkout {
+				orcaPlan(t, root, "planning")
+			}
+			f := newFakeOrca(t, root)
+			s, err := planStart(t, root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(s.Commands(), "\n"); !strings.Contains(got, "--surface chat") {
+				t.Errorf("%s: commands lack --surface chat:\n%s", name, got)
+			}
+			if len(f.calls()) != 0 {
+				t.Errorf("%s: calls %q", name, f.calls())
+			}
+		}
+	})
+
+	const said = "Orca opened it in a terminal, not a chat"
+	t.Run("S4 launch answers terminal", func(t *testing.T) {
+		root := pickRepo(t)
+		orcaPlan(t, root, "planning")
+		f := newFakeOrca(t, root)
+		f.answer("agent_launch", `{"outcome":{"kind":"terminal"}}`)
+		out, err := startOrca(t, root)
+		if err != nil || len(f.called("agent|launch|")) != 1 || !strings.Contains(out, "started Claude in") || !strings.Contains(out, said) {
+			t.Fatalf("err %v calls %q out %q", err, f.calls(), out)
+		}
+	})
+
+	t.Run("S5 create answers terminal", func(t *testing.T) {
+		root := pickRepo(t)
+		f := newFakeOrca(t, root)
+		f.created("demo") // answers terminal
+		out, err := startOrca(t, root)
+		if err != nil || !strings.Contains(out, "started Claude in") || !strings.Contains(out, said) {
+			t.Fatalf("err %v out %q", err, out)
+		}
+	})
+
+	t.Run("S6 structured says nothing of terminals", func(t *testing.T) {
+		root := pickRepo(t)
+		orcaPlan(t, root, "planning")
+		newFakeOrca(t, root) // answers structured
+		out, err := startOrca(t, root)
+		if err != nil || !strings.Contains(out, "started Claude in") || strings.Contains(out, said) {
+			t.Fatalf("err %v out %q", err, out)
+		}
+	})
+}
+
 // S15: the plan of a start names the calls and makes none.
 func TestOrcaStartDryRun(t *testing.T) {
 	root := pickRepo(t)
