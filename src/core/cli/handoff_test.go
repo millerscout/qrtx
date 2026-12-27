@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -42,6 +43,8 @@ func handoffProject(t *testing.T, phased bool) string {
 	t.Setenv("QRTX_SESSION", "sess-1")
 	// The suite may run inside the desktop app, which would add the in-app block.
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "")
+	// Nor may the suite's own Orca session add the Orca block.
+	t.Setenv("ORCA_AGENT_SESSION_ID", "")
 	gitInit(t, root)
 	gitIn(t, root, "checkout", "-q", "-b", "b")
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\n"), 0o644); err != nil {
@@ -1219,6 +1222,232 @@ func TestHandoffDefaultModel(t *testing.T) {
 		var h qrtx.Handoff
 		if err := json.Unmarshal([]byte(js), &h); err != nil || h.Model != tc.model {
 			t.Errorf("%s: json model %q: %v", tc.model, h.Model, err)
+		}
+	}
+}
+
+// orcaHandoff makes a handoff project whose PATH holds a fake Orca CLI and a
+// fake claude, with config as .sdd.yaml, and sets the Orca session variable.
+func orcaHandoff(t *testing.T, config string) string {
+	t.Helper()
+	root := handoffProject(t, false)
+	bin := t.TempDir()
+	name := "orca"
+	if runtime.GOOS == "linux" {
+		name = "orca-ide"
+	}
+	for _, n := range []string{name, "claude"} {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prev := qrtx.OrcaBundleCLI
+	qrtx.OrcaBundleCLI = filepath.Join(bin, "missing-orca")
+	t.Cleanup(func() { qrtx.OrcaBundleCLI = prev })
+	write(t, filepath.Join(root, qrtx.RepoConfigFile), config)
+	t.Setenv("ORCA_AGENT_SESSION_ID", "sess-orca")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "orca")
+	return root
+}
+
+// orca-native-handoff S1,S4,S7,S9: the steps inside Orca.
+func TestChangeHandoffOrcaSteps(t *testing.T) {
+	orcaHandoff(t, "handoff_in_app: true\n")
+	out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+	flat := strings.ReplaceAll(out, "'", "")
+	for _, want := range []string{
+		"Steps for this session",
+		"agent launch --agent claude --worktree path:",
+		"--surface chat --model claude-sonnet-5-6 --prompt",
+		"--json.",
+		"chat rename --session <the id from step 1> --name \"demo · build\"",
+		"When it is a terminal, skip this step",
+		"do not archive, close or detach this one: it stays open",
+		"do not retry, do not run the later steps",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "archive_session") || strings.Contains(out, "start_session") {
+		t.Errorf("the desktop tools are named in the Orca steps:\n%s", out)
+	}
+	js, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--json")
+	var h qrtx.Handoff
+	if err := json.Unmarshal([]byte(js), &h); err != nil || h.App == nil || h.App.Host != "orca" || len(h.App.Steps) == 0 {
+		t.Fatalf("json app %+v: %v", h.App, err)
+	}
+	// --delegate prints the same steps and says that Orca has no parent.
+	dout, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--delegate")
+	if !strings.Contains(dout, "chat rename") || !strings.Contains(dout, "has no parent") {
+		t.Errorf("--delegate in Orca:\n%s", dout)
+	}
+}
+
+// orca-native-handoff S2,S3,S8: when the Orca steps do not appear.
+func TestChangeHandoffOrcaAbsent(t *testing.T) {
+	t.Run("toggle off keeps only the launch lines, pinned to a chat", func(t *testing.T) {
+		orcaHandoff(t, "")
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+		js, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--json")
+		if strings.Contains(out, "Steps for this session") || strings.Contains(js, `"app"`) {
+			t.Fatalf("steps with the toggle off:\n%s\n%s", out, js)
+		}
+		if !strings.Contains(out, "--surface chat") {
+			t.Errorf("the Orca line does not pin a chat:\n%s", out)
+		}
+	})
+	t.Run("no Orca session variable", func(t *testing.T) {
+		orcaHandoff(t, "handoff_in_app: true\n")
+		t.Setenv("ORCA_AGENT_SESSION_ID", "")
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+		if strings.Contains(out, "Steps for this session") {
+			t.Fatalf("steps without an Orca session:\n%s", out)
+		}
+	})
+	t.Run("no Orca CLI leaves claude only", func(t *testing.T) {
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		write(t, filepath.Join(root, qrtx.RepoConfigFile), "handoff_in_app: true\n")
+		t.Setenv("ORCA_AGENT_SESSION_ID", "sess-orca")
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "orca")
+		js, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--json")
+		var h qrtx.Handoff
+		if err := json.Unmarshal([]byte(js), &h); err != nil || h.App != nil || len(h.Launch) != 1 || h.Launch[0].Host != "claude" {
+			t.Fatalf("app %+v launch %+v: %v", h.App, h.Launch, err)
+		}
+	})
+	t.Run("the desktop app wins when both are set", func(t *testing.T) {
+		orcaHandoff(t, "handoff_in_app: true\n")
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+		if !strings.Contains(out, "mcp__ccd_session__start_session") || strings.Contains(out, "chat rename") {
+			t.Fatalf("the desktop steps did not win:\n%s", out)
+		}
+	})
+}
+
+// orca-native-handoff S5: the effort follows the model.
+func TestChangeHandoffOrcaEffort(t *testing.T) {
+	for _, tc := range []struct {
+		config string
+		want   bool
+	}{
+		{"handoff_effort: high\n", true},
+		{"handoff_effort: high\nhandoff_model: off\n", false},
+		{"", false},
+		{"handoff_effort: off\n", false},
+		{"handoff_effort: ultra\n", false},
+	} {
+		orcaHandoff(t, tc.config)
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+		flat := strings.ReplaceAll(out, "'", "")
+		if got := strings.Contains(flat, "--effort high"); got != tc.want {
+			t.Errorf("%q: --effort present %v, want %v:\n%s", tc.config, got, tc.want, out)
+		}
+		if tc.want && strings.Count(flat, "--effort high") != 2 {
+			t.Errorf("%q: both launch lines need the effort:\n%s", tc.config, out)
+		}
+	}
+}
+
+// orca-native-handoff S6: the worktree is linked from the validate steps only.
+func TestChangeHandoffOrcaValidate(t *testing.T) {
+	orcaHandoff(t, "handoff_in_app: true\n")
+	build, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+	if strings.Contains(build, "worktree set") {
+		t.Errorf("the build steps link the worktree:\n%s", build)
+	}
+	out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--role", "validate")
+	flat := strings.ReplaceAll(out, "'", "")
+	for _, want := range []string{
+		"worktree set --worktree path:",
+		"--pr <number> --display-name demo --comment \"change demo: <card url>\"",
+		"demo · validate",
+		"Do not run orca reference add.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("the validate steps lack %q:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "reference add") != 1 {
+		t.Errorf("a step runs orca reference add:\n%s", out)
+	}
+}
+
+// orca-native-handoff S1: the flags these lines use still exist in the
+// installed Orca CLI. Skipped without one.
+func TestChangeHandoffOrcaDrift(t *testing.T) {
+	cli := qrtx.OrcaBundleCLI
+	if p, err := exec.LookPath("orca"); err == nil && runtime.GOOS != "linux" {
+		cli = p
+	}
+	if runtime.GOOS == "linux" {
+		p, err := exec.LookPath("orca-ide")
+		if err != nil {
+			t.Skip("no Orca CLI")
+		}
+		cli = p
+	}
+	if _, err := os.Stat(cli); err != nil {
+		t.Skip("no Orca CLI")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, cli, "agent-context", "--json").Output()
+	if err != nil {
+		t.Skipf("agent-context: %v", err)
+	}
+	var doc any
+	if json.Unmarshal(raw, &doc) != nil {
+		t.Skip("agent-context is not JSON")
+	}
+	flags := map[string]map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if c, ok := x["command"].(string); ok {
+				set := map[string]bool{}
+				if fl, ok := x["flags"].([]any); ok {
+					for _, f := range fl {
+						if s, ok := f.(string); ok {
+							set[s] = true
+						}
+					}
+				}
+				flags[c] = set
+			}
+			for _, c := range x {
+				walk(c)
+			}
+		case []any:
+			for _, c := range x {
+				walk(c)
+			}
+		}
+	}
+	walk(doc)
+	for cmd, need := range map[string][]string{
+		"agent launch": {"agent", "worktree", "surface", "model", "effort", "prompt", "json"},
+		"chat rename":  {"session", "name"},
+		"worktree set": {"worktree", "pr", "display-name", "comment"},
+	} {
+		got, ok := flags[cmd]
+		if !ok {
+			t.Errorf("orca agent-context lists no %q", cmd)
+			continue
+		}
+		for _, f := range need {
+			if !got[f] {
+				t.Errorf("orca %s has no --%s", cmd, f)
+			}
 		}
 	}
 }

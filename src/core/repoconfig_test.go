@@ -114,6 +114,32 @@ func TestRepoConfigHandoffInApp(t *testing.T) {
 
 // handoff-session-model S1-S4: unset gives the default, a plain id replaces
 // it, off and inherit give none, and any odd value loads and gives the default.
+func TestRepoConfigHandoffEffort(t *testing.T) {
+	for body, want := range map[string]string{
+		"":                           "",
+		"handoff_effort: high\n":     "high",
+		"handoff_effort: xhigh\n":    "xhigh",
+		"handoff_effort: off\n":      "",
+		"handoff_effort: HIGH\n":     "",
+		"handoff_effort: ultra\n":    "",
+		"handoff_effort:\n":          "",
+		"handoff_effort: [high]\n":   "",
+		"handoff_effort: \"$(x)\"\n": "",
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffEffortValue(); got != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 func TestRepoConfigHandoffModel(t *testing.T) {
 	d := DefaultHandoffModel
 	for body, want := range map[string]string{
