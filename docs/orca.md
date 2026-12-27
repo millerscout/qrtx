@@ -62,6 +62,8 @@ Run it from a checkout whose project root is the repository root. It picks where
 
 Starting in an existing checkout does not run setup. When Orca names a new workspace's branch something else, the command says so and prints the `git branch -m` line; the agent is already running there.
 
+The agent always starts as a chat: both Orca calls carry `--surface chat`, so your own Orca setting (chat or terminal) does not decide it, and no terminal tab is opened for the agent. This needs an Orca CLI that has the flag (Orca 1.4.304 does); an older one refuses the start and nothing is launched twice. When Orca cannot open a chat and falls back to a terminal, the start still succeeds and prints `Orca opened it in a terminal, not a chat`. A new workspace also shows a terminal tab for the `orca.yaml` setup script; that tab belongs to the script, not to the agent.
+
 The prompt follows the state of the change: `/sdd-propose <slug>` (with your `--request` text) when there is no plan, continue the plan while it is `planning` or `applying`, validate and archive when it is `complete`. While planning, the agent uses your own model; when building or validating, `handoff_model`.
 
 The command refuses when another live session claims a task or a linked issue of the change, and, in an existing checkout, when Orca lists an agent there as working, blocked or waiting. It cannot see a writer that holds no claim and that Orca does not list; it warns about other live qrtx sessions in the chosen checkout. It never repeats a launch. After a failure, run `orca agent list` before you run it again. Two runs close together can start two agents, because a new agent is not listed until it reports.

@@ -348,7 +348,7 @@ func (s *OrcaStart) launchArgs() []string {
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
 	}
-	return append(args, "--prompt", s.Prompt, "--focus")
+	return append(args, "--surface", "chat", "--prompt", s.Prompt, "--focus")
 }
 
 func (s *OrcaStart) createArgs() []string {
@@ -357,7 +357,7 @@ func (s *OrcaStart) createArgs() []string {
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
 	}
-	return append(args, "--prompt", s.Prompt)
+	return append(args, "--surface", "chat", "--prompt", s.Prompt)
 }
 
 // Target says where Run would start the agent.
@@ -444,6 +444,7 @@ func (s *OrcaStart) launch(cli string, out io.Writer) error {
 		return fmt.Errorf("orca agent launch: the answer reports no agent: %s\n%s", raw, check)
 	}
 	fmt.Fprintf(out, "started Claude in %s (branch %s)\n", s.Checkout, s.Branch)
+	answer.noteTerminal(out)
 	return nil
 }
 
@@ -456,6 +457,14 @@ type orcaLaunched struct {
 
 func (l orcaLaunched) started() bool {
 	return l.Outcome.Kind == "structured" || l.Outcome.Kind == "terminal"
+}
+
+// noteTerminal says so when Orca fell back to a terminal although a chat was
+// asked for, so a shell tab is not mistaken for a failed start.
+func (l orcaLaunched) noteTerminal(out io.Writer) {
+	if l.Outcome.Kind == "terminal" {
+		fmt.Fprintln(out, "Orca opened it in a terminal, not a chat")
+	}
 }
 
 // create makes the workspace with its agent, once, and checks the answer.
@@ -488,6 +497,9 @@ func (s *OrcaStart) create(cli string, out io.Writer) error {
 			path, branch, s.Branch, shellQuote(path), shellQuote(branch), s.Branch)
 	}
 	fmt.Fprintf(out, "started Claude in %s (branch %s)\n", path, branch)
+	if made.Launch != nil {
+		made.Launch.noteTerminal(out)
+	}
 	return nil
 }
 
