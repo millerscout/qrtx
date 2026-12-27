@@ -1189,7 +1189,7 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 	case "begin":
 		err := soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
 		if hasFlag(args, "--hook") {
-			if line := compactedLine(root, hook, who); line != "" {
+			if line := compactedLine(root, hook, who, now); line != "" {
 				fmt.Fprintln(stdout, line)
 			}
 		}

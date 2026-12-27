@@ -45,8 +45,10 @@ func pathFrom(root, changeRoot, path string) string {
 }
 
 // compactedLine is the line `sync begin --hook` prints when the session
-// starts from a compaction and works on a change, or "" otherwise.
-func compactedLine(root string, hook hookInput, who qrtx.SessionInfo) string {
+// starts from a compaction and works on a change, or "" otherwise. It first
+// rewrites that change's handoff.md, which the PreCompact hook may have
+// written well before the conversation was swapped for the summary.
+func compactedLine(root string, hook hookInput, who qrtx.SessionInfo, now time.Time) string {
 	if hook.Source != "compact" {
 		return ""
 	}
@@ -65,5 +67,9 @@ func compactedLine(root string, hook hookInput, who qrtx.SessionInfo) string {
 		open = fmt.Sprintf("sdd/changes/%s/change.sdd.md", slug)
 	}
 	handoff := fmt.Sprintf("sdd/changes/%s/handoff.md", slug)
-	return fmt.Sprintf("qrtx: this conversation was compacted. Before you continue, read %s and %s again, and do not take task state from the summary: the summary may have lost or invented it.", pathFrom(root, changeRoot, handoff), pathFrom(root, changeRoot, open))
+	stale := ""
+	if _, err := qrtx.WriteHandoff(changeRoot, slug, who.ID, now); err != nil {
+		stale = " handoff.md could not be refreshed, so its facts may be out of date."
+	}
+	return fmt.Sprintf("qrtx: this conversation was compacted. Before you continue, read %s and %s again, and do not take task state from the summary: the summary may have lost or invented it.%s", pathFrom(root, changeRoot, handoff), pathFrom(root, changeRoot, open), stale)
 }
