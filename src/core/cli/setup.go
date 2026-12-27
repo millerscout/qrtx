@@ -923,12 +923,15 @@ func runInit(args []string, stdout, stderr io.Writer) (err error) {
 	setupArgs := append([]string{backend}, args...)
 	// On a capable terminal the wizard asks everything here, before any write.
 	wizardOn := wizardCapable(stdout)
+	// The wizard's yes to Orca, acted on after init's own work.
+	var orcaCLI, orcaMain string
 	if wizardOn {
 		got, err := wizardInit(root, args, sets, stdout)
 		if err != nil {
 			return err
 		}
 		plan, setupArgs, sets = got.setup, got.setupArgs, got.options
+		orcaCLI, orcaMain = got.orcaCLI, got.orcaMain
 	} else if backend != "" {
 		if plan, err = planSetup(root, setupArgs, stdout); err != nil {
 			return err
@@ -1000,7 +1003,13 @@ func runInit(args []string, stdout, stderr io.Writer) (err error) {
 		}
 	}
 	if wizardOn {
-		return writeOptions(root, sets, stdout)
+		if err := writeOptions(root, sets, stdout); err != nil {
+			return err
+		}
+		if orcaMain != "" {
+			addToOrca(orcaCLI, orcaMain, stdout)
+		}
+		return nil
 	}
 	for _, s := range sets {
 		if err := qrtx.SetConfigValue(root, s[0], s[1]); err != nil {
@@ -1008,7 +1017,11 @@ func runInit(args []string, stdout, stderr io.Writer) (err error) {
 		}
 		fmt.Fprintf(stdout, "set %s: %s in %s\n", s[0], s[1], qrtx.RepoConfigFile)
 	}
-	return askConfigOptions(root, stdout)
+	if err := askConfigOptions(root, stdout); err != nil {
+		return err
+	}
+	offerOrca(root, stdout)
+	return nil
 }
 
 // writeOptions writes the wizard's options in one replacement, after the

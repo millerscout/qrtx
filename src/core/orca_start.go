@@ -328,14 +328,19 @@ func (s *OrcaStart) setPrompt(request string) error {
 	return nil
 }
 
-func (s *OrcaStart) repoAddArgs() []string {
-	return []string{"repo", "add", "--path", s.Main, "--kind", "git"}
+func (s *OrcaStart) repoAddArgs() []string { return orcaRepoAddArgs(s.Main) }
+
+// orcaRepoAddArgs adds the git repository at main to Orca.
+func orcaRepoAddArgs(main string) []string {
+	return []string{"repo", "add", "--path", main, "--kind", "git"}
 }
 
 // repoShowArgs makes the checkouts qrtx or the user made outside Orca show in
 // the sidebar of a project the command itself added.
-func (s *OrcaStart) repoShowArgs() []string {
-	return []string{"repo", "set", "--repo", "path:" + s.Main, "--external-worktree-visibility", "show"}
+func (s *OrcaStart) repoShowArgs() []string { return orcaRepoShowArgs(s.Main) }
+
+func orcaRepoShowArgs(main string) []string {
+	return []string{"repo", "set", "--repo", "path:" + main, "--external-worktree-visibility", "show"}
 }
 
 func (s *OrcaStart) launchArgs() []string {
@@ -531,9 +536,16 @@ func orcaReady(cli string) error {
 
 // register adds the main checkout to Orca when it is not there.
 func (s *OrcaStart) register(cli string, out, warn io.Writer) error {
-	raw, err := runOrca(cli, orcaCallTimeout, "repo", "list")
+	_, err := OrcaRegister(cli, s.Main, orcaCallTimeout, out, warn)
+	return err
+}
+
+// OrcaListed says whether Orca lists main as a project, asking with a limit of
+// timeout. An answer it cannot read is an error, not "not listed".
+func OrcaListed(cli, main string, timeout time.Duration) (bool, error) {
+	raw, err := runOrca(cli, timeout, "repo", "list")
 	if err != nil {
-		return err
+		return false, err
 	}
 	var list struct {
 		Repos []struct {
@@ -541,21 +553,58 @@ func (s *OrcaStart) register(cli string, out, warn io.Writer) error {
 		} `json:"repos"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil || list.Repos == nil {
-		return fmt.Errorf("orca repo list: unreadable answer: %s", raw)
+		return false, fmt.Errorf("orca repo list: unreadable answer: %s", raw)
 	}
+	want := canonicalRoot(main)
 	for _, r := range list.Repos {
-		if canonicalRoot(r.Path) == s.Main {
-			return nil
+		if canonicalRoot(r.Path) == want {
+			return true, nil
 		}
 	}
-	if _, err := runOrca(cli, orcaCallTimeout, s.repoAddArgs()...); err != nil {
-		return err
+	return false, nil
+}
+
+// OrcaUnlisted says whether there is a project to offer Orca: root is the top
+// level of a git repository, the Orca CLI is found and, asked with a limit of
+// timeout, does not list the main checkout. It writes nothing.
+func OrcaUnlisted(root string, timeout time.Duration) (cli, main string, ok bool) {
+	list, err := listWorktrees(root)
+	if err != nil || len(list) == 0 || canonicalRoot(gitToplevel(root)) != canonicalRoot(root) {
+		return "", "", false
 	}
-	fmt.Fprintf(out, "added %s to Orca\n", s.Main)
-	if _, err := runOrca(cli, orcaCallTimeout, s.repoShowArgs()...); err != nil {
+	cli, _ = findOrcaCLI()
+	if cli == "" {
+		return "", "", false
+	}
+	main = canonicalRoot(list[0].Path)
+	// A bare repository or a submodule is listed by its git directory, which
+	// is no checkout to add.
+	if _, err := os.Stat(filepath.Join(main, ".git")); err != nil {
+		return "", "", false
+	}
+	listed, err := OrcaListed(cli, main, timeout)
+	if err != nil || listed {
+		return "", "", false
+	}
+	return cli, main, true
+}
+
+// OrcaRegister adds main to Orca when it is not there and reports whether it
+// did. The list is asked with the limit probe; the add and the visibility call
+// take orcaCallTimeout. A visibility call that fails is only a warning.
+func OrcaRegister(cli, main string, probe time.Duration, out, warn io.Writer) (bool, error) {
+	listed, err := OrcaListed(cli, main, probe)
+	if err != nil || listed {
+		return false, err
+	}
+	if _, err := runOrca(cli, orcaCallTimeout, orcaRepoAddArgs(main)...); err != nil {
+		return false, err
+	}
+	fmt.Fprintf(out, "added %s to Orca\n", main)
+	if _, err := runOrca(cli, orcaCallTimeout, orcaRepoShowArgs(main)...); err != nil {
 		fmt.Fprintf(warn, "warning: checkouts made outside Orca may stay hidden there: %v\n", err)
 	}
-	return nil
+	return true, nil
 }
 
 // checkAgents refuses when Orca lists an agent at work in a guarded checkout.

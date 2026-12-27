@@ -35,6 +35,12 @@ The archive script warns and always exits 0: Orca runs hooks with `set -e`, and 
 
 Setup is promised only for a workspace of a project that holds this repository on its own (a git project). Orca's pages say that the setup and archive scripts of a folder project run in the shared project folder; they do not say that a member repository's own `scripts.setup` runs inside a multi-repo task. That case is unverified here: make one task after the first merge and look for `bin/qrtx` in the member.
 
+## Add the project when you set it up
+
+`qrtx init` offers to add the repository to Orca. When the Orca CLI answers and does not list the main checkout, it asks `Add <main checkout> to Orca? [y/N]` (in the setup wizard, a Yes/No step that the summary then shows). Only a yes writes to Orca: it adds the main checkout, also when you run `init` in a linked worktree, and makes checkouts made outside Orca show in its sidebar. Without a terminal it prints the `orca repo add` command instead.
+
+`init` says nothing about Orca when the project is listed, the CLI is missing, Orca does not answer within 5 seconds, or the project root is not the top level of a git repository. It never opens Orca, and it does not remember a no. A failed add is a warning, and `init` still succeeds. For a folder of several repositories, see [below](#organise-several-repositories-as-one-project).
+
 ## Start a change with `qrtx workspace start`
 
 ```bash

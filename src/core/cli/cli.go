@@ -40,6 +40,8 @@ const (
 		"  questions instead. --set sets an option without asking.\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +
+		"  When Orca runs and does not list the project, asks to add it (without a terminal it\n" +
+		"  only prints the command).\n" +
 		"  --tracker runs `tracker setup` too (github: --repo, --api-url, --token-env|--token-command;\n" +
 		"  jira: --url, --project, --issue-type, --email-env, --token-env|--token-command;\n" +
 		"  planka: --url, --board, --token-env|--token-command;\n" +
