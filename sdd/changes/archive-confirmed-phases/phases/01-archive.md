@@ -1,0 +1,5 @@
+## Archive confirmed phases
+
+- [ ] 1.1 Test first in `src/core/cli/handoff_test.go`, then `src/core/handoff.go` `handoffDelegateSteps`: step 5 archives the confirmed child with `mcp__ccd_session_mgmt__archive_session` once the next session has started (not on a card alone), under the limits of S2 and S3, and step 6 archives each child still open except one the user denied or left unanswered. The ordered lists in the test look for the first occurrence of a tool name. verify: `go test ./src/core/cli -run 'Handoff' -count=1`; covers S1,S2,S3,S4,S5
+- [ ] 1.2 Test first in `src/core/skills/skills_test.go`, then the **Parent (the root)** line of `src/core/skills/sdd-apply/SKILL.md` and step 10 of `src/core/skills/sdd-propose/SKILL.md`. verify: `go test ./src/core/skills -run 'Skill' -count=1`; covers S6
+- [ ] 1.3 `docs/sync.md` ("Sessions by role", "Handing the PR back") and a new `changelog.d/archive-confirmed-phases.md` that says to run `qrtx update`. verify: `scripts/changelog-collect.sh --check` passes; covers S1
