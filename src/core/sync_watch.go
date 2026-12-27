@@ -30,12 +30,21 @@ type worktree struct {
 // worktreesOf lists the git worktrees of root's repository; outside git it
 // is root alone.
 func worktreesOf(root string) []worktree {
+	list, err := listWorktrees(root)
+	if err != nil {
+		return []worktree{{Path: canonicalRoot(root)}}
+	}
+	return list
+}
+
+// listWorktrees is worktreesOf with git's failure reported.
+func listWorktrees(root string) ([]worktree, error) {
 	cmd := exec.Command("git", "worktree", "list", "--porcelain")
 	cmd.Dir = root
 	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return []worktree{{Path: canonicalRoot(root)}}
+		return nil, err
 	}
 	var list []worktree
 	var cur *worktree
@@ -48,7 +57,7 @@ func worktreesOf(root string) []worktree {
 			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
 		}
 	}
-	return list
+	return list, nil
 }
 
 var watchTaskRE = regexp.MustCompile(`^([A-Z]?\d+(?:\.\d+)*[a-z]?)\b`)

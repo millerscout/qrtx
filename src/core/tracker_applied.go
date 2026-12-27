@@ -84,6 +84,8 @@ func appliedConfig(block TrackerConfig) TrackerConfig {
 		c.StatusMap, c.Timeout, c.Comments, c.Mirror = block.StatusMap, block.Timeout, block.Comments, block.Mirror
 		c.ReviewStatus, c.AutoCard = block.ReviewStatus, block.AutoCard
 	}
+	// Off stays off whichever place was applied.
+	c.AutoLand = block.AutoLand
 	return c
 }
 

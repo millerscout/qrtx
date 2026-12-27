@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "auto-land-merged",
+  "scenario": "S5",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "d609c4f7a66a4ac9444fb5a7bac48255ba657f9da958e1e3e650c1b8eb4918e3",
+  "test": {
+    "command": "go test ./src/core -run AutoLand -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b97f73411ce78837c6a523c3635f20eb42f0ca6c",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}
