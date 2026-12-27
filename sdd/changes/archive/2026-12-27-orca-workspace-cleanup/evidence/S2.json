@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-workspace-cleanup",
+  "scenario": "S2",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "d73f4ad9cb0a68fd9038579fdfdf2f73ac6509e6ef18a7531ea63e4166b4e9ef",
+  "test": {
+    "command": "go test ./src/core -run 'TestChangeCleanup' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a00a2bb26884bb5d8d6e5b75df7184fd26a4fda5",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

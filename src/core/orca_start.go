@@ -619,9 +619,32 @@ func OrcaRegister(cli, main string, probe time.Duration, out, warn io.Writer) (b
 
 // checkAgents refuses when Orca lists an agent at work in a guarded checkout.
 func (s *OrcaStart) checkAgents(cli string) error {
-	raw, err := runOrca(cli, orcaCallTimeout, "agent", "list")
+	busy, err := orcaBusyAgent(cli)
 	if err != nil {
 		return err
+	}
+	for _, a := range busy {
+		if a.path == "" {
+			return fmt.Errorf("orca agent list: unreadable worktreeId %q", a.id)
+		}
+		if slices.Contains(s.guard, a.path) {
+			return fmt.Errorf("an agent is %s in %s (%s); not starting a second writer", a.state, a.path, a.title)
+		}
+	}
+	return nil
+}
+
+// orcaAgent is an agent Orca lists as working, blocked or waiting. path is its
+// checkout, "" when the worktreeId id cannot be read.
+type orcaAgent struct {
+	state, title, id, path string
+}
+
+// orcaBusyAgent asks Orca which agents are at work, in any checkout.
+func orcaBusyAgent(cli string) ([]orcaAgent, error) {
+	raw, err := runOrca(cli, orcaCallTimeout, "agent", "list")
+	if err != nil {
+		return nil, err
 	}
 	var list struct {
 		Agents []struct {
@@ -631,21 +654,20 @@ func (s *OrcaStart) checkAgents(cli string) error {
 		} `json:"agents"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil || list.Agents == nil {
-		return fmt.Errorf("orca agent list: unreadable answer: %s", raw)
+		return nil, fmt.Errorf("orca agent list: unreadable answer: %s", raw)
 	}
+	var busy []orcaAgent
 	for _, a := range list.Agents {
 		if a.State != "working" && a.State != "blocked" && a.State != "waiting" {
 			continue
 		}
+		found := orcaAgent{state: a.State, title: a.Title, id: a.WorktreeID}
 		// <repo id>::<path>, with ::workspace:<id> for a folder workspace.
-		_, path, ok := strings.Cut(a.WorktreeID, "::")
-		if !ok {
-			return fmt.Errorf("orca agent list: unreadable worktreeId %q", a.WorktreeID)
+		if _, path, ok := strings.Cut(a.WorktreeID, "::"); ok {
+			path, _, _ = strings.Cut(path, "::workspace:")
+			found.path = canonicalRoot(path)
 		}
-		path, _, _ = strings.Cut(path, "::workspace:")
-		if path = canonicalRoot(path); slices.Contains(s.guard, path) {
-			return fmt.Errorf("an agent is %s in %s (%s); not starting a second writer", a.State, path, a.Title)
-		}
+		busy = append(busy, found)
 	}
-	return nil
+	return busy, nil
 }

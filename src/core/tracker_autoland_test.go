@@ -47,6 +47,20 @@ func newLandEnv(t *testing.T, rel, yaml string) *landEnv {
 	return e
 }
 
+// orca-workspace-cleanup S12: auto-land lands cards and leaves workspaces.
+func TestAutoLandNoOrca(t *testing.T) {
+	e := newCleanupEnv(t, "", "demo")
+	e.mergePR("squash")
+	e.orcaLists()
+	e.wantDone(e.run(), "F-1")
+	if got := e.orca.calls(); len(got) != 0 {
+		t.Errorf("Orca was called: %v", got)
+	}
+	if !exists(e.wtTop) {
+		t.Error("the workspace was removed")
+	}
+}
+
 func manifest(slug string, issues ...string) string {
 	out := "```change\nname: " + slug + "\nstatus: planning\n"
 	if len(issues) > 0 {

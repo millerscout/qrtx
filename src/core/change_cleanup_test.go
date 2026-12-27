@@ -3,7 +3,9 @@ package qrtx
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,9 @@ type cleanupEnv struct {
 	// wt is the project root inside the worktree, wtTop its top.
 	wt, wtTop string
 	branch    string
+	// orca is the fake Orca CLI. It does not list the worktree until
+	// orcaLists; on Windows it is not there and Orca never answers.
+	orca fakeOrca
 }
 
 func newCleanupEnv(t *testing.T, rel, branch string) *cleanupEnv {
@@ -54,7 +59,25 @@ func newCleanupEnvPlanned(t *testing.T, rel, branch string, planned bool) *clean
 	gitT(t, e.wtTop, "mv", filepath.Join(rel, cleanupActive), filepath.Join(rel, cleanupArchived))
 	e.commit("archive")
 	seedFake(t, e.fake, inReviewCard("F-1", e.link("demo")))
+	// No cleanup test may reach a real Orca app.
+	if runtime.GOOS == "windows" {
+		deafOrca(t)
+		return e
+	}
+	e.orca = newFakeOrca(t, e.top)
+	e.orca.file("worktree_show.json", `{"ok":false,"error":{"code":"selector_not_found"}}`)
+	e.orca.file("worktree_show.exit", "1")
 	return e
+}
+
+// deafOrca puts an orca that only fails first on a Windows PATH.
+func deafOrca(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "orca.bat"), []byte("@exit /b 1\r\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func (e *cleanupEnv) commit(msg string) {
@@ -637,4 +660,353 @@ func TestChangeCleanupRunAgain(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	e.wantGone(out)
+}
+
+// orcaLists makes the fake Orca list the worktree and remove it, as Orca does.
+func (e *cleanupEnv) orcaLists() {
+	e.t.Helper()
+	if runtime.GOOS == "windows" {
+		e.t.Skip("the fake Orca CLI is a shell script")
+	}
+	if err := os.Remove(filepath.Join(e.orca.dir, "worktree_show.exit")); err != nil {
+		e.t.Fatal(err)
+	}
+	e.orcaMain(false)
+	e.orca.answer("worktree_rm", `{"removed":true,"branchDeleted":false}`)
+	e.orcaRm(e.gitRemove())
+}
+
+func (e *cleanupEnv) orcaMain(main bool) {
+	e.t.Helper()
+	e.orca.answer("worktree_show", map[string]any{"worktree": map[string]any{"path": e.wtTop, "isMainWorktree": main}})
+}
+
+// orcaRm is what the fake does on the disk when it is asked to remove.
+func (e *cleanupEnv) orcaRm(script string) { e.orca.file("worktree_rm.sh", script+"\n") }
+
+func (e *cleanupEnv) gitRemove() string {
+	return "git -C '" + e.top + "' worktree remove '" + e.wtTop + "'"
+}
+
+func (e *cleanupEnv) orcaRemovals() []string { return e.orca.called("worktree|rm|") }
+
+// wantKept checks that the worktree and the branch stayed.
+func (e *cleanupEnv) wantKept(out string) {
+	e.t.Helper()
+	if !exists(e.wtTop) || e.sha("demo") == "" {
+		e.t.Errorf("worktree or branch removed\n%s", out)
+	}
+}
+
+func mergedOrcaEnv(t *testing.T) *cleanupEnv {
+	t.Helper()
+	e := newCleanupEnv(t, "", "demo")
+	e.mergePR("squash")
+	e.orcaLists()
+	return e
+}
+
+func TestChangeCleanupOrcaRemoves(t *testing.T) {
+	// S1
+	e := mergedOrcaEnv(t)
+	sha := e.sha("demo")
+	out, err := e.cleanup()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantLines(t, out, "worktree: removed "+e.wtTop+" (Orca, hooks run)\n", "branch: deleted demo, which was at "+sha+" (restore: git branch demo "+sha+")")
+	e.wantGone(out)
+	want := "worktree|rm|--worktree|path:" + e.wtTop + "|--run-hooks|--json|"
+	if got := e.orcaRemovals(); !slices.Equal(got, []string{want}) {
+		t.Errorf("calls: %v", got)
+	}
+	if got := e.orca.called("open|"); got != nil {
+		t.Errorf("Orca was opened: %v", got)
+	}
+
+	// S2: state written during the removal goes with the folder.
+	e = mergedOrcaEnv(t)
+	e.orcaRm(e.gitRemove() + " && mkdir -p '" + e.wtTop + "/.sdd'")
+	if out, err = e.cleanup(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e.wantGone(out)
+
+	// S2: anything else is reported, as with git.
+	e = mergedOrcaEnv(t)
+	e.orcaRm(e.gitRemove() + " && mkdir -p '" + e.wtTop + "' && touch '" + e.wtTop + "/mine'")
+	out, err = e.cleanup()
+	if err == nil || !exists(filepath.Join(e.wtTop, "mine")) || e.sha("demo") == "" {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantLines(t, out, "worktree: failed: the folder "+e.wtTop+" is left: it holds mine", "branch: kept")
+}
+
+func TestChangeCleanupOrcaRefused(t *testing.T) {
+	// S3
+	for name, setup := range map[string]func(e *cleanupEnv){
+		"not merged":  func(e *cleanupEnv) {},
+		"uncommitted": func(e *cleanupEnv) { e.mergePR("squash"); writeT(e.t, e.wt, "work.txt", "more\n") },
+		"unpushed":    func(e *cleanupEnv) { e.mergePR("squash"); writeT(e.t, e.wt, "new.txt", "n\n"); e.commit("new") },
+		"claimed": func(e *cleanupEnv) {
+			e.mergePR("squash")
+			e.session("live", e.wt, time.Now())
+			e.claim("live", e.wt, "demo/1.1")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCleanupEnv(t, "", "demo")
+			e.orcaLists()
+			setup(e)
+			p := e.plan("")
+			var out strings.Builder
+			if err := RunCleanup(p, &out); !p.Refused() || err == nil {
+				t.Fatalf("passed: %v %v", p.Checks, err)
+			}
+			if got := e.orcaRemovals(); got != nil {
+				t.Errorf("removed: %v", got)
+			}
+			e.wantKept(out.String())
+		})
+	}
+}
+
+func TestChangeCleanupOrcaFallback(t *testing.T) {
+	old := orcaCallTimeout
+	t.Cleanup(func() { orcaCallTimeout = old })
+	for _, tc := range []struct {
+		name, why string
+		setup     func(e *cleanupEnv)
+	}{
+		// S4
+		{"no CLI", "the Orca CLI is not found", func(e *cleanupEnv) {
+			git, err := exec.LookPath("git")
+			if err != nil {
+				e.t.Fatal(err)
+			}
+			bin := e.t.TempDir()
+			// git-upload-pack serves the fetch from the local origin.
+			for _, name := range []string{"git", "git-upload-pack"} {
+				if err := os.Symlink(git, filepath.Join(bin, name)); err != nil {
+					e.t.Fatal(err)
+				}
+			}
+			e.t.Setenv("PATH", bin)
+			OrcaBundleCLI = filepath.Join(bin, "missing")
+		}},
+		{"not listed", "selector_not_found", func(e *cleanupEnv) {
+			e.orca.file("worktree_show.json", `{"ok":false,"error":{"code":"selector_not_found","data":{"nextSteps":["much to read"]}}}`)
+		}},
+		{"non-zero exit", "exit status 3", func(e *cleanupEnv) {
+			e.orca.file("worktree_show.json", "")
+			e.orca.file("worktree_show.exit", "3")
+		}},
+		{"no answer", "no answer after", func(e *cleanupEnv) {
+			orcaCallTimeout = 200 * time.Millisecond
+			e.orca.file("worktree_show.sleep", "")
+		}},
+		{"unreadable", "unreadable answer", func(e *cleanupEnv) { e.orca.answer("worktree_show", `{}`) }},
+		// S5
+		{"main worktree", "main worktree", func(e *cleanupEnv) { e.orcaMain(true) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			orcaCallTimeout = old
+			e := mergedOrcaEnv(t)
+			tc.setup(e)
+			// S11: one check line more, the step as before.
+			p := e.plan("")
+			checks := strings.Join(p.Checks, "\n")
+			if strings.Count(checks, "Orca is not used: ") != 1 || !strings.Contains(checks, tc.why) {
+				t.Errorf("checks:\n%s\nrefusals: %v", checks, p.Refusals)
+			}
+			if strings.Contains(checks, "nextSteps") {
+				t.Errorf("Orca's whole error: %s", checks)
+			}
+			wantLines(t, strings.Join(p.Steps, "\n"), "remove the worktree "+e.wtTop+" with git worktree remove (")
+			var out strings.Builder
+			if err := RunCleanup(p, &out); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			wantLines(t, out.String(), "worktree: removed "+e.wtTop+"\n")
+			e.wantGone(out.String())
+			if got := append(e.orcaRemovals(), e.orca.called("open|")...); len(got) != 0 {
+				t.Errorf("calls: %v", got)
+			}
+		})
+	}
+}
+
+func TestChangeCleanupOrcaAgent(t *testing.T) {
+	// S6
+	for _, state := range []string{"working", "blocked", "waiting"} {
+		e := mergedOrcaEnv(t)
+		e.orca.agents(state, e.wtTop)
+		p := e.plan("")
+		var out strings.Builder
+		err := RunCleanup(p, &out)
+		if want := "an agent is " + state + " in " + e.wtTop; err == nil || !strings.Contains(strings.Join(p.Refusals, "\n"), want) {
+			t.Errorf("%s: %v %v", state, p.Refusals, err)
+		}
+		if got := e.orcaRemovals(); got != nil {
+			t.Errorf("removed: %v", got)
+		}
+		e.wantKept(out.String())
+	}
+
+	// S6, S14: done, another checkout and an unreadable id do not refuse.
+	for name, agents := range map[string]func(e *cleanupEnv){
+		"done":       func(e *cleanupEnv) { e.orca.agents("done", e.wtTop) },
+		"elsewhere":  func(e *cleanupEnv) { e.orca.agents("working", e.top) },
+		"unreadable": func(e *cleanupEnv) { e.orca.answer("agent_list", `{"agents":[{"state":"working","worktreeId":"x"}]}`) },
+	} {
+		e := mergedOrcaEnv(t)
+		agents(e)
+		out, err := e.cleanup()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		e.wantGone(out)
+	}
+
+	// S7
+	for name, broken := range map[string]func(e *cleanupEnv){
+		"busy":       func(e *cleanupEnv) { e.orca.agents("working", e.wtTop) },
+		"unreadable": func(e *cleanupEnv) { e.orca.answer("agent_list", `{}`) },
+	} {
+		e := mergedOrcaEnv(t)
+		p := e.plan("")
+		broken(e)
+		var out strings.Builder
+		if err := RunCleanup(p, &out); err == nil {
+			t.Fatalf("%s: passed\n%s", name, out.String())
+		}
+		wantLines(t, out.String(), "worktree: failed: ", "branch: kept: the worktree was not removed")
+		e.wantKept(out.String())
+		if p = e.plan(""); !p.Refused() {
+			t.Errorf("%s: the plan passed: %v", name, p.Checks)
+		}
+		if got := e.orcaRemovals(); got != nil {
+			t.Errorf("%s: removed: %v", name, got)
+		}
+	}
+}
+
+func TestChangeCleanupOrcaFails(t *testing.T) {
+	oldRemove := orcaRemoveTimeout
+	t.Cleanup(func() { orcaRemoveTimeout = oldRemove })
+	// S8
+	for name, tc := range map[string]struct {
+		said  string
+		setup func(e *cleanupEnv)
+	}{
+		"error": {"boom", func(e *cleanupEnv) {
+			e.orca.file("worktree_rm.json", `{"ok":false,"error":{"message":"boom"}}`)
+		}},
+		"non-zero exit": {"exit status 2", func(e *cleanupEnv) {
+			e.orca.file("worktree_rm.json", "")
+			e.orca.file("worktree_rm.exit", "2")
+		}},
+		"no answer": {"no answer after", func(e *cleanupEnv) {
+			orcaRemoveTimeout = 200 * time.Millisecond
+			e.orca.file("worktree_rm.sleep", "")
+		}},
+		"not removed": {"unreadable answer", func(e *cleanupEnv) { e.orca.answer("worktree_rm", `{}`) }},
+	} {
+		orcaRemoveTimeout = oldRemove
+		e := mergedOrcaEnv(t)
+		e.orcaRm(":")
+		tc.setup(e)
+		out, err := e.cleanup()
+		if err == nil {
+			t.Fatalf("%s: passed\n%s", name, out)
+		}
+		wantLines(t, out, "worktree: failed: ", tc.said, "branch: kept")
+		e.wantKept(out)
+	}
+
+	// S9: the error came after the worktree had gone.
+	orcaRemoveTimeout = oldRemove
+	fails := func(e *cleanupEnv, then string) {
+		e.orca.file("worktree_rm.json", `{"ok":false,"error":{"message":"boom"}}`)
+		e.orcaRm(e.gitRemove() + then)
+	}
+	e := mergedOrcaEnv(t)
+	fails(e, " && mkdir -p '"+e.wtTop+"/.sdd'")
+	out, err := e.cleanup()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantLines(t, out, "worktree: warning: ", "boom", "branch: deleted demo")
+	e.wantGone(out)
+	if out, err = e.cleanup(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantLines(t, out, "worktree: already done: demo has none")
+
+	e = mergedOrcaEnv(t)
+	fails(e, " && mkdir -p '"+e.wtTop+"' && touch '"+e.wtTop+"/mine'")
+	out, err = e.cleanup()
+	if err == nil || !exists(filepath.Join(e.wtTop, "mine")) || e.sha("demo") != "" {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantLines(t, out, "is left: it holds mine", "branch: deleted demo")
+
+	// S9: a later run handles what Orca left after the run that gave up.
+	for _, mine := range []bool{false, true} {
+		e = mergedOrcaEnv(t)
+		e.orcaRm(":")
+		e.orca.file("worktree_rm.json", `{"ok":false,"error":{"message":"boom"}}`)
+		if out, err = e.cleanup(); err == nil {
+			t.Fatalf("passed\n%s", out)
+		}
+		gitT(t, e.top, "worktree", "remove", e.wtTop)
+		writeT(t, e.wtTop, ".sdd/state", "x")
+		if mine {
+			writeT(t, e.wtTop, "mine", "x")
+		}
+		out, err = e.cleanup()
+		wantLines(t, out, "branch: deleted demo")
+		if mine {
+			if err == nil || !exists(filepath.Join(e.wtTop, "mine")) {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			wantLines(t, out, "is left: it holds mine")
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		wantLines(t, out, "worktree: removed "+e.wtTop+"\n")
+		e.wantGone(out)
+		if left, err := gitOut(e.top, "config", "--get-regexp", `^branch\.demo\.`); err == nil {
+			t.Errorf("settings left: %s", left)
+		}
+	}
+
+	// S9: it went between the plan and the run.
+	e = mergedOrcaEnv(t)
+	p := e.plan("")
+	gitT(t, e.top, "worktree", "remove", e.wtTop)
+	writeT(t, e.wtTop, ".sdd/state", "x")
+	var b strings.Builder
+	if err := RunCleanup(p, &b); err != nil {
+		t.Fatalf("%v\n%s", err, b.String())
+	}
+	e.wantGone(b.String())
+	if got := e.orcaRemovals(); got != nil {
+		t.Errorf("asked to remove: %v", got)
+	}
+}
+
+func TestChangeCleanupOrcaDryRun(t *testing.T) {
+	// S10: the plan is all a dry run does.
+	e := mergedOrcaEnv(t)
+	p := e.plan("")
+	wantLines(t, strings.Join(p.Steps, "\n"), "remove the worktree "+e.wtTop+" with orca worktree rm --run-hooks")
+	for _, c := range e.orca.calls() {
+		if !strings.HasPrefix(c, "worktree|show|") && !strings.HasPrefix(c, "agent|list|") {
+			t.Errorf("call: %s", c)
+		}
+	}
+	e.wantKept("")
 }

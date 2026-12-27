@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -46,7 +47,27 @@ func cleanupProject(t *testing.T) (root, wt string) {
 	gitIn(t, root, "merge", "-q", "--squash", "demo")
 	gitIn(t, root, "commit", "-q", "-m", "squash")
 	gitIn(t, root, "push", "-q")
+	noOrca(t)
 	return root, wt
+}
+
+// noOrca puts an orca that only fails first on PATH, so no cleanup test reaches
+// a real Orca app.
+func noOrca(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	name := "orca"
+	if runtime.GOOS == "linux" {
+		name = "orca-ide"
+	}
+	body := "#!/bin/sh\nexit 1\n"
+	if runtime.GOOS == "windows" {
+		name, body = "orca.bat", "@exit /b 1\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func TestChangeCleanupCLI(t *testing.T) {

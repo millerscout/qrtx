@@ -29,7 +29,7 @@ The archive script warns and always exits 0: Orca runs hooks with `set -e`, and 
 
 - **Setup** is read from the new worktree's `orca.yaml`. A branch cut before `orca.yaml` reached its base has no setup script; build by hand there with `go build -o bin/qrtx ./src/qrtx`.
 - **Archive** is read from the **primary checkout**, the folder registered in Orca, and runs with the worktree as its working directory. A primary checkout that is behind main, or on a branch without `orca.yaml`, runs no archive script, and nothing breaks. Update the primary checkout once the work in it is safe.
-- The archive script runs only when the removal enables hooks: `orca worktree rm --worktree <selector> --run-hooks`. Without `--run-hooks` the plan is lost without a warning.
+- The archive script runs only when the removal enables hooks: `orca worktree rm --worktree <selector> --run-hooks`. Without `--run-hooks` the plan is lost without a warning. `qrtx change cleanup` passes it: see [Remove the workspace after the merge](#remove-the-workspace-after-the-merge).
 - Do not count on an approval prompt for these scripts. From the CLI, `orca worktree create --setup run` (Orca 1.4.304) ran setup from the base branch without asking.
 - Orca rejects the whole file on a duplicate key. A test (`TestOrcaYAML`) keeps the file strict.
 
@@ -133,6 +133,27 @@ The command only reads. It refuses an `--out` inside the task folder or a member
 Every prompt says to report only: the agent edits nothing and closes nothing. One effect is not the agent's: like every `qrtx tracker` command except `outbox`, `qrtx tracker next` first retries the writes your sessions already queued, so the `backlog` run can send those, and adds none. Pick one with `--recipe <name>`. Each name is `qrtx <recipe> <project>`.
 
 `--apply` creates the ones Orca does not list yet, after a yes on a terminal or with `--yes`, and says `created` or `exists` for each; a second run creates nothing. It stops without creating anything when Orca cannot be reached or its list cannot be read. Remove one with `orca automations remove`. An automation runs an agent session on a schedule and costs tokens each time, which is why qrtx never creates one by itself and never runs this command from a hook: you run it yourself. Without the Orca CLI the print form still prints the lines, naming it `orca`, with a note on stderr.
+
+## Remove the workspace after the merge
+
+```bash
+qrtx change cleanup <slug> [--dry-run]
+```
+
+Run it yourself from the main checkout once the pull request has merged. It makes [every check of a cleanup](sync.md#cleanup-after-a-merge) first, and then removes the worktree one of two ways. `--dry-run` says which.
+
+| What Orca says | How the worktree is removed |
+|---|---|
+| It lists the worktree | `orca worktree rm --run-hooks`: the workspace leaves the sidebar and the archive script runs |
+| The CLI is missing, Orca does not answer, does not list the worktree or lists it as the main one | `git worktree remove`, and a `check:` line says why Orca was not used |
+
+- With Orca listing the worktree, an agent that Orca shows `working`, `blocked` or `waiting` there stops the cleanup, and so does an agent list that cannot be read.
+- qrtx never passes `--force` or `--allow-failed-archive-hook`. When Orca's removal fails and git still lists the worktree, the branch is kept and git is not asked to remove it: fix what Orca says and run the command again. When Orca finishes the removal after qrtx gave up, that next run removes a folder that holds only qrtx state and names one that holds anything else; the path is kept until then in the branch's git settings (`branch.<name>.qrtxremoving`).
+- The branch is still qrtx's to delete, and the line that restores it is printed.
+- The archive script runs only through the Orca way. Neither auto-land nor any hook removes a workspace.
+- qrtx does not open Orca for a cleanup.
+
+Checked on Orca 1.4.304: `worktree rm --run-hooks` removes a clean workspace, refuses one with an untracked file and leaves the branch. Assumed and not checked: Orca closes the chats and terminals open in the workspace, and the archive script runs.
 
 ## See also
 
