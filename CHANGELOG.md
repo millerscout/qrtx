@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.11.87 — 2026-12-27
+
+### Changed
+
+- **`init` checks that Orca is ready** (change `orca-init-status`): `qrtx init` offers to add the project only when `orca status` reports `ready`.
+
+### Fixed
+
+- **Rename step of the Orca handoff** (change `orca-handoff-rename-kind`): the steps `qrtx change handoff` prints inside Orca told the agent to rename the new session "when the kind is chat", but Orca answers a chat with `outcome.kind` `structured`, so a literal reading skipped the rename. The step now reads `result.outcome.kind` and `result.outcome.sessionId`, renames for `structured` and skips, with one line saying why, for `terminal`, any other kind or a missing session id. See [docs/orca.md](docs/orca.md).
+
 ## v0.11.86 — 2026-12-27
 
 ### Added
