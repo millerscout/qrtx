@@ -1261,8 +1261,10 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 		"agent launch --agent claude --worktree path:",
 		"--surface chat --model claude-sonnet-5-6 --prompt",
 		"--json.",
-		"chat rename --session <the id from step 1> --name \"demo · build\"",
-		"When it is a terminal, skip this step",
+		"Read the kind from result.outcome.kind and the session id from result.outcome.sessionId",
+		"When the kind is structured (a chat) and there is a sessionId",
+		"chat rename --session <the sessionId from step 1> --name \"demo · build\"",
+		"When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line",
 		"do not archive, close or detach this one: it stays open",
 		"do not retry, do not run the later steps",
 	} {
@@ -1378,6 +1380,56 @@ func TestChangeHandoffOrcaValidate(t *testing.T) {
 	}
 	if strings.Count(out, "reference add") != 1 {
 		t.Errorf("a step runs orca reference add:\n%s", out)
+	}
+}
+
+// orcaLaunchAnswer is a real `orca agent launch --json` answer for a chat,
+// recorded on 2026-12-27 with Orca 1.4.304, trimmed to the fields that matter
+// here (worktreeId, operationId, messageId and the receipt's detail are left out).
+const orcaLaunchAnswer = `{
+  "id": "74c310b7-1b05-49d5-a142-1e73deb4ff14",
+  "ok": true,
+  "result": {
+    "outcome": {
+      "kind": "structured",
+      "sessionId": "299dac27-1fdb-4e97-bf1b-99608aec4d8f",
+      "handle": "structured-agent-session-299dac27",
+      "tabId": "structured-agent-session-299dac27"
+    },
+    "receipt": {"mode": "structured", "preferred": "structured", "reason": "requested"},
+    "prompt": {"delivery": "submit", "outcome": "journaled"}
+  }
+}`
+
+// orca-handoff-rename-kind S4: the paths the rename step names exist in a real
+// launch answer, and the kind of a chat there is structured, not chat.
+func TestChangeHandoffOrcaLaunchAnswer(t *testing.T) {
+	orcaHandoff(t, "handoff_in_app: true\n")
+	out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+	var answer struct {
+		Result struct {
+			Outcome map[string]any `json:"outcome"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(orcaLaunchAnswer), &answer); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"result.outcome.kind", "result.outcome.sessionId"} {
+		if !strings.Contains(out, path) {
+			t.Errorf("the step does not name %s:\n%s", path, out)
+		}
+	}
+	if answer.Result.Outcome["kind"] != "structured" {
+		t.Errorf("recorded kind %v, want structured", answer.Result.Outcome["kind"])
+	}
+	if id, _ := answer.Result.Outcome["sessionId"].(string); id == "" {
+		t.Error("recorded answer has no sessionId")
+	}
+	// S1: chat is not given as a value of the kind.
+	for _, bad := range []string{"When the kind is chat", "kind is chat"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the step still says %q:\n%s", bad, out)
+		}
 	}
 }
 

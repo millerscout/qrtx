@@ -658,7 +658,7 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 	cli = shellQuote(cli)
 	steps := []string{
 		"1. Start the session in this checkout, as a chat: run " + launch + " --json. It starts no new worktree.",
-		"2. Read the new session's id and the kind of outcome from the answer. When the kind is chat, name it: run " + cli + " chat rename --session <the id from step 1> --name \"" + slug + " · " + role + "\". When it is a terminal, skip this step: the rename takes a chat session id, and without --session it would rename this chat.",
+		"2. Read the kind from result.outcome.kind and the session id from result.outcome.sessionId in the answer. When the kind is structured (a chat) and there is a sessionId, name it: run " + cli + " chat rename --session <the sessionId from step 1> --name \"" + slug + " · " + role + "\". When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line: the rename takes a chat session id, and without --session it would rename this chat.",
 		"3. Orca has no way to close or archive a session, so do not archive, close or detach this one: it stays open. Say so in one line.",
 		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
 		handoffNotStartedStep,
