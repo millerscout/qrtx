@@ -585,6 +585,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		}
 		// App is set only when handoff_in_app is true (and inside the desktop
 		// app); otherwise the output is the prompt and the launch lines.
+		if h.NoSteps != "" {
+			_, _ = fmt.Fprintf(stdout, "No start steps: %s\n", h.NoSteps)
+		}
 		if h.App != nil {
 			_, _ = fmt.Fprintf(stdout, "Steps for this session, in %s:\n", h.App.Folder)
 			for _, s := range h.App.Steps {
