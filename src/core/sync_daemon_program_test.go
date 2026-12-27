@@ -371,16 +371,16 @@ func TestDaemonProgramSlowPass(t *testing.T) {
 	noRootWork(t)
 	f := newProgramFake(t)
 	root, _ := programRepo(t)
-	var first, second atomic.Int32
+	var first, second, fast atomic.Int32
 	release := make(chan struct{})
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
-	saved := daemonSlowWork
+	// noRootWork puts both lists back.
+	daemonRootWork = []daemonWork{func(string, io.Writer) { fast.Add(1) }}
 	daemonSlowWork = []daemonWork{
 		func(string, io.Writer) { first.Add(1); <-release },
 		func(string, io.Writer) { second.Add(1) },
 	}
-	t.Cleanup(func() { daemonSlowWork = saved })
 	d := startTestDaemon(t, root, root)
 	t.Cleanup(unblock)
 	eventually(t, "the running slow step", func() bool { return first.Load() == 1 })
@@ -391,6 +391,8 @@ func TestDaemonProgramSlowPass(t *testing.T) {
 	if f.trials.Load() != 0 || !d.running() {
 		t.Fatalf("replaced during a slow step: trials %d\n%s", f.trials.Load(), d.log)
 	}
+	ticked := fast.Load()
+	eventually(t, "a fast pass while the replacement waits", func() bool { return fast.Load() > ticked })
 	unblock()
 	returned(t, d)
 	if first.Load() != 1 || second.Load() != 0 || f.starts.Load() != 1 {

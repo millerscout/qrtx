@@ -314,7 +314,7 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 	runSlow := func(roots []string) {
 		for _, r := range roots {
 			for _, w := range daemonSlowWork {
-				if stopRequested() || repl.pending.Load() {
+				if stopRequested() || repl.waiting.Load() {
 					return
 				}
 				if rootExists(r) {
@@ -345,7 +345,7 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 			}
 			root := successorRoot(liveRoots(tx))
 			if root == "" {
-				repl.pending.Store(false)
+				repl.release()
 				return nil
 			}
 			next, _ := readBinVersion(prog)
@@ -373,7 +373,7 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 		})
 		if lockErr != nil && !gone {
 			logf("handover: %v", lockErr)
-			repl.pending.Store(false)
+			repl.release()
 		}
 		return gone
 	}
@@ -490,11 +490,11 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 				runRoots(rs)
 			}(roots)
 		}
-		if !repl.pending.Load() && atomic.CompareAndSwapInt32(&slowBusy, 0, 1) {
+		if !repl.waiting.Load() && atomic.CompareAndSwapInt32(&slowBusy, 0, 1) {
 			go func(rs []string) {
 				defer func() {
 					atomic.StoreInt32(&slowBusy, 0)
-					if repl.pending.Load() {
+					if repl.waiting.Load() {
 						repl.signal()
 					}
 				}()
