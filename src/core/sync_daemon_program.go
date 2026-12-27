@@ -124,7 +124,10 @@ func runDaemonTrial(ctx context.Context, program, dir string) error {
 type replacement struct {
 	watch *programWatch
 	dir   string
-	// pending stops passes while a replacement waits or is tried.
+	// waiting stops slow passes from the time a replacement is due: a slow step
+	// may take minutes, and the other passes go on until it ends.
+	waiting atomic.Bool
+	// pending stops all passes while a replacement waits for a pass or is tried.
 	pending atomic.Bool
 	// wake ends the daemon's sleep when a pass or a trial is done.
 	wake     chan struct{}
@@ -161,7 +164,7 @@ func (r *replacement) step(busy, slowBusy *int32, eligible func() bool, logf fun
 				return false
 			}
 			if cur, ok := stampFile(r.watch.path); !ok || !cur.equal(r.trialled) {
-				r.pending.Store(false)
+				r.release()
 				return false
 			}
 			return true
@@ -170,12 +173,16 @@ func (r *replacement) step(busy, slowBusy *int32, eligible func() bool, logf fun
 		}
 	}
 	if r.watch.check(time.Now()) != programReady || !eligible() {
+		r.release()
+		return false
+	}
+	r.waiting.Store(true)
+	if atomic.LoadInt32(slowBusy) == 1 {
 		r.pending.Store(false)
 		return false
 	}
 	r.pending.Store(true)
-	// pending keeps a new slow step from starting once this one is over.
-	if atomic.LoadInt32(slowBusy) == 1 || !atomic.CompareAndSwapInt32(busy, 0, 1) {
+	if !atomic.CompareAndSwapInt32(busy, 0, 1) {
 		return false
 	}
 	r.trialled = *r.watch.seen
@@ -197,5 +204,11 @@ func (r *replacement) refuse(logf func(string, ...any), format string, a ...any)
 	if r.watch.refuse(r.trialled, time.Now()) {
 		logf(format, a...)
 	}
+	r.release()
+}
+
+// release lets every pass run again.
+func (r *replacement) release() {
+	r.waiting.Store(false)
 	r.pending.Store(false)
 }

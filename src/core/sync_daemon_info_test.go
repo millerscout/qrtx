@@ -61,9 +61,10 @@ func runTestDaemon(t *testing.T, root string) (*lockedBuffer, chan struct{}) {
 
 func noRootWork(t *testing.T) {
 	t.Helper()
-	saved := daemonRootWork
+	saved, savedSlow := daemonRootWork, daemonSlowWork
 	daemonRootWork = []daemonWork{func(string, io.Writer) {}}
-	t.Cleanup(func() { daemonRootWork = saved })
+	daemonSlowWork = nil
+	t.Cleanup(func() { daemonRootWork, daemonSlowWork = saved, savedSlow })
 }
 
 func TestDaemonInfoWrittenUnderGuard(t *testing.T) {
