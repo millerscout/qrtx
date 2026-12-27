@@ -143,7 +143,7 @@ func TestWizardInitTypedValues(t *testing.T) {
 	if got := file(); got != want {
 		t.Fatalf("file %q\n%s", got, out)
 	}
-	if !strings.Contains(out, "must be a positive token count or off") {
+	if !strings.Contains(out, "must be a share of the compaction point") {
 		t.Fatalf("no refusal:\n%s", out)
 	}
 }

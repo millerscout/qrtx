@@ -48,13 +48,14 @@ type RepoConfig struct {
 	// EditGuard set to off silences the `sync edit-guard` hook, which reminds
 	// agents to use the Edit tool after a scripted file edit.
 	EditGuard string `yaml:"edit_guard"`
-	// SessionRotateAt is the context size, in tokens, at which every session
-	// is told to hand off: a number, or off. Unset it is 85% of the
-	// compaction point. It is a node so that no value of the key can fail the
-	// load; read it with RotateCeiling.
+	// SessionRotateAt is the context size at which every session is told to
+	// hand off: a share of the compaction point (1 to 100, with or without %),
+	// a token count above 100, or off. Unset it is 85% of the point. It is a
+	// node so that no value of the key can fail the load; read it with
+	// RotateCeiling.
 	SessionRotateAt yaml.Node `yaml:"session_rotate_at"`
 	// SessionRotateAtPhase is the context size from which the prepare and
-	// phase lines appear: a number, or off. Unset it is 55% of the
+	// phase lines appear, written like SessionRotateAt. Unset it is 55% of the
 	// compaction point. Read it with RotatePhaseLimit.
 	SessionRotateAtPhase yaml.Node `yaml:"session_rotate_at_phase"`
 	// HandoffInApp turns on the steps by which `change handoff` has the agent
@@ -209,18 +210,25 @@ func (c RepoConfig) ResolvePRMode() (string, error) {
 // model was recorded (see CompactPoint).
 const DefaultCompactPoint = 367000
 
-// rotateSetting resolves one rotation key: a positive number is returned as
-// is; off, false, no or 0 give 0; unset, and anything else (negative, a word,
-// a list, a map), gives share percent of point.
+// rotateSetting resolves one rotation key: 1 to 100, with or without %, is
+// that share of point; a larger number without % is a token count; off, false,
+// no, 0 or 0% give 0; unset, and anything else (negative, a word, a share over
+// 100%, a list, a map), gives share percent of point.
 func rotateSetting(n yaml.Node, point, share int) int {
 	if n.Kind == yaml.ScalarNode {
 		v := strings.ToLower(strings.TrimSpace(n.Value))
 		switch v {
-		case "off", "false", "no", "0":
+		case "off", "false", "no", "0", "0%":
 			return 0
 		}
-		if i, err := strconv.Atoi(v); err == nil && i > 0 {
-			return i
+		num, percent := strings.CutSuffix(v, "%")
+		if i, err := strconv.Atoi(num); err == nil && i > 0 {
+			if i <= 100 {
+				return point * i / 100
+			}
+			if !percent {
+				return i
+			}
 		}
 	}
 	return point * share / 100

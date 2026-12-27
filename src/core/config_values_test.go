@@ -81,7 +81,9 @@ func TestConfigOptionSetRefuses(t *testing.T) {
 		{"unknown", "x: 1\n", "nope", "1", "unknown key"},
 		{"tracker setup key", "x: 1\n", "tracker.backend", "file", "tracker setup"},
 		{"bad enum", "x: 1\n", "pr_mode", "per-phase", "change or phase"},
-		{"negative", "x: 1\n", "session_rotate_at", "-5", "positive token count"},
+		{"negative", "x: 1\n", "session_rotate_at", "-5", "a share of the compaction point"},
+		{"share over 100", "x: 1\n", "session_rotate_at", "101%", "a share of the compaction point"},
+		{"zero share", "x: 1\n", "session_rotate_at_phase", "0%", "a share of the compaction point"},
 		{"spaced model", "x: 1\n", "handoff_model", "a b", "model id"},
 		{"list-like model", "x: 1\n", "handoff_model", "[abc]", "by hand"},
 		{"colon model", "x: 1\n", "handoff_model", "abc:", "by hand"},
@@ -214,6 +216,28 @@ func TestConfigApplyBuilder(t *testing.T) {
 	for v, ok := range map[string]bool{"off": true, "phase": true, "on": false, "": false} {
 		if got := o.Check(v) == nil; got != ok {
 			t.Errorf("Check(%q) = %v", v, got)
+		}
+	}
+}
+
+// propose-read-rule S5: a share is stored as typed and shown as N%.
+func TestConfigOptionRotationShare(t *testing.T) {
+	for typed, shown := range map[string]string{"78": "78%", "78%": "78%", "100": "100%", "101": "101", "off": "off"} {
+		root, path := configRoot(t, "")
+		if err := SetConfigValue(root, "session_rotate_at_phase", typed); err != nil {
+			t.Fatalf("set %s: %v", typed, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "session_rotate_at_phase: "+typed+"\n" {
+			t.Errorf("set %s wrote %q", typed, got)
+		}
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range values {
+			if v.Key == "session_rotate_at_phase" && (v.Value != shown || v.Source != "file" || v.Invalid != "") {
+				t.Errorf("set %s: %+v, want %s", typed, v, shown)
+			}
 		}
 	}
 }

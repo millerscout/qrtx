@@ -81,18 +81,22 @@ func enumOption(key, def, question string, values ...string) ConfigOption {
 func rotateOption(key string, share int, question string) ConfigOption {
 	def := fmt.Sprintf("%d%% of the compaction point", share)
 	return ConfigOption{
-		Key: key, Allowed: "a positive token count or off", Default: def, Question: question,
+		Key: key, Allowed: "a share of the compaction point (1 to 100, with or without %), a token count above 100, or off", Default: def, Question: question,
 		valid: func(v string) bool {
-			i, err := strconv.Atoi(v)
-			return v == "off" || (err == nil && i > 0 && v == strconv.Itoa(i))
+			num, percent := strings.CutSuffix(v, "%")
+			i, err := strconv.Atoi(num)
+			return v == "off" || (err == nil && i > 0 && num == strconv.Itoa(i) && (!percent || i <= 100))
 		},
 		resolve: func(n *yaml.Node) (string, string) {
-			// rotateSetting gives -1 percent of 100 for a value it ignores.
+			// With a point of 100 a share comes back as its number, and
+			// rotateSetting gives -1 for a value it ignores.
 			switch got := rotateSetting(*n, 100, -1); {
 			case got < 0:
 				return def, ConfigIgnored
 			case got == 0:
 				return "off", ""
+			case got <= 100:
+				return strconv.Itoa(got) + "%", ""
 			default:
 				return strconv.Itoa(got), ""
 			}
@@ -121,8 +125,8 @@ var ConfigOptions = []ConfigOption{
 	handoffInAppOption(),
 	handoffModelOption(),
 	applyBuilderOption(),
-	rotateOption("session_rotate_at", 85, "Context size, in tokens, at which a session is told to hand off?"),
-	rotateOption("session_rotate_at_phase", 55, "Context size, in tokens, from which a finished phase hands off?"),
+	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
+	rotateOption("session_rotate_at_phase", 55, "Context size, as a share of the compaction point or in tokens, from which a finished phase hands off?"),
 	enumOption("tracker.mirror", mirrorChange,
 		"Issues on the tracker: one per change, or also a subtask per phase?",
 		mirrorChange, mirrorPhases),
