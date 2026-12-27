@@ -401,6 +401,23 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 // S4, S5, S6: both skills carry a PR split bullet that names pr_mode, falls
 // back to .sdd.yaml when propose-context prints no pr_mode line, and treats no
 // key as change.
+func TestSkillsCleanup(t *testing.T) {
+	for _, name := range []string{"sdd-apply", "sdd-archive"} {
+		raw, err := os.ReadFile(filepath.Join(name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"`qrtx change cleanup <slug>` from the main checkout", "have ended their turns", "do not work around it by hand"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+		if strings.Contains(string(raw), "clean up the merged branch and worktree") {
+			t.Errorf("%s tells a second cleanup procedure", name)
+		}
+	}
+}
+
 func TestSkillsPRSplit(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"sdd-propose": {"`pr_mode:`", "mergeable alone", "`PRs:`"},

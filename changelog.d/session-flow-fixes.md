@@ -1,3 +1,7 @@
+### Added
+
+- **One command cleans up after a merge** (change `session-flow-fixes`): `qrtx change cleanup <slug>` lands the card, releases the claims and removes the merged worktree and local branch, and refuses when work could be lost.
+
 ### Fixed
 
 - **The hooks name the change the session works on** (change `session-flow-fixes`): the rotation and compaction hooks take the change from the session's claims, also in another worktree, and no longer tell a session to hand off a leftover or another session's change.

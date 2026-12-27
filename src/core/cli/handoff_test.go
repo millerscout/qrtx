@@ -843,9 +843,10 @@ func TestChangeHandoffDelegate(t *testing.T) {
 			"report starts with the PR link",
 			"with tasks still open (pr_mode: phase) go on as for a finished phase",
 			"check CI and fix what fails or send it to the child",
-			"qrtx tracker land",
+			"once the children have ended their turns",
+			"qrtx change cleanup demo from the main checkout",
+			"do not work around it by hand",
 			"mcp__ccd_session_mgmt__archive_session and its session id",
-			"Clean up the merged branch and worktree last",
 		} {
 			i := strings.Index(got, want)
 			if i <= last {

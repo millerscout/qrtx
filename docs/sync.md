@@ -125,6 +125,14 @@ What a session was last advised (the ceiling step, the number of finished phases
 | `qrtx sync status [--json]` | Shows the daemon (its version and program; `unknown` for one from an older release), sessions and their leases, claims, the outbox size, and the last remote poll. The daemon and the outbox size are reported even where sync never ran. |
 | `qrtx sync stop` | Stops the daemon (it flushes pending tracker writes first) |
 
+## Cleanup after a merge
+
+`qrtx change cleanup <slug> [--branch <name>] [--dry-run]` lands the change's card, releases the claims on its tasks and issues, and removes its worktree and local branch. Run it from the main checkout once the pull request has merged and the sessions that worked in the worktree have ended their turns. `--branch` names the branch when it is not named like the slug; `--dry-run` prints the checks and the steps and changes nothing but the fetched ref.
+
+Every check is made before the first write. It refuses, removing nothing, when the worktree has uncommitted or untracked files, ignored files outside `.sdd/` and `.qrtx/` (files such as `.DS_Store` count), changes hidden from `git status`, or is locked or rebasing; when the branch holds work that the merge does not, or not the change's archive; when the merge cannot be proven (the fetch failed, the archive is not on origin's default branch, git is older than 2.38); when another session was active in the worktree in the last 15 minutes; or when it runs inside the worktree. A squash, merge-commit or rebase merge is recognised; a rebase merge whose conflicts had to be resolved is refused, as its result cannot be replayed from the branch. There is no `--force`: `git worktree remove --force` and `git branch -D` exist for someone who means it.
+
+A branch checked out in the main checkout, and the default branch, are kept. The remote branch is left alone and named. A card that cannot be sent stays queued under the main checkout, where a later `qrtx tracker` command sends it. Claims of another live session are kept. A step that fails is reported and the exit code is 1; running the command again does what is left. The branch is deleted only at the commit that was checked, and that commit is printed, so `git branch <name> <commit>` restores it.
+
 ## The daemon
 
 `heartbeat`, `begin` and `claim` start a small background process (`qrtx sync serve`) when none runs. There is one per git repository, and it serves every worktree and monorepo subproject. While any lease is live, it:

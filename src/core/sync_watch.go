@@ -25,6 +25,9 @@ func init() {
 type worktree struct {
 	Path   string
 	Branch string
+	// Head is the commit checked out; Locked is git worktree lock.
+	Head   string
+	Locked bool
 }
 
 // worktreesOf lists the git worktrees of root's repository; outside git it
@@ -53,6 +56,10 @@ func listWorktrees(root string) ([]worktree, error) {
 		case strings.HasPrefix(line, "worktree "):
 			list = append(list, worktree{Path: strings.TrimPrefix(line, "worktree ")})
 			cur = &list[len(list)-1]
+		case strings.HasPrefix(line, "HEAD ") && cur != nil:
+			cur.Head = strings.TrimPrefix(line, "HEAD ")
+		case (line == "locked" || strings.HasPrefix(line, "locked ")) && cur != nil:
+			cur.Locked = true
 		case strings.HasPrefix(line, "branch ") && cur != nil:
 			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
 		}
