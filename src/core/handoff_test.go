@@ -3,6 +3,8 @@ package qrtx
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,6 +89,49 @@ func claimIn(t *testing.T, root, session, key string) {
 
 // S5: the session's claim wins over the only active change of the checkout,
 // with the root the claim was made in.
+// handoff-refresh S3: a refresh keeps the Notes byte for byte.
+func TestHandoffKeepsNotes(t *testing.T) {
+	root := pickRepo(t)
+	pickChangeAt(t, root, "a")
+	path := filepath.Join(changeDir(root, "a"), HandoffFile)
+	notes := "\nfirst\r\n## Notes\n## Uncommitted files\n  trailing  "
+	writeAt(t, path, "# Handoff: a\n\n## Uncommitted files\n\n(none)\n\n## Notes\n"+notes)
+	if _, err := WriteHandoff(root, "a", "A", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(got), "\n## Notes\n"+notes) {
+		t.Errorf("notes changed:\n%q", got)
+	}
+}
+
+// handoff-refresh S5: a file that cannot be read is not replaced.
+func TestHandoffUnreadable(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("permissions do not stop a read here")
+	}
+	root := pickRepo(t)
+	pickChangeAt(t, root, "a")
+	path := filepath.Join(changeDir(root, "a"), HandoffFile)
+	writeAt(t, path, "## Notes\nkeep\n")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	if _, err := WriteHandoff(root, "a", "A", time.Now()); err == nil {
+		t.Error("no error")
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "## Notes\nkeep\n" {
+		t.Errorf("file: %q %v", got, err)
+	}
+}
+
 func TestSessionChange(t *testing.T) {
 	root := pickRepo(t)
 	wt := pickWorktree(t, root, "side")

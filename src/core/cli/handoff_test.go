@@ -233,6 +233,30 @@ func TestChangeHandoff(t *testing.T) {
 		}
 	})
 
+	t.Run("unreadable file is kept", func(t *testing.T) { // handoff-refresh S5
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("permissions do not stop a read here")
+		}
+		root := handoffProject(t, false)
+		path := handoffPath(root, "demo")
+		if err := os.WriteFile(path, []byte("keep\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+		if _, _, err := run(t, "change", "handoff"); err == nil {
+			t.Fatal("no error")
+		}
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := readHandoff(t, root, "demo"); got != "keep\n" {
+			t.Fatalf("file: %q", got)
+		}
+	})
+
 	t.Run("long lists are cut", func(t *testing.T) { // minimal-handoff S1
 		for _, phased := range []bool{false, true} {
 			root := handoffProject(t, phased)

@@ -641,6 +641,27 @@ func TestCompactHook(t *testing.T) {
 			t.Fatalf("unwritable handoff.md printed %q", out)
 		}
 		_ = os.Remove(handoffPath(root, "demo"))
+		// handoff-refresh S10: a file that cannot be read is left as it is.
+		if runtime.GOOS != "windows" && os.Getuid() != 0 {
+			path := handoffPath(root, "demo")
+			if err := os.WriteFile(path, []byte("keep\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+			if out := compactHook(t, root, "A", "", "auto"); out != "" {
+				t.Fatalf("unreadable handoff.md printed %q", out)
+			}
+			if err := os.Chmod(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := readHandoff(t, root, "demo"); got != "keep\n" {
+				t.Fatalf("file: %q", got)
+			}
+			_ = os.Remove(path)
+		}
 		if _, _, err := run(t, "change", "new", "other"); err != nil {
 			t.Fatal(err)
 		}
@@ -730,6 +751,127 @@ func TestBeginAfterCompact(t *testing.T) {
 		}
 		if line := promptLine(t, root, "A", 205000); !strings.Contains(line, "Prepare") {
 			t.Fatalf("no prepare line after the compaction: %q", line)
+		}
+	})
+	const stale = "facts may be out of date."
+	oneLine := func(t *testing.T, out string) {
+		t.Helper()
+		if !strings.HasPrefix(out, "qrtx: this conversation was compacted") || strings.Count(out, "\n") != 1 {
+			t.Fatalf("line: %q", out)
+		}
+	}
+	// handoff-refresh S1, S2, S3, S9
+	t.Run("handoff refreshed", func(t *testing.T) {
+		root := rotationProject(t)
+		if out := begin(t, root, "A", "compact"); strings.Contains(out, stale) || !exists(handoffPath(root, "demo")) {
+			t.Fatalf("not created: %q", out)
+		}
+		notes := "\nkept\r\n## Notes\n  no newline  "
+		body := readHandoff(t, root, "demo") + notes
+		if err := os.WriteFile(handoffPath(root, "demo"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(section(body, "Open tasks"), "1.3 Third open") {
+			t.Fatalf("1.3 not open before:\n%s", body)
+		}
+		if _, _, err := run(t, "change", "tick", "--change", "demo", "1.3"); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-q", "-m", "third")
+		out := begin(t, root, "A", "compact")
+		oneLine(t, out)
+		got := readHandoff(t, root, "demo")
+		if strings.Contains(section(got, "Open tasks"), "1.3 Third open") || !strings.Contains(got, "Commit: "+gitIn(t, root, "rev-parse", "--short", "HEAD")) {
+			t.Fatalf("stale facts:\n%s", got)
+		}
+		if !strings.HasSuffix(got, "\n## Notes\n"+notes) || strings.Contains(out, stale) {
+			t.Fatalf("notes changed or stale line %q:\n%q", out, got)
+		}
+	})
+	// handoff-refresh S4
+	t.Run("handoff unreadable", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("permissions do not stop a read here")
+		}
+		root := rotationProject(t)
+		path := handoffPath(root, "demo")
+		if err := os.WriteFile(path, []byte("## Notes\nkeep\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+		out := begin(t, root, "A", "compact")
+		oneLine(t, out)
+		if !strings.HasSuffix(out, stale+"\n") {
+			t.Fatalf("line: %q", out)
+		}
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := readHandoff(t, root, "demo"); got != "## Notes\nkeep\n" {
+			t.Fatalf("file: %q", got)
+		}
+	})
+	// handoff-refresh S6, S9
+	t.Run("handoff unwritable", func(t *testing.T) {
+		root := rotationProject(t)
+		if err := os.Mkdir(handoffPath(root, "demo"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out := begin(t, root, "A", "compact")
+		oneLine(t, out)
+		if !strings.HasSuffix(out, stale+"\n") {
+			t.Fatalf("line: %q", out)
+		}
+	})
+	// handoff-refresh S7
+	t.Run("handoff left alone", func(t *testing.T) {
+		root := rotationProject(t)
+		path := handoffPath(root, "demo")
+		untouched := func(source string) {
+			t.Helper()
+			_ = os.Remove(path)
+			begin(t, root, "A", source)
+			if exists(path) {
+				t.Fatalf("source %q created handoff.md", source)
+			}
+			if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			begin(t, root, "A", source)
+			if got := readHandoff(t, root, "demo"); got != "old\n" {
+				t.Fatalf("source %q changed handoff.md: %q", source, got)
+			}
+		}
+		for _, source := range []string{"startup", "resume", "clear", "fork", ""} {
+			untouched(source)
+		}
+		writeConfig(t, root, "session_rotate_at: off\n")
+		untouched("compact")
+		writeConfig(t, root, "")
+		if _, _, err := run(t, "change", "new", "other"); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, root, "checkout", "-q", "-b", "zzz")
+		untouched("compact")
+		if exists(handoffPath(root, "other")) {
+			t.Fatal("no change named, yet one got a handoff.md")
+		}
+	})
+	// handoff-refresh S8
+	t.Run("handoff of another worktree", func(t *testing.T) {
+		root, wt := twoCheckouts(t)
+		claimFeat(t, wt, "A", "1.1")
+		out := begin(t, root, "A", "compact")
+		oneLine(t, out)
+		if !strings.Contains(out, filepath.Join(wt, "sdd", "changes", "feat", "handoff.md")) || strings.Contains(out, stale) {
+			t.Fatalf("line: %q", out)
+		}
+		if !exists(handoffPath(wt, "feat")) || exists(handoffPath(root, "demo")) || exists(handoffPath(root, "feat")) {
+			t.Fatal("refreshed the wrong checkout")
 		}
 	})
 }

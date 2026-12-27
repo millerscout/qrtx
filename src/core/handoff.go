@@ -1,7 +1,9 @@
 package qrtx
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -398,8 +400,8 @@ func handoffDelegateSteps(slug, folder, prompt, model, role string) []string {
 // WriteHandoff writes sdd/changes/<slug>/handoff.md: the facts a fresh
 // session needs (open tasks, branch, commit, worktree, uncommitted files) and
 // a Notes section whose text it keeps from the file already there. A file
-// without that heading is kept whole under it. The file is replaced
-// atomically. It starts nothing: Launch only names commands.
+// without that heading is kept whole under it, and one that cannot be read
+// fails the call and is left as it is. The file is replaced atomically. It starts nothing: Launch only names commands.
 func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error) {
 	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, false, now)
 }
@@ -422,11 +424,6 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	}
 	rel := filepath.ToSlash(filepath.Join(changesDirName, slug, HandoffFile))
 	path := filepath.Join(changeDir(repoRoot, slug), HandoffFile)
-	notes := ""
-	if old, err := os.ReadFile(path); err == nil {
-		notes = handoffNotes(string(old))
-	}
-
 	worktree := gitToplevel(repoRoot)
 	branch := gitBranch(repoRoot)
 	if branch == "" {
@@ -454,6 +451,16 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	b.WriteString("\n## Uncommitted files\n\n")
 	b.WriteString(handoffList(handoffUncommitted(repoRoot, rel), ": run git status"))
 	b.WriteString("\n" + handoffNotesHeading + "\n")
+	// Read after the git commands above and right before the write, so that
+	// Notes written meanwhile are kept. A file that is there but cannot be
+	// read is not replaced: its Notes would be lost.
+	notes := ""
+	switch old, err := os.ReadFile(path); {
+	case err == nil:
+		notes = handoffNotes(string(old))
+	case !errors.Is(err, fs.ErrNotExist):
+		return Handoff{}, err
+	}
 	b.WriteString(notes)
 
 	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
