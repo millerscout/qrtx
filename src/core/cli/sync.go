@@ -1229,6 +1229,8 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		wait := time.Duration(0)
 		if hasFlag(args, "--hook") {
 			wait = time.Second
+			// Before the rotation line, which counts against the point.
+			recordCompaction(root, hook, who)
 		}
 		// Only the brief text output is cut short; what it leaves out stays
 		// unread for the next inbox.

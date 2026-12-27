@@ -72,18 +72,30 @@ func midTurnLine(hook hookInput, file, flagSlug string) string {
 	if !ok {
 		return ""
 	}
-	picked, err := qrtx.PickChange(root, "")
-	if err != nil {
+	who := qrtx.ResolveSession(root, "", hook.SessionID)
+	// Before a change is picked: a compaction counts in any project.
+	recordCompaction(root, hook, who)
+	changeRoot, picked, ok := qrtx.SessionChange(root, who)
+	if !ok {
 		return ""
 	}
-	if file != "" && !ownFile(root, picked, file) {
+	if file != "" && changeRoot != root {
+		// The change's root has its links resolved, and a relative file is
+		// one of the hook's root.
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(root, file)
+		}
+		if resolved, err := filepath.EvalSymlinks(file); err == nil {
+			file = resolved
+		}
+	}
+	if file != "" && !ownFile(changeRoot, picked, file) {
 		return ""
 	}
 	if flagSlug != "" && flagSlug != picked {
 		return ""
 	}
-	who := qrtx.ResolveSession(root, "", hook.SessionID)
-	line := rotationAdvice(root, hook, who, time.Now())
+	line := rotationAdviceFor(root, hook, who, time.Now(), func() (string, string, bool) { return changeRoot, picked, true })
 	if line == "" {
 		return ""
 	}

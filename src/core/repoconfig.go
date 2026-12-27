@@ -72,6 +72,10 @@ type RepoConfig struct {
 	// qrtx-builder agent; off (the default) does not. A node so that no value
 	// can fail the load; read it with ApplyBuilder.
 	BuilderKey yaml.Node `yaml:"apply_builder"`
+	// PRAccountKey is pr_account: the GitHub login the skills run `gh` writes
+	// as. It holds a login, never a token. A node so that no value can fail the
+	// load; read it with PRAccount.
+	PRAccountKey yaml.Node `yaml:"pr_account"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -301,6 +305,30 @@ func (c RepoConfig) ApplyBuilder() string {
 		return BuilderPhase
 	}
 	return BuilderOff
+}
+
+// loginRE is a GitHub login: letters and digits, with inner hyphens, and inner
+// underscores for managed accounts.
+var loginRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?$`)
+
+// maxLogin is the longest login GitHub allows.
+const maxLogin = 39
+
+// githubTokenRE is how a GitHub token starts. A token can otherwise pass for a
+// login, and .sdd.yaml is committed.
+var githubTokenRE = regexp.MustCompile(`(?i)^(gh[pousr]_|github_pat_)`)
+
+func validLogin(v string) bool {
+	return len(v) <= maxLogin && loginRE.MatchString(v) && !githubTokenRE.MatchString(v)
+}
+
+// PRAccount resolves pr_account: the login, or "" when the key is unset or
+// does not hold one.
+func (c RepoConfig) PRAccount() string {
+	if c.PRAccountKey.Kind != yaml.ScalarNode || c.PRAccountKey.Tag == "!!null" || !validLogin(c.PRAccountKey.Value) {
+		return ""
+	}
+	return c.PRAccountKey.Value
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

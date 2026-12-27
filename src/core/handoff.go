@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -107,6 +109,188 @@ func PickChange(repoRoot, flag string) (string, error) {
 	return "", fmt.Errorf("pass --change <slug>; active changes: %s", list)
 }
 
+// SessionChange picks the change the hooks mean for session who, with the root
+// of the project that holds it. A claim of the session wins, held or released:
+// the newest one that stands for a change, a task key or an issue ref that the
+// change links. Its change counts in the claim's root; when it is no longer
+// active there, only the branch of repoRoot may name another. A session with no
+// claim gets the change named like the branch, else the only active change,
+// unless that one is archived under the same slug or claimed by another live
+// session; one that claimed only a card no change links gets the branch's. changeRoot is repoRoot unless the claim was made in
+// another project root. ok is false when no change can be named without
+// guessing. It takes no lock and writes nothing.
+func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, ok bool) {
+	dir, _ := trackerStateDir(repoRoot)
+	st := readSyncStateRO(dir)
+	scope := syncScope(repoRoot)
+	// byBranch is the change named like the branch, except not.
+	byBranch := func(not string) (string, string, bool) {
+		if b := gitBranch(repoRoot); b != not && activeChange(repoRoot, b) {
+			return repoRoot, b, true
+		}
+		return "", "", false
+	}
+	unclear := false
+	for _, c := range sessionClaims(dir, st, scope, who.ID) {
+		root := c.root
+		if root == canonicalRoot(repoRoot) {
+			root = repoRoot
+		}
+		if !isIssueKey(c.key) {
+			s, _, task := strings.Cut(c.key, "/")
+			if !task || !ValidChangeSlug(s) {
+				continue
+			}
+			if activeChange(root, s) {
+				return root, s, true
+			}
+			return byBranch(s)
+		}
+		links := issueLinks(repoRoot, root, c.key)
+		var linked []string
+		active, _ := ListChanges(root)
+		for _, s := range active {
+			if links(changeFilePath(root, s)) {
+				linked = append(linked, s)
+			}
+		}
+		switch {
+		case len(linked) == 1:
+			return root, linked[0], true
+		case len(linked) > 1:
+			if b := gitBranch(root); slices.Contains(linked, b) {
+				return root, b, true
+			}
+			unclear = true
+		default:
+			for _, r := range []string{root, repoRoot} {
+				archived, _ := filepath.Glob(filepath.Join(changesRoot(r), archiveDirName, "*", changeFileName))
+				for _, path := range archived {
+					s, named := archiveFolderSlug(filepath.Base(filepath.Dir(path)))
+					if named && links(path) {
+						return byBranch(s)
+					}
+				}
+			}
+			// The card may be of a change this checkout does not hold, so
+			// it says the only active change may not be the session's.
+			unclear = true
+		}
+	}
+	if r, s, found := byBranch(""); found || unclear {
+		return r, s, found
+	}
+	active, err := ListChanges(repoRoot)
+	if err != nil || len(active) != 1 {
+		return "", "", false
+	}
+	only := active[0]
+	archived, _ := filepath.Glob(filepath.Join(changesRoot(repoRoot), archiveDirName, "*"))
+	for _, folder := range archived {
+		if s, named := archiveFolderSlug(filepath.Base(folder)); named && s == only {
+			return "", "", false
+		}
+	}
+	for full, c := range st.Claims {
+		s, live := st.Sessions[c.Session]
+		if !strings.HasPrefix(full, scope+"|") || c.Session == who.ID || !live || !s.LeaseUntil.After(time.Now()) {
+			continue
+		}
+		if isIssueKey(c.Key) {
+			if issueLinks(repoRoot, repoRoot, c.Key)(changeFilePath(repoRoot, only)) {
+				return "", "", false
+			}
+		} else if strings.HasPrefix(c.Key, only+"/") {
+			return "", "", false
+		}
+	}
+	return repoRoot, only, true
+}
+
+func activeChange(root, slug string) bool {
+	if !ValidChangeSlug(slug) || slug == archiveDirName {
+		return false
+	}
+	_, err := os.Stat(changeFilePath(root, slug))
+	return err == nil
+}
+
+type sessionClaim struct {
+	key, root string
+	at        time.Time
+	seq       int64
+}
+
+// sessionClaims is what session claimed in scope, newest first: the claims it
+// holds and the claim events, which also name the released ones. The log is
+// trimmed, so neither holds them all.
+func sessionClaims(dir string, st *syncState, scope, session string) []sessionClaim {
+	var out []sessionClaim
+	for full, c := range st.Claims {
+		if c.Session == session && strings.HasPrefix(full, scope+"|") {
+			out = append(out, sessionClaim{key: c.Key, root: c.Root, at: c.At})
+		}
+	}
+	// An unreadable log leaves the held claims.
+	events, _ := readEvents(dir)
+	for _, e := range events {
+		if e.Kind != EventClaim || e.Session != session {
+			continue
+		}
+		// git cannot place a root that was removed, so its scope comes
+		// from the paths the event holds.
+		in := ""
+		if _, err := os.Stat(e.Root); err == nil {
+			in = syncScope(e.Root)
+		} else if rel, err := filepath.Rel(e.Worktree, e.Root); err == nil {
+			in = "repo:" + filepath.ToSlash(rel)
+		}
+		if in == scope {
+			out = append(out, sessionClaim{key: e.Key, root: e.Root, at: e.At, seq: e.Seq})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.at.Equal(b.at) {
+			return a.at.After(b.at)
+		}
+		if a.seq != b.seq {
+			return a.seq > b.seq
+		}
+		return a.key < b.key
+	})
+	return out
+}
+
+// issueLinks returns a test of whether the manifest at a path links the issue
+// ref key under issues:. The refs are read with the tracker of claimRoot, else
+// of repoRoot, and compared as written when neither opens.
+func issueLinks(repoRoot, claimRoot, key string) func(manifest string) bool {
+	if _, err := os.Stat(claimRoot); err != nil {
+		claimRoot = repoRoot
+	}
+	t, err := OpenTracker(claimRoot)
+	if err != nil {
+		t = nil
+	}
+	return func(path string) bool {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		man, err := ParseChangeMarkdown(string(raw), path)
+		if err != nil {
+			return false
+		}
+		for _, r := range man.Issues {
+			if strings.TrimSpace(r) == key || t != nil && (t.canonicalRef(r) == key || t.canonicalMoved(r) == t.canonicalMoved(key)) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // HandoffPrompt is the prompt that starts the session continuing slug.
 func HandoffPrompt(slug string) string {
 	return fmt.Sprintf("Continue change %s: read sdd/changes/%s/%s first, then run /sdd-apply %s.", slug, slug, HandoffFile, slug)
@@ -170,16 +354,20 @@ func handoffChildBrief(slug, role string) string {
 	// A validate child has no phase to report: the root would answer BUILT by
 	// starting a second validate session.
 	scope := "Build only the next open phase of change " + slug + ", then stop. "
+	ends := "PHASE DONE, CONTEXT FULL, BUILT, the PR link"
 	report := "PHASE DONE: " + slug + " <phase> (BUILT: " + slug + " instead when no task is open) or CONTEXT FULL: " + slug + " <next task>"
 	if role == HandoffRoleValidate {
 		scope = "Your only work is to validate and archive change " + slug + " and open its PR. "
 		report = "CONTEXT FULL: " + slug + " <next task> or, once the PR is open, the PR link"
+		ends = "CONTEXT FULL, the PR link"
 	}
 	return "You are a child of session <parent>, which stays open as your parent and is the root of change " + slug + ". " +
 		"Before anything else read it with mcp__ccd_session_mgmt__get_session; if your own parentSessionId differs, use that one. " +
 		"When the parent is archived or missing, or you cannot read it, say so in one line in your first message and put your questions to the user instead of messaging it; otherwise send your questions to it with SendMessage. " +
 		scope +
 		"Start no session and move none. " +
+		"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. " +
+		"End your turn only with " + ends + " or a question. " +
 		"When your work is done or your context is full, run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release your claims (once the change is archived, only release your claims), then end with a last message whose first line is " + report + ", followed by the ticked tasks, the checks run with their results, the uncommitted files and what is left. " +
 		"Once the change's PR is open, your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent. " +
 		"When the user wrote to you during that turn, send the same report with SendMessage as well. " +
@@ -207,7 +395,7 @@ func handoffDelegateSteps(slug, folder, prompt, model, role string) []string {
 		"3. Keep this session open as the parent: do not move the new session to top level and do not archive this session.",
 		"4. Wait for the child's report: until then do no work on the change and only answer its questions. Have at most one session working on the change at a time.",
 		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check "+CLIName+" change status, git status --short and the verify: commands of the tasks ticked since the last report, and tell the user the result before anything starts. When the check fails, send what failed to the same child with SendMessage and start nothing. When it passes, and only once the reporting child has ended its turn, start one session: run "+handoff+" --delegate while a task is open, or "+handoff+" --role validate --delegate when none is, and follow its steps; when the app refuses to start it on that turn, show it as a card with initiation own_initiative, which is not a retry. Once the change is archived, skip those checks and that command: check git status --short and start the reporting child's replacement with the same background and a prompt to commit, push and open the PR of change "+slug+". Once the next session has started, not when the start only showed a card, archive the reporting child, a child that was replaced included, with mcp__ccd_session_mgmt__archive_session, passing that child's session id, only when the user's go-ahead named archiving. Never archive a child whose check failed. Before archiving, read its state with mcp__ccd_session_mgmt__list_sessions and leave one that is working or waits for input. A child left open because it was working or waiting, because the start only showed a card, or because the app will not archive it yet (working, or open on screen) is archived the next time you act on a report, which is not a retry. If the user denies the archive's approval or does not answer, leave that child open and do not ask for that child again.",
-		"6. When a report starts with the PR link: with tasks still open (pr_mode: phase) go on as for a finished phase, but leave open the child that handed back the PR. With none open, check CI and fix what fails or send it to the child, and after the merge land the card with "+CLIName+" tracker land. Then archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered, never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input and telling the user it stays open; archive only after that report and only when the user's go-ahead named archiving; if the archive is denied or unanswered, leave the child open. Clean up the merged branch and worktree last.",
+		"6. When a report starts with the PR link: with tasks still open (pr_mode: phase) go on as for a finished phase, but leave open the child that handed back the PR. With none open, check CI and fix what fails or send it to the child. After the merge, archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered, never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input and telling the user it stays open; archive only after that report and only when the user's go-ahead named archiving; if the archive is denied or unanswered, leave the child open. Last, once the children have ended their turns, run "+CLIName+" change cleanup "+slug+" from the main checkout: it lands the card, releases the claims and removes the merged worktree and local branch. When it refuses or a step fails, read the reason and tell the user; do not work around it by hand.",
 		handoffRefusedStep,
 		handoffNotStartedStep,
 	)

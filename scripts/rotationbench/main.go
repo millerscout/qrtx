@@ -301,6 +301,7 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 		hasChange bool
 		started   bool
 		dated     bool
+		last      time.Time // of the latest request
 	)
 	r := bufio.NewReader(f)
 	for {
@@ -321,7 +322,7 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 						}
 					}
 				}
-				step(&e, seen, learn, &point, &sizes, &tokens, &hasChange, earlier, next, &res)
+				step(&e, seen, learn, &point, &sizes, &tokens, &last, &hasChange, earlier, next, &res)
 			}
 		}
 		if errors.Is(rerr, io.EOF) {
@@ -344,9 +345,10 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 	return res, nil
 }
 
-func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, tokens *int, hasChange *bool, earlier, next *ruleRun, res *fileResult) {
+func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, tokens *int, last *time.Time, hasChange *bool, earlier, next *ruleRun, res *fileResult) {
 	if u := e.Message.Usage; u != nil {
 		*tokens = u.context()
+		*last, _ = time.Parse(time.RFC3339Nano, e.Timestamp)
 	}
 	if e.Type == "system" && e.Subtype == "compact_boundary" {
 		*tokens = 0 // the context starts over; the next usage entry sets it
@@ -360,7 +362,10 @@ func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, 
 					r.tally.without++
 				}
 			}
-			if learn && e.CompactMetadata.PreTokens > 0 {
+			// An idle compaction says nothing about the size limit.
+			at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+			idle := err == nil && !last.IsZero() && at.Sub(*last) >= qrtx.CompactIdleGap
+			if learn && !idle && e.CompactMetadata.PreTokens > 0 {
 				*sizes = append(*sizes, e.CompactMetadata.PreTokens)
 				if len(*sizes) > 5 {
 					*sizes = (*sizes)[len(*sizes)-5:]

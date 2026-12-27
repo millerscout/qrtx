@@ -149,6 +149,30 @@ func TestRotationBenchResetsAtCompaction(t *testing.T) {
 	}
 }
 
+// --learn takes no point from a compaction of an idle session, which still
+// counts as a compaction.
+func TestLearnSkipsIdle(t *testing.T) {
+	request := func(id, clock string) string {
+		return `{"type":"assistant","uuid":"` + id + `","timestamp":"2026-12-10T` + clock + `Z","isSidechain":false,"message":{"content":[{"type":"tool_use","id":"t-` + id + `","name":"Edit","input":{"file_path":"/p/sdd/changes/demo/change.sdd.md"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":98,"cache_read_input_tokens":199900}}}` + "\n"
+	}
+	for name, tc := range map[string]struct{ boundary, want string }{
+		"50 minutes later": {"10:50:00", "0 0 1 0 of 1"},
+		"49 minutes later": {"10:49:00", "1 0 0 0 of 1"},
+	} {
+		body := request("a1", "10:00:00") +
+			`{"type":"system","subtype":"compact_boundary","uuid":"c1","timestamp":"2026-12-10T` + tc.boundary + `Z","compactMetadata":{"trigger":"auto","preTokens":200000}}` + "\n" +
+			request("a2", "10:51:00")
+		dir := writeTree(t, map[string]string{"proj-a/c.jsonl": body})
+		out, errOut, code := runBench(t, "--dir", dir, "--learn")
+		if code != 0 {
+			t.Fatalf("%s: exit %d: %s", name, code, errOut)
+		}
+		if got := strings.Join(row(t, out, "new"), " "); got != tc.want {
+			t.Errorf("%s: new row %q, want %q\n%s", name, got, tc.want, out)
+		}
+	}
+}
+
 func TestRotationBenchNoTranscripts(t *testing.T) {
 	for name, dir := range map[string]string{"empty": t.TempDir(), "missing": filepath.Join(t.TempDir(), "none")} {
 		out, _, code := runBench(t, "--dir", dir)

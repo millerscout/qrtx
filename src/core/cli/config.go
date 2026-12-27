@@ -97,6 +97,9 @@ func describeSource(v qrtx.ConfigValue) string {
 	if v.Source == "default" {
 		return "(default)"
 	}
+	if v.Default == "" {
+		return "(" + qrtx.RepoConfigFile + ")"
+	}
 	return "(" + qrtx.RepoConfigFile + "; default " + v.Default + ")"
 }
 
@@ -118,7 +121,8 @@ func setFlags(args []string) (rest []string, pairs [][2]string, err error) {
 		}
 		k, v, ok := strings.Cut(value, "=")
 		if !ok || k == "" || v == "" {
-			return nil, nil, fmt.Errorf("--set needs key=value, not %q", value)
+			// Not repeated: it may be a token pasted without its key.
+			return nil, nil, fmt.Errorf("--set needs key=value")
 		}
 		pairs = append(pairs, [2]string{k, v})
 	}

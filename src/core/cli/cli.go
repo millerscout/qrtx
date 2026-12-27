@@ -20,7 +20,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | archive <slug> [--run-validate] [--quick-check]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -31,7 +31,8 @@ const (
 		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
 		"  diff_check, edit_guard, handoff_in_app, handoff_model, apply_builder,\n" +
-		"  session_rotate_at, session_rotate_at_phase and tracker.mirror. unset goes back to the default.\n"
+		"  pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
+		"  unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
 		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
 		"  set are lists (up/down, Enter, left goes back, Esc cancels), and a summary is confirmed\n" +
@@ -514,6 +515,8 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			_, _ = fmt.Fprintf(stdout, "%s was already %s\n", id, verb)
 		}
 		return nil
+	case "cleanup":
+		return runChangeCleanup(root, args[1:], stdout)
 	case "run-validate":
 		slug := slugFromArgs(args[1:])
 		if slug == "" {
@@ -657,6 +660,49 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)
 		return fmt.Errorf("unknown change subcommand: %s", args[0])
 	}
+}
+
+// runChangeCleanup runs `change cleanup`. A dry run only plans: it sends no
+// heartbeat, claims nothing and opens no tracker.
+func runChangeCleanup(root string, args []string, stdout io.Writer) error {
+	const usage = "cleanup <slug> [--branch <name>] [--dry-run]"
+	slug, branch, dryRun := "", "", false
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--branch" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-"):
+			branch = args[i+1]
+			i++
+		case args[i] == "--dry-run":
+			dryRun = true
+		case slug == "" && !strings.HasPrefix(args[i], "-"):
+			slug = args[i]
+		default:
+			return fmt.Errorf("qrtx change cleanup: unknown argument %q; pass %s", args[i], usage)
+		}
+	}
+	if slug == "" {
+		return fmt.Errorf("qrtx change cleanup: pass %s", usage)
+	}
+	plan, err := qrtx.PlanCleanup(root, slug, branch, qrtx.ResolveSession(root, "", ""))
+	if err != nil {
+		return fmt.Errorf("qrtx change cleanup: %w", err)
+	}
+	for _, c := range plan.Checks {
+		fmt.Fprintf(stdout, "check: %s\n", c)
+	}
+	for _, r := range plan.Refusals {
+		fmt.Fprintf(stdout, "refused: %s\n", r)
+	}
+	if plan.Refused() {
+		return fmt.Errorf("qrtx change cleanup %s: refused; nothing was changed", slug)
+	}
+	if dryRun {
+		for _, s := range plan.Steps {
+			fmt.Fprintf(stdout, "would %s\n", s)
+		}
+		return nil
+	}
+	return qrtx.RunCleanup(plan, stdout)
 }
 
 func slugFromArgs(args []string) string {

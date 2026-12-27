@@ -423,7 +423,7 @@ func (w *wizard) askOptions(root string, sets [][2]string, res *initPlan) error 
 			// Enter writes these, so a refresh does not ask them again.
 			def = o.Default
 		} else {
-			rows = []row{{label: "use default (" + o.Default + ")", value: choiceUnset}}
+			rows = []row{{label: unsetLabel(o), value: choiceUnset}}
 		}
 		v, err := w.askOption(o, def, append(rows, optionRows(o)...))
 		if err != nil {
@@ -443,11 +443,19 @@ const (
 	choiceType  = "\x00type"
 )
 
+// unsetLabel is the row that leaves an option unset.
+func unsetLabel(o qrtx.ConfigOption) string {
+	if o.Default == "" {
+		return "leave unset"
+	}
+	return "use default (" + o.Default + ")"
+}
+
 // optionRows lists the values an option can be set to.
 func optionRows(o qrtx.ConfigOption) []row {
 	values := o.Values
-	typed := ""
-	if values == nil {
+	typed := o.Typed
+	if values == nil && typed == "" {
 		if o.Check("inherit") == nil {
 			values, typed = []string{"inherit", "off"}, "type a model id"
 		} else {
@@ -540,7 +548,7 @@ func configEditWizard(root string, stdout io.Writer) error {
 			if err := qrtx.CheckConfigUnset(root, o.Key); err != nil {
 				fmt.Fprintf(w, "note: %v; \"use default\" is not offered\n", err)
 			} else {
-				rows = append([]row{{label: "use default (" + o.Default + ")", value: choiceUnset}}, rows...)
+				rows = append([]row{{label: unsetLabel(o), value: choiceUnset}}, rows...)
 			}
 			current := choiceUnset
 			if have.Source != "default" {

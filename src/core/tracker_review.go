@@ -170,8 +170,7 @@ func QueueLand(repoRoot, slug string) (LandResult, error) {
 					continue
 				}
 			}
-			e, err := queueEntry(repoRoot, "land:"+d.slug+":"+ref+":transition", OpTransitionIssue, r.Backend, t.stampScope(r.Backend, r.Scope), r.ID,
-				outboxTransitionArgs{Category: CategoryCompleted, Native: t.Native(CategoryCompleted), NoRegress: true})
+			e, err := landEntry(repoRoot, t, d.slug, ref, r)
 			if err != nil {
 				return res, err
 			}
@@ -182,6 +181,13 @@ func QueueLand(repoRoot, slug string) (LandResult, error) {
 	added, err := appendOutbox(repoRoot, entries)
 	res.Queued = len(added)
 	return res, err
+}
+
+// landEntry is the queued move of slug's card to the final status; it never
+// moves a card back from a later one.
+func landEntry(repoRoot string, t *Tracker, slug, ref string, r IssueRef) (OutboxEntry, error) {
+	return queueEntry(repoRoot, "land:"+slug+":"+ref+":transition", OpTransitionIssue, r.Backend, t.stampScope(r.Backend, r.Scope), r.ID,
+		outboxTransitionArgs{Category: CategoryCompleted, Native: t.Native(CategoryCompleted), NoRegress: true})
 }
 
 type archivedChange struct {

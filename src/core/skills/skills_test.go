@@ -418,6 +418,23 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 // S4, S5, S6: both skills carry a PR split bullet that names pr_mode, falls
 // back to .sdd.yaml when propose-context prints no pr_mode line, and treats no
 // key as change.
+func TestSkillsCleanup(t *testing.T) {
+	for _, name := range []string{"sdd-apply", "sdd-archive"} {
+		raw, err := os.ReadFile(filepath.Join(name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"`qrtx change cleanup <slug>` from the main checkout", "have ended their turns", "do not work around it by hand"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+		if strings.Contains(string(raw), "clean up the merged branch and worktree") {
+			t.Errorf("%s tells a second cleanup procedure", name)
+		}
+	}
+}
+
 func TestSkillsPRSplit(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"sdd-propose": {"`pr_mode:`", "mergeable alone", "`PRs:`"},
@@ -677,6 +694,64 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 	if strings.Contains(text, "While iterating, `go test -short ./...` is the fast whole-tree check") {
 		t.Error("the whole-tree check is still described as an iterating step")
+	}
+}
+
+// session-flow-fixes S12: both skills name the PR account in the go-ahead, run
+// `gh` with its token for one command and never switch the active account.
+func TestSkillsPRAccount(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-apply": {
+			"the go-ahead names it (see **PR account**)",
+			"open its PR as **PR account** says",
+			"the go-ahead question names that account",
+			"Never run `gh auth switch`, and never print the token",
+			"is not logged in (the command fails) or is not the one the user approved, ask the user",
+			"The root and each child make their `gh` writes as **PR account** says",
+		},
+		"sdd-propose": {
+			"the go-ahead question also names that account",
+			"never runs `gh auth switch` and never prints the token",
+			"asks the user when the account is not logged in or is not the one approved",
+		},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		wants = append(wants, "`qrtx config get pr_account`", "`t=$(gh auth token -u <login>) && GH_TOKEN=\"$t\" gh …`", "the setting alone is not approval")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+		if strings.Contains(text, "GH_TOKEN=$(") {
+			t.Errorf("%s gives the short form, which falls back to the active account", name)
+		}
+	}
+}
+
+// session-flow-fixes S13: a child waits inside its turn.
+func TestSkillsQuietChild(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for prefix, want := range map[string]string{
+		"   - Run a test run longer than": "A child (see **Hand-back**) does not end its turn to wait for it: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"   - While the reviewer reads":   "A child does not end its turn to wait for the reviewer: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"- **Child:** when you start":     "Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. End your turn only with `PHASE DONE`, `CONTEXT FULL`, `BUILT`, the PR link or a question.",
+	} {
+		found := false
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(line, prefix) {
+				found = strings.Contains(line, want)
+			}
+		}
+		if !found {
+			t.Errorf("the %q line lacks %q", prefix, want)
+		}
 	}
 }
 

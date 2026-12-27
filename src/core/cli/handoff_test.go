@@ -175,6 +175,28 @@ func TestArchiveDropsHandoff(t *testing.T) {
 	})
 }
 
+// session-flow-fixes S13: the brief of a child tells it to wait inside its turn.
+func TestHandoffChildBriefWaits(t *testing.T) {
+	root := handoffProject(t, false)
+	noAgentCLIs(t)
+	write(t, filepath.Join(root, qrtx.RepoConfigFile), "handoff_in_app: true\n")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+	for role, ends := range map[string]string{
+		"build":    "End your turn only with PHASE DONE, CONTEXT FULL, BUILT, the PR link or a question.",
+		"validate": "End your turn only with CONTEXT FULL, the PR link or a question.",
+	} {
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--role", role, "--delegate")
+		for _, want := range []string{
+			"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs.",
+			ends,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the brief lacks %q:\n%s", role, want, out)
+			}
+		}
+	}
+}
+
 func TestChangeHandoff(t *testing.T) {
 	t.Run("content", func(t *testing.T) {
 		for _, phased := range []bool{false, true} {
@@ -840,9 +862,10 @@ func TestChangeHandoffDelegate(t *testing.T) {
 			"report starts with the PR link",
 			"with tasks still open (pr_mode: phase) go on as for a finished phase",
 			"check CI and fix what fails or send it to the child",
-			"qrtx tracker land",
 			"archive each child still open",
-			"Clean up the merged branch and worktree last",
+			"once the children have ended their turns",
+			"qrtx change cleanup demo from the main checkout",
+			"do not work around it by hand",
 		} {
 			i := strings.Index(got, want)
 			if i <= last {
@@ -890,12 +913,14 @@ func TestChangeHandoffDelegate(t *testing.T) {
 			{final, []string{
 				"go on as for a finished phase, but leave open the child that handed back the PR",
 				// S4
-				"qrtx tracker land",
+				"After the merge",
 				"archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered",
 				// S2: the last cleanup keeps the same limits
 				"never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input",
 				"only after that report and only when the user's go-ahead named archiving",
 				"denied or unanswered, leave the child open",
+				// session-flow-fixes: the cleanup lands the card, once no child is left
+				"qrtx change cleanup demo from the main checkout: it lands the card",
 			}},
 		} {
 			last := -1

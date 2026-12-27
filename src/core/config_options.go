@@ -28,7 +28,13 @@ type ConfigOption struct {
 	// AskOnRefresh marks the options `skills refresh` and `update` ask
 	// about. Enter on one of them writes the default, so it is asked once.
 	AskOnRefresh bool
-	valid        func(value string) bool
+	// Typed labels the row by which the wizard has a free value typed; with it
+	// the wizard offers no fixed values.
+	Typed string
+	// Hidden keeps a refused value out of the message: it may be a secret
+	// pasted by mistake.
+	Hidden bool
+	valid  func(value string) bool
 	// resolve reads a file value as the commands do: the value that applies,
 	// and "" or ConfigIgnored or ConfigRefused.
 	resolve func(n *yaml.Node) (effective, invalid string)
@@ -125,6 +131,7 @@ var ConfigOptions = []ConfigOption{
 	handoffInAppOption(),
 	handoffModelOption(),
 	applyBuilderOption(),
+	prAccountOption(),
 	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
 	rotateOption("session_rotate_at_phase", 55, "Context size, as a share of the compaction point or in tokens, from which a finished phase hands off?"),
 	enumOption("tracker.mirror", mirrorChange,
@@ -203,6 +210,22 @@ func applyBuilderOption() ConfigOption {
 	return o
 }
 
+func prAccountOption() ConfigOption {
+	return ConfigOption{
+		Key: "pr_account", Allowed: "a GitHub login (at most 39 characters, never a token)", Typed: "type a GitHub login",
+		Question: "GitHub account that opens pull requests and makes other gh writes (unset: the active one)?",
+		Hidden:   true,
+		valid:    validLogin,
+		resolve: func(n *yaml.Node) (string, string) {
+			got := (RepoConfig{PRAccountKey: *n}).PRAccount()
+			if got == "" && !(n.Kind == yaml.ScalarNode && (n.Value == "" || n.Tag == "!!null")) {
+				return "", ConfigIgnored
+			}
+			return got, ""
+		},
+	}
+}
+
 // FindConfigOption returns the option of key, or an error naming what is
 // allowed.
 func FindConfigOption(key string) (ConfigOption, error) {
@@ -222,6 +245,9 @@ func FindConfigOption(key string) (ConfigOption, error) {
 // Check returns nil when value may be written for the option.
 func (o ConfigOption) Check(value string) error {
 	if !o.valid(value) {
+		if o.Hidden {
+			return fmt.Errorf("%s: %s must be %s; the value is not shown", RepoConfigFile, o.Key, o.Allowed)
+		}
 		return fmt.Errorf("%s: %s must be %s, not %q", RepoConfigFile, o.Key, o.Allowed, value)
 	}
 	return nil
