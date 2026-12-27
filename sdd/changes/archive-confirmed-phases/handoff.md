@@ -34,4 +34,5 @@ Written by `qrtx change handoff` on 2026-12-27 for the session that continues th
 - V1.3 is the root's to run, not a child's (a child starts no session).
 - 2026-12-27 build: 1.1 to 1.3, V1.1 and V1.2 done, uncommitted. Outside the plan: `docs/config.md` added to task 1.3; with `pr_mode: phase` the child that handed back a PR stays open.
 - One edit to `handoff_test.go` went through a Python script, against Rule 4; its diff was read.
-- Next: V1.3, then validate (critic, `finish-apply`, archive, base sync, push, PR).
+- V1.3 passed 2026-12-27 (supersedes the "NOT passed" note): the user allowed a probe with `cwd` set to this worktree; after archiving it the worktree, commit c2c0c62, the untracked and the git-ignored scratch file were all still there. The worktree was made with `git worktree add`; one the app created itself was not tested.
+- Next: validate (critic, `finish-apply`, archive, base sync, push, PR).
