@@ -1,6 +1,8 @@
 # Build output (the `qrtx` binary; the sdd/ planning directory stays tracked)
 /sdd
 !/sdd/
+# The worktree's own build, made by the Orca setup script (orca.yaml)
+/bin/
 *.test
 *.out
 

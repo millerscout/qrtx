@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-project-setup",
+  "scenario": "S8",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "7d5932cdc272b91f3d18a2991598392db3a2189466d59119669616963de55e3d",
+  "test": {
+    "command": "scripts/changelog-collect.sh --check",
+    "exit": 0,
+    "result": "pass",
+    "base": "b70c67e2845b47f8e99308a7ed695a252e78526b",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}
