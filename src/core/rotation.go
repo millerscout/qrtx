@@ -181,11 +181,12 @@ type RotationInput struct {
 }
 
 // rotationHandoffEnding is what the phase and ceiling lines ask once the
-// Notes are written: start the session by the command's steps (handoff_in_app
-// on) or give the user the prompt and stop.
+// Notes are written: follow the command's steps (handoff_in_app on), which
+// tell a child to report instead of starting a session, or give the user the
+// prompt and stop.
 func rotationHandoffEnding(inApp bool) string {
 	if inApp {
-		return "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop"
+		return "follow the steps its output lists, otherwise give the user the prompt it prints, and stop"
 	}
 	return "give the user the prompt it prints for a fresh session, and stop"
 }

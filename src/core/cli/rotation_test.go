@@ -797,7 +797,7 @@ func writeConfig(t *testing.T, root, body string) {
 // end by giving the user the prompt. The prepare line is the same in both.
 func TestRotationHandoffInApp(t *testing.T) {
 	const (
-		inApp = "start the fresh session when its output lists the steps for that, otherwise give the user the prompt it prints, and stop."
+		inApp = "follow the steps its output lists, otherwise give the user the prompt it prints, and stop."
 		off   = "give the user the prompt it prints for a fresh session, and stop."
 	)
 	for _, on := range []bool{false, true} {

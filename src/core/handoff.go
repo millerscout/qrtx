@@ -124,12 +124,29 @@ func HandoffPromptFor(slug, role string) (string, error) {
 	return "", fmt.Errorf("unknown role %q; pass %s", role, strings.Join(HandoffRoles, " or "))
 }
 
+// handoffChildSteps comes first in both kinds of steps: only the root of a
+// change starts sessions, and the agent tells from its own first message
+// whether it is a child. It names no session tool, so that the numbered steps
+// stay the first mention of each.
+func handoffChildSteps(slug string) []string {
+	return []string{
+		"First: when another session started this one to build or validate change " + slug + ", this session is a child, whatever words its background uses. A child starts, moves and archives no session and skips the numbered steps, the lines after them and any launch lines. A session started to plan the change is the root, not a child, even when another session started it, and so is one whose background says it replaces the root.",
+		"A child stops and reports to the root, the parent its background names, when its phase is done, at any context size and whatever its brief says, when its context is full, when every task is built or when the PR is open. In a child, answer a user's continue or request for the next phase with the report to the root and one line saying that the root starts the next phase. A child asked to validate does not stop for built tasks and reports only CONTEXT FULL or the PR link.",
+		"Before the report, in this order: run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release this session's claims; once the change is archived, only release the claims. The child's last message starts with one of these lines: PHASE DONE: " + slug + " <phase>; CONTEXT FULL: " + slug + " <next task>; BUILT: " + slug + " (instead of PHASE DONE when no task is open); or the PR link. Then list the ticked tasks, the checks run with their results, the uncommitted files and what is left. When the user wrote in the child during that turn, send the same report with SendMessage as well.",
+	}
+}
+
 // handoffAppSteps is the block the agent follows inside the desktop app to
 // start the fresh session itself. It is plain text so the skills need no host
 // words: they say only to follow what the command prints.
 func handoffAppSteps(slug, folder, prompt, model string) []string {
-	return []string{
-		"1. " + handoffStartStep(slug, folder, prompt, model, "") + ", and do not archive.",
+	// Only a session that is no child reaches the numbered steps, so its
+	// replacement is told that it is the root; without that it would read
+	// itself as a child of the session it replaces.
+	replaces := ", and says: You replace session <id> as the root of this change; you are not a child (replace <id> with this session's own id, read with mcp__ccd_session_mgmt__get_session and session_id self)"
+	return append(handoffChildSteps(slug),
+		"A root whose child is still working on this change does not hand off: it waits for the child's report instead.",
+		"1. "+handoffStartStep(slug, folder, prompt, model, replaces)+", and do not archive.",
 		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
 		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
 		"If the move to top level is refused, do not archive: the new session works in this folder.",
@@ -137,7 +154,7 @@ func handoffAppSteps(slug, folder, prompt, model string) []string {
 		"If the user denies the archive's approval or does not answer, this session stays open.",
 		handoffNotStartedStep,
 		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
-	}
+	)
 }
 
 const (
@@ -147,12 +164,27 @@ const (
 
 // handoffChildBrief is what a delegating handoff puts in the new session's
 // background; the starting session replaces <parent> with its own id. It holds
-// no double quote, because the step quotes it.
-const handoffChildBrief = "You are a child of session <parent>, which stays open as your parent. " +
-	"Before anything else read it with mcp__ccd_session_mgmt__get_session; if your own parentSessionId differs, use that one. " +
-	"When the parent is archived or missing, or you cannot read it, say so in one line in your first message and put your questions to the user instead of messaging it; otherwise send your questions to it with SendMessage. " +
-	"Once the change's PR is open, whether you or a session you started opened it, your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent. " +
-	"Archive nothing, yourself included."
+// no double quote, because the step quotes it. Its opening words stay, so that
+// children started by an earlier version still match.
+func handoffChildBrief(slug, role string) string {
+	// A validate child has no phase to report: the root would answer BUILT by
+	// starting a second validate session.
+	scope := "Build only the next open phase of change " + slug + ", then stop. "
+	report := "PHASE DONE: " + slug + " <phase> (BUILT: " + slug + " instead when no task is open) or CONTEXT FULL: " + slug + " <next task>"
+	if role == HandoffRoleValidate {
+		scope = "Your only work is to validate and archive change " + slug + " and open its PR. "
+		report = "CONTEXT FULL: " + slug + " <next task> or, once the PR is open, the PR link"
+	}
+	return "You are a child of session <parent>, which stays open as your parent and is the root of change " + slug + ". " +
+		"Before anything else read it with mcp__ccd_session_mgmt__get_session; if your own parentSessionId differs, use that one. " +
+		"When the parent is archived or missing, or you cannot read it, say so in one line in your first message and put your questions to the user instead of messaging it; otherwise send your questions to it with SendMessage. " +
+		scope +
+		"Start no session and move none. " +
+		"When your work is done or your context is full, run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release your claims (once the change is archived, only release your claims), then end with a last message whose first line is " + report + ", followed by the ticked tasks, the checks run with their results, the uncommitted files and what is left. " +
+		"Once the change's PR is open, your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent. " +
+		"When the user wrote to you during that turn, send the same report with SendMessage as well. " +
+		"Archive nothing, yourself included."
+}
 
 // handoffStartStep is the step that starts the new session, up to where the
 // two kinds of handoff differ. extra follows the files the background names.
@@ -167,17 +199,18 @@ func handoffStartStep(slug, folder, prompt, model, extra string) string {
 // handoffDelegateSteps is handoffAppSteps for a handoff that keeps the starting
 // session open as the parent of the new one. The new session is not moved to
 // top level: the app relays its reports only while it is nested.
-func handoffDelegateSteps(slug, folder, prompt, model string) []string {
-	return []string{
-		"1. Read this session's id with mcp__ccd_session_mgmt__get_session and session_id self; do not copy an id from notes or " + HandoffFile + ".",
-		"2. " + handoffStartStep(slug, folder, prompt, model, ", and holds this text with <parent> replaced by the id from step 1: \""+handoffChildBrief+"\"") + ".",
+func handoffDelegateSteps(slug, folder, prompt, model, role string) []string {
+	handoff := CLIName + " change handoff --change " + slug
+	return append(handoffChildSteps(slug),
+		"1. Read this session's id with mcp__ccd_session_mgmt__get_session and session_id self; do not copy an id from notes or "+HandoffFile+".",
+		"2. "+handoffStartStep(slug, folder, prompt, model, ", and holds this text with <parent> replaced by the id from step 1: \""+handoffChildBrief(slug, role)+"\"")+".",
 		"3. Keep this session open as the parent: do not move the new session to top level and do not archive this session.",
-		"4. Do no work on the change until a report from the child starts with the PR link; before that, only answer its questions.",
-		"5. When that report arrives and this session is itself a child, pass it up: start your last message with the PR link and what is left, and archive nothing. Otherwise continue the flow: check CI and fix what fails or send it to the child, and after the merge land the card with " + CLIName + " tracker land.",
-		"6. Then archive the child with mcp__ccd_session_mgmt__archive_session and its session id, only after that report and only when the user's go-ahead named archiving; if the archive is denied or unanswered, leave the child open. Clean up the merged branch and worktree last.",
+		"4. Wait for the child's report: until then do no work on the change and only answer its questions. Have at most one session working on the change at a time.",
+		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check "+CLIName+" change status, git status --short and the verify: commands of the tasks ticked since the last report, and tell the user the result before anything starts. When the check fails, send what failed to the same child with SendMessage and start nothing. When it passes, and only once the reporting child has ended its turn, start one session: run "+handoff+" --delegate while a task is open, or "+handoff+" --role validate --delegate when none is, and follow its steps; when the app refuses to start it on that turn, show it as a card with initiation own_initiative, which is not a retry. Once the change is archived, skip those checks and that command: check git status --short and start the reporting child's replacement with the same background and a prompt to commit, push and open the PR of change "+slug+".",
+		"6. When a report starts with the PR link: with tasks still open (pr_mode: phase) go on as for a finished phase. With none open, check CI and fix what fails or send it to the child, and after the merge land the card with "+CLIName+" tracker land. Then archive each child with mcp__ccd_session_mgmt__archive_session and its session id, only after that report and only when the user's go-ahead named archiving; if the archive is denied or unanswered, leave the child open. Clean up the merged branch and worktree last.",
 		handoffRefusedStep,
 		handoffNotStartedStep,
-	}
+	)
 }
 
 // WriteHandoff writes sdd/changes/<slug>/handoff.md: the facts a fresh
@@ -260,11 +293,13 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
 	// the desktop app. An unreadable config reads as off.
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
-		steps := handoffAppSteps
+		var steps []string
 		if delegate {
-			steps = handoffDelegateSteps
+			steps = handoffDelegateSteps(slug, worktree, prompt, model, role)
+		} else {
+			steps = handoffAppSteps(slug, worktree, prompt, model)
 		}
-		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: steps(slug, worktree, prompt, model)}
+		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: steps}
 	}
 	return h, nil
 }

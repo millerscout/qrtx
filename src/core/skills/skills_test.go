@@ -316,8 +316,27 @@ func TestSkillsByRole(t *testing.T) {
 		"does steps 5 to 7: the critic, `finish-apply`, `/sdd-archive`, and then the base sync, push and PR",
 		"always follows the steps its output lists",
 		"adds `--role validate` to the handoff command when a rotation line asks it to hand off",
-		"run `qrtx change handoff --change <slug> --role validate --delegate`",
+		// root-starts-phases S3, S4, S12, S15: only the root starts sessions
+		"a build session that is a child reports to the root and stops",
+		"any other session that built the last task, the root included, runs `qrtx change handoff --change <slug> --role validate --delegate`",
+		"once the change is archived, the child only releases its claims",
 		"**Hand-back:**",
+		"Where the project sets `handoff_in_app: true` in `.sdd.yaml`, a child stops after its phase, even when no rotation line came",
+		"only the root of a change starts sessions",
+		"A child starts, moves and archives no session",
+		"one started to plan it, or to replace the root, is not",
+		"also when the user types \"continue\" there",
+		"runs `qrtx change handoff --change <slug>`, fills the Notes and releases its claims",
+		"`PHASE DONE: <slug> <phase>`",
+		"`CONTEXT FULL: <slug> <next task>`",
+		"`BUILT: <slug>`",
+		"send the parent the same report as a message",
+		"`qrtx change status`, `git status --short` and the `verify:` commands of the tasks ticked since the last report",
+		"tell the user the result before anything starts",
+		"send what failed to the same child and start nothing",
+		"A child asked to validate does not stop for built tasks and reports only `CONTEXT FULL` or the PR link",
+		"Once the change is archived, skip those checks and that command",
+		"starting a session for each phase that needs one and one for validation",
 		"archiving the first one removes them",
 		"your last message starts with the PR link and then lists the follow-ups left",
 		"Archive nothing, yourself included",
@@ -328,7 +347,8 @@ func TestSkillsByRole(t *testing.T) {
 		release,
 	)
 	check("sdd-propose",
-		"names, next to push and PR, starting the change's build and validate sessions and archiving each child that hands back",
+		"names, next to push and PR, starting a session for each phase that needs one and one for validation, and archiving each child that hands back",
+		"This session is the root of the change: only it starts sessions, and each child reports to it and stops",
 		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug> --delegate`",
 		"the go-ahead was given, the date, and what it named",
 		"ignore the rest of that output and suggest `/sdd-apply` as above",
@@ -336,9 +356,13 @@ func TestSkillsByRole(t *testing.T) {
 		"report a refused step in one line without retrying it",
 		"Release this session's claims first (`qrtx sync claim <key> --release` for each task key and each issue ref it holds)",
 	)
+	check("sdd-archive",
+		"only the root starts sessions, one for each phase that needs one and one for validation, under the one go-ahead",
+		"reports to the root and stops",
+	)
 	for _, name := range Names {
 		text := strings.ToLower(read(name))
-		for _, bad := range []string{"mcp__", "desktop"} {
+		for _, bad := range []string{"mcp__", "desktop", "sendmessage"} {
 			if strings.Contains(text, bad) {
 				t.Errorf("%s holds %q", name, bad)
 			}

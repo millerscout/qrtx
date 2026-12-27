@@ -671,10 +671,19 @@ func TestChangeHandoff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		head := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+		// a child reads these lines too, so none of them tells it to start anything
+		head := "wrote sdd/changes/demo/handoff.md\nFill its Notes section.\nThe prompt for the next session:\n" +
 			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n"
 		if !strings.HasPrefix(out, head) {
-			t.Fatalf("path and prompt are not as today:\n%s", out)
+			t.Fatalf("path and prompt:\n%s", out)
+		}
+		if !strings.Contains(out, "Steps for this session, in "+root+":\n") {
+			t.Fatalf("steps heading:\n%s", out)
+		}
+		for _, bad := range []string{"start a fresh session", "Start it yourself"} {
+			if strings.Contains(out, bad) {
+				t.Fatalf("in-app output holds %q:\n%s", bad, out)
+			}
 		}
 		last := -1
 		for _, want := range []string{"mcp__ccd_session__start_session", "mcp__ccd_session_mgmt__detach_session", "mcp__ccd_session_mgmt__archive_session"} {
@@ -792,10 +801,110 @@ func TestChangeHandoffDelegate(t *testing.T) {
 		}
 	})
 
-	t.Run("steps without the flag are unchanged", func(t *testing.T) { // S2
+	// root-starts-phases S1, S2, S3, S13: both kinds of steps begin with the
+	// rules of a child.
+	childLines := []string{
+		"First: when another session started this one to build or validate change demo, this session is a child, whatever words its background uses. A child starts, moves and archives no session and skips the numbered steps, the lines after them and any launch lines. A session started to plan the change is the root, not a child, even when another session started it, and so is one whose background says it replaces the root.",
+		"A child stops and reports to the root, the parent its background names, when its phase is done, at any context size and whatever its brief says, when its context is full, when every task is built or when the PR is open. In a child, answer a user's continue or request for the next phase with the report to the root and one line saying that the root starts the next phase. A child asked to validate does not stop for built tasks and reports only CONTEXT FULL or the PR link.",
+		"Before the report, in this order: run qrtx change handoff --change demo, fill its Notes and release this session's claims; once the change is archived, only release the claims. The child's last message starts with one of these lines: PHASE DONE: demo <phase>; CONTEXT FULL: demo <next task>; BUILT: demo (instead of PHASE DONE when no task is open); or the PR link. Then list the ticked tasks, the checks run with their results, the uncommitted files and what is left. When the user wrote in the child during that turn, send the same report with SendMessage as well.",
+	}
+
+	t.Run("both kinds of steps begin with the child lines", func(t *testing.T) { // S1, S2, S3, S13
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		for _, args := range [][]string{nil, {"--delegate"}, {"--role", "validate"}, {"--role", "validate", "--delegate"}} {
+			got := steps(t, args...)
+			if len(got) < len(childLines) || strings.Join(got[:len(childLines)], "\n") != strings.Join(childLines, "\n") {
+				t.Fatalf("%v: steps begin:\n%s\nwant\n%s", args, strings.Join(got, "\n"), strings.Join(childLines, "\n"))
+			}
+		}
+	})
+
+	t.Run("the root's steps after a report", func(t *testing.T) { // S4, S5, S6, S7
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		got := strings.Join(steps(t, "--delegate"), "\n")
+		last := -1
+		for _, want := range []string{
+			// one session at a time
+			"at most one session working on the change at a time",
+			// S4
+			"report starts with PHASE DONE, CONTEXT FULL or BUILT",
+			"qrtx change status, git status --short and the verify: commands of the tasks ticked since the last report",
+			"tell the user the result before anything starts",
+			// S5
+			"When the check fails, send what failed to the same child with SendMessage and start nothing",
+			// S6
+			"only once the reporting child has ended its turn",
+			"qrtx change handoff --change demo --delegate while a task is open",
+			"qrtx change handoff --change demo --role validate --delegate when none is",
+			"when the app refuses to start it on that turn, show it as a card",
+			// an archived change has no handoff command left
+			"Once the change is archived, skip those checks and that command",
+			// S7
+			"report starts with the PR link",
+			"with tasks still open (pr_mode: phase) go on as for a finished phase",
+			"check CI and fix what fails or send it to the child",
+			"qrtx tracker land",
+			"mcp__ccd_session_mgmt__archive_session and its session id",
+			"Clean up the merged branch and worktree last",
+		} {
+			i := strings.Index(got, want)
+			if i <= last {
+				t.Fatalf("%q is missing or out of order:\n%s", want, got)
+			}
+			last = i
+		}
+		for _, bad := range []string{"is itself a child", "pass it up"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("delegating steps hold %q:\n%s", bad, got)
+			}
+		}
+	})
+
+	t.Run("the child brief names its scope and its report", func(t *testing.T) { // S8
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		// Only a build child reports a phase: a BUILT report makes the root
+		// start the validate session.
+		for _, c := range []struct {
+			role       string
+			want, lack []string
+		}{
+			{"build", []string{
+				"Build only the next open phase of change demo, then stop.",
+				"PHASE DONE: demo <phase>",
+				"BUILT: demo instead when no task is open",
+			}, nil},
+			{"validate", []string{
+				"Your only work is to validate and archive change demo and open its PR.",
+			}, []string{"PHASE DONE", "BUILT"}},
+		} {
+			brief := handoffChildText(strings.Join(steps(t, "--role", c.role, "--delegate"), "\n"))
+			for _, want := range append(c.want,
+				", which stays open as your parent and is the root of change demo.",
+				"Start no session and move none.",
+				"qrtx change handoff --change demo",
+				"once the change is archived, only release your claims",
+				"CONTEXT FULL: demo <next task>",
+				"Once the change's PR is open, your last message starts with the PR link",
+				"send the same report with SendMessage as well",
+				"Archive nothing, ",
+			) {
+				if !strings.Contains(brief, want) {
+					t.Errorf("%s brief lacks %q:\n%s", c.role, want, brief)
+				}
+			}
+			for _, bad := range append(c.lack, "a session you started") {
+				if strings.Contains(brief, bad) {
+					t.Errorf("%s brief holds %q:\n%s", c.role, bad, brief)
+				}
+			}
+		}
+	})
+
+	t.Run("steps without the flag", func(t *testing.T) { // S9, S14
 		root := setup(t, "handoff_in_app: true\n", "claude-desktop")
-		want := []string{
-			"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + root + ", so pass no cwd, target, host, environment or preset), context fresh, model " + qrtx.DefaultHandoffModel + ", prompt \"Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\", and a background that names change demo, its plan sdd/changes/demo/change.sdd.md and handoff.md. Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
+		want := append(append([]string{}, childLines...),
+			"A root whose child is still working on this change does not hand off: it waits for the child's report instead.",
+			"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, "+root+", so pass no cwd, target, host, environment or preset), context fresh, model "+qrtx.DefaultHandoffModel+", prompt \"Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\", and a background that names change demo, its plan sdd/changes/demo/change.sdd.md and handoff.md, and says: You replace session <id> as the root of this change; you are not a child (replace <id> with this session's own id, read with mcp__ccd_session_mgmt__get_session and session_id self). Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
 			"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
 			"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
 			"If the move to top level is refused, do not archive: the new session works in this folder.",
@@ -803,7 +912,7 @@ func TestChangeHandoffDelegate(t *testing.T) {
 			"If the user denies the archive's approval or does not answer, this session stays open.",
 			"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
 			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
-		}
+		)
 		got := steps(t)
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Fatalf("steps changed:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -823,6 +932,34 @@ func TestChangeHandoffDelegate(t *testing.T) {
 				got, _ := mustRun(t, append(args, "--delegate")...)
 				if got != plain || strings.Contains(got, "mcp__") {
 					t.Fatalf("%+v %v:\n%s\nwant\n%s", c, extra, got, plain)
+				}
+			}
+		}
+	})
+
+	// root-starts-phases S10: with no steps the output is what it was, byte
+	// for byte.
+	t.Run("output without steps is pinned", func(t *testing.T) {
+		const prompt = "Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo."
+		text := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+			"  " + prompt + "\nModel: " + qrtx.DefaultHandoffModel + "\n" +
+			"No agent CLI found on this machine: paste it into a new session.\n"
+		js := "{\n  \"slug\": \"demo\",\n  \"path\": \"sdd/changes/demo/handoff.md\",\n  \"prompt\": \"" + prompt +
+			"\",\n  \"launch\": [],\n  \"model\": \"" + qrtx.DefaultHandoffModel + "\"\n}\n"
+		for _, c := range []struct{ config, env string }{
+			{"", "claude-desktop"},
+			{"handoff_in_app: false\n", "claude-desktop"},
+			{"handoff_in_app: true\n", "cli"},
+			{"handoff_in_app: true\n", ""},
+		} {
+			setup(t, c.config, c.env)
+			for _, extra := range [][]string{nil, {"--delegate"}} {
+				args := append([]string{"change", "handoff"}, extra...)
+				if got, _ := mustRun(t, args...); got != text {
+					t.Fatalf("%+v %v:\n%q\nwant\n%q", c, extra, got, text)
+				}
+				if got, _ := mustRun(t, append(args, "--json")...); got != js {
+					t.Fatalf("%+v %v json:\n%q\nwant\n%q", c, extra, got, js)
 				}
 			}
 		}
