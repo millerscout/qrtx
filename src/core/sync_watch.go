@@ -40,18 +40,30 @@ func worktreesOf(root string) []worktree {
 	return list
 }
 
-// listWorktrees is worktreesOf with git's failure reported.
+// listWorktrees is worktreesOf with git's failure reported. With -z a path
+// that holds a newline is read whole; a git older than 2.36 does not take it.
 func listWorktrees(root string) ([]worktree, error) {
-	cmd := exec.Command("git", "worktree", "list", "--porcelain")
-	cmd.Dir = root
-	hideWindow(cmd)
-	out, err := cmd.Output()
-	if err != nil {
+	list := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", append([]string{"worktree", "list", "--porcelain"}, args...)...)
+		cmd.Dir = root
+		hideWindow(cmd)
+		return cmd.Output()
+	}
+	out, err := list("-z")
+	if err == nil {
+		return parseWorktrees(string(out), "\x00"), nil
+	}
+	if out, err = list(); err != nil {
 		return nil, err
 	}
+	return parseWorktrees(string(out), "\n"), nil
+}
+
+// parseWorktrees reads git worktree list --porcelain, whose lines end in sep.
+func parseWorktrees(out, sep string) []worktree {
 	var list []worktree
 	var cur *worktree
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, sep) {
 		switch {
 		case strings.HasPrefix(line, "worktree "):
 			list = append(list, worktree{Path: strings.TrimPrefix(line, "worktree ")})
@@ -64,7 +76,7 @@ func listWorktrees(root string) ([]worktree, error) {
 			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
 		}
 	}
-	return list, nil
+	return list
 }
 
 var watchTaskRE = regexp.MustCompile(`^([A-Z]?\d+(?:\.\d+)*[a-z]?)\b`)

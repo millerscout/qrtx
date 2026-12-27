@@ -623,12 +623,16 @@ func TestChangeCleanupRunAgain(t *testing.T) {
 	}
 	wantLines(t, out, "card: fake:F-1 already done", "claims: already done", "worktree: already done", "branch: already done")
 
-	// The folder of a worktree removed by hand is unregistered.
+	// A folder removed by hand is refused until git no longer lists it.
 	e = newCleanupEnv(t, "", "demo")
 	e.mergePR("squash")
 	if err := os.RemoveAll(e.wtTop); err != nil {
 		t.Fatal(err)
 	}
+	if p := e.plan(""); !p.Refused() {
+		t.Fatalf("passed: %v", p.Checks)
+	}
+	gitT(t, e.top, "worktree", "prune")
 	if out, err = e.cleanup(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

@@ -131,11 +131,18 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 		return "", "", false
 	}
 	unclear := false
+	links := newLinker(repoRoot)
+	seen := map[[2]string]bool{}
 	for _, c := range sessionClaims(dir, st, scope, who.ID) {
 		root := c.root
 		if root == canonicalRoot(repoRoot) {
 			root = repoRoot
 		}
+		// A held claim comes again as its event.
+		if seen[[2]string{c.key, root}] {
+			continue
+		}
+		seen[[2]string{c.key, root}] = true
 		if !isIssueKey(c.key) {
 			s, _, task := strings.Cut(c.key, "/")
 			if !task || !ValidChangeSlug(s) {
@@ -146,13 +153,19 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 			}
 			return byBranch(s)
 		}
-		links := issueLinks(repoRoot, root, c.key)
-		var linked []string
+		var linked, paths []string
 		active, _ := ListChanges(root)
 		for _, s := range active {
-			if links(changeFilePath(root, s)) {
-				linked = append(linked, s)
-			}
+			paths = append(paths, changeFilePath(root, s))
+		}
+		found, known := links.linking(root, c.key, paths)
+		for _, i := range found {
+			linked = append(linked, active[i])
+		}
+		// Which change holds the card cannot be told now, so an older claim
+		// would be a guess.
+		if len(linked) == 0 && !known {
+			return byBranch("")
 		}
 		switch {
 		case len(linked) == 1:
@@ -163,14 +176,23 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 			}
 			unclear = true
 		default:
-			for _, r := range []string{root, repoRoot} {
-				archived, _ := filepath.Glob(filepath.Join(changesRoot(r), archiveDirName, "*", changeFileName))
-				for _, path := range archived {
-					s, named := archiveFolderSlug(filepath.Base(filepath.Dir(path)))
-					if named && links(path) {
-						return byBranch(s)
-					}
+			roots := []string{root}
+			if canonicalRoot(repoRoot) != canonicalRoot(root) {
+				roots = append(roots, repoRoot)
+			}
+			var archived []string
+			for _, r := range roots {
+				in, _ := filepath.Glob(filepath.Join(changesRoot(r), archiveDirName, "*", changeFileName))
+				archived = append(archived, in...)
+			}
+			found, known = links.linking(root, c.key, archived)
+			for _, i := range found {
+				if s, named := archiveFolderSlug(filepath.Base(filepath.Dir(archived[i]))); named {
+					return byBranch(s)
 				}
+			}
+			if !known {
+				return byBranch("")
 			}
 			// The card may be of a change this checkout does not hold, so
 			// it says the only active change may not be the session's.
@@ -197,7 +219,8 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 			continue
 		}
 		if isIssueKey(c.Key) {
-			if issueLinks(repoRoot, repoRoot, c.Key)(changeFilePath(repoRoot, only)) {
+			// The card may be of the change when that cannot be told.
+			if found, known := links.linking(repoRoot, c.Key, []string{changeFilePath(repoRoot, only)}); len(found) > 0 || !known {
 				return "", "", false
 			}
 		} else if strings.HasPrefix(c.Key, only+"/") {
@@ -260,35 +283,6 @@ func sessionClaims(dir string, st *syncState, scope, session string) []sessionCl
 		return a.key < b.key
 	})
 	return out
-}
-
-// issueLinks returns a test of whether the manifest at a path links the issue
-// ref key under issues:. The refs are read with the tracker of claimRoot, else
-// of repoRoot, and compared as written when neither opens.
-func issueLinks(repoRoot, claimRoot, key string) func(manifest string) bool {
-	if _, err := os.Stat(claimRoot); err != nil {
-		claimRoot = repoRoot
-	}
-	t, err := OpenTracker(claimRoot)
-	if err != nil {
-		t = nil
-	}
-	return func(path string) bool {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return false
-		}
-		man, err := ParseChangeMarkdown(string(raw), path)
-		if err != nil {
-			return false
-		}
-		for _, r := range man.Issues {
-			if strings.TrimSpace(r) == key || t != nil && (t.canonicalRef(r) == key || t.canonicalMoved(r) == t.canonicalMoved(key)) {
-				return true
-			}
-		}
-		return false
-	}
 }
 
 // HandoffPrompt is the prompt that starts the session continuing slug.

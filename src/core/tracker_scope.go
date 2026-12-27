@@ -115,6 +115,9 @@ func (t *Tracker) entryScope(i int) string {
 	var r scopeRead
 	impl, err := newExecTracker(name, p.Config, time.Duration(timeout)*time.Second)
 	if err == nil {
+		if t.bound != nil {
+			t.bound.hold(impl)
+		}
 		r.scope, err = implScope(impl)
 	}
 	r.err = err

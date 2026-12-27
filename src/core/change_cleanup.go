@@ -114,6 +114,11 @@ func PlanCleanup(root, slug, branch string, who SessionInfo) (*CleanupPlan, erro
 		return p, nil
 	}
 	isDefault := branch == def
+	if !isDefault {
+		if err := symbolicRef(root, branch); err != nil {
+			p.refuse("%v", err)
+		}
+	}
 	// The newest archive the branch holds: a slug may have been used before.
 	folder := folders[len(folders)-1]
 	if p.sha != "" && !isDefault {
@@ -190,7 +195,7 @@ func (p *CleanupPlan) prove(ref, folder, def string) {
 		p.refuse("the merge cannot be proven: the commit that adds %s has no parent here", folder)
 		return
 	}
-	merged, err := p.squashed(commit)
+	merged, err := p.squashed(ref, folder, commit)
 	if err == nil && !merged {
 		merged, err = p.rebased(ref, commit)
 	}
@@ -204,9 +209,9 @@ func (p *CleanupPlan) prove(ref, folder, def string) {
 	}
 }
 
-// mergedTree is the tree of merging the branch into base, "" on a conflict.
-func (p *CleanupPlan) mergedTree(base string) (string, error) {
-	tree, conflict, err := cleanupMergeTree(p.root, base, p.sha)
+// mergedTree is the tree of merging tip into base, "" on a conflict.
+func (p *CleanupPlan) mergedTree(base, tip string) (string, error) {
+	tree, conflict, err := cleanupMergeTree(p.root, base, tip)
 	if err != nil {
 		return "", fmt.Errorf("git merge-tree --write-tree failed (git 2.38 or later is needed): %w", err)
 	}
@@ -229,9 +234,9 @@ func (p *CleanupPlan) git(args ...string) (string, error) {
 // branch: merging the branch into its first parent gives exactly its tree. That
 // parent must hold none of the branch's commits, or it was a rebase, where a
 // merge keeps work the branch has since reverted.
-func (p *CleanupPlan) squashed(commit string) (bool, error) {
+func (p *CleanupPlan) squashed(ref, folder, commit string) (bool, error) {
 	base := commit + "^1"
-	tree, err := p.mergedTree(base)
+	tree, err := p.mergedTree(base, p.sha)
 	if err != nil {
 		return false, err
 	}
@@ -241,6 +246,9 @@ func (p *CleanupPlan) squashed(commit string) (bool, error) {
 	}
 	cherry, err := p.git("cherry", base, p.sha)
 	if err != nil || strings.HasPrefix(cherry, "-") || strings.Contains(cherry, "\n-") {
+		return false, err
+	}
+	if hidden, err := p.unseen(ref, folder, base, own); err != nil || hidden {
 		return false, err
 	}
 	// A conflict resolved during a rebase changes the patch id, but not who
@@ -262,6 +270,32 @@ func (p *CleanupPlan) squashed(commit string) (bool, error) {
 	return !slices.ContainsFunc(strings.Split(ours, "\n"), func(c string) bool {
 		return c != "" && slices.Contains(held, c)
 	}), nil
+}
+
+// unseen reports whether a commit of the branch may have no effect the merge
+// into base shows, as one that takes merged work out again: merging an earlier
+// state of the branch already gives the tree own. Those states are the parent
+// of the last commit and every earlier commit that holds the archive. Commits
+// origin has lose nothing and are left out.
+func (p *CleanupPlan) unseen(ref, folder, base, own string) (bool, error) {
+	out, err := p.git("rev-list", "--topo-order", "--no-merges", p.sha, "^"+base, "^"+ref)
+	if err != nil || out == "" {
+		return false, err
+	}
+	commits := strings.Fields(out)
+	states := []string{commits[0] + "^1"}
+	for _, c := range commits[1:] {
+		if _, err := gitOut(p.root, "cat-file", "-e", c+":./"+archivedManifest(folder)); err == nil {
+			states = append(states, c)
+		}
+	}
+	for _, s := range states {
+		tree, err := p.mergedTree(base, s)
+		if err != nil || tree == own {
+			return tree == own, err
+		}
+	}
+	return false, nil
 }
 
 // rebased reports whether the branch was rebased onto origin: it holds no merge
@@ -295,7 +329,7 @@ func (p *CleanupPlan) rebased(ref, commit string) (bool, error) {
 		if err != nil {
 			continue // fewer than n commits before it
 		}
-		tree, err := p.mergedTree(strings.TrimSpace(base))
+		tree, err := p.mergedTree(strings.TrimSpace(base), p.sha)
 		if err != nil {
 			return false, err
 		}
@@ -343,8 +377,8 @@ func (p *CleanupPlan) findWorktree(list []worktree, isDefault bool) {
 	if runsInside(p.root, w.Path) {
 		p.refuse("this command runs inside the worktree %s: run it from the main checkout", w.Path)
 	}
-	if _, err := os.Stat(w.Path); os.IsNotExist(err) {
-		p.check("the folder of worktree %s is already gone", w.Path)
+	if _, err := os.Stat(w.Path); err != nil {
+		p.refuse("%s", missingFolder(w.Path, err))
 		return
 	}
 	lost, err := worktreeLosses(w.Path)
@@ -595,11 +629,15 @@ func RunCleanup(p *CleanupPlan, stdout io.Writer) error {
 	if p.worktree != "" {
 		if _, err := p.checkWorktree(); err != nil {
 			fail("worktree", "%v", err)
-			say("branch", "kept: its worktree is still there")
+			say("branch", "kept: the worktree was not removed")
 			return fmt.Errorf("change cleanup %s: failed: %s", p.Slug, strings.Join(failed, ", "))
 		}
 	}
 	if p.sha != "" && p.keep == "" {
+		if err := symbolicRef(p.main, p.Branch); err != nil {
+			fail("branch", "%v", err)
+			return fmt.Errorf("change cleanup %s: failed: %s", p.Slug, strings.Join(failed, ", "))
+		}
 		if out, err := gitOut(p.main, "rev-parse", "--verify", "--quiet", "refs/heads/"+p.Branch+"^{commit}"); err == nil && strings.TrimSpace(out) != p.sha {
 			fail("branch", "%s moved since it was checked", p.Branch)
 			return fmt.Errorf("change cleanup %s: failed: %s", p.Slug, strings.Join(failed, ", "))
@@ -644,12 +682,15 @@ func RunCleanup(p *CleanupPlan, stdout io.Writer) error {
 	case p.keep != "":
 		say("branch", "kept: %s", p.keep)
 	case !removed:
-		say("branch", "kept: its worktree is still there")
+		say("branch", "kept: the worktree was not removed")
 	default:
 		if err := p.deleteBranch(); err != nil {
 			fail("branch", "%v", err)
 		} else {
 			say("branch", "deleted %s, which was at %s (restore: git branch %s %s)", p.Branch, p.sha, p.Branch, p.sha)
+			if err := p.dropBranchConfig(); err != nil {
+				fail("branch", "%v", err)
+			}
 		}
 	}
 	if len(failed) > 0 {
@@ -663,7 +704,7 @@ type cleanupSay func(step, format string, args ...any)
 // land moves the cards the archived manifest links to their final status, from
 // the main checkout so that a write that cannot be sent now is sent later.
 func (p *CleanupPlan) land(t *Tracker, issues []string, say, fail cleanupSay) {
-	others, err := linkedByOtherChanges(p.main, t, p.Slug)
+	others, err := linkedElsewhere(p.main, t, p.Slug)
 	if err != nil {
 		fail("card", "%v", err)
 		return
@@ -681,8 +722,8 @@ func (p *CleanupPlan) land(t *Tracker, issues []string, say, fail cleanupSay) {
 			continue
 		}
 		seen[ref] = true
-		if others[ref] {
-			say("card", "%s left: another active change links it", ref)
+		if by := others[ref]; by != "" {
+			say("card", "%s left: another active change links it (%s)", ref, by)
 			continue
 		}
 		status := func() (string, bool) {
@@ -748,6 +789,38 @@ func (p *CleanupPlan) land(t *Tracker, issues []string, say, fail cleanupSay) {
 	if landed == 0 {
 		fail("card", "no card was landed")
 	}
+}
+
+// linkedElsewhere maps each card that an active change other than slug links,
+// in any worktree of the project, to that change and its root. A manifest that
+// cannot be read is an error: the card may be its too.
+func linkedElsewhere(main string, t *Tracker, slug string) (map[string]string, error) {
+	roots, err := projectWorktreeRoots(main)
+	if err != nil {
+		return nil, err
+	}
+	others := map[string]string{}
+	for _, root := range roots {
+		slugs, err := ListChanges(root)
+		if err != nil {
+			return nil, err
+		}
+		for _, other := range slugs {
+			if other == slug {
+				continue
+			}
+			man, err := ParseChangeFile(root, other)
+			if err != nil {
+				return nil, fmt.Errorf("the cards of change %s cannot be read: %w", other, err)
+			}
+			for _, r := range man.Issues {
+				by := "change " + other + " in " + root
+				others[t.canonicalRef(r)] = by
+				others[t.canonicalMoved(r)] = by
+			}
+		}
+	}
+	return others, nil
 }
 
 // releaseClaims drops the claims on the change's tasks and issues, leaving
@@ -819,19 +892,26 @@ func (p *CleanupPlan) checkWorktree() (bool, error) {
 	if w.Locked {
 		return false, fmt.Errorf("%s is locked", p.worktree)
 	}
-	if _, err := os.Stat(p.worktree); err == nil {
-		lost, err := worktreeLosses(p.worktree)
-		if err != nil {
-			return false, err
-		}
-		if len(lost) > 0 {
-			return false, fmt.Errorf("%s holds work that would be lost: %s", p.worktree, nameSome(lost))
-		}
-		if id := activeElsewhere(p.main, p.worktree, p.who.ID, time.Now()); id != "" {
-			return false, fmt.Errorf("session %s is active in %s", id, p.worktree)
-		}
+	if _, err := os.Stat(p.worktree); err != nil {
+		return false, errors.New(missingFolder(p.worktree, err))
+	}
+	lost, err := worktreeLosses(p.worktree)
+	if err != nil {
+		return false, err
+	}
+	if len(lost) > 0 {
+		return false, fmt.Errorf("%s holds work that would be lost: %s", p.worktree, nameSome(lost))
+	}
+	if id := activeElsewhere(p.main, p.worktree, p.who.ID, time.Now()); id != "" {
+		return false, fmt.Errorf("session %s is active in %s", id, p.worktree)
 	}
 	return true, nil
+}
+
+// missingFolder says why a listed worktree whose folder cannot be read is not
+// removed: it may have moved, or its disk may not be mounted.
+func missingFolder(path string, err error) string {
+	return fmt.Sprintf("the folder of worktree %s cannot be read (%v): bring it back, run git worktree repair from where it moved to, or git worktree prune if it is deleted for good", path, err)
 }
 
 // removeWorktree checks the worktree again, because git deletes ignored files
@@ -840,10 +920,20 @@ func (p *CleanupPlan) removeWorktree() error {
 	if listed, err := p.checkWorktree(); !listed {
 		return err
 	}
-	if out, err := gitRun(p.main, "worktree", "remove", p.worktree); err != nil {
+	out, err := gitRun(p.main, "worktree", "remove", p.worktree)
+	if err == nil {
+		return removeStateFolder(p.worktree)
+	}
+	// A removal that failed partway has already dropped the registration, so
+	// this is the only run that can still name the folder.
+	list, lerr := listWorktrees(p.main)
+	if lerr != nil || slices.ContainsFunc(list, func(w worktree) bool { return w.Path == p.worktree }) {
 		return fmt.Errorf("git worktree remove: %s", out)
 	}
-	return removeStateFolder(p.worktree)
+	if left := removeStateFolder(p.worktree); left != nil {
+		return fmt.Errorf("git worktree remove: %s; %w", out, left)
+	}
+	return nil
 }
 
 // removeStateFolder removes dir when all it holds is qrtx state, which a hook
@@ -883,8 +973,44 @@ func (p *CleanupPlan) deleteBranch() error {
 	if at := busyWith(list, p.Branch); at != "" {
 		return fmt.Errorf("worktree %s is rebasing or bisecting %s", at, p.Branch)
 	}
-	if out, err := gitRun(p.main, "update-ref", "-d", "refs/heads/"+p.Branch, p.sha); err != nil {
+	if err := symbolicRef(p.main, p.Branch); err != nil {
+		return err
+	}
+	if out, err := gitRun(p.main, "update-ref", "--no-deref", "-d", "refs/heads/"+p.Branch, p.sha); err != nil {
 		return fmt.Errorf("git update-ref: %s", out)
+	}
+	return nil
+}
+
+// symbolicRef refuses a branch that only points at another, which deleting
+// would follow, or one that cannot be told apart from that.
+func symbolicRef(root, branch string) error {
+	out, err := gitOut(root, "symbolic-ref", "--quiet", "refs/heads/"+branch)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s is a symbolic ref to %s", branch, strings.TrimSpace(out))
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return nil
+	}
+	return fmt.Errorf("git symbolic-ref %s: %w", branch, err)
+}
+
+// dropBranchConfig removes the settings of a deleted branch, when it has any.
+func (p *CleanupPlan) dropBranchConfig() error {
+	out, err := gitOut(p.main, "config", "--local", "--null", "--name-only", "--list")
+	if err != nil {
+		return fmt.Errorf("git config --list: %w", err)
+	}
+	section := "branch." + p.Branch
+	if !slices.ContainsFunc(strings.Split(out, "\x00"), func(key string) bool {
+		i := strings.LastIndexByte(key, '.')
+		return i >= 0 && key[:i] == section
+	}) {
+		return nil
+	}
+	if out, err := gitRun(p.main, "config", "--local", "--remove-section", section); err != nil {
+		return fmt.Errorf("git config --remove-section %s: %s", section, out)
 	}
 	return nil
 }

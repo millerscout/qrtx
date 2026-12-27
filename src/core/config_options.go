@@ -236,6 +236,10 @@ func FindConfigOption(key string) (ConfigOption, error) {
 		}
 		keys = append(keys, o.Key)
 	}
+	// A token pasted as the key is not repeated. No key is near 39 characters.
+	if githubTokenRE.MatchString(key) || len(key) > 39 {
+		return ConfigOption{}, fmt.Errorf("unknown key, not shown because it looks like a token; qrtx config takes %s", strings.Join(keys, ", "))
+	}
 	if strings.HasPrefix(key, "tracker") {
 		return ConfigOption{}, fmt.Errorf("%q is set by `%s tracker setup`; qrtx config takes %s", key, CLIName, strings.Join(keys, ", "))
 	}

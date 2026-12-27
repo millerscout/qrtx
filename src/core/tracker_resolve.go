@@ -50,6 +50,10 @@ func resolveRulePlace(root string, rule *trackerRule, e *execTracker) error {
 		return err
 	}
 	stored, ok := places[placeKey(repo)]
+	// A hook only reads: finding or creating a project is left to a command.
+	if !ok && e.bound != nil {
+		return fmt.Errorf("no project for %s is stored yet; a %s tracker command finds or creates it", repo, CLIName)
+	}
 	if !ok {
 		unlock, err := lockTrackerPlaces(file)
 		if err != nil {
