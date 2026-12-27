@@ -59,6 +59,9 @@ func ownFile(root, slug, file string) bool {
 	return true
 }
 
+// sessionChange is the pick of the edit hook, a variable for tests.
+var sessionChange = qrtx.SessionChange
+
 // midTurnLine returns the rotation line due right after an edit of a file of
 // the project (file, see ownFile) or a `change tick` command (slug, "" for
 // the picked change), as the hook answer; "" when nothing is due, or when an
@@ -75,7 +78,11 @@ func midTurnLine(hook hookInput, file, flagSlug string) string {
 	who := qrtx.ResolveSession(root, "", hook.SessionID)
 	// Before a change is picked: a compaction counts in any project.
 	recordCompaction(root, hook, who)
-	changeRoot, picked, ok := qrtx.SessionChange(root, who)
+	// With rotation off there is no line, so no change is picked for one.
+	if cfg, err := qrtx.LoadRepoConfig(root); err != nil || rotationOff(cfg) {
+		return ""
+	}
+	changeRoot, picked, ok := sessionChange(root, who)
 	if !ok {
 		return ""
 	}

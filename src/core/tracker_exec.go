@@ -39,6 +39,8 @@ type execTracker struct {
 	resolve func(*execTracker) error
 	// placeID and placeRepo name a project resolved that way.
 	placeID, placeRepo string
+	// bound, when set, is the deadline of a hook's plugin runs.
+	bound *pluginBound
 }
 
 func (e *execTracker) refused() error {
@@ -158,6 +160,9 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		if cred, err = e.mint(false); err != nil {
 			return nil, e.fail(op, err)
 		}
+	}
+	if e.bound != nil {
+		e.timeout = e.bound.left(e.timeout)
 	}
 	// Every call runs with the allowlisted environment. Core resolves a
 	// token_command or token_keychain key itself (withKey), so a plugin that
@@ -822,7 +827,14 @@ func (e *execTracker) call(op string, args any, out any) error {
 	return nil
 }
 
-func (e *execTracker) Capabilities() (TrackerCaps, error) {
+func (e *execTracker) Capabilities() (caps TrackerCaps, err error) {
+	if e.bound != nil {
+		defer func() {
+			if err != nil {
+				e.bound.failed.Store(true)
+			}
+		}()
+	}
 	if e.caps != nil {
 		return *e.caps, nil
 	}
@@ -844,7 +856,6 @@ func (e *execTracker) Capabilities() (TrackerCaps, error) {
 		}
 		return TrackerCaps{}, err
 	}
-	var caps TrackerCaps
 	if err := json.Unmarshal(raw, &caps); err != nil {
 		return TrackerCaps{}, e.fail(OpCapabilities, &AdapterError{Code: ErrCodeUnavailable, Message: "malformed capabilities: " + err.Error()})
 	}
