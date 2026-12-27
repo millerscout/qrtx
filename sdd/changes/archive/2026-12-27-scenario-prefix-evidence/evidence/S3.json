@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "scenario-prefix-evidence",
+  "scenario": "S3",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "30dffafdab58c58589a88c6f776599fa7e81fd319266c12a6570fbf026a11676",
+  "test": {
+    "command": "go test ./src/core -run \"Evidence|ScenarioLines|Feature\" -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "5f796c8de7be298d5f18aced87b70f7c8286a37d",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}
