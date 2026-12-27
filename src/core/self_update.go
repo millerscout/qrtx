@@ -300,7 +300,7 @@ func SelfUpdate(w io.Writer, opts SelfUpdateOpts) (SelfUpdateResult, error) {
 	}
 	unlock, err := takePluginLock(filepath.Join(dir, selfUpdateLock), 0, pluginUpdateStale)
 	if err != nil {
-		return res, notUpdatable("another update is running")
+		return res, notUpdatable("another update is running (%v)", err)
 	}
 	defer unlock()
 
