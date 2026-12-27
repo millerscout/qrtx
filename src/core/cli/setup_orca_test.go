@@ -19,6 +19,10 @@ line=""
 for a in "$@"; do line="$line$a|"; done
 printf '%s\n' "$line" >> "$dir/calls"
 [ -f "$dir/$1_$2.exit" ] && exit 1
+if [ "$1" = status ]; then
+	state=ready; [ -f "$dir/state" ] && state=$(cat "$dir/state")
+	printf '{"ok":true,"result":{"runtime":{"state":"%s"}}}' "$state"; exit 0
+fi
 case "$2" in
 list) if [ -f "$dir/listed" ]; then printf '{"ok":true,"result":{"repos":[{"path":"%s"}]}}' "$(cat "$dir/listed")"
 	else printf '{"ok":true,"result":{"repos":[]}}'; fi ;;
@@ -70,7 +74,7 @@ func (o initOrca) calls() string {
 func (o initOrca) writes() []string {
 	var out []string
 	for _, c := range strings.Split(o.calls(), "\n") {
-		if c != "" && !strings.HasPrefix(c, "repo|list|") {
+		if c != "" && !strings.HasPrefix(c, "repo|list|") && !strings.HasPrefix(c, "status|") {
 			out = append(out, c)
 		}
 	}
@@ -142,6 +146,8 @@ func TestInitOrcaSilent(t *testing.T) {
 	for name, arrange := range map[string]func(t *testing.T, o initOrca){
 		"listed":  func(t *testing.T, o initOrca) { write(t, filepath.Join(o.dir, "listed"), o.root) },
 		"failing": func(t *testing.T, o initOrca) { write(t, filepath.Join(o.dir, "repo_list.exit"), "") },
+		// The list would still answer, so only the status check keeps it quiet.
+		"not ready": func(t *testing.T, o initOrca) { write(t, filepath.Join(o.dir, "state"), "not_running") },
 		"no CLI": func(t *testing.T, o initOrca) {
 			if err := os.Remove(o.cli); err != nil {
 				t.Fatal(err)
