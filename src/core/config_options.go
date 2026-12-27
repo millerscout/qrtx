@@ -130,6 +130,7 @@ var ConfigOptions = []ConfigOption{
 	editGuardOption(),
 	handoffInAppOption(),
 	handoffModelOption(),
+	handoffEffortOption(),
 	applyBuilderOption(),
 	prAccountOption(),
 	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
@@ -196,6 +197,22 @@ func handoffModelOption() ConfigOption {
 			return DefaultHandoffModel, ConfigIgnored
 		},
 	}
+}
+
+func handoffEffortOption() ConfigOption {
+	o := enumOption("handoff_effort", "off", "Reasoning effort for the session a handoff starts (needs a model)?",
+		append([]string{"off"}, HandoffEfforts...)...)
+	o.resolve = func(n *yaml.Node) (string, string) {
+		got := (RepoConfig{HandoffEffort: *n}).HandoffEffortValue()
+		if got == "" {
+			if n.Kind == yaml.ScalarNode && (strings.TrimSpace(n.Value) == "" || n.Tag == "!!null" || strings.TrimSpace(n.Value) == "off") {
+				return "off", ""
+			}
+			return "off", ConfigIgnored
+		}
+		return got, ""
+	}
+	return o
 }
 
 func applyBuilderOption() ConfigOption {

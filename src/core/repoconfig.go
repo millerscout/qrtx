@@ -68,6 +68,11 @@ type RepoConfig struct {
 	// DefaultHandoffModel. A node so that no value can fail the load; read it
 	// with HandoffModelID.
 	HandoffModel yaml.Node `yaml:"handoff_model"`
+	// HandoffEffort names the reasoning effort `change handoff` gives the
+	// session it starts, with the model: one of HandoffEfforts, or off. Unset
+	// it is off. A node so that no value can fail the load; read it with
+	// HandoffEffortValue.
+	HandoffEffort yaml.Node `yaml:"handoff_effort"`
 	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the
 	// qrtx-builder agent; off (the default) does not. A node so that no value
 	// can fail the load; read it with ApplyBuilder.
@@ -290,6 +295,26 @@ func (c RepoConfig) HandoffModelID() string {
 		}
 	}
 	return v
+}
+
+// HandoffEfforts are the efforts handoff_effort takes besides off.
+var HandoffEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// HandoffEffortValue resolves handoff_effort: the effort to name, or "" for
+// off, unset and any value that is not one of HandoffEfforts. Only a plain
+// word from the list reaches a launch line.
+func (c RepoConfig) HandoffEffortValue() string {
+	n := c.HandoffEffort
+	if n.Kind != yaml.ScalarNode {
+		return ""
+	}
+	v := strings.TrimSpace(n.Value)
+	for _, e := range HandoffEfforts {
+		if v == e {
+			return v
+		}
+	}
+	return ""
 }
 
 // The values of apply_builder.

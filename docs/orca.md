@@ -76,6 +76,10 @@ The folder that holds your repositories (for example `~/projects/acme`, which is
 
 Membership changes apply to new tasks only. Before you delete a task, commit or stash in each member: deletion removes the task's worktrees and links.
 
+## Hand off to a fresh session inside Orca
+
+When a session's context fills up, `qrtx change handoff` writes `handoff.md` and prints the prompt for the next session. Set `handoff_in_app: true` in `.sdd.yaml` and, inside an Orca session, it also prints steps the agent follows: start the next session in the same checkout as a chat, name it `<slug> · build`, and leave the old session open, because Orca cannot close one. The steps are printed text: qrtx starts, renames and links nothing itself. `handoff_effort` adds a reasoning effort next to `handoff_model`. The details and the `--role validate` step that links the worktree to its PR are in [sync.md](sync.md#session-rotation). Without the toggle you still get the printed `orca agent launch` line, now pinned to a chat.
+
 ## Where qrtx works in a task folder
 
 qrtx treats the nearest folder holding `.sdd.yaml`, `go.mod` or `.git` as the repository root, and a root is a qrtx project when it holds `sdd/changes`, `sdd/constitution.md` or `.sdd.yaml`. A task root has none of those, so it is **not a qrtx project**, and the qrtx hooks (`qrtx sync … --hook`) are silent there: no inbox lines, no session-rotation line, no state. Run these from the task root to see it:

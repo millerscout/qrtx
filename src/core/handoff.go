@@ -468,7 +468,11 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	if cfgErr == nil {
 		model = cfg.HandoffModelID()
 	}
-	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model)}
+	effort := ""
+	if cfgErr == nil && model != "" {
+		effort = cfg.HandoffEffortValue()
+	}
+	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model, effort)}
 	for _, line := range strings.Split(notes, "\n") {
 		if strings.TrimSpace(line) != "" {
 			h.NotesLines++
@@ -476,6 +480,14 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	}
 	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
 	// the desktop app. An unreadable config reads as off.
+	// Inside Orca (its session id is set, the entrypoint is not the desktop
+	// app, and its CLI is found) the same toggle gives the Orca steps.
+	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") != handoffHostDesktop && os.Getenv(orcaSessionEnv) != "" {
+		// Without a worktree the steps would name no folder.
+		if cli, _ := findOrcaCLI(); cli != "" && worktree != "" {
+			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate)}
+		}
+	}
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
 		var steps []string
 		if delegate {
@@ -591,22 +603,18 @@ func handoffList(lines []string, where string) string {
 }
 
 // handoffLaunch names one command per agent CLI found on this machine.
-func handoffLaunch(worktree, prompt, model string) []HandoffLaunch {
+func handoffLaunch(worktree, prompt, model, effort string) []HandoffLaunch {
 	out := []HandoffLaunch{}
 	if orca, _ := findOrcaCLI(); orca != "" {
-		cmd := shellQuote(orca) + " agent launch --agent claude"
-		if worktree != "" {
-			cmd += " --worktree " + shellQuote("path:"+worktree)
-		}
-		if model != "" {
-			cmd += " --model " + shellQuote(model)
-		}
-		out = append(out, HandoffLaunch{Host: "orca", Command: cmd + " --prompt " + handoffQuote(prompt) + " --focus"})
+		out = append(out, HandoffLaunch{Host: "orca", Command: orcaLaunchCmd(orca, worktree, prompt, model, effort) + " --focus"})
 	}
 	if _, err := exec.LookPath("claude"); err == nil {
 		cmd := "claude "
 		if model != "" {
 			cmd += "--model " + shellQuote(model) + " "
+			if effort != "" {
+				cmd += "--effort " + shellQuote(effort) + " "
+			}
 		}
 		cmd += handoffQuote(prompt)
 		if worktree != "" {
@@ -615,6 +623,55 @@ func handoffLaunch(worktree, prompt, model string) []HandoffLaunch {
 		out = append(out, HandoffLaunch{Host: "claude", Command: cmd})
 	}
 	return out
+}
+
+// The Orca host of a handoff: App.Host, and the variable Orca sets in the
+// sessions it runs.
+const (
+	handoffHostOrca = "orca"
+	orcaSessionEnv  = "ORCA_AGENT_SESSION_ID"
+)
+
+// orcaLaunchCmd is the Orca line that starts a Claude chat in worktree. The
+// chat is pinned because renaming it takes a chat session id. The effort
+// follows the model, because Orca refuses one without the other.
+func orcaLaunchCmd(cli, worktree, prompt, model, effort string) string {
+	cmd := shellQuote(cli) + " agent launch --agent claude"
+	if worktree != "" {
+		cmd += " --worktree " + shellQuote("path:"+worktree)
+	}
+	cmd += " --surface chat"
+	if model != "" {
+		cmd += " --model " + shellQuote(model)
+		if effort != "" {
+			cmd += " --effort " + shellQuote(effort)
+		}
+	}
+	return cmd + " --prompt " + handoffQuote(prompt)
+}
+
+// handoffOrcaSteps is the block the agent follows inside Orca to start the
+// fresh session itself. Orca has no way to close or archive a session and no
+// relay of reports, so the new session replaces this one, which stays open.
+func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate bool) []string {
+	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
+	cli = shellQuote(cli)
+	steps := []string{
+		"1. Start the session in this checkout, as a chat: run " + launch + " --json. It starts no new worktree.",
+		"2. Read the new session's id and the kind of outcome from the answer. When the kind is chat, name it: run " + cli + " chat rename --session <the id from step 1> --name \"" + slug + " · " + role + "\". When it is a terminal, skip this step: the rename takes a chat session id, and without --session it would rename this chat.",
+		"3. Orca has no way to close or archive a session, so do not archive, close or detach this one: it stays open. Say so in one line.",
+		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
+		handoffNotStartedStep,
+		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+	}
+	if delegate {
+		steps = append(steps, "Orca does not relay reports between sessions, so this handoff has no parent: the new session replaces this one, and a root's wait for a child's report does not apply.")
+	}
+	if role == HandoffRoleValidate {
+		// Last, because the PR does not exist until the new session opens it.
+		steps = append(steps, "4. When the PR of this change is open (the session you started opens it; read its number from that chat or from gh pr view), run "+cli+" worktree set --worktree "+shellQuote("path:"+folder)+" --pr <number> --display-name "+slug+" --comment \"change "+slug+": <card url>\". Take the card URL from "+CLIName+" tracker get <ref> for the card under issues: in change.sdd.md, and leave out the colon and the URL when the change links none. Do not run orca reference add.")
+	}
+	return steps
 }
 
 // handoffQuote always quotes, so a prompt reads as one argument at a glance.
