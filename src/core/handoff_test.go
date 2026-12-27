@@ -87,8 +87,6 @@ func claimIn(t *testing.T, root, session, key string) {
 	}
 }
 
-// S5: the session's claim wins over the only active change of the checkout,
-// with the root the claim was made in.
 // handoff-refresh S3: a refresh keeps the Notes byte for byte.
 func TestHandoffKeepsNotes(t *testing.T) {
 	root := pickRepo(t)
@@ -132,6 +130,8 @@ func TestHandoffUnreadable(t *testing.T) {
 	}
 }
 
+// S5: the session's claim wins over the only active change of the checkout,
+// with the root the claim was made in.
 func TestSessionChange(t *testing.T) {
 	root := pickRepo(t)
 	wt := pickWorktree(t, root, "side")
