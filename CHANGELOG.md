@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.11.86 — 2026-12-27
+
+### Added
+
+- **`init` offers to add the project to Orca** (change `orca-projects-repos`): when Orca runs and does not list the repository, `qrtx init` asks before adding its main checkout; without a terminal it prints the `orca repo add` command. See [docs/orca.md](docs/orca.md).
+
 ## v0.11.85 — 2026-12-27
 
 ### Added
