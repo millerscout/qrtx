@@ -569,7 +569,7 @@ Rules the moves follow:
 - `qrtx tracker check` reports a `review_status` line. Read-only, it passes only when some issue already holds that status and otherwise says "not verified". With `--allow-writes` it moves a throwaway issue there and cancels it, and fails when the board refuses the status.
 - A card that another active change still links stays where it is.
 - A board without the review status drops that write with a warning naming `tracker.review_status`; it never waits in `qrtx tracker outbox`.
-- Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe.
+- Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe. The sync daemon also closes merged cards by itself while a session is live; [`tracker.auto_land: false`](config.md#closing-cards-after-the-merge-trackerauto_land) turns that off.
 - Unset `review_status` and set `auto_card: false` to return to the earlier behaviour.
 - Projects that already have the skills installed keep their local copies until they are refreshed; the moves above are made by the CLI, so old skill text still works. Run `qrtx skills refresh` in the project (or `qrtx update`, which runs it) to refresh the wording; a skill you edited is kept.
 

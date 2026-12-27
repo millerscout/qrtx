@@ -37,6 +37,8 @@ const (
 	EventSessionEnd   = "session_end"
 	EventTaskProgress = "task_progress"
 	EventRemoteChange = "remote_change"
+	// EventAutoLand is a card the daemon moved to Done after its merge.
+	EventAutoLand = "auto_land"
 )
 
 // SyncEvent is one line of events.jsonl.
@@ -723,6 +725,8 @@ func (e SyncEvent) Summary() string {
 		return fmt.Sprintf("%s/%s %s%s", e.Change, e.Task, state, where)
 	case EventRemoteChange:
 		return fmt.Sprintf("remote_change %s: %s", e.Key, e.Detail)
+	case EventAutoLand:
+		return fmt.Sprintf("auto_land %s: moved to Done, %s merged (%s)", e.Key, e.Change, e.Detail)
 	}
 	return e.Kind + " " + e.Key
 }
