@@ -93,8 +93,8 @@ Rollback: revert the commit and release; an archived session can be unarchived.
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core/cli -run 'Handoff' -count=1` covers S1,S2,S3,S4,S5
-- [ ] V1.2 `go test ./src/core/skills -run 'Skill' -count=1` covers S6
+- [x] V1.1 `go test ./src/core/cli -run 'Handoff' -count=1` covers S1,S2,S3,S4,S5
+- [x] V1.2 `go test ./src/core/skills -run 'Skill' -count=1` covers S6
 - [ ] V1.3 manual: before the PR, with the work committed, add one untracked and one git-ignored scratch file in this worktree, start a throwaway session with `use_worktree false`, archive it once idle, and confirm the folder and both files are still there; if not, stop and ask for a new Decision. covers S1
 
 ## Constitution
