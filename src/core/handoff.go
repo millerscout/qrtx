@@ -48,6 +48,9 @@ type Handoff struct {
 	// handoff_in_app is true in .sdd.yaml: the steps by which the agent starts
 	// the fresh session itself. It is nil everywhere else.
 	App *HandoffApp `json:"app,omitempty"`
+	// NoSteps says why App is nil, and what to change. It is empty when steps
+	// are listed.
+	NoSteps string `json:"no_steps,omitempty"`
 	// NotesLines counts the non-blank lines of the Notes kept from the file.
 	NotesLines int `json:"-"`
 }
@@ -489,7 +492,11 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	// app, and its CLI is found) the same toggle gives the Orca steps.
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") != handoffHostDesktop && os.Getenv(orcaSessionEnv) != "" {
 		// Without a worktree the steps would name no folder.
-		if cli, _ := findOrcaCLI(); cli != "" && worktree != "" {
+		cli, looked := findOrcaCLI()
+		switch {
+		case cli == "":
+			h.NoSteps = "the Orca CLI was not found (looked: " + strings.Join(looked, ", ") + "); put it on PATH, see docs/orca.md"
+		case worktree != "":
 			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn())}
 		}
 	}
@@ -501,6 +508,16 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 			steps = handoffAppSteps(slug, worktree, prompt, model)
 		}
 		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: steps}
+	}
+	if h.App == nil && h.NoSteps == "" {
+		switch {
+		case cfgErr != nil:
+			h.NoSteps = "the config could not be read (" + cfgErr.Error() + "), so handoff_in_app reads as off"
+		case !cfg.HandoffInAppOn():
+			h.NoSteps = "handoff_in_app is off in " + RepoConfigFile + "; run `" + CLIName + " config set handoff_in_app true` to get steps that start the session"
+		default:
+			h.NoSteps = "this session is not inside Orca (" + orcaSessionEnv + " is unset) or the Claude desktop app, so there is no host to start a session in"
+		}
 	}
 	return h, nil
 }
@@ -698,9 +715,8 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
 		}
 	}
-	if delegate {
-		steps = append(steps, "Orca does not relay reports between sessions, so this handoff has no parent: the new session replaces this one, and a root's wait for a child's report does not apply.")
-	}
+	// Orca relays no reports, so a session started here has no reachable parent.
+	steps = append(steps, "Orca does not relay reports between sessions, so this handoff has no parent: this session is the root for starting sessions, the rule that a child starts none does not apply to the new session or to this one, and a root's wait for a child's report does not apply.")
 	if role == HandoffRoleValidate {
 		// Last, because the PR does not exist until the new session opens it.
 		steps = append(steps, "4. When the PR of this change is open (the session you started opens it; read its number from that chat or from gh pr view), run "+cli+" worktree set --worktree "+shellQuote("path:"+folder)+" --pr <number> --display-name "+slug+" --comment \"change "+slug+": <card url>\". Take the card URL from "+CLIName+" tracker get <ref> for the card under issues: in change.sdd.md, and leave out the colon and the URL when the change links none. Do not run orca reference add.")

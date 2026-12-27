@@ -344,7 +344,7 @@ func TestChangeHandoff(t *testing.T) {
 						keys = append(keys, k)
 					}
 					sort.Strings(keys)
-					if strings.Join(keys, ",") != "launch,model,path,prompt,slug" {
+					if strings.Join(keys, ",") != "launch,model,no_steps,path,prompt,slug" {
 						t.Fatalf("json fields: %v", keys)
 					}
 				}
@@ -586,6 +586,7 @@ func TestChangeHandoff(t *testing.T) {
 		want := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
 			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n" +
 			"Model: " + qrtx.DefaultHandoffModel + "\n" +
+			"No start steps: " + noStepsToggleOff + "\n" +
 			"No agent CLI found on this machine: paste it into a new session.\n"
 		for _, env := range []string{"empty", "cli", "unset"} {
 			switch env {
@@ -690,12 +691,14 @@ func TestChangeHandoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("CLAUDE_CODE_ENTRYPOINT", cfg.env)
+			// The reason line differs with the cause, so it is left out of the
+			// comparison; the rest is what any other host gets.
 			out, _, err := run(t, "change", "handoff")
-			if err != nil || out != plain || strings.Contains(out, "mcp__") {
+			if err != nil || dropReason(out) != dropReason(plain) || strings.Contains(out, "mcp__") {
 				t.Fatalf("%+v: %v\n%s\nwant\n%s", cfg, err, out, plain)
 			}
 			out, _, err = run(t, "change", "handoff", "--json")
-			if err != nil || out != plainJSON || strings.Contains(out, `"app"`) {
+			if err != nil || dropReasonJSON(t, out) != dropReasonJSON(t, plainJSON) || strings.Contains(out, `"app"`) {
 				t.Fatalf("%+v json: %v\n%s", cfg, err, out)
 			}
 		}
@@ -1042,17 +1045,21 @@ func TestChangeHandoffDelegate(t *testing.T) {
 	// for byte.
 	t.Run("output without steps is pinned", func(t *testing.T) {
 		const prompt = "Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo."
-		text := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
-			"  " + prompt + "\nModel: " + qrtx.DefaultHandoffModel + "\n" +
-			"No agent CLI found on this machine: paste it into a new session.\n"
-		js := "{\n  \"slug\": \"demo\",\n  \"path\": \"sdd/changes/demo/handoff.md\",\n  \"prompt\": \"" + prompt +
-			"\",\n  \"launch\": [],\n  \"model\": \"" + qrtx.DefaultHandoffModel + "\"\n}\n"
-		for _, c := range []struct{ config, env string }{
-			{"", "claude-desktop"},
-			{"handoff_in_app: false\n", "claude-desktop"},
-			{"handoff_in_app: true\n", "cli"},
-			{"handoff_in_app: true\n", ""},
+		// handoff-start-clarity S1,S2 MODIFIES this: the output is what it was
+		// plus the reason line and the no_steps key.
+		for _, c := range []struct{ config, env, reason string }{
+			{"", "claude-desktop", noStepsToggleOff},
+			{"handoff_in_app: false\n", "claude-desktop", noStepsToggleOff},
+			{"handoff_in_app: true\n", "cli", noStepsNotInOrca},
+			{"handoff_in_app: true\n", "", noStepsNotInOrca},
 		} {
+			text := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+				"  " + prompt + "\nModel: " + qrtx.DefaultHandoffModel + "\n" +
+				"No start steps: " + c.reason + "\n" +
+				"No agent CLI found on this machine: paste it into a new session.\n"
+			js := "{\n  \"slug\": \"demo\",\n  \"path\": \"sdd/changes/demo/handoff.md\",\n  \"prompt\": \"" + prompt +
+				"\",\n  \"launch\": [],\n  \"model\": \"" + qrtx.DefaultHandoffModel + "\",\n  \"no_steps\": \"" +
+				c.reason + "\"\n}\n"
 			setup(t, c.config, c.env)
 			for _, extra := range [][]string{nil, {"--delegate"}} {
 				args := append([]string{"change", "handoff"}, extra...)
