@@ -451,7 +451,7 @@ func optionRows(o qrtx.ConfigOption) []row {
 		if o.Check("inherit") == nil {
 			values, typed = []string{"inherit", "off"}, "type a model id"
 		} else {
-			values, typed = []string{"off"}, "type a number"
+			values, typed = []string{"off"}, "type a share (like 55%) or a token count"
 		}
 	}
 	var rows []row

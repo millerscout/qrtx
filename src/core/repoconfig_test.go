@@ -8,8 +8,9 @@ import (
 )
 
 // rotation-phase-boundary S1, S9: every value of session_rotate_at and
-// session_rotate_at_phase loads; a positive number is used as is, an off word
-// gives 0, and anything else gives a share of the compaction point.
+// session_rotate_at_phase loads; 1 to 100 is that share of the compaction
+// point, a larger number is used as is, an off word gives 0, and anything else
+// gives the default share.
 func TestRepoConfigSessionRotate(t *testing.T) {
 	const point = DefaultCompactPoint
 	ceil, phase := point*85/100, point*55/100
@@ -31,14 +32,29 @@ func TestRepoConfigSessionRotate(t *testing.T) {
 		"session_rotate_at:\n":                   {ceil, phase},
 		"session_rotate_at: [1, 2]\n":            {ceil, phase},
 		"session_rotate_at:\n  a: 1\n":           {ceil, phase},
-		"session_rotate_at: 5\npr_mode: phase\n": {5, phase},
-		"session_rotate_at_phase: off\n":         {ceil, 0},
-		"session_rotate_at_phase: 0\n":           {ceil, 0},
-		"session_rotate_at_phase: no\n":          {ceil, 0},
-		"session_rotate_at_phase: 150000\n":      {ceil, 150000},
-		"session_rotate_at_phase: -1\n":          {ceil, phase},
-		"session_rotate_at_phase: [1]\n":         {ceil, phase},
-		"session_rotate_at_phase: soon\n":        {ceil, phase},
+		"session_rotate_at: 5\npr_mode: phase\n": {point * 5 / 100, phase},
+		// propose-read-rule S3: 1 to 100 is a share, with or without %.
+		"session_rotate_at: 78\n":            {286260, phase},
+		"session_rotate_at: 78%\n":           {286260, phase},
+		"session_rotate_at_phase: 78\n":      {ceil, 286260},
+		"session_rotate_at_phase: \"78%\"\n": {ceil, 286260},
+		"session_rotate_at: 100\n":           {point, phase},
+		"session_rotate_at_phase: 100%\n":    {ceil, point},
+		// propose-read-rule S4.
+		"session_rotate_at: 101\n":          {101, phase},
+		"session_rotate_at: 0%\n":           {0, phase},
+		"session_rotate_at_phase: 0%\n":     {ceil, 0},
+		"session_rotate_at: 101%\n":         {ceil, phase},
+		"session_rotate_at_phase: 101%\n":   {ceil, phase},
+		"session_rotate_at_phase: 101\n":    {ceil, 101},
+		"session_rotate_at_phase: -5\n":     {ceil, phase},
+		"session_rotate_at_phase: off\n":    {ceil, 0},
+		"session_rotate_at_phase: 0\n":      {ceil, 0},
+		"session_rotate_at_phase: no\n":     {ceil, 0},
+		"session_rotate_at_phase: 150000\n": {ceil, 150000},
+		"session_rotate_at_phase: -1\n":     {ceil, phase},
+		"session_rotate_at_phase: [1]\n":    {ceil, phase},
+		"session_rotate_at_phase: soon\n":   {ceil, phase},
 	} {
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {

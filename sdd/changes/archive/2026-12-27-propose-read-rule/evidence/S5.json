@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "propose-read-rule",
+  "scenario": "S5",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "a02786a3bd4db0791b2cf2d08d979a239cacefb58bdb1201dd1f60468ec9c670",
+  "test": {
+    "command": "go test -run 'TestRepoConfigSessionRotate|TestConfig|TestSetConfig|TestWizard' ./src/core ./src/core/cli",
+    "exit": 0,
+    "result": "pass",
+    "base": "656ef1a2ee975b5db173fa93e24643103ace297d",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

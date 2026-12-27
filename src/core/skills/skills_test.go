@@ -257,6 +257,21 @@ func TestSkillApplyReadRules(t *testing.T) {
 	}
 }
 
+// propose-read-rule S1: planning and building sessions get the same
+// source-reading sentence, word for word.
+func TestSkillsCarryReadRule(t *testing.T) {
+	const rule = "Read source by search and range: find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command."
+	for _, name := range []string{"sdd-apply", "sdd-propose"} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), rule) {
+			t.Errorf("%s lacks the read rule", name)
+		}
+	}
+}
+
 // sessions-by-role S8, S9, S10, S12, S13, S14: the skills hand a phased change
 // from planning to build to validate by following the handoff command's output,
 // and name no host tool.
