@@ -892,6 +892,8 @@ func TestChangeHandoffDelegate(t *testing.T) {
 				// S4
 				"qrtx tracker land",
 				"archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered",
+				// S2: the last cleanup keeps the same limits
+				"never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input",
 				"only after that report and only when the user's go-ahead named archiving",
 				"denied or unanswered, leave the child open",
 			}},

@@ -1,6 +1,6 @@
 ```change
 name: archive-confirmed-phases
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:kvpuxrmdndg8d1gogprnzkxc"]
 ```
@@ -36,7 +36,7 @@ Tracker: `kaneo:kvpuxrmdndg8d1gogprnzkxc`
 - S1 (Q1) MODIFIES root-starts-phases/S7 WHEN the `--delegate` steps are read THEN they say that after a `PHASE DONE`, `CONTEXT FULL` or `BUILT` report passed and the next session has started, the root archives the reporting child, a child that was replaced included; when the start only showed a card, the child stays open and is archived the next time the root acts on a report.
 - S2 (Q2) WHEN the steps are read THEN they say that a child whose check failed is not archived, and that before archiving the root reads the child's state with `list_sessions` and leaves one that is working or waits for input, to be archived the next time the root acts on a report.
 - S3 (Q3) WHEN the steps are read THEN they say to archive only when the go-ahead named archiving, and on a denial or no answer by the user to leave the child open and not ask for that child again, and that a child the app will not archive yet (working, or open on screen) is tried again the next time the root acts on a report.
-- S4 (Q4) WHEN the steps are read THEN they say that after a PR-link report the root archives, as before, each child still open, except one whose archive the user denied or left unanswered.
+- S4 (Q4) WHEN the steps are read THEN they say that after a PR-link report the root archives, as before, each child still open, except one whose archive the user denied or left unanswered, one whose check failed and one that is working or waits for input, and tells the user that a busy one stays open.
 - S5 (Q5) WHEN `handoff_in_app` is unset or false, or the host is not the desktop app THEN `change handoff`, with and without `--delegate` and `--json`, prints what it prints before this change.
 - S6 (Q1) WHEN `sdd-apply` and `sdd-propose` are read THEN they say the same as S1 to S4 and name no host tool.
 
@@ -116,6 +116,6 @@ Rollback: revert the commit and release; an archived session can be unarchived.
 
 ## Gaps
 
-- G1 Scenarios a child left open because it was busy could have no later report → none: the PR-link report archives each child still open (S4).
+- G1 Scenarios a child left open because it was busy could have no later report → applied: the PR-link report archives each child still open; one still busy or waiting then stays open and the user is told (S4, found by the critic).
 - G2 Tasks `sdd-archive` also says the root archives the child after the PR → none: it speaks of the child that hands back the PR, which is unchanged (D3).
 - G3 Assumptions that archiving a child keeps the root's uncommitted files is untested, and phases are now archived while work may be uncommitted → applied: V1.3 tests it before the PR.
