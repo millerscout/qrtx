@@ -188,6 +188,7 @@ func (e Env) writeHealStamp(s healStamp) {
 // writes nothing at all. A settings file that is not valid JSON, or that another
 // program saved during the repair, is reported and left alone.
 func Heal(env Env, mode HealMode) (string, error) {
+	env.NoNewAgent = true // a repair recreates no agent file
 	a, err := Assess(env)
 	if err != nil {
 		return "", err

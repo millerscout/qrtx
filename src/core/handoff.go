@@ -1,11 +1,15 @@
 package qrtx
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -20,8 +24,13 @@ var OrcaBundleCLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 
 const (
 	handoffNotesHeading = "## Notes"
-	handoffMaxLines     = 30
-	handoffMaxTask      = 200
+	// The most open tasks and uncommitted files listed, and the most runes of
+	// one task, its closing ellipsis included.
+	handoffMaxLines = 10
+	handoffMaxTask  = 120
+	// HandoffMaxNotes is the number of non-blank Notes lines above which
+	// `change handoff` warns. The Notes are never cut.
+	HandoffMaxNotes = 20
 )
 
 // HandoffLaunch is one ready command that opens a fresh session.
@@ -44,6 +53,8 @@ type Handoff struct {
 	// handoff_in_app is true in .sdd.yaml: the steps by which the agent starts
 	// the fresh session itself. It is nil everywhere else.
 	App *HandoffApp `json:"app,omitempty"`
+	// NotesLines counts the non-blank lines of the Notes kept from the file.
+	NotesLines int `json:"-"`
 }
 
 // HandoffApp carries the in-app steps of a handoff.
@@ -100,6 +111,182 @@ func PickChange(repoRoot, flag string) (string, error) {
 	return "", fmt.Errorf("pass --change <slug>; active changes: %s", list)
 }
 
+// SessionChange picks the change the hooks mean for session who, with the root
+// of the project that holds it. A claim of the session wins, held or released:
+// the newest one that stands for a change, a task key or an issue ref that the
+// change links. Its change counts in the claim's root; when it is no longer
+// active there, only the branch of repoRoot may name another. A session with no
+// claim gets the change named like the branch, else the only active change,
+// unless that one is archived under the same slug or claimed by another live
+// session; one that claimed only a card no change links gets the branch's. changeRoot is repoRoot unless the claim was made in
+// another project root. ok is false when no change can be named without
+// guessing. It takes no lock and writes nothing.
+func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, ok bool) {
+	dir, _ := trackerStateDir(repoRoot)
+	st := readSyncStateRO(dir)
+	scope := syncScope(repoRoot)
+	// byBranch is the change named like the branch, except not.
+	byBranch := func(not string) (string, string, bool) {
+		if b := gitBranch(repoRoot); b != not && activeChange(repoRoot, b) {
+			return repoRoot, b, true
+		}
+		return "", "", false
+	}
+	unclear := false
+	links := newLinker(repoRoot)
+	seen := map[[2]string]bool{}
+	for _, c := range sessionClaims(dir, st, scope, who.ID) {
+		root := c.root
+		if root == canonicalRoot(repoRoot) {
+			root = repoRoot
+		}
+		// A held claim comes again as its event.
+		if seen[[2]string{c.key, root}] {
+			continue
+		}
+		seen[[2]string{c.key, root}] = true
+		if !isIssueKey(c.key) {
+			s, _, task := strings.Cut(c.key, "/")
+			if !task || !ValidChangeSlug(s) {
+				continue
+			}
+			if activeChange(root, s) {
+				return root, s, true
+			}
+			return byBranch(s)
+		}
+		var linked, paths []string
+		active, _ := ListChanges(root)
+		for _, s := range active {
+			paths = append(paths, changeFilePath(root, s))
+		}
+		found, known := links.linking(root, c.key, paths)
+		for _, i := range found {
+			linked = append(linked, active[i])
+		}
+		// Which change holds the card cannot be told now, so an older claim
+		// would be a guess.
+		if len(linked) == 0 && !known {
+			return byBranch("")
+		}
+		switch {
+		case len(linked) == 1:
+			return root, linked[0], true
+		case len(linked) > 1:
+			if b := gitBranch(root); slices.Contains(linked, b) {
+				return root, b, true
+			}
+			unclear = true
+		default:
+			roots := []string{root}
+			if canonicalRoot(repoRoot) != canonicalRoot(root) {
+				roots = append(roots, repoRoot)
+			}
+			var archived []string
+			for _, r := range roots {
+				in, _ := filepath.Glob(filepath.Join(changesRoot(r), archiveDirName, "*", changeFileName))
+				archived = append(archived, in...)
+			}
+			found, known = links.linking(root, c.key, archived)
+			for _, i := range found {
+				if s, named := archiveFolderSlug(filepath.Base(filepath.Dir(archived[i]))); named {
+					return byBranch(s)
+				}
+			}
+			if !known {
+				return byBranch("")
+			}
+			// The card may be of a change this checkout does not hold, so
+			// it says the only active change may not be the session's.
+			unclear = true
+		}
+	}
+	if r, s, found := byBranch(""); found || unclear {
+		return r, s, found
+	}
+	active, err := ListChanges(repoRoot)
+	if err != nil || len(active) != 1 {
+		return "", "", false
+	}
+	only := active[0]
+	archived, _ := filepath.Glob(filepath.Join(changesRoot(repoRoot), archiveDirName, "*"))
+	for _, folder := range archived {
+		if s, named := archiveFolderSlug(filepath.Base(folder)); named && s == only {
+			return "", "", false
+		}
+	}
+	for full, c := range st.Claims {
+		s, live := st.Sessions[c.Session]
+		if !strings.HasPrefix(full, scope+"|") || c.Session == who.ID || !live || !s.LeaseUntil.After(time.Now()) {
+			continue
+		}
+		if isIssueKey(c.Key) {
+			// The card may be of the change when that cannot be told.
+			if found, known := links.linking(repoRoot, c.Key, []string{changeFilePath(repoRoot, only)}); len(found) > 0 || !known {
+				return "", "", false
+			}
+		} else if strings.HasPrefix(c.Key, only+"/") {
+			return "", "", false
+		}
+	}
+	return repoRoot, only, true
+}
+
+func activeChange(root, slug string) bool {
+	if !ValidChangeSlug(slug) || slug == archiveDirName {
+		return false
+	}
+	_, err := os.Stat(changeFilePath(root, slug))
+	return err == nil
+}
+
+type sessionClaim struct {
+	key, root string
+	at        time.Time
+	seq       int64
+}
+
+// sessionClaims is what session claimed in scope, newest first: the claims it
+// holds and the claim events, which also name the released ones. The log is
+// trimmed, so neither holds them all.
+func sessionClaims(dir string, st *syncState, scope, session string) []sessionClaim {
+	var out []sessionClaim
+	for full, c := range st.Claims {
+		if c.Session == session && strings.HasPrefix(full, scope+"|") {
+			out = append(out, sessionClaim{key: c.Key, root: c.Root, at: c.At})
+		}
+	}
+	// An unreadable log leaves the held claims.
+	events, _ := readEvents(dir)
+	for _, e := range events {
+		if e.Kind != EventClaim || e.Session != session {
+			continue
+		}
+		// git cannot place a root that was removed, so its scope comes
+		// from the paths the event holds.
+		in := ""
+		if _, err := os.Stat(e.Root); err == nil {
+			in = syncScope(e.Root)
+		} else if rel, err := filepath.Rel(e.Worktree, e.Root); err == nil {
+			in = "repo:" + filepath.ToSlash(rel)
+		}
+		if in == scope {
+			out = append(out, sessionClaim{key: e.Key, root: e.Root, at: e.At, seq: e.Seq})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.at.Equal(b.at) {
+			return a.at.After(b.at)
+		}
+		if a.seq != b.seq {
+			return a.seq > b.seq
+		}
+		return a.key < b.key
+	})
+	return out
+}
+
 // HandoffPrompt is the prompt that starts the session continuing slug.
 func HandoffPrompt(slug string) string {
 	return fmt.Sprintf("Continue change %s: read sdd/changes/%s/%s first, then run /sdd-apply %s.", slug, slug, HandoffFile, slug)
@@ -117,38 +304,113 @@ func HandoffPromptFor(slug, role string) (string, error) {
 	return "", fmt.Errorf("unknown role %q; pass %s", role, strings.Join(HandoffRoles, " or "))
 }
 
+// handoffChildSteps comes first in both kinds of steps: only the root of a
+// change starts sessions, and the agent tells from its own first message
+// whether it is a child. It names no session tool, so that the numbered steps
+// stay the first mention of each.
+func handoffChildSteps(slug string) []string {
+	return []string{
+		"First: when another session started this one to build or validate change " + slug + ", this session is a child, whatever words its background uses. A child starts, moves and archives no session and skips the numbered steps, the lines after them and any launch lines. A session started to plan the change is the root, not a child, even when another session started it, and so is one whose background says it replaces the root.",
+		"A child stops and reports to the root, the parent its background names, when its phase is done, at any context size and whatever its brief says, when its context is full, when every task is built or when the PR is open. In a child, answer a user's continue or request for the next phase with the report to the root and one line saying that the root starts the next phase. A child asked to validate does not stop for built tasks and reports only CONTEXT FULL or the PR link.",
+		"Before the report, in this order: run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release this session's claims; once the change is archived, only release the claims. The child's last message starts with one of these lines: PHASE DONE: " + slug + " <phase>; CONTEXT FULL: " + slug + " <next task>; BUILT: " + slug + " (instead of PHASE DONE when no task is open); or the PR link. Then list the ticked tasks, the checks run with their results, the uncommitted files and what is left. When the user wrote in the child during that turn, send the same report with SendMessage as well.",
+	}
+}
+
 // handoffAppSteps is the block the agent follows inside the desktop app to
 // start the fresh session itself. It is plain text so the skills need no host
 // words: they say only to follow what the command prints.
 func handoffAppSteps(slug, folder, prompt, model string) []string {
+	// Only a session that is no child reaches the numbered steps, so its
+	// replacement is told that it is the root; without that it would read
+	// itself as a child of the session it replaces.
+	replaces := ", and says: You replace session <id> as the root of this change; you are not a child (replace <id> with this session's own id, read with mcp__ccd_session_mgmt__get_session and session_id self)"
+	return append(handoffChildSteps(slug),
+		"A root whose child is still working on this change does not hand off: it waits for the child's report instead.",
+		"1. "+handoffStartStep(slug, folder, prompt, model, replaces)+", and do not archive.",
+		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
+		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
+		"If the move to top level is refused, do not archive: the new session works in this folder.",
+		handoffRefusedStep,
+		"If the user denies the archive's approval or does not answer, this session stays open.",
+		handoffNotStartedStep,
+		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+	)
+}
+
+const (
+	handoffRefusedStep    = "If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it."
+	handoffNotStartedStep = "If the session could not be started, give the user the prompt and the launch lines below, when there are any."
+)
+
+// handoffChildBrief is what a delegating handoff puts in the new session's
+// background; the starting session replaces <parent> with its own id. It holds
+// no double quote, because the step quotes it. Its opening words stay, so that
+// children started by an earlier version still match.
+func handoffChildBrief(slug, role string) string {
+	// A validate child has no phase to report: the root would answer BUILT by
+	// starting a second validate session.
+	scope := "Build only the next open phase of change " + slug + ", then stop. "
+	ends := "PHASE DONE, CONTEXT FULL, BUILT, the PR link"
+	report := "PHASE DONE: " + slug + " <phase> (BUILT: " + slug + " instead when no task is open) or CONTEXT FULL: " + slug + " <next task>"
+	if role == HandoffRoleValidate {
+		scope = "Your only work is to validate and archive change " + slug + " and open its PR. "
+		report = "CONTEXT FULL: " + slug + " <next task> or, once the PR is open, the PR link"
+		ends = "CONTEXT FULL, the PR link"
+	}
+	return "You are a child of session <parent>, which stays open as your parent and is the root of change " + slug + ". " +
+		"Before anything else read it with mcp__ccd_session_mgmt__get_session; if your own parentSessionId differs, use that one. " +
+		"When the parent is archived or missing, or you cannot read it, say so in one line in your first message and put your questions to the user instead of messaging it; otherwise send your questions to it with SendMessage. " +
+		scope +
+		"Start no session and move none. " +
+		"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. " +
+		"End your turn only with " + ends + " or a question. " +
+		"When your work is done or your context is full, run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release your claims (once the change is archived, only release your claims), then end with a last message whose first line is " + report + ", followed by the ticked tasks, the checks run with their results, the uncommitted files and what is left. " +
+		"Once the change's PR is open, your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent. " +
+		"When the user wrote to you during that turn, send the same report with SendMessage as well. " +
+		"Archive nothing, yourself included."
+}
+
+// handoffStartStep is the step that starts the new session, up to where the
+// two kinds of handoff differ. extra follows the files the background names.
+func handoffStartStep(slug, folder, prompt, model, extra string) string {
 	modelArg := ""
 	if model != "" {
 		modelArg = "model " + model + ", "
 	}
-	return []string{
-		"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, " + modelArg + "prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
-		"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
-		"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
-		"If the move to top level is refused, do not archive: the new session works in this folder.",
-		"If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it.",
-		"If the user denies the archive's approval or does not answer, this session stays open.",
-		"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
-		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
-	}
+	return "Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, " + folder + ", so pass no cwd, target, host, environment or preset), context fresh, " + modelArg + "prompt \"" + prompt + "\", and a background that names change " + slug + ", its plan sdd/changes/" + slug + "/change.sdd.md and " + HandoffFile + extra + ". Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card"
+}
+
+// handoffDelegateSteps is handoffAppSteps for a handoff that keeps the starting
+// session open as the parent of the new one. The new session is not moved to
+// top level: the app relays its reports only while it is nested.
+func handoffDelegateSteps(slug, folder, prompt, model, role string) []string {
+	handoff := CLIName + " change handoff --change " + slug
+	return append(handoffChildSteps(slug),
+		"1. Read this session's id with mcp__ccd_session_mgmt__get_session and session_id self; do not copy an id from notes or "+HandoffFile+".",
+		"2. "+handoffStartStep(slug, folder, prompt, model, ", and holds this text with <parent> replaced by the id from step 1: \""+handoffChildBrief(slug, role)+"\"")+".",
+		"3. Keep this session open as the parent: do not move the new session to top level and do not archive this session.",
+		"4. Wait for the child's report: until then do no work on the change and only answer its questions. Have at most one session working on the change at a time.",
+		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check "+CLIName+" change status, git status --short and the verify: commands of the tasks ticked since the last report, and tell the user the result before anything starts. When the check fails, send what failed to the same child with SendMessage and start nothing. When it passes, and only once the reporting child has ended its turn, start one session: run "+handoff+" --delegate while a task is open, or "+handoff+" --role validate --delegate when none is, and follow its steps; when the app refuses to start it on that turn, show it as a card with initiation own_initiative, which is not a retry. Once the change is archived, skip those checks and that command: check git status --short and start the reporting child's replacement with the same background and a prompt to commit, push and open the PR of change "+slug+". Once the next session has started, not when the start only showed a card, archive the reporting child, a child that was replaced included, with mcp__ccd_session_mgmt__archive_session, passing that child's session id, only when the user's go-ahead named archiving. Never archive a child whose check failed. Before archiving, read its state with mcp__ccd_session_mgmt__list_sessions and leave one that is working or waits for input. A child left open because it was working or waiting, because the start only showed a card, or because the app will not archive it yet (working, or open on screen) is archived the next time you act on a report, which is not a retry. If the user denies the archive's approval or does not answer, leave that child open and do not ask for that child again.",
+		"6. When a report starts with the PR link: with tasks still open (pr_mode: phase) go on as for a finished phase, but leave open the child that handed back the PR. With none open, check CI and fix what fails or send it to the child. After the merge, archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered, never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input and telling the user it stays open; archive only after that report and only when the user's go-ahead named archiving; if the archive is denied or unanswered, leave the child open. Last, once the children have ended their turns, run "+CLIName+" change cleanup "+slug+" from the main checkout: it lands the card, releases the claims and removes the merged worktree and local branch. When it refuses or a step fails, read the reason and tell the user; do not work around it by hand.",
+		handoffRefusedStep,
+		handoffNotStartedStep,
+	)
 }
 
 // WriteHandoff writes sdd/changes/<slug>/handoff.md: the facts a fresh
 // session needs (open tasks, branch, commit, worktree, uncommitted files) and
 // a Notes section whose text it keeps from the file already there. A file
-// without that heading is kept whole under it. The file is replaced
-// atomically. It starts nothing: Launch only names commands.
+// without that heading is kept whole under it, and one that cannot be read
+// fails the call and is left as it is. The file is replaced atomically. It starts nothing: Launch only names commands.
 func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error) {
-	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, now)
+	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, false, now)
 }
 
 // WriteHandoffRole is WriteHandoff for the session in role (build or
-// validate). An unknown role fails before the file is read or written.
-func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Handoff, error) {
+// validate). With delegate the in-app steps keep the starting session open as
+// the parent of the new one. An unknown role fails before the file is read or
+// written.
+func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now time.Time) (Handoff, error) {
 	prompt, err := HandoffPromptFor(strings.TrimSpace(slug), role)
 	if err != nil {
 		return Handoff{}, err
@@ -162,11 +424,6 @@ func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Hand
 	}
 	rel := filepath.ToSlash(filepath.Join(changesDirName, slug, HandoffFile))
 	path := filepath.Join(changeDir(repoRoot, slug), HandoffFile)
-	notes := ""
-	if old, err := os.ReadFile(path); err == nil {
-		notes = handoffNotes(string(old))
-	}
-
 	worktree := gitToplevel(repoRoot)
 	branch := gitBranch(repoRoot)
 	if branch == "" {
@@ -185,10 +442,25 @@ func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Hand
 	fmt.Fprintf(&b, "Written by `%s change handoff` on %s for the session that continues this change. The facts below are regenerated on each run; the agent writes under Notes what the plan does not hold: what was decided or tried outside it, what failed, and the next step.\n\n", CLIName, now.Format("2006-01-02"))
 	fmt.Fprintf(&b, "- Session: %s\n- Branch: %s\n- Commit: %s\n- Worktree: %s\n\n", session, branch, commit, worktree)
 	b.WriteString("## Open tasks\n\n")
-	b.WriteString(handoffList(handoffOpenTasks(repoRoot, slug)))
+	// A change without phases keeps its tasks in the manifest.
+	rest := "in change.sdd.md"
+	if phases, _ := filepath.Glob(filepath.Join(changeDir(repoRoot, slug), "phases", "*.md")); len(phases) > 0 {
+		rest = "in the phase files"
+	}
+	b.WriteString(handoffList(handoffOpenTasks(repoRoot, slug), rest))
 	b.WriteString("\n## Uncommitted files\n\n")
-	b.WriteString(handoffList(handoffUncommitted(repoRoot, rel)))
+	b.WriteString(handoffList(handoffUncommitted(repoRoot, rel), ": run git status"))
 	b.WriteString("\n" + handoffNotesHeading + "\n")
+	// Read after the git commands above and right before the write, so that
+	// Notes written meanwhile are kept. A file that is there but cannot be
+	// read is not replaced: its Notes would be lost.
+	notes := ""
+	switch old, err := os.ReadFile(path); {
+	case err == nil:
+		notes = handoffNotes(string(old))
+	case !errors.Is(err, fs.ErrNotExist):
+		return Handoff{}, err
+	}
 	b.WriteString(notes)
 
 	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
@@ -202,10 +474,21 @@ func WriteHandoffRole(repoRoot, slug, session, role string, now time.Time) (Hand
 		model = cfg.HandoffModelID()
 	}
 	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model)}
+	for _, line := range strings.Split(notes, "\n") {
+		if strings.TrimSpace(line) != "" {
+			h.NotesLines++
+		}
+	}
 	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
 	// the desktop app. An unreadable config reads as off.
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
-		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: handoffAppSteps(slug, worktree, prompt, model)}
+		var steps []string
+		if delegate {
+			steps = handoffDelegateSteps(slug, worktree, prompt, model, role)
+		} else {
+			steps = handoffAppSteps(slug, worktree, prompt, model)
+		}
+		h.App = &HandoffApp{Host: handoffHostDesktop, Folder: worktree, Steps: steps}
 	}
 	return h, nil
 }
@@ -264,7 +547,7 @@ func handoffOpenTasks(repoRoot, slug string) []string {
 		}
 		text := strings.Join(strings.Fields(it.Text), " ")
 		if r := []rune(text); len(r) > handoffMaxTask {
-			text = string(r[:handoffMaxTask]) + "…"
+			text = string(r[:handoffMaxTask-1]) + "…"
 		}
 		out = append(out, "- "+text)
 	}
@@ -291,7 +574,8 @@ func handoffUncommitted(repoRoot, rel string) []string {
 	return out
 }
 
-func handoffList(lines []string) string {
+// handoffList cuts lines to handoffMaxLines; where says how to read the rest.
+func handoffList(lines []string, where string) string {
 	if len(lines) == 0 {
 		return "(none)\n"
 	}
@@ -302,7 +586,11 @@ func handoffList(lines []string) string {
 	}
 	out := strings.Join(lines, "\n") + "\n"
 	if more > 0 {
-		out += fmt.Sprintf("… and %d more\n", more)
+		sep := " "
+		if strings.HasPrefix(where, ":") {
+			sep = ""
+		}
+		out += fmt.Sprintf("… and %d more%s%s\n", more, sep, where)
 	}
 	return out
 }

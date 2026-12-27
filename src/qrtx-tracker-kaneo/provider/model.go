@@ -282,10 +282,8 @@ func (p *Provider) board() (board, error) {
 	if err := p.get("/api/column/"+p.cfg.Project, &b.columns); err != nil {
 		return b, err
 	}
-	var project struct {
-		WorkspaceID string `json:"workspaceId"`
-	}
-	if err := p.get("/api/project/"+p.cfg.Project, &project); err != nil {
+	project, err := p.readProject()
+	if err != nil {
 		return b, err
 	}
 	b.workspace = project.WorkspaceID

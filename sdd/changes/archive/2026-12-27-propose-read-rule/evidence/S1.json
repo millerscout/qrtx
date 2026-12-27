@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "propose-read-rule",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "af4fbaa84d5d49d9090d9381ba1fe72c667732cf7b8d376b7457906b3fec5108",
+  "test": {
+    "command": "go test -run TestSkillsCarryReadRule ./src/core/skills",
+    "exit": 0,
+    "result": "pass",
+    "base": "656ef1a2ee975b5db173fa93e24643103ace297d",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

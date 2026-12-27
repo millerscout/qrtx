@@ -442,6 +442,10 @@ func (r SwitchReport) ToPlace() string {
 // setup: comments and timeout while the backend stays, status_map only while
 // the place stays too. A value next already sets wins.
 func (r SwitchReport) Carry(next TrackerConfig) TrackerConfig {
+	// The auto_land switch survives a change of backend too.
+	if next.AutoLand == nil {
+		next.AutoLand = r.block.AutoLand
+	}
 	if r.Host || backendName(r.block) != r.To {
 		return next
 	}

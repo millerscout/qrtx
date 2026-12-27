@@ -23,21 +23,29 @@ type Tracker struct {
 	own      *scopeRead        // the configured backend's place, once asked
 	entries  map[int]scopeRead // places of unscoped tracker.previous entries
 	guard    handEditCache
+	bound    *pluginBound // the deadline of a hook's plugin runs
 }
 
 // OpenTracker resolves the repository's tracker. It validates the .sdd.yaml
 // tracker block and the backend name but runs no plugin.
-func OpenTracker(repoRoot string) (*Tracker, error) {
+func OpenTracker(repoRoot string) (*Tracker, error) { return openTracker(repoRoot, nil) }
+
+// openTracker is OpenTracker, with bound, when set, holding every plugin run
+// of the tracker to it.
+func openTracker(repoRoot string, bound *pluginBound) (*Tracker, error) {
 	s, cfg, err := loadTrackerSettings(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	t := &Tracker{Root: repoRoot, Backend: s.Backend, settings: s, project: projectName(repoRoot, cfg), others: map[string]IssueTracker{}}
+	t := &Tracker{Root: repoRoot, Backend: s.Backend, settings: s, project: projectName(repoRoot, cfg), others: map[string]IssueTracker{}, bound: bound}
 	impl, err := t.build(s.Backend, "", true)
 	if err != nil {
 		return nil, err
 	}
 	t.IssueTracker = impl
+	if s.Rule != nil && s.Backend != fileBackendName {
+		warnFileIssuesLeft(repoRoot, s.Rule)
+	}
 	return t, nil
 }
 
@@ -74,6 +82,12 @@ func (t *Tracker) build(name, scope string, configured bool) (IssueTracker, erro
 		return nil, err
 	}
 	e.guard = t.checkHandEdit
+	if t.bound != nil {
+		t.bound.hold(e)
+	}
+	if rule := t.settings.Rule; configured && rule != nil && rule.needsPlace() {
+		e.resolve = func(e *execTracker) error { return resolveRulePlace(t.Root, rule, e) }
+	}
 	return e, nil
 }
 
@@ -276,8 +290,14 @@ func proposeTracker(repoRoot string) (*Tracker, string) {
 		return nil, ""
 	}
 	if strings.TrimSpace(cfg.Tracker.Backend) == "" && hostTracker == nil {
-		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(IssuesFile))); err != nil {
-			return nil, ""
+		rule, err := ruleFor(repoRoot)
+		if err != nil {
+			return nil, "tracker: " + err.Error()
+		}
+		if rule == nil {
+			if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(IssuesFile))); err != nil {
+				return nil, ""
+			}
 		}
 	}
 	t, err := OpenTracker(repoRoot)

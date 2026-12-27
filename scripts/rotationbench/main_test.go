@@ -149,6 +149,30 @@ func TestRotationBenchResetsAtCompaction(t *testing.T) {
 	}
 }
 
+// --learn takes no point from a compaction of an idle session, which still
+// counts as a compaction.
+func TestLearnSkipsIdle(t *testing.T) {
+	request := func(id, clock string) string {
+		return `{"type":"assistant","uuid":"` + id + `","timestamp":"2026-12-10T` + clock + `Z","isSidechain":false,"message":{"content":[{"type":"tool_use","id":"t-` + id + `","name":"Edit","input":{"file_path":"/p/sdd/changes/demo/change.sdd.md"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":98,"cache_read_input_tokens":199900}}}` + "\n"
+	}
+	for name, tc := range map[string]struct{ boundary, want string }{
+		"50 minutes later": {"10:50:00", "0 0 1 0 of 1"},
+		"49 minutes later": {"10:49:00", "1 0 0 0 of 1"},
+	} {
+		body := request("a1", "10:00:00") +
+			`{"type":"system","subtype":"compact_boundary","uuid":"c1","timestamp":"2026-12-10T` + tc.boundary + `Z","compactMetadata":{"trigger":"auto","preTokens":200000}}` + "\n" +
+			request("a2", "10:51:00")
+		dir := writeTree(t, map[string]string{"proj-a/c.jsonl": body})
+		out, errOut, code := runBench(t, "--dir", dir, "--learn")
+		if code != 0 {
+			t.Fatalf("%s: exit %d: %s", name, code, errOut)
+		}
+		if got := strings.Join(row(t, out, "new"), " "); got != tc.want {
+			t.Errorf("%s: new row %q, want %q\n%s", name, got, tc.want, out)
+		}
+	}
+}
+
 func TestRotationBenchNoTranscripts(t *testing.T) {
 	for name, dir := range map[string]string{"empty": t.TempDir(), "missing": filepath.Join(t.TempDir(), "none")} {
 		out, _, code := runBench(t, "--dir", dir)
@@ -158,5 +182,32 @@ func TestRotationBenchNoTranscripts(t *testing.T) {
 	}
 	if _, _, code := runBench(t, "--dir", t.TempDir(), "--since", "soon"); code != 2 {
 		t.Errorf("bad --since: exit %d", code)
+	}
+}
+
+// lean-build-sessions S4: an edit of a source file gives the new rule its
+// line before the next tick; an edit under the archive does not.
+func TestRotationBenchSourceEdit(t *testing.T) {
+	edit := func(id, path string, size int) string {
+		return fmt.Sprintf(`{"type":"assistant","uuid":"%s","timestamp":"2026-12-10T10:00:00Z","isSidechain":false,"message":{"content":[{"type":"tool_use","id":"t-%s","name":"Edit","input":{"file_path":"%s"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":98,"cache_read_input_tokens":%d}}}`+"\n", id, id, path, size-100)
+	}
+	work := func(prefix string) string { return edit(prefix+"-plan", "/p/sdd/changes/demo/change.sdd.md", 50000) }
+	for name, tc := range map[string]struct {
+		body string
+		want string
+	}{
+		"source":  {work("s") + edit("s2", "/p/src/core/x.go", 220000), "0 1 0 0 of 0"},
+		"archive": {work("a") + edit("a2", "/p/sdd/changes/archive/demo/x.md", 220000), "0 0 1 0 of 0"},
+	} {
+		out, errOut, code := runBench(t, "--dir", writeTree(t, map[string]string{"proj-a/c.jsonl": tc.body}))
+		if code != 0 {
+			t.Fatalf("%s: exit %d: %s", name, code, errOut)
+		}
+		if got := strings.Join(row(t, out, "new"), " "); got != tc.want {
+			t.Errorf("%s: new row %q\n%s", name, got, out)
+		}
+		if got := strings.Join(row(t, out, "earlier"), " "); got != "0 0 1 0 of 0" {
+			t.Errorf("%s: earlier row %q\n%s", name, got, out)
+		}
 	}
 }

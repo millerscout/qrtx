@@ -12,6 +12,7 @@ import (
 // cutRepo is a clone of a bare origin with a changelog on main and v0.9.0.
 func cutRepo(t *testing.T, top string) (*relRepo, string) {
 	t.Helper()
+	skipReleaseShort(t)
 	bare := &relRepo{t: t, dir: t.TempDir()}
 	bare.git("init", "-q", "--bare", "-b", "main")
 	r := &relRepo{t: t, dir: t.TempDir()}

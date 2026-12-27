@@ -8,10 +8,13 @@
 //	    [--since <time>] [--learn]
 //
 // Both rules go through qrtx.RotationDecide, the function the hooks call, at
-// each user prompt (the earlier rule) and at each user prompt and each tick of
-// a task, an Edit or Write under sdd/changes/ or a `qrtx change tick`
-// command (the new rule). A session counts as working on a change from its
-// first edit of a file under sdd/changes/ or its first `qrtx change` command.
+// each user prompt (the earlier rule) and at each user prompt, each Edit or
+// Write of a session that works on a change, except under
+// sdd/changes/archive/, and each `qrtx change tick` command (the new rule). A
+// session counts as working on a change from its first edit of a file under
+// sdd/changes/ or its first `qrtx change` command. A transcript does not name
+// the picked change or the project root, so the bench cannot tell another
+// change's folder, or a file outside the project, from the session's own.
 // Phase lines are not replayed: a transcript does not say which phase a tick
 // finished. A request stored in more than one file (a resumed or forked
 // session copies the earlier entries) counts once.
@@ -40,6 +43,9 @@ const usage = `Usage: rotationbench [--dir <folder>] [--match <text>] [--since <
   --since  read sessions whose first entry is at or after this time (RFC 3339 or a UTC date)
   --learn  give the new rule the compaction point learned from the session's own automatic compactions
            (default: 367000 for the whole session)
+The new rule also replays each Edit or Write of a session that works on a change, except under
+sdd/changes/archive/. A transcript does not name the picked change or the project root, so the
+bench cannot tell another change's folder, or a file outside the project, from the session's own.
 `
 
 const (
@@ -201,6 +207,25 @@ type tokenUsage struct {
 	Input       int `json:"input_tokens"`
 	CacheCreate int `json:"cache_creation_input_tokens"`
 	CacheRead   int `json:"cache_read_input_tokens"`
+	// Iterations are the passes of one request. A tool the API runs itself,
+	// such as the advisor, makes the fields above add up the message passes.
+	Iterations []struct {
+		Type        string `json:"type"`
+		Input       int    `json:"input_tokens"`
+		CacheCreate int    `json:"cache_creation_input_tokens"`
+		CacheRead   int    `json:"cache_read_input_tokens"`
+	} `json:"iterations"`
+}
+
+// context is the size of the conversation at the request: that of its last
+// message pass, as the rotation hook reads it.
+func (u tokenUsage) context() int {
+	for i := len(u.Iterations) - 1; i >= 0; i-- {
+		if it := u.Iterations[i]; it.Type == "message" {
+			return it.Input + it.CacheCreate + it.CacheRead
+		}
+	}
+	return u.Input + u.CacheCreate + u.CacheRead
 }
 
 type entry struct {
@@ -252,6 +277,11 @@ func (e entry) blocks() (bs []block, text bool) {
 	return bs, text
 }
 
+// archived reports whether path names a file below sdd/changes/archive/.
+func archived(path string) bool {
+	return strings.Contains("/"+filepath.ToSlash(path), "/sdd/changes/archive/")
+}
+
 // replayFile replays one transcript. seen holds the request keys already
 // counted in other files.
 func replayFile(path string, since time.Time, learn bool, seen map[string]bool) (fileResult, error) {
@@ -271,6 +301,7 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 		hasChange bool
 		started   bool
 		dated     bool
+		last      time.Time // of the latest request
 	)
 	r := bufio.NewReader(f)
 	for {
@@ -291,7 +322,7 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 						}
 					}
 				}
-				step(&e, seen, learn, &point, &sizes, &tokens, &hasChange, earlier, next, &res)
+				step(&e, seen, learn, &point, &sizes, &tokens, &last, &hasChange, earlier, next, &res)
 			}
 		}
 		if errors.Is(rerr, io.EOF) {
@@ -314,9 +345,10 @@ func replayFile(path string, since time.Time, learn bool, seen map[string]bool) 
 	return res, nil
 }
 
-func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, tokens *int, hasChange *bool, earlier, next *ruleRun, res *fileResult) {
+func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, tokens *int, last *time.Time, hasChange *bool, earlier, next *ruleRun, res *fileResult) {
 	if u := e.Message.Usage; u != nil {
-		*tokens = u.Input + u.CacheCreate + u.CacheRead
+		*tokens = u.context()
+		*last, _ = time.Parse(time.RFC3339Nano, e.Timestamp)
 	}
 	if e.Type == "system" && e.Subtype == "compact_boundary" {
 		*tokens = 0 // the context starts over; the next usage entry sets it
@@ -330,7 +362,10 @@ func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, 
 					r.tally.without++
 				}
 			}
-			if learn && e.CompactMetadata.PreTokens > 0 {
+			// An idle compaction says nothing about the size limit.
+			at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+			idle := err == nil && !last.IsZero() && at.Sub(*last) >= qrtx.CompactIdleGap
+			if learn && !idle && e.CompactMetadata.PreTokens > 0 {
 				*sizes = append(*sizes, e.CompactMetadata.PreTokens)
 				if len(*sizes) > 5 {
 					*sizes = (*sizes)[len(*sizes)-5:]
@@ -359,8 +394,10 @@ func step(e *entry, seen map[string]bool, learn bool, point *int, sizes *[]int, 
 			tick, changeWork := false, false
 			switch b.Name {
 			case "Edit", "Write":
-				tick = qrtx.UnderChanges(b.Input.FilePath)
-				changeWork = tick
+				changeWork = qrtx.UnderChanges(b.Input.FilePath)
+				// any file the session edits once it works on a change,
+				// but the archive
+				tick = (changeWork || *hasChange) && !archived(b.Input.FilePath)
 			case "Bash":
 				tick = tickRE.MatchString(b.Input.Command)
 				changeWork = changeCmdRE.MatchString(b.Input.Command)

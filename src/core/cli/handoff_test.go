@@ -2,10 +2,12 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -173,6 +175,28 @@ func TestArchiveDropsHandoff(t *testing.T) {
 	})
 }
 
+// session-flow-fixes S13: the brief of a child tells it to wait inside its turn.
+func TestHandoffChildBriefWaits(t *testing.T) {
+	root := handoffProject(t, false)
+	noAgentCLIs(t)
+	write(t, filepath.Join(root, qrtx.RepoConfigFile), "handoff_in_app: true\n")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+	for role, ends := range map[string]string{
+		"build":    "End your turn only with PHASE DONE, CONTEXT FULL, BUILT, the PR link or a question.",
+		"validate": "End your turn only with CONTEXT FULL, the PR link or a question.",
+	} {
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--role", role, "--delegate")
+		for _, want := range []string{
+			"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs.",
+			ends,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the brief lacks %q:\n%s", role, want, out)
+			}
+		}
+	}
+}
+
 func TestChangeHandoff(t *testing.T) {
 	t.Run("content", func(t *testing.T) {
 		for _, phased := range []bool{false, true} {
@@ -205,6 +229,130 @@ func TestChangeHandoff(t *testing.T) {
 			}
 			if !strings.HasSuffix(got, "## Notes\n") {
 				t.Fatalf("Notes is not empty and last:\n%s", got)
+			}
+		}
+	})
+
+	t.Run("unreadable file is kept", func(t *testing.T) { // handoff-refresh S5
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("permissions do not stop a read here")
+		}
+		root := handoffProject(t, false)
+		path := handoffPath(root, "demo")
+		if err := os.WriteFile(path, []byte("keep\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+		if _, _, err := run(t, "change", "handoff"); err == nil {
+			t.Fatal("no error")
+		}
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := readHandoff(t, root, "demo"); got != "keep\n" {
+			t.Fatalf("file: %q", got)
+		}
+	})
+
+	t.Run("long lists are cut", func(t *testing.T) { // minimal-handoff S1
+		for _, phased := range []bool{false, true} {
+			root := handoffProject(t, phased)
+			path := filepath.Join(root, "sdd", "changes", "demo", "change.sdd.md")
+			where := "in change.sdd.md"
+			if phased {
+				path = filepath.Join(root, "sdd", "changes", "demo", "phases", "01-x.md")
+				where = "in the phase files"
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 14 tasks are open in all. 3 are already, and in a change without
+			// phases 2 Validate lines too. The first two added are at and past
+			// the length limit, in multibyte runes.
+			exact := "1.6 " + strings.Repeat("é", 116)
+			long := "1.7 " + strings.Repeat("é", 117)
+			extra := "- [ ] " + exact + "\n- [ ] " + long + "\n"
+			last := 14
+			if phased {
+				last = 16
+			}
+			for i := 8; i <= last; i++ {
+				extra += fmt.Sprintf("- [ ] 1.%d More\n", i)
+			}
+			// The long tasks go first, so that they are among those listed.
+			writeFile(t, path, strings.Replace(string(raw), "- [ ] 1.3 Third open\n", extra+"- [ ] 1.3 Third open\n", 1))
+			// a.txt is modified already: add 24 untracked files.
+			for i := 0; i < 24; i++ {
+				writeFile(t, filepath.Join(root, fmt.Sprintf("f%02d.txt", i)), "x\n")
+			}
+			gitIn(t, root, "add", "f00.txt")
+			if _, _, err := run(t, "change", "handoff"); err != nil {
+				t.Fatal(err)
+			}
+			got := readHandoff(t, root, "demo")
+			open := strings.Split(strings.TrimSpace(section(got, "Open tasks")), "\n")
+			if len(open) != 11 || open[10] != "… and 4 more "+where {
+				t.Fatalf("open tasks:\n%s", strings.Join(open, "\n"))
+			}
+			if open[0] != "- "+exact {
+				t.Fatalf("a task of 120 characters was cut: %q", open[0])
+			}
+			if want := "- " + string([]rune(long)[:119]) + "…"; open[1] != want {
+				t.Fatalf("a task of 121 characters: %q", open[1])
+			}
+			files := strings.Split(strings.Trim(section(got, "Uncommitted files"), "\n"), "\n")
+			// 24 new files, a.txt and the edited task file are 26.
+			if len(files) != 11 || files[10] != "… and 16 more: run git status" {
+				t.Fatalf("uncommitted files:\n%s", strings.Join(files, "\n"))
+			}
+		}
+	})
+
+	t.Run("long notes warn and are kept", func(t *testing.T) { // minimal-handoff S2, S3, S4, S6
+		root := handoffProject(t, false)
+		if _, _, err := run(t, "change", "handoff"); err != nil {
+			t.Fatal(err)
+		}
+		head := readHandoff(t, root, "demo")
+		for _, n := range []int{20, 21, 40} {
+			// Blank lines do not count.
+			notes := strings.Repeat("\nnote\n", n)
+			writeFile(t, handoffPath(root, "demo"), head+notes)
+			warning := ""
+			if n > 20 {
+				warning = fmt.Sprintf("warning: Notes are %d lines; keep them under 20\n", n)
+			}
+			for _, args := range [][]string{{"change", "handoff"}, {"change", "handoff", "--json"}} {
+				out, errOut, err := run(t, args...)
+				if err != nil || errOut != warning {
+					t.Fatalf("%d lines, %v: err=%v stderr=%q", n, args, err, errOut)
+				}
+				if len(args) == 3 {
+					var fields map[string]any
+					if err := json.Unmarshal([]byte(out), &fields); err != nil {
+						t.Fatalf("%v:\n%s", err, out)
+					}
+					var keys []string
+					for k := range fields {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					if strings.Join(keys, ",") != "launch,model,path,prompt,slug" {
+						t.Fatalf("json fields: %v", keys)
+					}
+				}
+				got := readHandoff(t, root, "demo")
+				if !strings.HasSuffix(got, "## Notes\n"+notes) {
+					t.Fatalf("%d lines: notes not kept byte for byte:\n%q", n, got)
+				}
+				// A short change lists everything, with no "more" line.
+				if section(got, "Open tasks") != section(head, "Open tasks") || section(got, "Uncommitted files") != "\n     M a.txt\n" {
+					t.Fatalf("short lists changed:\n%s", got)
+				}
 			}
 		}
 	})
@@ -569,10 +717,19 @@ func TestChangeHandoff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		head := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+		// a child reads these lines too, so none of them tells it to start anything
+		head := "wrote sdd/changes/demo/handoff.md\nFill its Notes section.\nThe prompt for the next session:\n" +
 			"  Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\n"
 		if !strings.HasPrefix(out, head) {
-			t.Fatalf("path and prompt are not as today:\n%s", out)
+			t.Fatalf("path and prompt:\n%s", out)
+		}
+		if !strings.Contains(out, "Steps for this session, in "+root+":\n") {
+			t.Fatalf("steps heading:\n%s", out)
+		}
+		for _, bad := range []string{"start a fresh session", "Start it yourself"} {
+			if strings.Contains(out, bad) {
+				t.Fatalf("in-app output holds %q:\n%s", bad, out)
+			}
 		}
 		last := -1
 		for _, want := range []string{"mcp__ccd_session__start_session", "mcp__ccd_session_mgmt__detach_session", "mcp__ccd_session_mgmt__archive_session"} {
@@ -629,6 +786,302 @@ func TestChangeHandoff(t *testing.T) {
 	})
 }
 
+// parent-handback S1-S7: --delegate keeps the starting session open as the
+// parent; without it, and wherever there are no steps, nothing changes.
+func TestChangeHandoffDelegate(t *testing.T) {
+	setup := func(t *testing.T, config, env string) string {
+		root := handoffProject(t, false)
+		noAgentCLIs(t)
+		if err := os.WriteFile(filepath.Join(root, qrtx.RepoConfigFile), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", env)
+		return root
+	}
+	steps := func(t *testing.T, args ...string) []string {
+		t.Helper()
+		out, _ := mustRun(t, append([]string{"change", "handoff", "--json"}, args...)...)
+		var h qrtx.Handoff
+		if err := json.Unmarshal([]byte(out), &h); err != nil || h.App == nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		return h.App.Steps
+	}
+
+	t.Run("delegating steps", func(t *testing.T) { // S1, S3, S4, S5
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		got := strings.Join(steps(t, "--delegate"), "\n")
+		for _, bad := range []string{"detach_session", "Archive this session with", "this session stays open.", "continues in the other session"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("delegating steps hold %q:\n%s", bad, got)
+			}
+		}
+		last := -1
+		for _, want := range []string{
+			// S1
+			"mcp__ccd_session_mgmt__get_session and session_id self",
+			"mcp__ccd_session__start_session",
+			"with <parent> replaced by the id from step 1",
+			// S3
+			"You are a child of session <parent>, which stays open as your parent",
+			"Before anything else read it with mcp__ccd_session_mgmt__get_session",
+			"archived or missing, or you cannot read it, say so in one line",
+			"put your questions to the user instead of messaging it",
+			// S4
+			"your last message starts with the PR link and then lists the follow-ups left; the app relays it to the parent",
+			"Archive nothing, yourself included",
+			// S1
+			"Keep this session open as the parent",
+		} {
+			i := strings.Index(got, want)
+			if i <= last {
+				t.Fatalf("%q is missing or out of order:\n%s", want, got)
+			}
+			last = i
+		}
+		if strings.Count(handoffChildText(got), `"`) != 0 {
+			t.Errorf("child brief holds a quote:\n%s", got)
+		}
+	})
+
+	// root-starts-phases S1, S2, S3, S13: both kinds of steps begin with the
+	// rules of a child.
+	childLines := []string{
+		"First: when another session started this one to build or validate change demo, this session is a child, whatever words its background uses. A child starts, moves and archives no session and skips the numbered steps, the lines after them and any launch lines. A session started to plan the change is the root, not a child, even when another session started it, and so is one whose background says it replaces the root.",
+		"A child stops and reports to the root, the parent its background names, when its phase is done, at any context size and whatever its brief says, when its context is full, when every task is built or when the PR is open. In a child, answer a user's continue or request for the next phase with the report to the root and one line saying that the root starts the next phase. A child asked to validate does not stop for built tasks and reports only CONTEXT FULL or the PR link.",
+		"Before the report, in this order: run qrtx change handoff --change demo, fill its Notes and release this session's claims; once the change is archived, only release the claims. The child's last message starts with one of these lines: PHASE DONE: demo <phase>; CONTEXT FULL: demo <next task>; BUILT: demo (instead of PHASE DONE when no task is open); or the PR link. Then list the ticked tasks, the checks run with their results, the uncommitted files and what is left. When the user wrote in the child during that turn, send the same report with SendMessage as well.",
+	}
+
+	t.Run("both kinds of steps begin with the child lines", func(t *testing.T) { // S1, S2, S3, S13
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		for _, args := range [][]string{nil, {"--delegate"}, {"--role", "validate"}, {"--role", "validate", "--delegate"}} {
+			got := steps(t, args...)
+			if len(got) < len(childLines) || strings.Join(got[:len(childLines)], "\n") != strings.Join(childLines, "\n") {
+				t.Fatalf("%v: steps begin:\n%s\nwant\n%s", args, strings.Join(got, "\n"), strings.Join(childLines, "\n"))
+			}
+		}
+	})
+
+	t.Run("the root's steps after a report", func(t *testing.T) { // S4, S5, S6, S7
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		got := strings.Join(steps(t, "--delegate"), "\n")
+		last := -1
+		for _, want := range []string{
+			// one session at a time
+			"at most one session working on the change at a time",
+			// S4
+			"report starts with PHASE DONE, CONTEXT FULL or BUILT",
+			"qrtx change status, git status --short and the verify: commands of the tasks ticked since the last report",
+			"tell the user the result before anything starts",
+			// S5
+			"When the check fails, send what failed to the same child with SendMessage and start nothing",
+			// S6
+			"only once the reporting child has ended its turn",
+			"qrtx change handoff --change demo --delegate while a task is open",
+			"qrtx change handoff --change demo --role validate --delegate when none is",
+			"when the app refuses to start it on that turn, show it as a card",
+			// an archived change has no handoff command left
+			"Once the change is archived, skip those checks and that command",
+			// S7
+			"report starts with the PR link",
+			"with tasks still open (pr_mode: phase) go on as for a finished phase",
+			"check CI and fix what fails or send it to the child",
+			"archive each child still open",
+			"once the children have ended their turns",
+			"qrtx change cleanup demo from the main checkout",
+			"do not work around it by hand",
+		} {
+			i := strings.Index(got, want)
+			if i <= last {
+				t.Fatalf("%q is missing or out of order:\n%s", want, got)
+			}
+			last = i
+		}
+		for _, bad := range []string{"is itself a child", "pass it up"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("delegating steps hold %q:\n%s", bad, got)
+			}
+		}
+	})
+
+	// archive-confirmed-phases S1-S4: a phase child is archived once its
+	// report passed and the next session has started.
+	t.Run("the root archives a confirmed phase", func(t *testing.T) {
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		var confirm, final string
+		for _, step := range steps(t, "--delegate") {
+			switch {
+			case strings.HasPrefix(step, "5. "):
+				confirm = step
+			case strings.HasPrefix(step, "6. "):
+				final = step
+			}
+		}
+		for _, c := range []struct {
+			step  string
+			wants []string
+		}{
+			{confirm, []string{
+				// S1: after the start, a replaced child included
+				"Once the change is archived, skip those checks and that command",
+				"Once the next session has started, not when the start only showed a card, archive the reporting child, a child that was replaced included, with mcp__ccd_session_mgmt__archive_session",
+				// S3
+				"only when the user's go-ahead named archiving",
+				// S2
+				"Never archive a child whose check failed",
+				"read its state with mcp__ccd_session_mgmt__list_sessions and leave one that is working or waits for input",
+				// S1, S2, S3: tried again
+				"the start only showed a card, or because the app will not archive it yet (working, or open on screen) is archived the next time you act on a report, which is not a retry",
+				"denies the archive's approval or does not answer, leave that child open and do not ask for that child again",
+			}},
+			{final, []string{
+				"go on as for a finished phase, but leave open the child that handed back the PR",
+				// S4
+				"After the merge",
+				"archive each child still open with mcp__ccd_session_mgmt__archive_session and its session id, except one whose archive the user denied or left unanswered",
+				// S2: the last cleanup keeps the same limits
+				"never one whose check failed, and read each child's state with mcp__ccd_session_mgmt__list_sessions first, leaving one that is working or waits for input",
+				"only after that report and only when the user's go-ahead named archiving",
+				"denied or unanswered, leave the child open",
+				// session-flow-fixes: the cleanup lands the card, once no child is left
+				"qrtx change cleanup demo from the main checkout: it lands the card",
+			}},
+		} {
+			last := -1
+			for _, want := range c.wants {
+				i := strings.Index(c.step, want)
+				if i <= last {
+					t.Fatalf("%q is missing or out of order:\n%s", want, c.step)
+				}
+				last = i
+			}
+		}
+	})
+
+	t.Run("the child brief names its scope and its report", func(t *testing.T) { // S8
+		setup(t, "handoff_in_app: true\n", "claude-desktop")
+		// Only a build child reports a phase: a BUILT report makes the root
+		// start the validate session.
+		for _, c := range []struct {
+			role       string
+			want, lack []string
+		}{
+			{"build", []string{
+				"Build only the next open phase of change demo, then stop.",
+				"PHASE DONE: demo <phase>",
+				"BUILT: demo instead when no task is open",
+			}, nil},
+			{"validate", []string{
+				"Your only work is to validate and archive change demo and open its PR.",
+			}, []string{"PHASE DONE", "BUILT"}},
+		} {
+			brief := handoffChildText(strings.Join(steps(t, "--role", c.role, "--delegate"), "\n"))
+			for _, want := range append(c.want,
+				", which stays open as your parent and is the root of change demo.",
+				"Start no session and move none.",
+				"qrtx change handoff --change demo",
+				"once the change is archived, only release your claims",
+				"CONTEXT FULL: demo <next task>",
+				"Once the change's PR is open, your last message starts with the PR link",
+				"send the same report with SendMessage as well",
+				"Archive nothing, ",
+			) {
+				if !strings.Contains(brief, want) {
+					t.Errorf("%s brief lacks %q:\n%s", c.role, want, brief)
+				}
+			}
+			for _, bad := range append(c.lack, "a session you started") {
+				if strings.Contains(brief, bad) {
+					t.Errorf("%s brief holds %q:\n%s", c.role, bad, brief)
+				}
+			}
+		}
+	})
+
+	t.Run("steps without the flag", func(t *testing.T) { // S9, S14
+		root := setup(t, "handoff_in_app: true\n", "claude-desktop")
+		want := append(append([]string{}, childLines...),
+			"A root whose child is still working on this change does not hand off: it waits for the child's report instead.",
+			"1. Start the session with mcp__ccd_session__start_session: use_worktree false (this checkout, not a new worktree; the session starts in this session's own folder, "+root+", so pass no cwd, target, host, environment or preset), context fresh, model "+qrtx.DefaultHandoffModel+", prompt \"Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo.\", and a background that names change demo, its plan sdd/changes/demo/change.sdd.md and handoff.md, and says: You replace session <id> as the root of this change; you are not a child (replace <id> with this session's own id, read with mcp__ccd_session_mgmt__get_session and session_id self). Use initiation user_asked only when the user's go-ahead for this change named starting its sessions; otherwise use own_initiative, which shows the user a card, and do not archive.",
+			"2. Move the new session to top level with mcp__ccd_session_mgmt__detach_session and its session id.",
+			"3. Archive this session with mcp__ccd_session_mgmt__archive_session and session_id self, only after steps 1 and 2 both succeeded and the user's go-ahead named archiving.",
+			"If the move to top level is refused, do not archive: the new session works in this folder.",
+			"If any step is refused or a tool is missing, say which step and why in one line; do not retry and do not work around it.",
+			"If the user denies the archive's approval or does not answer, this session stays open.",
+			"If the session could not be started, give the user the prompt and the launch lines below, when there are any.",
+			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+		)
+		got := steps(t)
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("steps changed:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+
+	t.Run("no steps without the toggle or outside the app", func(t *testing.T) { // S6
+		for _, c := range []struct{ config, env string }{
+			{"", "claude-desktop"},
+			{"handoff_in_app: false\n", "claude-desktop"},
+			{"handoff_in_app: true\n", "cli"},
+		} {
+			setup(t, c.config, c.env)
+			for _, extra := range [][]string{nil, {"--json"}} {
+				args := append([]string{"change", "handoff"}, extra...)
+				plain, _ := mustRun(t, args...)
+				got, _ := mustRun(t, append(args, "--delegate")...)
+				if got != plain || strings.Contains(got, "mcp__") {
+					t.Fatalf("%+v %v:\n%s\nwant\n%s", c, extra, got, plain)
+				}
+			}
+		}
+	})
+
+	// root-starts-phases S10: with no steps the output is what it was, byte
+	// for byte.
+	t.Run("output without steps is pinned", func(t *testing.T) {
+		const prompt = "Continue change demo: read sdd/changes/demo/handoff.md first, then run /sdd-apply demo."
+		text := "wrote sdd/changes/demo/handoff.md\nFill its Notes section, then start a fresh session with this prompt:\n" +
+			"  " + prompt + "\nModel: " + qrtx.DefaultHandoffModel + "\n" +
+			"No agent CLI found on this machine: paste it into a new session.\n"
+		js := "{\n  \"slug\": \"demo\",\n  \"path\": \"sdd/changes/demo/handoff.md\",\n  \"prompt\": \"" + prompt +
+			"\",\n  \"launch\": [],\n  \"model\": \"" + qrtx.DefaultHandoffModel + "\"\n}\n"
+		for _, c := range []struct{ config, env string }{
+			{"", "claude-desktop"},
+			{"handoff_in_app: false\n", "claude-desktop"},
+			{"handoff_in_app: true\n", "cli"},
+			{"handoff_in_app: true\n", ""},
+		} {
+			setup(t, c.config, c.env)
+			for _, extra := range [][]string{nil, {"--delegate"}} {
+				args := append([]string{"change", "handoff"}, extra...)
+				if got, _ := mustRun(t, args...); got != text {
+					t.Fatalf("%+v %v:\n%q\nwant\n%q", c, extra, got, text)
+				}
+				if got, _ := mustRun(t, append(args, "--json")...); got != js {
+					t.Fatalf("%+v %v json:\n%q\nwant\n%q", c, extra, got, js)
+				}
+			}
+		}
+	})
+
+	t.Run("unknown role writes nothing", func(t *testing.T) { // S7
+		root := setup(t, "handoff_in_app: true\n", "claude-desktop")
+		_, _, err := run(t, "change", "handoff", "--delegate", "--role", "plan")
+		if err == nil || !strings.Contains(err.Error(), "build") || !strings.Contains(err.Error(), "validate") {
+			t.Fatalf("err=%v", err)
+		}
+		if exists(handoffPath(root, "demo")) {
+			t.Fatal("handoff.md was written")
+		}
+	})
+}
+
+// handoffChildText is the child brief quoted inside the delegating steps.
+func handoffChildText(steps string) string {
+	_, rest, _ := strings.Cut(steps, "You are a child of session")
+	text, _, _ := strings.Cut(rest, "yourself included.")
+	return text
+}
+
 // handoff-session-model S1-S6: the model rides in the text, the launch lines,
 // the in-app step and --json; off removes it; the handoff file never holds it.
 func TestChangeHandoffModel(t *testing.T) {
@@ -646,7 +1099,7 @@ func TestChangeHandoffModel(t *testing.T) {
 		}
 		return root
 	}
-	const def = "claude-sonnet-5-5"
+	const def = "claude-sonnet-5-6"
 	t.Run("default names sonnet for both roles", func(t *testing.T) {
 		setup(t, "handoff_in_app: true\n")
 		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
@@ -720,4 +1173,52 @@ func TestChangeHandoffModel(t *testing.T) {
 			t.Fatalf("handoff file differs or holds a model:\n%s\n---\n%s", a, b)
 		}
 	})
+}
+
+// lean-build-sessions S5: an unset handoff_model names claude-sonnet-5-6 in
+// the text, --json, each launch line and the in-app step; a set one replaces
+// it everywhere.
+func TestHandoffDefaultModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stubs")
+	}
+	orcaName := "orca"
+	if runtime.GOOS == "linux" {
+		orcaName = "orca-ide"
+	}
+	for _, tc := range []struct{ config, model string }{
+		{"handoff_in_app: true\n", "claude-sonnet-5-6"},
+		{"handoff_in_app: true\nhandoff_model: claude-sonnet-5-5\n", "claude-sonnet-5-5"},
+	} {
+		root := handoffProject(t, false)
+		bin := t.TempDir()
+		for _, name := range []string{orcaName, "claude"} {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+		writeConfig(t, root, tc.config)
+		out, _, err := run(t, "change", "handoff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Model: " + tc.model, "context fresh, model " + tc.model + ", prompt"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: output lacks %q:\n%s", tc.model, want, out)
+			}
+		}
+		if n := strings.Count(out, "--model "+tc.model) + strings.Count(out, "--model '"+tc.model+"'"); n != 2 {
+			t.Errorf("%s: %d launch lines name it, want 2:\n%s", tc.model, n, out)
+		}
+		js, _, err := run(t, "change", "handoff", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h qrtx.Handoff
+		if err := json.Unmarshal([]byte(js), &h); err != nil || h.Model != tc.model {
+			t.Errorf("%s: json model %q: %v", tc.model, h.Model, err)
+		}
+	}
 }

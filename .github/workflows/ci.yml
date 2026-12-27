@@ -170,7 +170,7 @@ jobs:
       - name: race, the concurrent tests of src/core and src/core/cli
         run: >-
           go test -race -timeout 20m
-          -run 'Test(Sync|Daemon|Login|Exchange|Constitution|Tracker|OIDC|StoredIndex|Stored|Lock|Plugin)'
+          -run 'Test(Sync|Daemon|Login|Exchange|Constitution|Tracker|OIDC|StoredIndex|Stored|Lock|Plugin|GitPlaces)'
           -skip 'TestStoredIndexWALBounded|TestMigrateCopyResume'
           ./src/core ./src/core/cli
         env:

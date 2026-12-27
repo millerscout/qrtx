@@ -2,6 +2,149 @@
 
 ## Unreleased
 
+## v0.11.82 — 2026-12-27
+
+### Fixed
+
+- **Every `MODIFIES` target is hidden** (change `modifies-all-targets`): a promise that says `MODIFIES a/S4 and a/S6` now hides both older promises in the `existing_behaviour` section of `propose-context`, not only the first. Lists joined by commas or `and` work, also with the slug left out after the first (`a/Q2 and S3`). A `D<n>` target hides nothing, because contracts hold no decisions.
+
+## v0.11.81 — 2026-12-27
+
+### Fixed
+
+- **Scenarios with text before `WHEN` are read** (change `scenario-prefix-evidence`): a line such as `S2 (Q1) MODIFIES old/S1 WHEN … THEN …`, or one with a comma after `WHEN` or `THEN`, now gets evidence, shows in the BDD view and is exported by `qrtx docs features`. This reverses the `gherkin-export` promise that a `MODIFIES` line is not exported, so a committed `features/*.feature` file of such a change fails `qrtx docs features --check` until you regenerate it with `qrtx docs features`. Past runs are not backfilled: run the check again to record it.
+
+## v0.11.80 — 2026-12-27
+
+### Fixed
+
+- **Fresh handoff after a compaction** (change `handoff-refresh`): `handoff.md` is rewritten when the conversation resumes, so its open tasks, commit and uncommitted files are current; the Notes are kept. A `handoff.md` that cannot be read is no longer replaced.
+
+## v0.11.79 — 2026-12-27
+
+### Fixed
+
+- **`change cleanup` could delete unmerged work** (change `session-flow-fixes`): in v0.11.78, `qrtx change cleanup` could delete a local branch whose last commit took already merged work out again (a stacked branch, or a hotfix that reached the default branch first). It now refuses. To get such a branch back, run the `git branch <name> <commit>` line that cleanup printed.
+- **A moved or unmounted worktree** (change `session-flow-fixes`): cleanup unregistered it as already gone. It now refuses and names `git worktree repair` and `git worktree prune`, also for a folder deleted by hand.
+- **A card that another worktree's change links** (change `session-flow-fixes`): cleanup closed it. It now leaves it open.
+- **A removal that fails partway** (change `session-flow-fixes`): cleanup now names the folder left behind.
+- **A branch that is a symbolic ref** (change `session-flow-fixes`): cleanup deleted the branch it points at. It now refuses.
+- **Hooks waiting on the tracker** (change `session-flow-fixes`): a prompt or edit could start tracker plugins several times and wait as long as `tracker.timeout`. Most now start none, the rest wait at most about 3 seconds, and a hook never creates a tracker project.
+
+## v0.11.78 — 2026-12-27
+
+### Added
+
+- **One command cleans up after a merge** (change `session-flow-fixes`): `qrtx change cleanup <slug>` lands the card, releases the claims and removes the merged worktree and local branch, and refuses when work could be lost.
+- **The go-ahead names the GitHub account** (change `session-flow-fixes`): set `pr_account` (`qrtx config set pr_account <login>`) and the skills name that login in the go-ahead and run each `gh` write with its token, without switching the active account. Run `qrtx update` to get the skills.
+
+### Fixed
+
+- **Plugin and update lock race** (change `plugin-lock-race`): two runs that found the same stale lock could both take it, and one plugin then went missing from `plugins.json`. A stale lock is now removed only if it is still stale at the moment of removal. A small `<lock>.guard` file stays next to each lock.
+
+- **A child session reports only when it is finished** (change `session-flow-fixes`): the apply skill and the brief of a child tell it to wait for a long run or a reviewer inside its turn, and to end the turn only with a report or a question.
+- **The hooks name the change the session works on** (change `session-flow-fixes`): the rotation and compaction hooks take the change from the session's claims, also in another worktree, and no longer tell a session to hand off a leftover or another session's change.
+- **The compaction point follows real compactions** (change `session-flow-fixes`): qrtx now learns it from the size Claude Code reports for a finished automatic compaction, and ignores compactions of idle sessions. Sessions are no longer told to hand off too early because of a size learned from a summary prepared ahead of time or after an idle gap. The sizes learned before are not used: the point is 367000 until the next compaction.
+
+## v0.11.77 — 2026-12-27
+
+### Changed
+
+- **Finished phase sessions are archived sooner** (change `archive-confirmed-phases`): with `handoff_in_app` on and a go-ahead that named archiving, the root archives a phase session once its report passed the check and the next session has started, not only after the PR. Run `qrtx update` so the binary and the installed skills agree.
+
+## v0.11.76 — 2026-12-27
+
+### Changed
+
+- **Only the root of a change starts sessions** (change `root-starts-phases`): with `handoff_in_app: true`, a session that another session started to build or validate a change no longer starts, moves or archives sessions. It reports to the root and stops after its phase; the root checks the work and starts the next session. Run `qrtx update` so the binary and the installed skills agree.
+
+## v0.11.75 — 2026-12-27
+
+### Changed
+
+- **Planning sessions read by range** (change `propose-read-rule`): `/sdd-propose` now has the same source-reading rule as `/sdd-apply`. Run `qrtx install` to refresh the installed skills.
+- **Rotation shares** (change `propose-read-rule`): `session_rotate_at` and `session_rotate_at_phase` accept a share of the compaction point, such as `55%`, and `0%` turns their lines off. `qrtx config` shows a share as `N%`.
+
+### Fixed
+
+- **The daemon no longer stops working while it waits to restart** (change `daemon-auto-stop`): when qrtx is updated while the daemon checks for merged changes, which can take minutes, the outbox, watch and poll now keep running until that check ends.
+
+- **Percentage read as tokens** (change `propose-read-rule`): a value such as `session_rotate_at_phase: 78` now means 78% of the compaction point, not 78 tokens. Any value from 1 to 100 is read as a share.
+
+## v0.11.74 — 2026-12-27
+
+### Changed
+
+- **The sync daemon restarts itself after an update** (change `daemon-auto-stop`): when the qrtx a daemon was started from is replaced (`qrtx update` or `go install`), it hands over to the new one, keeping sessions, claims and the outbox. You do not need `qrtx sync stop`, also for this update: the first heartbeat or claim of the new qrtx in a repository replaces its old daemon. A changed `sync.tick` now applies without a restart, and `qrtx sync status` shows the daemon's version and program.
+
+## v0.11.73 — 2026-12-27
+
+### Added
+
+- **Merged cards close themselves** (change `auto-land-merged`): where `tracker.review_status` is set on a hosted tracker, the sync daemon fetches origin's default branch and moves a card in review to Done once every change it links is archived there. It is on by default, and the first pass also closes the backlog of merged cards. Each close shows in `qrtx sync inbox`; set `tracker.auto_land: false` to turn it off (see `docs/config.md`).
+
+## v0.11.72 — 2026-12-26
+
+### Changed
+
+- **Faster hooks and sync daemon** (change `fewer-git-lookups`): qrtx asks git where the repository is once per process instead of before every use of its state folder, which on macOS cuts up to about half of what a sync hook or `qrtx tracker list` takes. A running daemon may take up to 30 seconds to notice a changed git setting.
+
+### Fixed
+
+- **A project opened through a symlink to a repository subfolder** (change `fewer-git-lookups`): it now uses that repository's state folder; before, every sync command warned and kept no state. In the rare case where the old path led into another repository's `.git`, run `qrtx tracker outbox` before updating: entries queued there stay there.
+
+## v0.11.71 — 2026-12-26
+
+### Changed
+
+- **Leaner slow tests** (change `leaner-slow-tests`): for contributors, `-short` now also skips the release-script tests (run `go test ./src/core -run '^TestRelease(Cut|Tag|Hand)'` when a script changes), and a test run of `src/core` or `src/core/cli` removes its temporary folders instead of leaving built binaries behind.
+
+## v0.11.70 — 2026-12-26
+
+### Changed
+
+- **Shorter handoff file** (change `minimal-handoff`): `handoff.md` now lists at most 10 open tasks and 10 uncommitted files and says how many it left out, and `qrtx change handoff` warns when the Notes run past 20 lines. Run `qrtx update` so the sdd-apply skill replaces the Notes instead of appending to them.
+
+## v0.11.69 — 2026-12-26
+
+### Changed
+
+- **Faster local test run** (change `faster-short-suite`): `go run ./scripts/shorttest` runs the tests of `go test -short ./...` with `src/core` and `src/core/cli` split over several processes. On macOS the tests of both packages call the real git instead of the slower `/usr/bin/git` wrapper. Nothing changes in the `qrtx` binary.
+
+### Fixed
+
+- **Rotation no longer reads a doubled context after an advisor call** (change `context-last-iteration`): on such a request the transcript's top-level usage adds two passes together, so the hook could tell a session to hand off far too early, and a compaction could record the doubled size. qrtx now reads the last message pass. Run `qrtx update` to get the fix.
+
+## v0.11.68 — 2026-12-26
+
+### Added
+
+- **A builder agent to try** (change `lean-build-sessions`): `qrtx install` writes `agents/qrtx-builder.md`, an agent with only file, search and shell tools, and a project that sets `apply_builder: phase` has `/sdd-apply` hand each phase to it. It is off by default and unmeasured: nothing shows yet that it saves context or money.
+
+### Changed
+
+- **Rotation lines after any edit** (change `lean-build-sessions`): `sync rotate --hook` now gives the due line after an edit of any file of the project, not only of the change's own files, and stays silent for calls made by an agent inside the session.
+- **Leaner apply sessions** (change `lean-build-sessions`): `/sdd-apply` now reads source by search and line range, lists in the handoff Notes where the next phase looks, and says that a go-ahead which named archiving covers archiving each child that hands back and a session replaced for a full context (with `handoff_in_app` on). Run `qrtx skills refresh` to get the new skill text.
+- **Newer default model for the handoff session** (change `lean-build-sessions`): an unset `handoff_model` now names `claude-sonnet-5-6`.
+
+## v0.11.67 — 2026-12-26
+
+### Changed
+
+- **The session that hands off takes the PR back** (change `parent-handback`): with `handoff_in_app: true`, the planning-to-build and build-to-validate handoffs now run `qrtx change handoff --delegate`. The starting session stays open as the parent, the new session hands its PR back to it, and the parent follows CI, lands the card and archives the child. A handoff for a full context archives the old session as before. Run `qrtx update` to get the new skills.
+
+## v0.11.66 — 2026-12-26
+
+### Fixed
+
+- **`tracker.mirror` no longer switches a global rule off** (change `global-tracker-defaults`, follow-up): `qrtx config set tracker.mirror` and `init --set tracker.mirror=…` wrote a `tracker:` block holding only `mirror`, which made a repository stop using its `trackers.yaml` rule without a word. They now refuse while a rule is in force and say to set `mirror` in the rule.
+
+## v0.11.65 — 2026-12-26
+
+### Added
+
+- **One tracker rule for many repositories** (change `global-tracker-defaults`): `qrtx tracker setup kaneo --global --match 'github.com/<owner>/*' --url <url> --workspace <id>` writes a rule to the user-level `trackers.yaml`. A repository whose origin matches and has no `tracker:` block uses it, in a Kaneo project named after the repository that qrtx finds or creates on first use (new plugin op `ensure_place`; run `qrtx plugin update`). The setup wizard lists the rules, searches projects and can create one. `qrtx tracker setup --global --forget <repository>` clears a stored project.
+
 ## v0.11.64 — 2026-12-26
 
 ### Added

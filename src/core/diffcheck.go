@@ -28,6 +28,7 @@ const (
 func gitOut(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"--no-optional-locks"}, args...)...)
 	cmd.Dir = dir
+	hideWindow(cmd)
 	out, err := cmd.Output()
 	return string(out), err
 }

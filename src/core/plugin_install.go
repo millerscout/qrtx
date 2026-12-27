@@ -215,10 +215,66 @@ func writeJSONAtomic(path string, v any) error {
 	return nil
 }
 
+// pluginLockGuardWait bounds how long a release or refresh waits for the guard.
+const pluginLockGuardWait = time.Second
+
+// pluginLockBeforeRemove, when set by a test, runs between the check that says a
+// lock file may be removed and the removal.
+var pluginLockBeforeRemove func()
+
+// underPluginLockGuard runs fn holding the guard of the lock file path. ran is
+// false when another holder has the guard. Every removal or refresh of a lock
+// file goes through here, so the file fn looks at is the file it changes: a new
+// lock can only be created after that file is gone. The guard file stays on disk,
+// since deleting it would let two runs lock different files of one name.
+func underPluginLockGuard(path string, fn func()) (ran bool, err error) {
+	unlock, ok, err := tryLockGuard(path + ".guard")
+	if err != nil || !ok {
+		return false, err
+	}
+	defer unlock()
+	fn()
+	return true, nil
+}
+
+// removePluginLockIf removes the lock file path if match still holds under the guard.
+func removePluginLockIf(path string, match func() bool) (removed bool, err error) {
+	if pluginLockBeforeRemove != nil {
+		pluginLockBeforeRemove()
+	}
+	_, err = underPluginLockGuard(path, func() {
+		removed = match() && os.Remove(path) == nil
+	})
+	return removed, err
+}
+
+// refreshPluginLock touches the lock file path while it still names this process,
+// so a long run is not taken over.
+func refreshPluginLock(path string) {
+	deadline := time.Now().Add(pluginLockGuardWait)
+	for {
+		ran, err := underPluginLockGuard(path, func() {
+			b, err := os.ReadFile(path)
+			if err == nil && strings.HasPrefix(string(b), fmt.Sprintf("%d ", os.Getpid())) {
+				now := time.Now()
+				_ = os.Chtimes(path, now, now)
+			}
+		})
+		if ran || err != nil || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // takePluginLock takes the lock file path, waiting up to wait for another holder. A
 // lock older than stale is taken over. It returns the release function.
 func takePluginLock(path string, wait, stale time.Duration) (func(), error) {
 	deadline := time.Now().Add(wait)
+	isStale := func() bool {
+		st, err := os.Stat(path)
+		return err == nil && time.Since(st.ModTime()) > stale
+	}
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
@@ -226,18 +282,32 @@ func takePluginLock(path string, wait, stale time.Duration) (func(), error) {
 			f.WriteString(token)
 			f.Close()
 			// Release only a lock still ours: a stale one may have been taken over.
+			owns := func() bool {
+				b, err := os.ReadFile(path)
+				return err == nil && string(b) == token
+			}
 			return func() {
-				if b, err := os.ReadFile(path); err == nil && string(b) == token {
-					os.Remove(path)
+				until := time.Now().Add(pluginLockGuardWait)
+				for owns() {
+					removed, err := removePluginLockIf(path, owns)
+					if removed || err != nil || time.Now().After(until) {
+						return
+					}
+					time.Sleep(5 * time.Millisecond)
 				}
 			}, nil
 		}
 		if !os.IsExist(err) {
 			return nil, err
 		}
-		if st, serr := os.Stat(path); serr == nil && time.Since(st.ModTime()) > stale {
-			os.Remove(path)
-			continue
+		if isStale() {
+			removed, err := removePluginLockIf(path, isStale)
+			if err != nil {
+				return nil, err
+			}
+			if removed {
+				continue
+			}
 		}
 		if !time.Now().Before(deadline) {
 			return nil, fmt.Errorf("%s is held by another qrtx run", filepath.Base(path))
@@ -566,8 +636,7 @@ func UpdatePlugins(name string, w io.Writer) error {
 		default:
 			did = true
 			// A long update keeps its lock fresh between builds.
-			now := time.Now()
-			_ = os.Chtimes(lockPath, now, now)
+			refreshPluginLock(lockPath)
 			if err := InstallPlugin(r.Name, "", w); err != nil {
 				failed = append(failed, r.Name)
 				causes = append(causes, err.Error())

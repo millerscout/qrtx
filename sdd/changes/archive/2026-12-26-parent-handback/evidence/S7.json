@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "parent-handback",
+  "scenario": "S7",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "fbbf9d46f2afb5137ff4c10fe40561fb548ded5a621c0c59fd9f70fd6851073b",
+  "test": {
+    "command": "go test ./src/core/cli -run 'Handoff' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "98b1fa90dff5218cebcb6e3729a3363168d23529",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

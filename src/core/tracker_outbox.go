@@ -103,6 +103,11 @@ func queueEntry(repoRoot, key, op, backend, scope, issueID string, args any) (Ou
 	if err := detectHandEdit(repoRoot); err != nil {
 		return OutboxEntry{}, err
 	}
+	if scope == "" && backend != fileBackendName {
+		if err := unresolvedPlaceError(repoRoot, backend); err != nil {
+			return OutboxEntry{}, err
+		}
+	}
 	b, err := json.Marshal(args)
 	if err != nil {
 		return OutboxEntry{}, err

@@ -28,6 +28,9 @@ type hookInput struct {
 	// to judge the size of the context (see rotationAdvice).
 	TranscriptPath string `json:"transcript_path"`
 	ToolName       string `json:"tool_name"`
+	// AgentID is set only on the hooks of a call made by an agent inside the
+	// session.
+	AgentID string `json:"agent_id"`
 	// Trigger is auto or manual on PreCompact; Source is startup, resume,
 	// clear, compact or fork on SessionStart.
 	Trigger   string `json:"trigger"`
@@ -1186,7 +1189,7 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 	case "begin":
 		err := soft(qrtx.BeginSession(root, who, now, os.Getenv("CLAUDE_ENV_FILE"), true))
 		if hasFlag(args, "--hook") {
-			if line := compactedLine(root, hook, who); line != "" {
+			if line := compactedLine(root, hook, who, now); line != "" {
 				fmt.Fprintln(stdout, line)
 			}
 		}
@@ -1226,6 +1229,8 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 		wait := time.Duration(0)
 		if hasFlag(args, "--hook") {
 			wait = time.Second
+			// Before the rotation line, which counts against the point.
+			recordCompaction(root, hook, who)
 		}
 		// Only the brief text output is cut short; what it leaves out stays
 		// unread for the next inbox.
@@ -1319,7 +1324,11 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 			return nil
 		}
 		if st.Daemon != nil {
-			fmt.Fprintf(stdout, "daemon: running (pid %d since %s)\n", st.Daemon.PID, st.Daemon.Started.Local().Format(time.RFC3339))
+			program := ""
+			if st.Daemon.Exe != "" {
+				program = ", " + st.Daemon.Exe
+			}
+			fmt.Fprintf(stdout, "daemon: running (pid %d since %s, version %s%s)\n", st.Daemon.PID, st.Daemon.Started.Local().Format(time.RFC3339), st.Daemon.Version, program)
 		} else {
 			fmt.Fprintln(stdout, "daemon: not running")
 		}

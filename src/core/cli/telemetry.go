@@ -421,7 +421,7 @@ func printComparison(w io.Writer, c telemetry.Comparison) error {
 // left out so a purge cannot recreate the store.
 var recorded = map[string][]string{
 	"verify-ast": nil, "graph": nil, "sync-from-code": nil, "mutate": nil, "init": nil,
-	"change":       {"new", "list", "status", "verify", "score", "review-packet", "critic-packet", "lint-active", "propose-context", "finish-propose", "finish-apply", "run-validate", "archive"},
+	"change":       {"new", "list", "status", "verify", "score", "review-packet", "critic-packet", "lint-active", "propose-context", "finish-propose", "finish-apply", "run-validate", "archive", "cleanup"},
 	"skills":       {"list", "install"},
 	"constitution": {"show", "init"},
 	"tracker":      {"list", "get", "add", "close", "link", "unlink", "parent", "priority", "start", "card", "review", "land", "from-deferred", "mirror", "outbox", "check", "init", "setup"},

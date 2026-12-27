@@ -83,13 +83,18 @@ func fakeTrackerMain() int {
 		Args       json.RawMessage `json:"args"`
 		Credential json.RawMessage `json:"credential"`
 		Config     struct {
-			Scope  string `json:"scope"`
-			Parent bool   `json:"parent"`
-			Broken bool   `json:"broken"`
+			Scope     string `json:"scope"`
+			Parent    bool   `json:"parent"`
+			Broken    bool   `json:"broken"`
+			Project   string `json:"project"`
+			Workspace string `json:"workspace"`
 		} `json:"config"`
 	}
 	_ = json.Unmarshal(raw, &req)
 	fakePlace = req.Config.Scope
+	if fakePlace == "" {
+		fakePlace = req.Config.Project
+	}
 	if p, err := os.OpenFile(filepath.Join(fakeDir(), "places"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 		fmt.Fprintln(p, req.Op+" "+fakePlace)
 		p.Close()
@@ -134,6 +139,11 @@ func fakeTrackerMain() int {
 	if b, err := os.ReadFile(filepath.Join(fakeDir(), "bound")); err == nil && !containsString(strings.Fields(string(b)), fakePlace) {
 		return fakeReply(nil, ErrCodeAuth)
 	}
+	// "gone" is a project that was deleted: every op on it says so.
+	if mode == "gone" && req.Op != OpCapabilities {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"error": map[string]any{"code": ErrCodeNotFound, "message": "project " + fakePlace + " was not found"}})
+		return 1
+	}
 	switch mode {
 	case "down":
 		return fakeReply(nil, ErrCodeUnavailable)
@@ -169,6 +179,16 @@ func fakeTrackerMain() int {
 		// "assign-error" file holds the code a set_assignee update fails with.
 		_, noAssign := os.Stat(filepath.Join(fakeDir(), "assign"))
 		caps.Assign = noAssign == nil
+		// With a workspace the credential is scoped to it, and the fake can
+		// ensure places unless "noensure" mode plays an older plugin.
+		if w := req.Config.Workspace; w != "" {
+			if caps.CredScope == "" {
+				caps.CredScope = w
+			}
+			if mode != "noensure" {
+				caps.Ops = append(caps.Ops, OpEnsurePlace)
+			}
+		}
 		if mode == "v2" {
 			caps.Protocols = []string{"sdd.adapter/v2"}
 		}
@@ -193,16 +213,58 @@ func fakeTrackerMain() int {
 	_ = json.Unmarshal(req.Args, &a)
 	str := func(k string) string { var v string; _ = json.Unmarshal(a[k], &v); return v }
 	switch req.Op {
+	case OpEnsurePlace:
+		var in EnsurePlaceArgs
+		_ = json.Unmarshal(req.Args, &in)
+		made := map[string]string{}
+		file := filepath.Join(fakeDir(), "projects.json")
+		b, _ := os.ReadFile(file)
+		_ = json.Unmarshal(b, &made)
+		key := in.Parent + "/" + in.Name
+		if made[key] == "" {
+			made[key] = fmt.Sprintf("p%d", len(made)+1)
+			b, _ = json.Marshal(made)
+			_ = os.WriteFile(file, b, 0o644)
+		}
+		return fakeReply(Place{ID: made[key], Label: in.Name}, "")
 	case OpListIssues:
 		if mode == "endless" {
 			// A listing that never ends: every page has a next cursor.
 			return fakeReply(map[string]any{"issues": []Issue{}, "cursor": "more"}, "")
+		}
+		// A "by-category" file makes the listing honor the category filter.
+		if _, err := os.Stat(filepath.Join(fakeDir(), "by-category")); err == nil {
+			var f IssueFilter
+			_ = json.Unmarshal(a["filter"], &f)
+			kept := []Issue{}
+			for _, is := range s.Issues {
+				if len(f.Categories) == 0 || containsString(f.Categories, is.Status.Category) {
+					kept = append(kept, is)
+				}
+			}
+			return fakeReply(map[string]any{"issues": kept}, "")
+		}
+		// A "paged" file makes the listing return one issue per page.
+		if _, err := os.Stat(filepath.Join(fakeDir(), "paged")); err == nil && len(s.Issues) > 0 {
+			var f IssueFilter
+			_ = json.Unmarshal(a["filter"], &f)
+			n, _ := strconv.Atoi(f.Cursor)
+			next := ""
+			if n+1 < len(s.Issues) {
+				next = strconv.Itoa(n + 1)
+			}
+			return fakeReply(map[string]any{"issues": s.Issues[n : n+1], "cursor": next}, "")
 		}
 		return fakeReply(map[string]any{"issues": s.Issues}, "")
 	case OpGetIssue:
 		i := find(str("id"))
 		if i < 0 {
 			return fakeReply(nil, ErrCodeNotFound)
+		}
+		// A "get-status" file is the status the card has moved to since it was
+		// listed.
+		if b, err := os.ReadFile(filepath.Join(fakeDir(), "get-status")); err == nil {
+			s.Issues[i].Status.Name = strings.TrimSpace(string(b))
 		}
 		return fakeReply(s.Issues[i], "")
 	case OpCreateIssue:
@@ -286,6 +348,10 @@ func fakeTrackerMain() int {
 		// "badstatus" is a board that has no column for the requested status.
 		if mode == "badstatus" && str("native") != "" {
 			return fakeReply(nil, ErrCodeInvalidTransition)
+		}
+		// A "transition-down" file fails the write while reads still work.
+		if _, err := os.Stat(filepath.Join(fakeDir(), "transition-down")); err == nil {
+			return fakeReply(nil, ErrCodeUnavailable)
 		}
 		s.Issues[i].Status = IssueStatus{Name: str("native"), Category: str("category")}
 		saveFake(s)

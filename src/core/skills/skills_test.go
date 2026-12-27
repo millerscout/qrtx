@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,7 +97,9 @@ func TestSkillsMentionHandoff(t *testing.T) {
 			"do not start the next task or phase",
 			"`qrtx: this conversation was compacted`",
 			"read `sdd/changes/<slug>/handoff.md` and the open phase file it names again",
-			"right after you tick a task",
+			"right after you tick a task or edit any file of the project",
+			// minimal-handoff S5
+			"replace the Notes, do not append to them: keep them to 15 lines and leave out history and whatever the plan, the phase file or git already hold",
 		},
 		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
 	} {
@@ -117,6 +120,154 @@ func TestSkillsMentionHandoff(t *testing.T) {
 	for _, gone := range []string{"The user starts the fresh session", "do not start one yourself"} {
 		if strings.Contains(string(raw), gone) {
 			t.Errorf("sdd-apply still says %q", gone)
+		}
+	}
+}
+
+// lean-build-sessions S8: the bundled agent file.
+func TestBuilderAgentFile(t *testing.T) {
+	text := string(ReadAgent())
+	front, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	if !ok || !strings.HasPrefix(text, "---\n") {
+		t.Fatalf("no frontmatter:\n%s", text)
+	}
+	lines := strings.Split(front, "\n")
+	for _, want := range []string{"name: qrtx-builder", "tools: Read, Edit, Write, Bash, Grep, Glob"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("frontmatter lacks %q:\n%s", want, front)
+		}
+	}
+	if !strings.Contains(front, "\ndescription: ") {
+		t.Errorf("no description:\n%s", front)
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "model:") {
+			t.Errorf("a model is set: %s", l)
+		}
+	}
+	for _, want := range []string{
+		"Edit tool", "Never chain an edit with a test, commit or push",
+		"Never tick a task, never commit and never push", "read the lines around it",
+		"files you changed", "commands you ran", "left undone",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}
+
+// lean-build-sessions S8, S9: created, unchanged, kept, stale and edited.
+func TestBuilderAgentState(t *testing.T) {
+	cfg := t.TempDir()
+	if _, err := Install(filepath.Join(cfg, "skills"), false); err != nil {
+		t.Fatal(err)
+	}
+	state := func(want string) {
+		t.Helper()
+		got, err := AgentState(cfg)
+		if err != nil || got != want {
+			t.Fatalf("state %q, want %q (%v)", got, want, err)
+		}
+	}
+	write := func(create bool, want string) {
+		t.Helper()
+		got, err := WriteAgent(cfg, "v1", create)
+		if err != nil || got != want {
+			t.Fatalf("write %q, want %q (%v)", got, want, err)
+		}
+	}
+	state(AgentMissing)
+	write(false, "")
+	state(AgentMissing)
+	write(true, "created")
+	state(AgentOK)
+	write(true, "unchanged")
+	// an older bundled copy: the stamp holds its hash
+	old := []byte("an older bundle\n")
+	if err := os.WriteFile(AgentPath(cfg), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(cfg, "skills")
+	st := readStamp(dir)
+	st.Agents[AgentName] = hashOf(old)
+	if err := writeStamp(dir, "v0", st); err != nil {
+		t.Fatal(err)
+	}
+	// a skills refresh keeps the record
+	if _, err := Refresh(dir, "v1", nil); err != nil {
+		t.Fatal(err)
+	}
+	state(AgentStale)
+	write(false, "updated")
+	state(AgentOK)
+	if err := os.WriteFile(AgentPath(cfg), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state(AgentEdited)
+	write(true, "kept")
+	if raw, _ := os.ReadFile(AgentPath(cfg)); string(raw) != "mine\n" {
+		t.Fatalf("an edited copy was replaced: %q", raw)
+	}
+}
+
+// lean-build-sessions S12: one paragraph hands phases to the builder, only
+// where apply_builder is phase.
+func TestSkillApplyBuilder(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paras []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.Contains(l, AgentName) || strings.Contains(l, "apply_builder") {
+			paras = append(paras, l)
+		}
+	}
+	if len(paras) != 1 || !strings.HasPrefix(paras[0], "**Builder per phase:**") {
+		t.Fatalf("want one builder paragraph, got %q", paras)
+	}
+	for _, want := range []string{
+		"`qrtx config get apply_builder`", "Unless it prints `phase`", "an error included", "skip this paragraph",
+		"`qrtx-builder` agent", "one builder at a time", "`git status --short`", "run the test the phase names", "tick the tasks only when it passes",
+		"the builder fails", "the test fails", "no agent named `qrtx-builder` is available", "build the phase in this session", "`qrtx install`",
+	} {
+		if !strings.Contains(paras[0], want) {
+			t.Errorf("builder paragraph lacks %q", want)
+		}
+	}
+}
+
+// lean-build-sessions S6, S7: the apply skill reads source by search and
+// range, leaves the next session a list of where to look, and says that a
+// go-ahead which named archiving covers archiving each child that hands back and
+// a session replaced for a full context.
+func TestSkillApplyReadRules(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"read rule":  "find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command",
+		"Notes rule": "the files and symbols the next open phase touches, so the next session searches for them instead of reading around",
+		"archiving":  "Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each child that hands back (and a session replaced because its context is full)",
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("%s: sdd-apply lacks %q", name, want)
+		}
+	}
+}
+
+// propose-read-rule S1: planning and building sessions get the same
+// source-reading sentence, word for word.
+func TestSkillsCarryReadRule(t *testing.T) {
+	const rule = "Read source by search and range: find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command."
+	for _, name := range []string{"sdd-apply", "sdd-propose"} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), rule) {
+			t.Errorf("%s lacks the read rule", name)
 		}
 	}
 }
@@ -161,29 +312,74 @@ func TestSkillsByRole(t *testing.T) {
 	}
 	check("sdd-apply",
 		"**Sessions by role:**",
-		"run `qrtx change handoff --change <slug> --role validate`",
 		"When it lists none, or the change has no phases, ignore the rest of that output and go on to step 5 in this session",
 		"does steps 5 to 7: the critic, `finish-apply`, `/sdd-archive`, and then the base sync, push and PR",
 		"always follows the steps its output lists",
 		"adds `--role validate` to the handoff command when a rotation line asks it to hand off",
+		// root-starts-phases S3, S4, S12, S15: only the root starts sessions
+		"a build session that is a child reports to the root and stops",
+		"any other session that built the last task, the root included, runs `qrtx change handoff --change <slug> --role validate --delegate`",
+		"once the change is archived, the child only releases its claims",
+		"**Hand-back:**",
+		"Where the project sets `handoff_in_app: true` in `.sdd.yaml`, a child stops after its phase, even when no rotation line came",
+		"only the root of a change starts sessions",
+		"A child starts, moves and archives no session",
+		"one started to plan it, or to replace the root, is not",
+		"also when the user types \"continue\" there",
+		"runs `qrtx change handoff --change <slug>`, fills the Notes and releases its claims",
+		"`PHASE DONE: <slug> <phase>`",
+		"`CONTEXT FULL: <slug> <next task>`",
+		"`BUILT: <slug>`",
+		"send the parent the same report as a message",
+		"`qrtx change status`, `git status --short` and the `verify:` commands of the tasks ticked since the last report",
+		"tell the user the result before anything starts",
+		"send what failed to the same child and start nothing",
+		"A child asked to validate does not stop for built tasks and reports only `CONTEXT FULL` or the PR link",
+		"Once the change is archived, skip those checks and that command",
+		"starting a session for each phase that needs one and one for validation",
 		"archiving the first one removes them",
+		"your last message starts with the PR link and then lists the follow-ups left",
+		"Archive nothing, yourself included",
+		"only when the go-ahead named archiving (a refused or unanswered archive leaves it open)",
+		// archive-confirmed-phases S6 (S1 to S4)
+		"Once the next session has started (a card alone does not count), archive the reporting child, a replaced one included",
+		"Never archive a child whose check failed",
+		"read the child's state and leave one that is working or waits for input",
+		"will not archive yet (working, or open on screen) is archived the next time you act on a report, which is not a retry",
+		"leave that child open and do not ask for it again",
+		"leave open the child that handed back the PR",
+		"archive each child still open, except one whose archive the user denied or left unanswered",
+		"never one whose check failed, and read each child's state first, leaving one that is working or waits for input",
 		"hands off to a build session as `sdd-propose` step 10 says instead of building here",
 		"archive this session only after the new session has started and was moved to top level",
 		"report a refused step in one line without retrying it",
 		release,
 	)
 	check("sdd-propose",
-		"names, next to push and PR, starting the change's build and validate sessions and archiving each session that hands off",
-		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug>`",
+		"names, next to push and PR, starting a session for each phase that needs one and one for validation, and archiving each child that hands back",
+		"This session is the root of the change: only it starts sessions, and each child reports to it and stops",
+		// archive-confirmed-phases S6 (S1 to S4)
+		"once that session has started (a card alone does not count), archive the child that reported, a replaced one included, only when the go-ahead named archiving",
+		"never one whose check failed or that is working or waits for input",
+		"A child left open because it was working or waiting, because the start only showed a card, or because the app will not archive it yet (working, or open on screen), is archived at a later report",
+		"one whose archive the user denied or did not answer stays open and is not asked about again",
+		"leaving open the child that handed back the PR",
+		"archiving each child still open except those denied or unanswered",
+		"and any that failed its check, is working or waits for input",
+		"write `accepted` on each roadmap line, run `qrtx change handoff --change <slug> --delegate`",
 		"the go-ahead was given, the date, and what it named",
 		"ignore the rest of that output and suggest `/sdd-apply` as above",
-		"archive this session only after the new session has started and was moved to top level",
+		"this session stays open as the build session's parent",
 		"report a refused step in one line without retrying it",
 		"Release this session's claims first (`qrtx sync claim <key> --release` for each task key and each issue ref it holds)",
 	)
+	check("sdd-archive",
+		"only the root starts sessions, one for each phase that needs one and one for validation, under the one go-ahead",
+		"reports to the root and stops",
+	)
 	for _, name := range Names {
 		text := strings.ToLower(read(name))
-		for _, bad := range []string{"mcp__", "desktop"} {
+		for _, bad := range []string{"mcp__", "desktop", "sendmessage"} {
 			if strings.Contains(text, bad) {
 				t.Errorf("%s holds %q", name, bad)
 			}
@@ -222,6 +418,23 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 // S4, S5, S6: both skills carry a PR split bullet that names pr_mode, falls
 // back to .sdd.yaml when propose-context prints no pr_mode line, and treats no
 // key as change.
+func TestSkillsCleanup(t *testing.T) {
+	for _, name := range []string{"sdd-apply", "sdd-archive"} {
+		raw, err := os.ReadFile(filepath.Join(name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"`qrtx change cleanup <slug>` from the main checkout", "have ended their turns", "do not work around it by hand"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+		if strings.Contains(string(raw), "clean up the merged branch and worktree") {
+			t.Errorf("%s tells a second cleanup procedure", name)
+		}
+	}
+}
+
 func TestSkillsPRSplit(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"sdd-propose": {"`pr_mode:`", "mergeable alone", "`PRs:`"},
@@ -481,6 +694,64 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 	if strings.Contains(text, "While iterating, `go test -short ./...` is the fast whole-tree check") {
 		t.Error("the whole-tree check is still described as an iterating step")
+	}
+}
+
+// session-flow-fixes S12: both skills name the PR account in the go-ahead, run
+// `gh` with its token for one command and never switch the active account.
+func TestSkillsPRAccount(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-apply": {
+			"the go-ahead names it (see **PR account**)",
+			"open its PR as **PR account** says",
+			"the go-ahead question names that account",
+			"Never run `gh auth switch`, and never print the token",
+			"is not logged in (the command fails) or is not the one the user approved, ask the user",
+			"The root and each child make their `gh` writes as **PR account** says",
+		},
+		"sdd-propose": {
+			"the go-ahead question also names that account",
+			"never runs `gh auth switch` and never prints the token",
+			"asks the user when the account is not logged in or is not the one approved",
+		},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		wants = append(wants, "`qrtx config get pr_account`", "`t=$(gh auth token -u <login>) && GH_TOKEN=\"$t\" gh …`", "the setting alone is not approval")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+		if strings.Contains(text, "GH_TOKEN=$(") {
+			t.Errorf("%s gives the short form, which falls back to the active account", name)
+		}
+	}
+}
+
+// session-flow-fixes S13: a child waits inside its turn.
+func TestSkillsQuietChild(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for prefix, want := range map[string]string{
+		"   - Run a test run longer than": "A child (see **Hand-back**) does not end its turn to wait for it: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"   - While the reviewer reads":   "A child does not end its turn to wait for the reviewer: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"- **Child:** when you start":     "Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. End your turn only with `PHASE DONE`, `CONTEXT FULL`, `BUILT`, the PR link or a question.",
+	} {
+		found := false
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(line, prefix) {
+				found = strings.Contains(line, want)
+			}
+		}
+		if !found {
+			t.Errorf("the %q line lacks %q", prefix, want)
+		}
 	}
 }
 

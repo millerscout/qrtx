@@ -30,3 +30,5 @@ tracker:
       url: https://kaneo.lara-berry.casa
     previous_count: 3
 pr_mode: change
+pr_account: millerscout
+handoff_in_app: true

@@ -25,25 +25,53 @@ func init() {
 type worktree struct {
 	Path   string
 	Branch string
+	// Head is the commit checked out; Locked is git worktree lock.
+	Head   string
+	Locked bool
 }
 
 // worktreesOf lists the git worktrees of root's repository; outside git it
 // is root alone.
 func worktreesOf(root string) []worktree {
-	cmd := exec.Command("git", "worktree", "list", "--porcelain")
-	cmd.Dir = root
-	hideWindow(cmd)
-	out, err := cmd.Output()
+	list, err := listWorktrees(root)
 	if err != nil {
 		return []worktree{{Path: canonicalRoot(root)}}
 	}
+	return list
+}
+
+// listWorktrees is worktreesOf with git's failure reported. With -z a path
+// that holds a newline is read whole; a git older than 2.36 does not take it.
+func listWorktrees(root string) ([]worktree, error) {
+	list := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", append([]string{"worktree", "list", "--porcelain"}, args...)...)
+		cmd.Dir = root
+		hideWindow(cmd)
+		return cmd.Output()
+	}
+	out, err := list("-z")
+	if err == nil {
+		return parseWorktrees(string(out), "\x00"), nil
+	}
+	if out, err = list(); err != nil {
+		return nil, err
+	}
+	return parseWorktrees(string(out), "\n"), nil
+}
+
+// parseWorktrees reads git worktree list --porcelain, whose lines end in sep.
+func parseWorktrees(out, sep string) []worktree {
 	var list []worktree
 	var cur *worktree
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, sep) {
 		switch {
 		case strings.HasPrefix(line, "worktree "):
 			list = append(list, worktree{Path: strings.TrimPrefix(line, "worktree ")})
 			cur = &list[len(list)-1]
+		case strings.HasPrefix(line, "HEAD ") && cur != nil:
+			cur.Head = strings.TrimPrefix(line, "HEAD ")
+		case (line == "locked" || strings.HasPrefix(line, "locked ")) && cur != nil:
+			cur.Locked = true
 		case strings.HasPrefix(line, "branch ") && cur != nil:
 			cur.Branch = strings.TrimPrefix(strings.TrimPrefix(line, "branch "), "refs/heads/")
 		}

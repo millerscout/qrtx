@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -18,6 +19,10 @@ type trackerSettings struct {
 	ReviewStatus string
 	// AutoCard is whether propose creates a card for a change with none.
 	AutoCard bool
+	// AutoLand is false when tracker.auto_land turns auto-land off.
+	AutoLand bool
+	// Rule is set when the settings come from a trackers.yaml rule.
+	Rule *trackerRule
 }
 
 // validateTrackerConfig checks the tracker block when a command resolves a
@@ -43,6 +48,7 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 	if c.AutoCard != nil {
 		s.AutoCard = *c.AutoCard
 	}
+	s.AutoLand = c.AutoLand == nil || *c.AutoLand
 	if err := checkBackendName(s.Backend); err != nil {
 		return s, fmt.Errorf("%s tracker.backend: %w", RepoConfigFile, err)
 	}
@@ -87,11 +93,32 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 	return s, nil
 }
 
-// loadTrackerSettings reads .sdd.yaml and validates its tracker block.
+// validateTrackerBlock is validateTrackerConfig for a block read from
+// elsewhere: at stands where an error would name .sdd.yaml tracker.
+func validateTrackerBlock(c TrackerConfig, at string) (trackerSettings, error) {
+	s, err := validateTrackerConfig(c)
+	if err != nil {
+		err = errors.New(strings.Replace(err.Error(), RepoConfigFile+" tracker.", at, 1))
+	}
+	return s, err
+}
+
+// loadTrackerSettings reads the tracker settings: the .sdd.yaml tracker block,
+// or for a repository without one the trackers.yaml rule its origin matches.
+// The returned RepoConfig is .sdd.yaml as written, never the rule.
 func loadTrackerSettings(repoRoot string) (trackerSettings, RepoConfig, error) {
 	cfg, err := LoadRepoConfig(repoRoot)
 	if err != nil {
 		return trackerSettings{}, cfg, err
+	}
+	rule, err := ruleFor(repoRoot)
+	if err != nil {
+		return trackerSettings{}, cfg, err
+	}
+	if rule != nil {
+		s, err := validateTrackerBlock(rule.block(), rule.file+": ")
+		s.Rule = rule
+		return s, cfg, err
 	}
 	s, err := validateTrackerConfig(cfg.Tracker)
 	return s, cfg, err

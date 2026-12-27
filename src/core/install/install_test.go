@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -289,6 +290,177 @@ func makeStale(t *testing.T, e Env, name string) {
 	st["skills"].(map[string]any)[name] = hex.EncodeToString(sum[:])
 	out, _ := json.Marshal(st)
 	if err := os.WriteFile(filepath.Join(e.skillsDir(), skills.StampFile), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func agentItemOf(items []Item) (Item, bool) {
+	for _, it := range items {
+		if it.Name == "agent" {
+			return it, true
+		}
+	}
+	return Item{}, false
+}
+
+// lean-build-sessions S8: install writes the builder agent beside the skills
+// and a second run leaves it unchanged; an edited copy is kept and said so (S9).
+func TestBuilderAgentInstall(t *testing.T) {
+	e := env(t)
+	path := skills.AgentPath(e.ConfigDir)
+	for _, want := range []string{"created", "unchanged"} {
+		items, err := InstallClaude(e)
+		if it, ok := agentItemOf(items); err != nil || !ok || it.Action != want || it.Path != path {
+			t.Fatalf("want %s: %+v %v", want, items, err)
+		}
+	}
+	if raw, err := os.ReadFile(path); err != nil || !bytes.Equal(raw, skills.ReadAgent()) {
+		t.Fatalf("agent file: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	items, err := InstallClaude(e)
+	if it, _ := agentItemOf(items); err != nil || it.Action != "kept" {
+		t.Fatalf("edited: %+v %v", items, err)
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != "mine\n" {
+		t.Fatal("an edited agent file was replaced")
+	}
+	checked, ok, err := CheckClaude(e)
+	if it, _ := agentItemOf(checked); err != nil || !ok || it.Action != "edited" {
+		t.Fatalf("check: %+v %v %v", checked, ok, err)
+	}
+}
+
+// lean-build-sessions S9: remove deletes only an unedited agent file, and
+// agents/ only when that leaves it empty.
+func TestBuilderAgentRemoveKeepsOthers(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		other, edited bool
+	}{{"alone", false, false}, {"beside another", true, false}, {"edited", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := env(t)
+			if _, err := InstallClaude(e); err != nil {
+				t.Fatal(err)
+			}
+			dir, path := skills.AgentsDir(e.ConfigDir), skills.AgentPath(e.ConfigDir)
+			other := filepath.Join(dir, "mine.md")
+			if tc.other {
+				if err := os.WriteFile(other, []byte("mine\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.edited {
+				if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := RemoveClaude(e); err != nil {
+				t.Fatal(err)
+			}
+			has := func(p string) bool { _, err := os.Stat(p); return err == nil }
+			if has(path) != tc.edited {
+				t.Errorf("agent file there: %v", has(path))
+			}
+			if tc.other && !has(other) {
+				t.Error("another agent file was deleted")
+			}
+			if has(dir) != (tc.other || tc.edited) {
+				t.Errorf("agents/ there: %v", has(dir))
+			}
+		})
+	}
+}
+
+// lean-build-sessions S10: an install without the agent file is named by the
+// check, and install adds it without touching anything else.
+func TestBuilderAgentOlderInstall(t *testing.T) {
+	e := env(t)
+	old := e
+	old.NoNewAgent = true
+	if _, err := InstallClaude(old); err != nil {
+		t.Fatal(err)
+	}
+	items, ok, err := CheckClaude(e)
+	if it, _ := agentItemOf(items); err != nil || ok || it.Action != "missing" {
+		t.Fatalf("check: %+v %v %v", items, ok, err)
+	}
+	inv, err := Inventory(e)
+	if err != nil || inv.Agent != "missing" || !inv.Whole {
+		t.Fatalf("inventory: %+v %v", inv, err)
+	}
+	before := snapshot(t, e.ConfigDir)
+	if _, err := InstallClaude(e); err != nil {
+		t.Fatal(err)
+	}
+	after := snapshot(t, e.ConfigDir)
+	for _, p := range []string{e.settingsPath(), e.claudeMD()} {
+		if before[p] != after[p] {
+			t.Errorf("%s changed", p)
+		}
+	}
+	if after[skills.AgentPath(e.ConfigDir)] != string(skills.ReadAgent()) {
+		t.Fatal("agent not created")
+	}
+}
+
+// lean-build-sessions S10: what `qrtx update` runs creates no agent file and
+// replaces an older bundled copy.
+func TestBuilderAgentUpdateCreatesNone(t *testing.T) {
+	e := env(t)
+	e.NoNewAgent = true
+	path := skills.AgentPath(e.ConfigDir)
+	for range 2 {
+		if _, err := InstallClaude(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if items, err := RefreshHeld(e); err != nil || len(items) != 0 {
+		t.Fatalf("refresh: %+v %v", items, err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("an agent file was created")
+	}
+	for name, run := range map[string]func() ([]Item, error){
+		"install": func() ([]Item, error) { return InstallClaude(e) },
+		"refresh": func() ([]Item, error) { return RefreshHeld(e) },
+	} {
+		makeStaleAgent(t, e)
+		items, err := run()
+		if it, _ := agentItemOf(items); err != nil || it.Action != "updated" {
+			t.Fatalf("%s: %+v %v", name, items, err)
+		}
+		if raw, _ := os.ReadFile(path); !bytes.Equal(raw, skills.ReadAgent()) {
+			t.Fatalf("%s: not replaced", name)
+		}
+	}
+}
+
+// makeStaleAgent writes an older stamped copy of the agent file.
+func makeStaleAgent(t *testing.T, e Env) {
+	t.Helper()
+	old := []byte("old agent\n")
+	if err := os.MkdirAll(skills.AgentsDir(e.ConfigDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(skills.AgentPath(e.ConfigDir), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stampPath := filepath.Join(e.skillsDir(), skills.StampFile)
+	raw, err := os.ReadFile(stampPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st map[string]any
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(old)
+	st["agents"] = map[string]string{skills.AgentName: hex.EncodeToString(sum[:])}
+	out, _ := json.Marshal(st)
+	if err := os.WriteFile(stampPath, out, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

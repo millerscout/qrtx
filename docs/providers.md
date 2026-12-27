@@ -162,6 +162,31 @@ The rules:
 - **`env_allow`:** any other variable a plugin needs (a custom proxy name, `KUBECONFIG`, `CLOUDSDK_*` for a tracker plugin) goes in `env_allow` in `oidc.yaml`, which you can create with only that key: `env_allow: [NAME, …]`. A plugin must never print a credential: qrtx replaces a minted token and gateway identity with `[redacted]` in the error messages a plugin returns and, line by line, in its stderr (a line over 1 MiB is withheld). It does not catch the token re-encoded.
 - **Token lifetime:** qrtx refuses a minted JWT whose `exp` has passed (an `auth` error naming the host, so a stale helper cache or a skewed clock shows up there) and accepts a token with no readable `exp`. A token with an `exp` more than a minute away is reused in memory for the same host and scope within one qrtx process, so a sync runs the helper once; it is never written to disk. A token with no `exp` is minted again every time, and a plugin's `retry_credential` always mints a fresh one.
 
+### One tracker for every repository (`trackers.yaml`)
+
+A user-level file of rules, beside `credentials.yaml`, points every repository whose origin matches at one tracker, each in a project of its own. Nothing is written into the repository.
+
+- **Path:** `$QRTX_TRACKERS`, else `~/.config/qrtx/trackers.yaml` (`$XDG_CONFIG_HOME/qrtx/` when set). It holds no secrets; a file readable by others draws a warning (not on Windows).
+- **Write it:** `qrtx tracker setup kaneo --global --match 'github.com/millerscout/*' --url https://kaneo.example.com --workspace <workspace id>`. Run on a terminal without every flag, it asks for them (pattern defaults to `<host>/<owner>/*` from the origin; the workspace comes from a list that includes empty workspaces). It binds the host's credential sources if none exist and adds the workspace id to each binding's `scopes`, after the usual confirmation.
+
+```yaml
+rules:
+  - match: github.com/millerscout/*
+    backend: kaneo
+    config: { url: https://kaneo.example.com, workspace: <workspace id> }
+    mirror: phases        # optional; also status_map, review_status, auto_card, comments, timeout
+```
+
+- **Match:** the origin remote normalized to `host/owner/name`, compared without case. The host and owner are literal; only the name segment may hold `*`. `*/*/*` is refused.
+- **Order:** the first matching rule in file order wins.
+- **When it applies:** only when `.sdd.yaml` has no `tracker:` block at all. A repository with its own block, no origin, or a host tracker behaves as before. To opt a repository out, write `tracker: {backend: file}`.
+- **The place:** the first tracker command that needs it finds or creates a project named after the repository (`<owner>/<name>` when another repository in the same workspace already holds that name) through the plugin's `ensure_place` op, and keeps the id in `tracker-places.json` beside the rules. A live project of that name is adopted; an archived one stops the command. If the tracker cannot be reached, the command fails and nothing is stored. Run `qrtx tracker check` to see the `place` line: backend, url, project id and the rule.
+- **Scope:** a binding whose `scopes` list the workspace id covers every project qrtx resolves in it; no per-project id is added. In `identity.yaml` a plain `kaneo:` key covers every project of the backend.
+- **Open file issues:** a matching repository that still has `sdd/issues.jsonl` entries gets a warning naming their count. Keep the file backend with `backend: file`, or run `qrtx tracker setup kaneo` in the repository to copy them.
+- **Changing the place:** a stored place is never replaced silently. If the project was deleted or the rule's url or workspace changed, the command fails naming `qrtx tracker setup --global --forget <repository>`, which refuses while writes are queued for the old place (`qrtx tracker outbox`) and lists the plans whose refs name it.
+- **Wizard:** `qrtx init` and `qrtx tracker setup` list the rules first (the matching one highlighted), then search the workspace's projects or create one. Picking the matching rule stores the project in the place file and writes no `tracker:` block.
+- **Rollback:** remove `trackers.yaml` (or the rule); repositories return to the file backend. Queued writes stay in the outbox until the rule is restored or they are dropped. `tracker-places.json` may be deleted once the outbox is empty. Projects already created stay in the tracker.
+
 ### OIDC: sign in with SSO, or federate from CI
 
 An `oidc` binding makes qrtx mint a short-lived token for one host and audience and hand it to the plugin for that one operation, so no long-lived key sits on the machine. It lives in `oidc.yaml` beside `credentials.yaml` (`$QRTX_OIDC`, else the same directory), **not** in `credentials.yaml`: plugins built before this change fail the whole credentials file on a key they do not know, so one `oidc` host there would break every host. (Issue #111 sketched the binding nested under the host in `credentials.yaml`; this is the one departure from it.) Neither file accepts a literal token.
@@ -544,7 +569,7 @@ Rules the moves follow:
 - `qrtx tracker check` reports a `review_status` line. Read-only, it passes only when some issue already holds that status and otherwise says "not verified". With `--allow-writes` it moves a throwaway issue there and cancels it, and fails when the board refuses the status.
 - A card that another active change still links stays where it is.
 - A board without the review status drops that write with a warning naming `tracker.review_status`; it never waits in `qrtx tracker outbox`.
-- Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe.
+- Landing after merge: run `qrtx tracker land` on every push to the default branch. With no slug it completes the cards of changes archived in the last 60 days that still sit in the review status, so running it twice, or after a manual `tracker close`, is safe. The sync daemon also closes merged cards by itself while a session is live; [`tracker.auto_land: false`](config.md#closing-cards-after-the-merge-trackerauto_land) turns that off.
 - Unset `review_status` and set `auto_card: false` to return to the earlier behaviour.
 - Projects that already have the skills installed keep their local copies until they are refreshed; the moves above are made by the CLI, so old skill text still works. Run `qrtx skills refresh` in the project (or `qrtx update`, which runs it) to refresh the wording; a skill you edited is kept.
 

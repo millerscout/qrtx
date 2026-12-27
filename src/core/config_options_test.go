@@ -115,3 +115,22 @@ func TestSetConfigOptionRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A tracker block, even one holding only mirror, turns a rule off, so setting
+// tracker.mirror while a rule is in force is refused and writes nothing.
+func TestSetConfigValueMirrorRefusedUnderRule(t *testing.T) {
+	writeRules(t, twoRules)
+	root := originRepoT(t, "https://github.com/millerscout/foo")
+	err := SetConfigValue(root, "tracker.mirror", "phases")
+	if err == nil || !strings.Contains(err.Error(), "set mirror in that rule instead") {
+		t.Fatalf("accepted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, RepoConfigFile)); err == nil {
+		t.Fatal("wrote .sdd.yaml")
+	}
+	// A repository no rule matches still takes it.
+	other := originRepoT(t, "https://github.com/z/z")
+	if err := SetConfigValue(other, "tracker.mirror", "phases"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -48,13 +48,14 @@ type RepoConfig struct {
 	// EditGuard set to off silences the `sync edit-guard` hook, which reminds
 	// agents to use the Edit tool after a scripted file edit.
 	EditGuard string `yaml:"edit_guard"`
-	// SessionRotateAt is the context size, in tokens, at which every session
-	// is told to hand off: a number, or off. Unset it is 85% of the
-	// compaction point. It is a node so that no value of the key can fail the
-	// load; read it with RotateCeiling.
+	// SessionRotateAt is the context size at which every session is told to
+	// hand off: a share of the compaction point (1 to 100, with or without %),
+	// a token count above 100, or off. Unset it is 85% of the point. It is a
+	// node so that no value of the key can fail the load; read it with
+	// RotateCeiling.
 	SessionRotateAt yaml.Node `yaml:"session_rotate_at"`
 	// SessionRotateAtPhase is the context size from which the prepare and
-	// phase lines appear: a number, or off. Unset it is 55% of the
+	// phase lines appear, written like SessionRotateAt. Unset it is 55% of the
 	// compaction point. Read it with RotatePhaseLimit.
 	SessionRotateAtPhase yaml.Node `yaml:"session_rotate_at_phase"`
 	// HandoffInApp turns on the steps by which `change handoff` has the agent
@@ -67,6 +68,14 @@ type RepoConfig struct {
 	// DefaultHandoffModel. A node so that no value can fail the load; read it
 	// with HandoffModelID.
 	HandoffModel yaml.Node `yaml:"handoff_model"`
+	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the
+	// qrtx-builder agent; off (the default) does not. A node so that no value
+	// can fail the load; read it with ApplyBuilder.
+	BuilderKey yaml.Node `yaml:"apply_builder"`
+	// PRAccountKey is pr_account: the GitHub login the skills run `gh` writes
+	// as. It holds a login, never a token. A node so that no value can fail the
+	// load; read it with PRAccount.
+	PRAccountKey yaml.Node `yaml:"pr_account"`
 	// Project names this project in tracker refs; empty means DefaultProject,
 	// then the repository directory name.
 	Project string `yaml:"project"`
@@ -141,6 +150,10 @@ type TrackerConfig struct {
 	// AutoCard, when false, stops /sdd-propose from creating a card for a
 	// change that has none. Unset means on for hosted trackers.
 	AutoCard *bool `yaml:"auto_card,omitempty"`
+	// AutoLand, when false, stops the sync daemon from moving a card in review
+	// to Done after its changes reach origin's default branch. Unset means on
+	// where review_status is set and the backend is not file.
+	AutoLand *bool `yaml:"auto_land,omitempty"`
 	// Mirror is the granularity of issues qrtx creates: change (default) or
 	// phases, which adds a subtask per roadmap phase.
 	Mirror string `yaml:"mirror"`
@@ -201,18 +214,25 @@ func (c RepoConfig) ResolvePRMode() (string, error) {
 // model was recorded (see CompactPoint).
 const DefaultCompactPoint = 367000
 
-// rotateSetting resolves one rotation key: a positive number is returned as
-// is; off, false, no or 0 give 0; unset, and anything else (negative, a word,
-// a list, a map), gives share percent of point.
+// rotateSetting resolves one rotation key: 1 to 100, with or without %, is
+// that share of point; a larger number without % is a token count; off, false,
+// no, 0 or 0% give 0; unset, and anything else (negative, a word, a share over
+// 100%, a list, a map), gives share percent of point.
 func rotateSetting(n yaml.Node, point, share int) int {
 	if n.Kind == yaml.ScalarNode {
 		v := strings.ToLower(strings.TrimSpace(n.Value))
 		switch v {
-		case "off", "false", "no", "0":
+		case "off", "false", "no", "0", "0%":
 			return 0
 		}
-		if i, err := strconv.Atoi(v); err == nil && i > 0 {
-			return i
+		num, percent := strings.CutSuffix(v, "%")
+		if i, err := strconv.Atoi(num); err == nil && i > 0 {
+			if i <= 100 {
+				return point * i / 100
+			}
+			if !percent {
+				return i
+			}
 		}
 	}
 	return point * share / 100
@@ -245,7 +265,7 @@ func (c RepoConfig) HandoffInAppOn() bool {
 }
 
 // DefaultHandoffModel is the model a handoff names when handoff_model is unset.
-const DefaultHandoffModel = "claude-sonnet-5-5"
+const DefaultHandoffModel = "claude-sonnet-5-6"
 
 // HandoffModelID resolves handoff_model: the id to name, or "" for off and
 // inherit (any case). Unset, empty, quoted-odd, non-scalar or any value that
@@ -270,6 +290,45 @@ func (c RepoConfig) HandoffModelID() string {
 		}
 	}
 	return v
+}
+
+// The values of apply_builder.
+const (
+	BuilderOff   = "off"
+	BuilderPhase = "phase"
+)
+
+// ApplyBuilder resolves apply_builder: phase only when the key says so, else
+// off.
+func (c RepoConfig) ApplyBuilder() string {
+	if c.BuilderKey.Kind == yaml.ScalarNode && strings.TrimSpace(c.BuilderKey.Value) == BuilderPhase {
+		return BuilderPhase
+	}
+	return BuilderOff
+}
+
+// loginRE is a GitHub login: letters and digits, with inner hyphens, and inner
+// underscores for managed accounts.
+var loginRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?$`)
+
+// maxLogin is the longest login GitHub allows.
+const maxLogin = 39
+
+// githubTokenRE is how a GitHub token starts. A token can otherwise pass for a
+// login, and .sdd.yaml is committed.
+var githubTokenRE = regexp.MustCompile(`(?i)^(gh[pousr]_|github_pat_)`)
+
+func validLogin(v string) bool {
+	return len(v) <= maxLogin && loginRE.MatchString(v) && !githubTokenRE.MatchString(v)
+}
+
+// PRAccount resolves pr_account: the login, or "" when the key is unset or
+// does not hold one.
+func (c RepoConfig) PRAccount() string {
+	if c.PRAccountKey.Kind != yaml.ScalarNode || c.PRAccountKey.Tag == "!!null" || !validLogin(c.PRAccountKey.Value) {
+		return ""
+	}
+	return c.PRAccountKey.Value
 }
 
 // LoadRepoConfig reads repoRoot/.sdd.yaml. A missing file is an empty config.

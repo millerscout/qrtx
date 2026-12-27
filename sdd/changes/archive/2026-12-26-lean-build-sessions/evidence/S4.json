@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "lean-build-sessions",
+  "scenario": "S4",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "42237da350201320e8391064371ac532064d0fddde5f67f8ebf4111e9fe915b6",
+  "test": {
+    "command": "go test ./scripts/rotationbench -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a33a2cccc4cf6341c1e6a00963f832aa77c7e24b",
+    "dirty": false,
+    "line": "V1.2"
+  }
+}

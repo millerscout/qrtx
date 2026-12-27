@@ -35,42 +35,74 @@ func hookCwd(hook hookInput) string {
 	return wd
 }
 
-// underChanges reports whether path names a file below sdd/changes/ but not
-// below its archive/ folder, judged by the text of the path alone.
-func underChanges(path string) bool {
-	return qrtx.UnderChanges(path)
+// ownFile reports whether file, absolute or relative to root, is a file of
+// the project that a session on the change slug edits: inside root, and not
+// below the archive or another change's folder.
+func ownFile(root, slug, file string) bool {
+	rel := filepath.Clean(file)
+	if filepath.IsAbs(rel) {
+		r, err := filepath.Rel(root, rel)
+		if err != nil {
+			return false
+		}
+		rel = r
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return false
+	}
+	if in, ok := strings.CutPrefix(rel, "sdd/changes/"); ok {
+		if dir, _, sub := strings.Cut(in, "/"); sub {
+			return dir == slug
+		}
+	}
+	return true
 }
 
+// sessionChange is the pick of the edit hook, a variable for tests.
+var sessionChange = qrtx.SessionChange
+
 // midTurnLine returns the rotation line due right after an edit of a file of
-// the picked change (file) or a `change tick` command (slug, "" for the
-// picked change), as the hook answer; "" when nothing is due.
+// the project (file, see ownFile) or a `change tick` command (slug, "" for
+// the picked change), as the hook answer; "" when nothing is due, or when an
+// agent inside the session made the call, so that the once-only line stays
+// for the main conversation.
 func midTurnLine(hook hookInput, file, flagSlug string) string {
+	if hook.AgentID != "" {
+		return ""
+	}
 	root, ok := qrtx.ProjectRoot(hookCwd(hook))
 	if !ok {
 		return ""
 	}
-	picked, err := qrtx.PickChange(root, "")
-	if err != nil {
+	who := qrtx.ResolveSession(root, "", hook.SessionID)
+	// Before a change is picked: a compaction counts in any project.
+	recordCompaction(root, hook, who)
+	// With rotation off there is no line, so no change is picked for one.
+	if cfg, err := qrtx.LoadRepoConfig(root); err != nil || rotationOff(cfg) {
 		return ""
 	}
-	if file != "" {
-		rel := filepath.ToSlash(file)
-		if filepath.IsAbs(file) {
-			r, err := filepath.Rel(root, file)
-			if err != nil {
-				return ""
-			}
-			rel = filepath.ToSlash(r)
+	changeRoot, picked, ok := sessionChange(root, who)
+	if !ok {
+		return ""
+	}
+	if file != "" && changeRoot != root {
+		// The change's root has its links resolved, and a relative file is
+		// one of the hook's root.
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(root, file)
 		}
-		if !strings.HasPrefix(rel, "sdd/changes/"+picked+"/") {
-			return ""
+		if resolved, err := filepath.EvalSymlinks(file); err == nil {
+			file = resolved
 		}
+	}
+	if file != "" && !ownFile(changeRoot, picked, file) {
+		return ""
 	}
 	if flagSlug != "" && flagSlug != picked {
 		return ""
 	}
-	who := qrtx.ResolveSession(root, "", hook.SessionID)
-	line := rotationAdvice(root, hook, who, time.Now())
+	line := rotationAdviceFor(root, hook, who, time.Now(), func() (string, string, bool) { return changeRoot, picked, true })
 	if line == "" {
 		return ""
 	}
@@ -78,13 +110,14 @@ func midTurnLine(hook hookInput, file, flagSlug string) string {
 }
 
 // runRotate is `sync rotate --hook`, run after an Edit or Write. It prints
-// the rotation line that is due right after a file of the picked change was
-// edited, as hook context, and nothing in any other case. It never fails.
+// the rotation line that is due right after a file of the project was edited,
+// as hook context, and nothing in any other case (see midTurnLine). It never
+// fails.
 func runRotate(hook hookInput, stdout io.Writer) error {
 	if hook.ToolName != "Edit" && hook.ToolName != "Write" {
 		return nil
 	}
-	if !underChanges(hook.ToolInput.FilePath) {
+	if hook.ToolInput.FilePath == "" {
 		return nil
 	}
 	if out := midTurnLine(hook, hook.ToolInput.FilePath, ""); out != "" {

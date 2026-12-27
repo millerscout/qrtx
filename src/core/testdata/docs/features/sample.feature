@@ -10,3 +10,8 @@ Feature: demo
   Scenario: S2
     When nothing maps
     Then a two step flow
+
+  @S3 @Q2
+  Scenario: S3
+    When it changes
+    Then it is exported

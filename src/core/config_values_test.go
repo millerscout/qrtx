@@ -81,7 +81,9 @@ func TestConfigOptionSetRefuses(t *testing.T) {
 		{"unknown", "x: 1\n", "nope", "1", "unknown key"},
 		{"tracker setup key", "x: 1\n", "tracker.backend", "file", "tracker setup"},
 		{"bad enum", "x: 1\n", "pr_mode", "per-phase", "change or phase"},
-		{"negative", "x: 1\n", "session_rotate_at", "-5", "positive token count"},
+		{"negative", "x: 1\n", "session_rotate_at", "-5", "a share of the compaction point"},
+		{"share over 100", "x: 1\n", "session_rotate_at", "101%", "a share of the compaction point"},
+		{"zero share", "x: 1\n", "session_rotate_at_phase", "0%", "a share of the compaction point"},
 		{"spaced model", "x: 1\n", "handoff_model", "a b", "model id"},
 		{"list-like model", "x: 1\n", "handoff_model", "[abc]", "by hand"},
 		{"colon model", "x: 1\n", "handoff_model", "abc:", "by hand"},
@@ -175,6 +177,150 @@ func TestConfigOptionMergeKeysAndLineEnds(t *testing.T) {
 		root, _ = configRoot(t, in)
 		if _, err := ReadConfigValues(root); err == nil {
 			t.Fatalf("listed a file the commands cannot load: %q", in)
+		}
+	}
+}
+
+// lean-build-sessions S11: apply_builder is off or phase, default off.
+func TestConfigApplyBuilder(t *testing.T) {
+	value := func(content string) ConfigValue {
+		t.Helper()
+		root, _ := configRoot(t, content)
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range values {
+			if v.Key == "apply_builder" {
+				return v
+			}
+		}
+		t.Fatal("apply_builder is not listed")
+		return ConfigValue{}
+	}
+	for _, tc := range []struct{ content, value, source, invalid string }{
+		{"", "off", "default", ""},
+		{"apply_builder: phase\n", "phase", "file", ""},
+		{"apply_builder: off\n", "off", "file", ""},
+		{"apply_builder: always\n", "off", "file", ConfigIgnored},
+		{"apply_builder: [phase]\n", "off", "file", ConfigIgnored},
+	} {
+		if v := value(tc.content); v.Value != tc.value || v.Source != tc.source || v.Invalid != tc.invalid {
+			t.Errorf("%q: %+v", tc.content, v)
+		}
+	}
+	o, err := FindConfigOption("apply_builder")
+	if err != nil || o.Default != "off" {
+		t.Fatalf("%+v %v", o, err)
+	}
+	for v, ok := range map[string]bool{"off": true, "phase": true, "on": false, "": false} {
+		if got := o.Check(v) == nil; got != ok {
+			t.Errorf("Check(%q) = %v", v, got)
+		}
+	}
+}
+
+// session-flow-fixes S11: pr_account is a login name, unset by default.
+func TestConfigOptionPRAccount(t *testing.T) {
+	value := func(root string) ConfigValue {
+		t.Helper()
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range values {
+			if v.Key == "pr_account" {
+				return v
+			}
+		}
+		t.Fatal("pr_account is not listed")
+		return ConfigValue{}
+	}
+	root, path := configRoot(t, "")
+	if v := value(root); v.Value != "" || v.Source != "default" || v.Invalid != "" {
+		t.Fatalf("unset: %+v", v)
+	}
+	for _, login := range []string{"millerscout", "a", "1", "a-b", "name_corp"} {
+		if err := SetConfigValue(root, "pr_account", login); err != nil {
+			t.Fatalf("set %s: %v", login, err)
+		}
+		if v := value(root); v.Value != login || v.Source != "file" || v.Invalid != "" {
+			t.Errorf("set %s: %+v", login, v)
+		}
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "-a", "a-", "_a", "a b", "a\"b", "a'b", "$x", "a$", "$(x)", "a\nb"} {
+		if err := SetConfigValue(root, "pr_account", bad); err == nil {
+			t.Errorf("set %q was accepted", bad)
+		}
+		if got, _ := os.ReadFile(path); string(got) != string(before) {
+			t.Errorf("set %q changed the file: %q", bad, got)
+		}
+	}
+	for _, content := range []string{"pr_account: \"-a\"\n", "pr_account: \"$(x)\"\n", "pr_account: [a]\n"} {
+		root, _ := configRoot(t, content)
+		if v := value(root); v.Value != "" || v.Invalid != ConfigIgnored {
+			t.Errorf("%q: %+v", content, v)
+		}
+	}
+	o, err := FindConfigOption("pr_account")
+	if err != nil || o.Default != "" || o.AskOnRefresh || ConfigWritable(t.TempDir(), o) != nil {
+		t.Fatalf("%+v %v", o, err)
+	}
+
+	longest := strings.Repeat("a", 39)
+	if err := SetConfigValue(root, "pr_account", longest); err != nil || value(root).Value != longest {
+		t.Fatalf("39 characters: %v %+v", err, value(root))
+	}
+	if before, err = os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	}
+	// Built from two parts so that no secret scanner reads them as tokens.
+	refused := []string{strings.Repeat("a", 40)}
+	for _, p := range [][2]string{{"gh", "p_"}, {"gh", "o_"}, {"gh", "u_"}, {"gh", "s_"}, {"gh", "r_"}, {"github", "_pat_"}, {"GH", "P_"}, {"GitHub", "_Pat_"}} {
+		refused = append(refused, p[0]+p[1]+"zzzzzzzz")
+	}
+	for _, bad := range refused {
+		for name, err := range map[string]error{
+			"set":   SetConfigValue(root, "pr_account", bad),
+			"check": o.Check(bad),
+			"edit":  EditConfig(root, []ConfigEdit{{Key: "pr_account", Value: &bad}}),
+		} {
+			if err == nil || strings.Contains(err.Error(), bad) {
+				t.Errorf("%s %q: %v", name, bad, err)
+			}
+		}
+		if got, _ := os.ReadFile(path); string(got) != string(before) {
+			t.Errorf("set %q changed the file: %q", bad, got)
+		}
+		hand, _ := configRoot(t, "pr_account: "+bad+"\n")
+		if v := value(hand); v.Value != "" || v.Invalid != ConfigIgnored {
+			t.Errorf("hand-edited %q: %+v", bad, v)
+		}
+	}
+}
+
+// propose-read-rule S5: a share is stored as typed and shown as N%.
+func TestConfigOptionRotationShare(t *testing.T) {
+	for typed, shown := range map[string]string{"78": "78%", "78%": "78%", "100": "100%", "101": "101", "off": "off"} {
+		root, path := configRoot(t, "")
+		if err := SetConfigValue(root, "session_rotate_at_phase", typed); err != nil {
+			t.Fatalf("set %s: %v", typed, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "session_rotate_at_phase: "+typed+"\n" {
+			t.Errorf("set %s wrote %q", typed, got)
+		}
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range values {
+			if v.Key == "session_rotate_at_phase" && (v.Value != shown || v.Source != "file" || v.Invalid != "") {
+				t.Errorf("set %s: %+v, want %s", typed, v, shown)
+			}
 		}
 	}
 }

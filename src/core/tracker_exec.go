@@ -34,6 +34,13 @@ type execTracker struct {
 	keyFrom, keyName string
 	// guard, when set, refuses writes (see Tracker.checkHandEdit).
 	guard func() error
+	// resolve, when set, completes config before the first plugin call: it is
+	// how a tracker built from a trackers.yaml rule gets its project.
+	resolve func(*execTracker) error
+	// placeID and placeRepo name a project resolved that way.
+	placeID, placeRepo string
+	// bound, when set, is the deadline of a hook's plugin runs.
+	bound *pluginBound
 }
 
 func (e *execTracker) refused() error {
@@ -154,6 +161,9 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 			return nil, e.fail(op, err)
 		}
 	}
+	if e.bound != nil {
+		e.timeout = e.bound.left(e.timeout)
+	}
 	// Every call runs with the allowlisted environment. Core resolves a
 	// token_command or token_keychain key itself (withKey), so a plugin that
 	// still tries to run the command inside capabilities fails with auth: it
@@ -190,6 +200,10 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 		}
 	}
 	if err != nil {
+		// The plugin's messages about the project itself start "project ".
+		if e.placeID != "" && errors.As(err, &ae) && ae.Code == ErrCodeNotFound && strings.HasPrefix(ae.Message, "project ") {
+			ae.Message += "; if it is gone for good, run " + forgetHint(e.placeRepo)
+		}
 		return nil, e.fail(op, err)
 	}
 	return raw, nil
@@ -813,9 +827,22 @@ func (e *execTracker) call(op string, args any, out any) error {
 	return nil
 }
 
-func (e *execTracker) Capabilities() (TrackerCaps, error) {
+func (e *execTracker) Capabilities() (caps TrackerCaps, err error) {
+	if e.bound != nil {
+		defer func() {
+			if err != nil {
+				e.bound.failed.Store(true)
+			}
+		}()
+	}
 	if e.caps != nil {
 		return *e.caps, nil
+	}
+	if e.resolve != nil {
+		if err := e.resolve(e); err != nil {
+			return TrackerCaps{}, e.fail(OpEnsurePlace, err)
+		}
+		e.resolve = nil
 	}
 	raw, err := e.run(OpCapabilities, struct{}{})
 	if err != nil {
@@ -829,7 +856,6 @@ func (e *execTracker) Capabilities() (TrackerCaps, error) {
 		}
 		return TrackerCaps{}, err
 	}
-	var caps TrackerCaps
 	if err := json.Unmarshal(raw, &caps); err != nil {
 		return TrackerCaps{}, e.fail(OpCapabilities, &AdapterError{Code: ErrCodeUnavailable, Message: "malformed capabilities: " + err.Error()})
 	}

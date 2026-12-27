@@ -106,7 +106,7 @@ func pickerPlaces(src placeSource, p *setupPlan, site string, stdout io.Writer) 
 	if w == nil {
 		return list()
 	}
-	key := strings.Join([]string{src.backend, site, describeBinding(p.bind)}, "\x00")
+	key := strings.Join([]string{src.backend, site, p.grant, describeBinding(p.bind)}, "\x00")
 	if p.login != nil {
 		key += "\x00" + describeLogin(*p.login)
 	}
@@ -127,9 +127,41 @@ func pickerPlaces(src placeSource, p *setupPlan, site string, stdout io.Writer) 
 // afterwards, on an interrupt too. It holds the same references the real
 // binding would (a variable name, a command, a keychain name), never a value.
 func listPlaces(src placeSource, p *setupPlan, site string) (places []qrtx.Place, err error) {
-	dir, err := os.MkdirTemp("", "qrtx-places-")
+	err = withPlaceBindings(p, func() error {
+		places, err = listPlacesNow(src, p, site)
+		return err
+	})
+	return places, err
+}
+
+// listPlacesNow is listPlaces once the throwaway bindings are in place.
+func listPlacesNow(src placeSource, p *setupPlan, site string) ([]qrtx.Place, error) {
+	cfg := map[string]any{"url": site}
+	if p.grant != "" {
+		cfg["workspace"] = p.grant
+	}
+	ok, err := qrtx.PluginListsPlaces(src.backend, cfg, placesTimeout)
+	var ae *tracker.AdapterError
+	if errors.As(err, &ae) && ae.Code == tracker.ErrCodeInvalid && strings.Contains(ae.Message, src.older) {
+		// A plugin from before list_places refuses a config with no place
+		// already when it answers capabilities.
+		return nil, fmt.Errorf("this qrtx-tracker-%s cannot list %ss yet; run `qrtx plugin update`", src.backend, src.noun)
+	}
 	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("this qrtx-tracker-%s does not list %ss; run `qrtx plugin update`", src.backend, src.noun)
+	}
+	return qrtx.ListPlaces(src.backend, cfg, placesTimeout)
+}
+
+// withPlaceBindings runs fn with the three credential files pointed at
+// throwaway copies holding the plan's binding for every scope.
+func withPlaceBindings(p *setupPlan, fn func() error) error {
+	dir, err := os.MkdirTemp("", "qrtx-places-")
+	if err != nil {
+		return err
 	}
 	interrupt := make(chan os.Signal, 1)
 	signal.Notify(interrupt, os.Interrupt)
@@ -150,26 +182,11 @@ func listPlaces(src placeSource, p *setupPlan, site string) (places []qrtx.Place
 
 	creds, oidc, login := filepath.Join(dir, "credentials.yaml"), filepath.Join(dir, "oidc.yaml"), filepath.Join(dir, "login.yaml")
 	if err := writePlacesBindings(p, creds, oidc, login); err != nil {
-		return nil, err
+		return err
 	}
 	restore := setEnv(map[string]string{"QRTX_CREDENTIALS": creds, "QRTX_OIDC": oidc, "QRTX_LOGIN": login})
 	defer restore()
-
-	cfg := map[string]any{"url": site}
-	ok, err := qrtx.PluginListsPlaces(src.backend, cfg, placesTimeout)
-	var ae *tracker.AdapterError
-	if errors.As(err, &ae) && ae.Code == tracker.ErrCodeInvalid && strings.Contains(ae.Message, src.older) {
-		// A plugin from before list_places refuses a config with no place
-		// already when it answers capabilities.
-		return nil, fmt.Errorf("this qrtx-tracker-%s cannot list %ss yet; run `qrtx plugin update`", src.backend, src.noun)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, fmt.Errorf("this qrtx-tracker-%s does not list %ss; run `qrtx plugin update`", src.backend, src.noun)
-	}
-	return qrtx.ListPlaces(src.backend, cfg, placesTimeout)
+	return fn()
 }
 
 // writePlacesBindings writes the three throwaway files as the real ones will
@@ -218,9 +235,14 @@ func writePlacesBindings(p *setupPlan, creds, oidc, login string) error {
 		}
 		return key()
 	}
-	b := p.bind
-	b.Scopes = star
-	if _, err := kit.BindHost(creds, p.host, b); err != nil {
+	// A rule's row names no source: the host's own bindings are what lists.
+	if hasKeySource(p.bind) {
+		b := p.bind
+		b.Scopes = star
+		if _, err := kit.BindHost(creds, p.host, b); err != nil {
+			return err
+		}
+	} else if err := key(); err != nil {
 		return err
 	}
 	if o, ok := realOIDC.Hosts[p.host]; ok {

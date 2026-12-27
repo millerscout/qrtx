@@ -29,6 +29,7 @@ type (
 	CreateIssueInput = tracker.CreateIssueInput
 	UpdateIssueInput = tracker.UpdateIssueInput
 	TrackerCaps      = tracker.TrackerCaps
+	EnsurePlaceArgs  = tracker.EnsurePlaceArgs
 	IssueTracker     = tracker.IssueTracker
 	CheckResult      = tracker.CheckResult
 )
@@ -43,6 +44,8 @@ const (
 	OpTransitionIssue = tracker.OpTransitionIssue
 	OpComment         = tracker.OpComment
 	OpListPlaces      = tracker.OpListPlaces
+	OpListParents     = tracker.OpListParents
+	OpEnsurePlace     = tracker.OpEnsurePlace
 )
 
 // OpenCategory reports whether work in category c is not finished.

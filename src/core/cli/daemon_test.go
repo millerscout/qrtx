@@ -184,6 +184,17 @@ func TestDaemonStatus(t *testing.T) {
 			t.Fatalf("status lacks %s:\n%s", k, out)
 		}
 	}
+	for _, k := range []string{`"proto": 1`, `"version"`, `"exe"`} {
+		if !strings.Contains(out, k) {
+			t.Fatalf("status lacks %s:\n%s", k, out)
+		}
+	}
+	st := syncStatus(t, root)
+	text, _ := qrtxAt(t, root, nil, "sync", "status")
+	want := fmt.Sprintf("daemon: running (pid %d since %s, version %s, %s)", st.Daemon.PID, st.Daemon.Started.Local().Format(time.RFC3339), st.Daemon.Version, st.Daemon.Exe)
+	if !strings.Contains(text, want) {
+		t.Fatalf("status text lacks %q:\n%s", want, text)
+	}
 }
 
 // downPlugin is a shell tracker plugin whose answers depend on a mode file.
@@ -289,6 +300,86 @@ func TestDaemonTwoRoots(t *testing.T) {
 	st := syncStatus(t, a)
 	if st.Daemon == nil || len(st.Sessions) != 2 {
 		t.Fatalf("status %+v", st)
+	}
+}
+
+// copyBinary puts a copy of the built binary at path by rename, as an update
+// does. The shared binary is never touched.
+func copyBinary(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(qrtxBinary(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".new", b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runBinary(t *testing.T, bin, root string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = root
+	cmd.Env = daemonEnv(root)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %v: %v %s", bin, args, err, out)
+	}
+	return string(out)
+}
+
+func TestDaemonReplacedBinary(t *testing.T) {
+	skipOnWindows(t, "renames over a running program")
+	root := t.TempDir()
+	fastSync(t, root, "1h", "")
+	stopDaemonCleanup(t, root)
+	bin := filepath.Join(t.TempDir(), "qrtx")
+	copyBinary(t, bin)
+	runBinary(t, bin, root, "sync", "heartbeat", "--session", "A")
+	runBinary(t, bin, root, "sync", "claim", "demo/1.1", "--session", "A")
+	waitFor(t, "daemon", 30*time.Second, func() bool { return syncStatus(t, root).Daemon != nil })
+	old := syncStatus(t, root).Daemon.PID
+
+	copyBinary(t, bin)
+	waitFor(t, "a new daemon", 60*time.Second, func() bool {
+		d := syncStatus(t, root).Daemon
+		return d != nil && d.PID != 0 && d.PID != old
+	})
+	waitFor(t, "the old daemon's exit", 30*time.Second, func() bool {
+		p, err := os.FindProcess(old)
+		return err != nil || p.Signal(syscall.Signal(0)) != nil
+	})
+	st := syncStatus(t, root)
+	if len(st.Claims) != 1 || len(st.Sessions) != 1 || !st.Sessions[0].Live {
+		t.Fatalf("sessions and claims: %+v", st)
+	}
+	logb, _ := os.ReadFile(filepath.Join(stateDirOf(root), "sync.log"))
+	if !strings.Contains(string(logb), "was replaced") {
+		t.Fatalf("log:\n%s", logb)
+	}
+}
+
+func TestDaemonTwoBinaries(t *testing.T) {
+	skipOnWindows(t, "renames over a running program")
+	root := t.TempDir()
+	fastSync(t, root, "1h", "")
+	stopDaemonCleanup(t, root)
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	copyBinary(t, first)
+	copyBinary(t, second)
+	runBinary(t, first, root, "sync", "heartbeat", "--session", "A")
+	waitFor(t, "daemon", 30*time.Second, func() bool { return syncStatus(t, root).Daemon != nil })
+	pid := syncStatus(t, root).Daemon.PID
+	runBinary(t, second, root, "sync", "heartbeat", "--session", "B")
+	copyBinary(t, second)
+	runBinary(t, second, root, "sync", "heartbeat", "--session", "C")
+	time.Sleep(2 * time.Second) // many checks of the first binary
+	if d := syncStatus(t, root).Daemon; d == nil || d.PID != pid {
+		t.Fatalf("daemon %+v, want pid %d", d, pid)
 	}
 }
 

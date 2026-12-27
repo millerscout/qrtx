@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "daemon-auto-stop",
+  "scenario": "S19",
+  "requirements": [
+    "Q10"
+  ],
+  "scenario_sha": "1b5741e6d31f23dabd07a1fe20143971fc47b24b5ed41ca0d38551067c681d7a",
+  "test": {
+    "command": "go test ./src/core -run '^TestDaemonLegacy' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b97f73411ce78837c6a523c3635f20eb42f0ca6c",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}

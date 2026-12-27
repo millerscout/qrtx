@@ -28,7 +28,13 @@ type ConfigOption struct {
 	// AskOnRefresh marks the options `skills refresh` and `update` ask
 	// about. Enter on one of them writes the default, so it is asked once.
 	AskOnRefresh bool
-	valid        func(value string) bool
+	// Typed labels the row by which the wizard has a free value typed; with it
+	// the wizard offers no fixed values.
+	Typed string
+	// Hidden keeps a refused value out of the message: it may be a secret
+	// pasted by mistake.
+	Hidden bool
+	valid  func(value string) bool
 	// resolve reads a file value as the commands do: the value that applies,
 	// and "" or ConfigIgnored or ConfigRefused.
 	resolve func(n *yaml.Node) (effective, invalid string)
@@ -81,18 +87,22 @@ func enumOption(key, def, question string, values ...string) ConfigOption {
 func rotateOption(key string, share int, question string) ConfigOption {
 	def := fmt.Sprintf("%d%% of the compaction point", share)
 	return ConfigOption{
-		Key: key, Allowed: "a positive token count or off", Default: def, Question: question,
+		Key: key, Allowed: "a share of the compaction point (1 to 100, with or without %), a token count above 100, or off", Default: def, Question: question,
 		valid: func(v string) bool {
-			i, err := strconv.Atoi(v)
-			return v == "off" || (err == nil && i > 0 && v == strconv.Itoa(i))
+			num, percent := strings.CutSuffix(v, "%")
+			i, err := strconv.Atoi(num)
+			return v == "off" || (err == nil && i > 0 && num == strconv.Itoa(i) && (!percent || i <= 100))
 		},
 		resolve: func(n *yaml.Node) (string, string) {
-			// rotateSetting gives -1 percent of 100 for a value it ignores.
+			// With a point of 100 a share comes back as its number, and
+			// rotateSetting gives -1 for a value it ignores.
 			switch got := rotateSetting(*n, 100, -1); {
 			case got < 0:
 				return def, ConfigIgnored
 			case got == 0:
 				return "off", ""
+			case got <= 100:
+				return strconv.Itoa(got) + "%", ""
 			default:
 				return strconv.Itoa(got), ""
 			}
@@ -120,8 +130,10 @@ var ConfigOptions = []ConfigOption{
 	editGuardOption(),
 	handoffInAppOption(),
 	handoffModelOption(),
-	rotateOption("session_rotate_at", 85, "Context size, in tokens, at which a session is told to hand off?"),
-	rotateOption("session_rotate_at_phase", 55, "Context size, in tokens, from which a finished phase hands off?"),
+	applyBuilderOption(),
+	prAccountOption(),
+	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
+	rotateOption("session_rotate_at_phase", 55, "Context size, as a share of the compaction point or in tokens, from which a finished phase hands off?"),
 	enumOption("tracker.mirror", mirrorChange,
 		"Issues on the tracker: one per change, or also a subtask per phase?",
 		mirrorChange, mirrorPhases),
@@ -186,6 +198,34 @@ func handoffModelOption() ConfigOption {
 	}
 }
 
+func applyBuilderOption() ConfigOption {
+	o := enumOption("apply_builder", BuilderOff, "Hand each phase of a change to the builder agent?", BuilderOff, BuilderPhase)
+	o.resolve = func(n *yaml.Node) (string, string) {
+		got := (RepoConfig{BuilderKey: *n}).ApplyBuilder()
+		if got == BuilderOff && (n.Kind != yaml.ScalarNode || strings.TrimSpace(n.Value) != BuilderOff) {
+			return got, ConfigIgnored
+		}
+		return got, ""
+	}
+	return o
+}
+
+func prAccountOption() ConfigOption {
+	return ConfigOption{
+		Key: "pr_account", Allowed: "a GitHub login (at most 39 characters, never a token)", Typed: "type a GitHub login",
+		Question: "GitHub account that opens pull requests and makes other gh writes (unset: the active one)?",
+		Hidden:   true,
+		valid:    validLogin,
+		resolve: func(n *yaml.Node) (string, string) {
+			got := (RepoConfig{PRAccountKey: *n}).PRAccount()
+			if got == "" && !(n.Kind == yaml.ScalarNode && (n.Value == "" || n.Tag == "!!null")) {
+				return "", ConfigIgnored
+			}
+			return got, ""
+		},
+	}
+}
+
 // FindConfigOption returns the option of key, or an error naming what is
 // allowed.
 func FindConfigOption(key string) (ConfigOption, error) {
@@ -196,6 +236,10 @@ func FindConfigOption(key string) (ConfigOption, error) {
 		}
 		keys = append(keys, o.Key)
 	}
+	// A token pasted as the key is not repeated. No key is near 39 characters.
+	if githubTokenRE.MatchString(key) || len(key) > 39 {
+		return ConfigOption{}, fmt.Errorf("unknown key, not shown because it looks like a token; qrtx config takes %s", strings.Join(keys, ", "))
+	}
 	if strings.HasPrefix(key, "tracker") {
 		return ConfigOption{}, fmt.Errorf("%q is set by `%s tracker setup`; qrtx config takes %s", key, CLIName, strings.Join(keys, ", "))
 	}
@@ -205,6 +249,9 @@ func FindConfigOption(key string) (ConfigOption, error) {
 // Check returns nil when value may be written for the option.
 func (o ConfigOption) Check(value string) error {
 	if !o.valid(value) {
+		if o.Hidden {
+			return fmt.Errorf("%s: %s must be %s; the value is not shown", RepoConfigFile, o.Key, o.Allowed)
+		}
 		return fmt.Errorf("%s: %s must be %s, not %q", RepoConfigFile, o.Key, o.Allowed, value)
 	}
 	return nil
@@ -597,6 +644,13 @@ func planSet(repoRoot, key, value string) (string, []byte, error) {
 	}
 	if err := o.Check(value); err != nil {
 		return "", nil, err
+	}
+	if key == "tracker.mirror" {
+		// A tracker block, even one holding only mirror, switches the
+		// repository's rule off.
+		if r, rerr := RuleInForce(repoRoot); rerr == nil && r != nil {
+			return "", nil, fmt.Errorf("tracker.mirror would write a tracker block and turn off the rule %s in %s: set mirror in that rule instead", r.Match, r.File)
+		}
 	}
 	path, raw, m, err := editableConfig(repoRoot)
 	if err != nil {

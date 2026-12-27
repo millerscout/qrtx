@@ -379,6 +379,23 @@ func TestRunValidateEvidence(t *testing.T) {
 		}
 	})
 
+	t.Run("a MODIFIES scenario records like a plain one", func(t *testing.T) {
+		manifest := strings.Replace(evidenceManifest, "- S2 (Q1, Q2) WHEN", "- S2 (Q1) MODIFIES old/S1 WHEN", 1)
+		manifest = strings.Replace(manifest, "`true` covers S1", "`true` covers S2", 1)
+		root := evidenceRepo(t, manifest)
+		var errOut bytes.Buffer
+		if err := RunValidateTasks(root, "ev", &bytes.Buffer{}, &errOut); err != nil {
+			t.Fatalf("%v %s", err, errOut.String())
+		}
+		if strings.Contains(errOut.String(), "not a scenario") {
+			t.Fatalf("stderr = %q", errOut.String())
+		}
+		ef := readEvidence(t, root, "S2")
+		if ef.Test == nil || ef.Test.Result != "pass" || ef.Test.Line != "V1.1" || strings.Join(ef.Requirements, ",") != "Q1" {
+			t.Fatalf("evidence = %+v", ef)
+		}
+	})
+
 	t.Run("a failing line records fail and still fails", func(t *testing.T) {
 		manifest := strings.Replace(evidenceManifest, "- [ ] V1.1 `true` covers S1", "- [ ] V1.1 `sh -c 'exit 4'` covers S1,S2", 1)
 		root := evidenceRepo(t, manifest)

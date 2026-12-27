@@ -17,13 +17,30 @@ import (
 
 const bddClauseMax = 120
 
+// scenarioHead is a scenario line up to the end of its WHEN clause.
+const scenarioHead = `^- (S\d+) \((Q\d+(?:, ?Q\d+)*)\) .*?\bWHEN\b,? (.+?)`
+
+// matchScenario returns the whole match, id, requirements, WHEN and THEN of a
+// scenario line, or nil. "THEN, " counts only when the line has no " THEN ", so
+// a "THEN," quoted inside a WHEN clause does not split it.
+func matchScenario(line string) []string {
+	if m := scenarioRE.FindStringSubmatch(line); m != nil {
+		return m
+	}
+	return scenarioCommaRE.FindStringSubmatch(line)
+}
+
 var (
-	scenarioRE = regexp.MustCompile("^- (S\\d+) \\((Q\\d+(?:, ?Q\\d+)*)\\) WHEN (.+?) THEN (.+)$")
-	coversRE   = regexp.MustCompile(`covers\s+((?:S\d+[,\s]*)+)`)
-	sidRE      = regexp.MustCompile(`S\d+`)
-	ticksRE    = regexp.MustCompile("`([^`]+)`")
-	pathTokRE  = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
-	taskLineRE = regexp.MustCompile(`^\s*- \[[ xX]\] `)
+	// scenarioRE and scenarioCommaRE read a scenario line; matchScenario tries
+	// them in that order. Text between (Q<n>) and WHEN, such as
+	// "MODIFIES <slug>/S<m>", is left out of the clauses.
+	scenarioRE      = regexp.MustCompile(scenarioHead + " THEN (.+)$")
+	scenarioCommaRE = regexp.MustCompile(scenarioHead + " THEN, (.+)$")
+	coversRE        = regexp.MustCompile(`covers\s+((?:S\d+[,\s]*)+)`)
+	sidRE           = regexp.MustCompile(`S\d+`)
+	ticksRE         = regexp.MustCompile("`([^`]+)`")
+	pathTokRE       = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+	taskLineRE      = regexp.MustCompile(`^\s*- \[[ xX]\] `)
 	// archivedNameRE is the date prefix of an archived change directory.
 	archivedNameRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-`)
 )
@@ -51,11 +68,11 @@ type BDDView struct {
 	UnmappedScenarios []BDDScenario
 }
 
-// ParseScenarios reads `- S<n> (Q<n>) WHEN … THEN …` lines.
+// ParseScenarios reads `- S<n> (Q<n>) … WHEN … THEN …` lines.
 func ParseScenarios(md string) []BDDScenario {
 	var out []BDDScenario
 	for _, line := range strings.Split(sectionMarkdown(md, "Scenarios"), "\n") {
-		if m := scenarioRE.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+		if m := matchScenario(strings.TrimSpace(line)); m != nil {
 			out = append(out, BDDScenario{ID: m[1], Req: m[2], When: strings.TrimSpace(m[3]), Then: strings.TrimSpace(m[4])})
 		}
 	}
@@ -280,13 +297,13 @@ func readChangeText(repoRoot, slug string) (manifest, tasks string, err error) {
 }
 
 // UnparsedScenarioLines returns the scenario lines of md that ParseScenarios
-// does not read: a line that starts "- S<n>" but does not match scenarioRE,
-// such as a MODIFIES line.
+// does not read: a line that starts "- S<n>" but does not match matchScenario,
+// such as one without (Q<n>) or without THEN.
 func UnparsedScenarioLines(md string) []string {
 	var out []string
 	for _, line := range strings.Split(sectionMarkdown(md, "Scenarios"), "\n") {
 		t := strings.TrimSpace(line)
-		if unparsedStartRE.MatchString(t) && !scenarioRE.MatchString(t) {
+		if unparsedStartRE.MatchString(t) && matchScenario(t) == nil {
 			out = append(out, t)
 		}
 	}

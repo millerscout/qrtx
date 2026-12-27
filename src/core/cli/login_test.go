@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -132,12 +131,7 @@ func loginSetup(t *testing.T) (dir string, kc *memKeychain, li *loginIssuer, bro
 	dir = filepath.Dir(creds)
 	t.Setenv("QRTX_OIDC", filepath.Join(dir, "oidc.yaml"))
 	t.Setenv("QRTX_LOGIN", filepath.Join(dir, "login.yaml"))
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "qrtx-tracker-kaneo"), "github.com/millerscout/qrtx/src/qrtx-tracker-kaneo")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build kaneo plugin: %v\n%s", err, out)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	pluginPath(t, "qrtx-tracker-kaneo")
 	li = newLoginIssuer(t)
 	kc = &memKeychain{m: map[string]string{}}
 	calls := 0

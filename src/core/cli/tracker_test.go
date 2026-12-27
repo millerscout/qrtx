@@ -28,8 +28,8 @@ func buildBin(t *testing.T, name string) string {
 		return p
 	}
 	if binDir == "" {
-		dir, err := os.MkdirTemp("", "qrtx-bin-")
-		if err != nil {
+		dir := filepath.Join(testDir, "bin")
+		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		binDir = dir
