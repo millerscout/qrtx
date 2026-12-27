@@ -131,6 +131,7 @@ var ConfigOptions = []ConfigOption{
 	handoffInAppOption(),
 	handoffModelOption(),
 	handoffEffortOption(),
+	handoffChainOption(),
 	applyBuilderOption(),
 	prAccountOption(),
 	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
@@ -197,6 +198,24 @@ func handoffModelOption() ConfigOption {
 			return DefaultHandoffModel, ConfigIgnored
 		},
 	}
+}
+
+func handoffChainOption() ConfigOption {
+	o := enumOption("handoff_chain", "off",
+		"In Orca, let a handoff start the build session, wait for it and start the validate session?", "off", "on")
+	o.resolve = func(n *yaml.Node) (string, string) {
+		if (RepoConfig{HandoffChain: *n}).HandoffChainOn() {
+			return "on", ""
+		}
+		if n.Kind == yaml.ScalarNode && n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
+			switch strings.ToLower(strings.TrimSpace(n.Value)) {
+			case "off", "":
+				return "off", ""
+			}
+		}
+		return "off", ConfigIgnored
+	}
+	return o
 }
 
 func handoffEffortOption() ConfigOption {

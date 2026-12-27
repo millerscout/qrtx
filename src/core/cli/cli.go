@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | chain --change <slug> [--resume] [--quiet <seconds>] [--timeout <minutes>] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -30,7 +31,7 @@ const (
 	configUsage = "Usage: %s config list [--json] | get <key> | set <key> <value> | unset <key> | edit\n" +
 		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
-		"  diff_check, edit_guard, handoff_in_app, handoff_model, handoff_effort, apply_builder,\n" +
+		"  diff_check, edit_guard, handoff_in_app, handoff_model, handoff_effort, handoff_chain, apply_builder,\n" +
 		"  pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
 		"  unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
@@ -598,6 +599,54 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		}
 		if len(h.Launch) == 0 {
 			_, _ = fmt.Fprintln(stdout, "No agent CLI found on this machine: paste it into a new session.")
+		}
+		return nil
+	case "chain":
+		opt := qrtx.ChainOptions{}
+		number := func(i int, name string) (int, error) {
+			if i+1 >= len(args) {
+				return 0, fmt.Errorf("qrtx change chain: %s needs a number", name)
+			}
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil || n <= 0 {
+				return 0, fmt.Errorf("qrtx change chain: %s needs a whole number above 0, got %q", name, args[i+1])
+			}
+			return n, nil
+		}
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				opt.Slug = args[i+1]
+				i++
+			case args[i] == "--change":
+				return fmt.Errorf("qrtx change chain: --change needs a slug")
+			case args[i] == "--resume":
+				opt.Resume = true
+			case args[i] == "--quiet":
+				n, err := number(i, "--quiet (seconds)")
+				if err != nil {
+					return err
+				}
+				opt.Quiet = time.Duration(n) * time.Second
+				i++
+			case args[i] == "--timeout":
+				n, err := number(i, "--timeout (minutes)")
+				if err != nil {
+					return err
+				}
+				opt.Timeout = time.Duration(n) * time.Minute
+				i++
+			default:
+				return fmt.Errorf("qrtx change chain: unknown argument %q; pass --change <slug> [--resume] [--quiet <seconds>] [--timeout <minutes>]", args[i])
+			}
+		}
+		slug, err := qrtx.PickChange(root, opt.Slug)
+		if err != nil {
+			return fmt.Errorf("qrtx change chain: %w", err)
+		}
+		opt.Slug = slug
+		if err := qrtx.RunChain(root, opt, stdout); err != nil {
+			return fmt.Errorf("qrtx change chain: %w", err)
 		}
 		return nil
 	case "archive":
