@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -59,28 +60,44 @@ var DaemonCommand = func() (string, []string, error) {
 // sync lock, which the daemon also holds while it decides to exit, so a
 // heartbeat never sees a daemon that is about to leave.
 func ensureDaemonLocked(repoRoot, dir string) (bool, error) {
-	if daemonDisabled() || daemonRunning(dir) {
+	if daemonDisabled() {
 		return false, nil
+	}
+	if daemonRunning(dir) {
+		return replaceOldDaemon(repoRoot, dir)
 	}
 	prog, args, err := DaemonCommand()
 	if err != nil {
 		return false, err
 	}
+	if err := startDaemonProcess(repoRoot, dir, prog, args); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// envSuccessor marks a daemon started to take another one's place: it keeps a
+// stop file that is already there.
+const envSuccessor = "QRTX_DAEMON_SUCCESSOR"
+
+// startDaemonProcess starts a detached daemon for repoRoot, logging to dir's
+// sync.log. Tests replace it.
+var startDaemonProcess = func(repoRoot, dir, prog string, args []string, extraEnv ...string) error {
 	logf, err := openSyncLog(dir)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer logf.Close()
 	cmd := exec.Command(prog, args...)
 	cmd.Dir = repoRoot
-	cmd.Env = append(os.Environ(), EnvRepo+"="+repoRoot)
+	cmd.Env = append(append(os.Environ(), EnvRepo+"="+repoRoot), extraEnv...)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
-		return false, err
+		return err
 	}
 	_ = cmd.Process.Release()
-	return true, nil
+	return nil
 }
 
 func openSyncLog(dir string) (*os.File, error) {
@@ -91,11 +108,75 @@ func openSyncLog(dir string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 }
 
+// daemonProto is written to every daemon.json. A daemon from before it wrote
+// no proto, which is how one is recognised.
+const daemonProto = 1
+
+const unknownVersion = "unknown"
+
 // DaemonInfo is daemon.json.
 type DaemonInfo struct {
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started"`
 	Root    string    `json:"root"`
+	Proto   int       `json:"proto"`
+	Version string    `json:"version"`
+	Exe     string    `json:"exe"`
+}
+
+// readDaemonInfo reads daemon.json. exists is false only when there is none;
+// err is set when there is one that cannot be read.
+func readDaemonInfo(dir string) (info DaemonInfo, exists bool, err error) {
+	b, err := os.ReadFile(filepath.Join(dir, daemonInfoFile))
+	if os.IsNotExist(err) {
+		return info, false, nil
+	}
+	if err != nil {
+		return info, true, err
+	}
+	err = json.Unmarshal(b, &info)
+	return info, true, err
+}
+
+// writeFileRename replaces path in one step, so no reader sees half a file.
+func writeFileRename(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// takeDaemonLock tries daemon.lock once, if allow (nil: always) says so under
+// the same hold of daemon.guard. When it gets it, it replaces the files a
+// former daemon left, so whoever sees this daemon running sees its own
+// daemon.json or none.
+func takeDaemonLock(dir string, info DaemonInfo, keepStop bool, logf func(string, ...any), allow func() bool) (func(), bool, error) {
+	release, err := lockFile(filepath.Join(dir, daemonGuard))
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	if allow != nil && !allow() {
+		return nil, false, nil
+	}
+	unlock, ok, err := tryLockFile(filepath.Join(dir, daemonLockName))
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	if !keepStop {
+		_ = os.Remove(filepath.Join(dir, daemonStopFile))
+	}
+	_ = os.Remove(filepath.Join(dir, daemonReplacedFile))
+	_ = os.Remove(filepath.Join(dir, daemonInfoFile))
+	b, err := json.Marshal(info)
+	if err == nil {
+		err = writeFileRename(filepath.Join(dir, daemonInfoFile), b)
+	}
+	if err != nil {
+		logf("write %s: %v", daemonInfoFile, err)
+	}
+	return unlock, true, nil
 }
 
 // daemonHooks lets the watch and poll phases plug into the tick; tests and
@@ -104,28 +185,91 @@ type daemonWork func(root string, logw io.Writer)
 
 var daemonRootWork []daemonWork
 
+// daemonWakeEvery is the longest the daemon sleeps, however long its tick is:
+// each wake reads the ticks again and refreshes the lock. Tests shorten it.
+var daemonWakeEvery = 5 * time.Second
+
+// daemonTicks is the last good sync.tick of each live root.
+type daemonTicks map[string]time.Duration
+
+// smallest reads the ticks of roots again and returns the smallest over those
+// on disk, or present when none is usable. Roots not in roots are forgotten.
+func (t daemonTicks) smallest(roots []string, present time.Duration) time.Duration {
+	if len(roots) == 0 {
+		return present
+	}
+	live := map[string]bool{}
+	var out time.Duration
+	for _, r := range roots {
+		live[r] = true
+		if !rootExists(r) {
+			continue
+		}
+		if d, ok := readSyncTick(r); ok {
+			t[r] = d
+		}
+		if d, ok := t[r]; ok && (out == 0 || d < out) {
+			out = d
+		}
+	}
+	for r := range t {
+		if !live[r] {
+			delete(t, r)
+		}
+	}
+	if out == 0 {
+		return present
+	}
+	return out
+}
+
 // RunDaemon is `qrtx sync serve`. It returns at once when another daemon
 // holds the lock. While a lease is live it expires leases every tick and, in
 // a goroutine that never blocks expiry, drains each live root's outbox and
 // runs the registered per-root work. With no live lease (or a stop request)
 // it drains once more and, under the sync lock, releases its lock and exits.
 func RunDaemon(repoRoot string, logw io.Writer) error {
+	// Cleared at once: nothing this daemon starts is a successor.
+	successor := os.Getenv(envSuccessor) == "1"
+	replaces := os.Getenv(envReplaces) == "1"
+	_ = os.Unsetenv(envSuccessor)
+	_ = os.Unsetenv(envReplaces)
+	return runDaemon(repoRoot, logw, successor, replaces)
+}
+
+// runDaemon is RunDaemon for a process started as a successor, or not.
+// replaces says an old daemon still runs and is to be waited for.
+func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error {
 	dir, err := ensureTrackerStateDir(repoRoot)
 	if err != nil {
 		return err
 	}
 	lockPath := filepath.Join(dir, daemonLockName)
-	release, err := lockFile(filepath.Join(dir, daemonGuard))
-	if err != nil {
-		return err
+	logf := func(format string, a ...any) {
+		fmt.Fprintf(logw, "%s pid %d: %s\n", time.Now().UTC().Format(time.RFC3339), os.Getpid(), fmt.Sprintf(format, a...))
 	}
-	unlock, ok, err := tryLockFile(lockPath)
-	release()
-	if err != nil {
-		return err
+	// Read once: after a replacement the system's answer for the running
+	// program differs from one system to the next.
+	prog, args, progErr := DaemonCommand()
+	if progErr != nil {
+		prog = ""
 	}
-	if !ok {
-		return nil
+	repl := &replacement{watch: newProgramWatch(prog, args), dir: dir, wake: make(chan struct{}, 1)}
+	defer repl.stop()
+	version := currentVersion()
+	if version == "" {
+		version = unknownVersion
+	}
+	info := DaemonInfo{PID: os.Getpid(), Started: time.Now().UTC(), Root: canonicalRoot(repoRoot), Proto: daemonProto, Version: version, Exe: prog}
+	var unlock func()
+	var ok bool
+	if replaces {
+		unlock, ok, err = waitForOldDaemon(dir, info, logf)
+	} else {
+		unlock, ok, err = takeDaemonLock(dir, info, successor, logf, nil)
+	}
+	if err != nil || !ok {
+		return err
 	}
 	released := false
 	defer func() {
@@ -133,12 +277,6 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 			unlock()
 		}
 	}()
-	logf := func(format string, a ...any) {
-		fmt.Fprintf(logw, "%s pid %d: %s\n", time.Now().UTC().Format(time.RFC3339), os.Getpid(), fmt.Sprintf(format, a...))
-	}
-	_ = os.Remove(filepath.Join(dir, daemonStopFile))
-	info, _ := json.Marshal(DaemonInfo{PID: os.Getpid(), Started: time.Now().UTC(), Root: canonicalRoot(repoRoot)})
-	_ = os.WriteFile(filepath.Join(dir, daemonInfoFile), info, 0o644)
 	set := loadSyncSettings(repoRoot)
 	logf("started (tick %s, interval %s)", set.Tick, set.Interval)
 	_ = withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error { return trimEventsLocked(tx.dir, tx.now) })
@@ -151,8 +289,9 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 	// A pass starts no further step once a stop is requested: StopDaemon
 	// waits only a few seconds, and each step starts several git processes.
 	runRoots := func(roots []string) {
+		halt := func() bool { return stopRequested() || repl.pending.Load() }
 		for _, r := range roots {
-			if stopRequested() {
+			if halt() {
 				return
 			}
 			if !rootExists(r) {
@@ -160,14 +299,71 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 			}
 			drainRoot(r, logf)
 			for _, w := range daemonRootWork {
-				if stopRequested() {
+				if halt() {
 					return
 				}
 				w(r, logw)
 			}
 		}
 	}
+	// successorRoot picks, in sorted order, a root a successor can start in.
+	successorRoot := func(roots []string) string {
+		sort.Strings(roots)
+		for _, r := range roots {
+			if !rootExists(r) {
+				continue
+			}
+			if d, _ := trackerStateDir(r); canonicalRoot(d) == canonicalRoot(dir) {
+				return r
+			}
+		}
+		return ""
+	}
+	// handOver releases the lock and starts the successor, under the sync
+	// lock. gone reports that this daemon must leave.
+	handOver := func() (gone bool) {
+		lockErr := withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error {
+			if stopRequested() {
+				return nil // the next turn takes the exit branch
+			}
+			root := successorRoot(liveRoots(tx))
+			if root == "" {
+				repl.pending.Store(false)
+				return nil
+			}
+			next, _ := readBinVersion(prog)
+			if next == "" {
+				next = unknownVersion
+			}
+			logf("program %s was replaced (running %s, file %s): handing over to a new daemon", prog, version, next)
+			_ = os.Remove(filepath.Join(dir, daemonInfoFile))
+			unlock()
+			released = true
+			err := startDaemonProcess(root, dir, prog, args, envSuccessor+"=1")
+			if err == nil {
+				gone = true
+				return nil
+			}
+			repl.refuse(logf, "cannot start the new daemon: %v; serving on", err)
+			again, ok, err := takeDaemonLock(dir, info, true, logf, nil)
+			if err != nil || !ok {
+				logf("exiting: cannot take %s back (%v)", daemonLockName, err)
+				gone = true
+				return nil
+			}
+			unlock, released = again, false
+			return nil
+		})
+		if lockErr != nil && !gone {
+			logf("handover: %v", lockErr)
+			repl.pending.Store(false)
+		}
+		return gone
+	}
 	var known []string
+	ticks := daemonTicks{}
+	tick := set.Tick
+	var last time.Time // start of the latest tick; zero means one is due
 	for {
 		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 			logf("exiting: state directory %s is gone", dir)
@@ -175,6 +371,27 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 		}
 		refreshLock(lockPath)
 		stop := stopRequested()
+		// Read without the lock, so a root that joins or a shorter tick is
+		// heard during a long one.
+		onDisk := liveRoots(&syncTx{state: readSyncStateRO(dir), now: time.Now()})
+		now := ticks.smallest(onDisk, tick)
+		if now != tick {
+			logf("tick now %s (was %s)", now, tick)
+			tick = now
+		}
+		if stop {
+			repl.stop()
+		} else if repl.step(&busy, func() bool { return successorRoot(onDisk) != "" }, logf) {
+			if handOver() {
+				return nil
+			}
+			continue
+		}
+		if wait := time.Until(last.Add(tick)); !stop && wait > 0 {
+			sleepUnlessStopped(dir, min(wait, daemonWakeEvery), repl.wake)
+			continue
+		}
+		last = time.Now()
 		var roots []string
 		err := withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error {
 			roots = liveRoots(tx)
@@ -184,7 +401,7 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 			// Not an exit decision: retry after one tick's sleep.
 			logf("tick: %v", err)
 			if !stop { // a stop request must reach the exit branch
-				sleepUnlessStopped(dir, set.Tick)
+				last = time.Now()
 				continue
 			}
 		}
@@ -236,25 +453,32 @@ func RunDaemon(repoRoot string, logw io.Writer) error {
 				return nil
 			}
 			if exitErr != nil {
-				// A plain sleep: sleepUnlessStopped returns at once while a
-				// stop file exists, which would spin on a failing state.
+				// Wait a tick. A stop request ends the wait and takes the
+				// branch above, so it cannot spin on a failing state.
 				logf("exit check: %v", exitErr)
-				time.Sleep(set.Tick)
+				last = time.Now()
+			} else {
+				last = time.Time{} // kept serving: a tick is due now
 			}
 			continue
 		}
-		if atomic.CompareAndSwapInt32(&busy, 0, 1) {
+		if !repl.pending.Load() && atomic.CompareAndSwapInt32(&busy, 0, 1) {
 			go func(rs []string) {
-				defer atomic.StoreInt32(&busy, 0)
+				defer func() {
+					atomic.StoreInt32(&busy, 0)
+					if repl.pending.Load() {
+						repl.signal()
+					}
+				}()
 				runRoots(rs)
 			}(roots)
 		}
-		sleepUnlessStopped(dir, set.Tick)
 	}
 }
 
-// sleepUnlessStopped waits for d, waking early when a stop is requested.
-func sleepUnlessStopped(dir string, d time.Duration) {
+// sleepUnlessStopped waits for d, waking early when a stop is requested or
+// wake is signalled.
+func sleepUnlessStopped(dir string, d time.Duration, wake <-chan struct{}) {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(dir, daemonStopFile)); err == nil {
@@ -264,7 +488,11 @@ func sleepUnlessStopped(dir string, d time.Duration) {
 		if rem := time.Until(deadline); rem < step {
 			step = rem
 		}
-		time.Sleep(step)
+		select {
+		case <-wake:
+			return
+		case <-time.After(step):
+		}
 	}
 }
 
@@ -306,7 +534,12 @@ func drainRoot(root string, logf func(string, ...any)) {
 // It returns false when no daemon was running.
 func StopDaemon(repoRoot string, wait time.Duration) (bool, error) {
 	dir, _ := trackerStateDir(repoRoot)
-	if _, err := os.Stat(dir); err != nil || !daemonRunning(dir) {
+	if _, err := os.Stat(dir); err != nil {
+		return false, nil
+	}
+	// First: a successor still waiting must not start after this.
+	removeDaemonReplaced(dir)
+	if !daemonRunning(dir) {
 		return false, nil
 	}
 	if err := os.WriteFile(filepath.Join(dir, daemonStopFile), nil, 0o644); err != nil {
@@ -405,12 +638,14 @@ func ReadSyncStatus(repoRoot string, now time.Time) (SyncStatus, error) {
 	// daemon has left its lock.
 	_, lockErr := os.Stat(filepath.Join(dir, daemonLockName))
 	if (st.Enabled || lockErr == nil) && daemonRunning(dir) {
-		var info DaemonInfo
-		if b, err := os.ReadFile(filepath.Join(dir, daemonInfoFile)); err == nil && json.Unmarshal(b, &info) == nil {
-			st.Daemon = &info
-		} else {
-			st.Daemon = &DaemonInfo{}
+		info, exists, err := readDaemonInfo(dir)
+		if !exists || err != nil {
+			info = DaemonInfo{}
 		}
+		if info.Proto == 0 || info.Version == "" {
+			info.Version = unknownVersion
+		}
+		st.Daemon = &info
 	}
 	live := func(id string) bool {
 		ss, ok := s.Sessions[id]

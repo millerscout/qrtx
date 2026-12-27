@@ -1322,7 +1322,11 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 			return nil
 		}
 		if st.Daemon != nil {
-			fmt.Fprintf(stdout, "daemon: running (pid %d since %s)\n", st.Daemon.PID, st.Daemon.Started.Local().Format(time.RFC3339))
+			program := ""
+			if st.Daemon.Exe != "" {
+				program = ", " + st.Daemon.Exe
+			}
+			fmt.Fprintf(stdout, "daemon: running (pid %d since %s, version %s%s)\n", st.Daemon.PID, st.Daemon.Started.Local().Format(time.RFC3339), st.Daemon.Version, program)
 		} else {
 			fmt.Fprintln(stdout, "daemon: not running")
 		}

@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "daemon-auto-stop",
+  "scenario": "S13",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "b66707fe71dc350dfc780519ac4f08e80a59e6b5208d4d49ed8cf34d4ce4b990",
+  "test": {
+    "command": "go test ./src/core/cli -run '^(TestDaemonReplacedBinary|TestDaemonTwoBinaries|TestDaemonStatus|TestDaemonTwoRoots|TestJSONGolden.*)$' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b97f73411ce78837c6a523c3635f20eb42f0ca6c",
+    "dirty": true,
+    "line": "V1.5"
+  }
+}
