@@ -120,6 +120,20 @@ Each entry has the member's name, its path inside the task folder, its kind (`gi
 
 The command only reads. It refuses an `--out` inside the task folder or a member repository, so it cannot add a file to a repository's `git status`, and it does not overwrite a file without `--force`. Nothing in qrtx reads the list yet.
 
+## Schedule chores with Orca automations
+
+`qrtx workspace automations` prints the `orca automations create` line for three chores, and changes nothing. Each automation runs a Claude agent in the project's main checkout (the first worktree, also when you run the command from a linked one), with the model and effort of `handoff_model` and `handoff_effort`. Orca refuses `--model` and `--effort` on a project automation, so they go to Claude as `--extra-agent-args="--model <id> --effort <level>"`; with the model `off` or `inherit` the flag is left out.
+
+| Recipe | Runs | What the agent does |
+| --- | --- | --- |
+| `update` | weekly | `qrtx update --check`, and reports whether a newer qrtx exists |
+| `outbox` | hourly | `qrtx tracker outbox`, and reports what is pending |
+| `backlog` | weekdays | `qrtx tracker next --count 3`, and reports the next ready issues |
+
+Every prompt says to report only: the agent edits nothing and closes nothing. One effect is not the agent's: like every `qrtx tracker` command except `outbox`, `qrtx tracker next` first retries the writes your sessions already queued, so the `backlog` run can send those, and adds none. Pick one with `--recipe <name>`. Each name is `qrtx <recipe> <project>`.
+
+`--apply` creates the ones Orca does not list yet, after a yes on a terminal or with `--yes`, and says `created` or `exists` for each; a second run creates nothing. It stops without creating anything when Orca cannot be reached or its list cannot be read. Remove one with `orca automations remove`. An automation runs an agent session on a schedule and costs tokens each time, which is why qrtx never creates one by itself and never runs this command from a hook: you run it yourself. Without the Orca CLI the print form still prints the lines, naming it `orca`, with a note on stderr.
+
 ## See also
 
 [Install](install.md) wires qrtx's skills and hooks into Claude Code. [Sync](sync.md) describes the hooks and says where they act.

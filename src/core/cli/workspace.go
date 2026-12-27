@@ -17,6 +17,10 @@ const workspaceUsage = "Usage: %[1]s workspace import-orca [<dir>] [--out <file>
 	"  it refuses when another live session claims the change or an agent is at work there, and it\n" +
 	"  never repeats a launch. --request is added to the prompt of a change with no plan yet.\n" +
 	"  --dry-run prints the target, the prompt and the Orca commands and calls nothing.\n" +
+	"       %[1]s workspace automations [--recipe update|outbox|backlog] [--apply] [--yes]\n" +
+	"  automations prints the `orca automations create` line of each read-only chore (a weekly update\n" +
+	"  check, an hourly tracker outbox report, a weekday backlog report) for this project and changes\n" +
+	"  nothing. --apply creates the ones Orca does not list yet, after a yes on a terminal or --yes.\n" +
 	"  import-orca reads the .orca-task-folder.json of an Orca multi-repo task folder (in <dir>, default\n" +
 	"  the current folder, or the nearest folder above it) and prints its member repositories as YAML:\n" +
 	"  name, path, kind and remote for each, in file order. The list holds no absolute path, id or branch,\n" +
@@ -72,9 +76,68 @@ func runWorkspaceStart(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func runWorkspaceAutomations(args []string, stdout, stderr io.Writer) error {
+	recipe, apply, yes := "", false, false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--apply":
+			apply = true
+		case a == "--yes":
+			yes = true
+		case a == "--recipe" && (i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "--")):
+			fmt.Fprintf(stderr, workspaceUsage, qrtx.CLIName)
+			return fmt.Errorf("--recipe needs a name")
+		case a == "--recipe":
+			i++
+			recipe = args[i]
+		default:
+			fmt.Fprintf(stderr, workspaceUsage, qrtx.CLIName)
+			return fmt.Errorf("unknown or misplaced argument %q", a)
+		}
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	p, err := qrtx.PlanOrcaAutomations(root, recipe)
+	if err != nil {
+		return err
+	}
+	if !apply {
+		if !p.Found {
+			fmt.Fprintln(stderr, "note: the Orca CLI was not found; the lines below name it as orca")
+		}
+		for _, it := range p.Items {
+			fmt.Fprintln(stdout, it.Line)
+		}
+		return nil
+	}
+	if !p.Found {
+		return fmt.Errorf("the Orca CLI was not found: nothing was created")
+	}
+	if !yes {
+		if !isTerminal() || stdinIsNull() {
+			return fmt.Errorf("--apply asks before it creates anything and there is no terminal: pass --yes")
+		}
+		for _, it := range p.Items {
+			fmt.Fprintln(stdout, it.Line)
+		}
+		switch strings.ToLower(ask(stdout, fmt.Sprintf("Create these %d automations in Orca? [y/N] ", len(p.Items)))) {
+		case "y", "yes":
+		default:
+			fmt.Fprintln(stdout, "nothing was created")
+			return nil
+		}
+	}
+	return qrtx.OrcaAutomationsApply(p, func(s string) { fmt.Fprintln(stdout, s) })
+}
+
 func runWorkspace(args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "start" {
 		return runWorkspaceStart(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "automations" {
+		return runWorkspaceAutomations(args[1:], stdout, stderr)
 	}
 	if len(args) == 0 || args[0] != "import-orca" {
 		fmt.Fprintf(stderr, workspaceUsage, qrtx.CLIName)
