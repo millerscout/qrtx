@@ -185,11 +185,14 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 				in, _ := filepath.Glob(filepath.Join(changesRoot(r), archiveDirName, "*", changeFileName))
 				archived = append(archived, in...)
 			}
-			found, _ := links.linking(root, c.key, archived)
+			found, known = links.linking(root, c.key, archived)
 			for _, i := range found {
 				if s, named := archiveFolderSlug(filepath.Base(filepath.Dir(archived[i]))); named {
 					return byBranch(s)
 				}
+			}
+			if !known {
+				return byBranch("")
 			}
 			// The card may be of a change this checkout does not hold, so
 			// it says the only active change may not be the session's.

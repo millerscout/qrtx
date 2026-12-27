@@ -84,6 +84,40 @@ func TestSessionChangeFailingPlugin(t *testing.T) {
 	wantPick(t, root, "A", "", "")
 }
 
+// The newest claim's card may be of an archived change: with the plugin
+// failing that cannot be told, so the older claim is not a guess to fall on.
+func TestSessionChangeFailingPluginArchive(t *testing.T) {
+	root, dir := hookRepo(t, "")
+	pickChangeAt(t, root, "a")
+	pickChangeAt(t, root, "archive/2026-12-01-c", scoped("F-3"))
+	now := time.Now()
+	claimAs(t, root, "A", "a/1.1", false, now)
+	claimAs(t, root, "A", "fake:F-3", false, now.Add(time.Second))
+	setFakeMode(t, dir, "nonjson")
+	wantPick(t, root, "A", "", "")
+}
+
+// A hook never finds or creates the project of a trackers.yaml rule: until
+// one is stored, the answer is unknown.
+func TestSessionChangeRulePlace(t *testing.T) {
+	root, dir := hookRepo(t, "")
+	rules := writeRules(t, "rules:\n  - match: github.com/acme/*\n    backend: fake\n    config: {url: \"https://kaneo.example\", workspace: ws1}\n")
+	writeAt(t, filepath.Join(root, ".sdd.yaml"), "sync:\n  lease: 1h\n")
+	gitIn(t, root, "remote", "add", "origin", "https://github.com/acme/foo")
+	pickChangeAt(t, root, "b", "fake@elsewhere:F-9")
+	claimAs(t, root, "A", "fake:X-1", false, time.Now())
+	places := filepath.Join(filepath.Dir(rules), TrackerPlacesFileName)
+	_ = os.Remove(places)
+	_ = os.Remove(filepath.Join(dir, "log"))
+	wantPick(t, root, "A", "", "")
+	if log := fakeLog(dir); slices.Contains(log, OpEnsurePlace) {
+		t.Errorf("a hook asked for a project: %v", log)
+	}
+	if _, err := os.Stat(places); err == nil {
+		t.Error("a hook stored a place")
+	}
+}
+
 func TestListWorktreesNewline(t *testing.T) {
 	skipOnWindows(t, "a newline in a path")
 	root := pickRepo(t)
