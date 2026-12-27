@@ -345,11 +345,16 @@ type initPlan struct {
 	setup     *setupPlan // nil keeps the tracker as it is
 	setupArgs []string
 	options   [][2]string // --set pairs, then the answers
+	// orcaCLI and orcaMain are set when the user said yes to adding the
+	// project to Orca.
+	orcaCLI, orcaMain string
 }
 
 // wizardInit asks everything init needs and shows it, writing nothing.
 func wizardInit(root string, args []string, sets [][2]string, stdout io.Writer) (res initPlan, err error) {
 	w := newWizard(stdout)
+	// Asked once: Back runs the questions again.
+	cli, main, offer := orcaUnlisted(root, orcaListProbe)
 	err = w.run(func() error {
 		res = initPlan{options: append([][2]string(nil), sets...)}
 		backend := flagValue(args, "--tracker")
@@ -379,6 +384,15 @@ func wizardInit(root string, args []string, sets [][2]string, stdout io.Writer) 
 		}
 		if err := w.askOptions(root, sets, &res); err != nil {
 			return err
+		}
+		if offer {
+			yes, err := w.confirm("orca/add", orcaQuestion(main), false)
+			if err != nil {
+				return err
+			}
+			if yes {
+				res.orcaCLI, res.orcaMain = cli, main
+			}
 		}
 		if len(w.log) > 0 {
 			if err := w.summary(initSummary(root, args, res)); err != nil {
@@ -515,6 +529,9 @@ func initSummary(root string, args []string, res initPlan) []string {
 	}
 	for _, o := range res.options {
 		lines = append(lines, "  "+o[0]+": "+o[1])
+	}
+	if res.orcaMain != "" {
+		lines = append(lines, "  and outside it: add "+res.orcaMain+" to Orca")
 	}
 	return lines
 }

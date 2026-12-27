@@ -109,6 +109,28 @@ func (f fakeOrca) called(prefix string) []string {
 	return out
 }
 
+// orca-projects-repos S1, S3, S5.
+func TestOrcaListed(t *testing.T) {
+	root := canonicalRoot(t.TempDir())
+	f := newFakeOrca(t, root)
+	if got, err := OrcaListed(f.cli, root, orcaCallTimeout); err != nil || !got {
+		t.Fatalf("listed: %v %v", got, err)
+	}
+	if got, err := OrcaListed(f.cli, canonicalRoot(t.TempDir()), orcaCallTimeout); err != nil || got {
+		t.Fatalf("not listed: %v %v", got, err)
+	}
+	f.answer("repo_list", `{}`)
+	if _, err := OrcaListed(f.cli, root, orcaCallTimeout); err == nil {
+		t.Fatal("an answer without repos is not an error")
+	}
+	f.file("repo_list.sleep", "")
+	start := time.Now()
+	_, err := OrcaListed(f.cli, root, 200*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "no answer after") || time.Since(start) > 4*time.Second {
+		t.Fatalf("slow Orca: %v after %s", err, time.Since(start))
+	}
+}
+
 func orcaPlan(t *testing.T, checkout, status string) {
 	t.Helper()
 	writeAt(t, filepath.Join(checkout, "sdd", "changes", "demo", "change.sdd.md"),

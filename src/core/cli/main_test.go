@@ -36,6 +36,8 @@ func TestMain(m *testing.M) {
 	// test binary. Tests that need a daemon run the built qrtx binary and
 	// clear this variable in its environment.
 	os.Setenv("QRTX_NO_DAEMON", "1")
+	// No `init` test asks the developer's Orca; TestInitOrca brings a fake one.
+	orcaUnlisted = func(string, time.Duration) (string, string, bool) { return "", "", false }
 	// No test reads the developer's tracker credentials.
 	os.Setenv("QRTX_CREDENTIALS", filepath.Join(os.TempDir(), "qrtx-test-no-credentials", "credentials.yaml"))
 	// No test reads the developer's tracker rules or the places kept beside them.
