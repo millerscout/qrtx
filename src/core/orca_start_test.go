@@ -779,6 +779,10 @@ func TestOrcaStartDryRun(t *testing.T) {
 			t.Errorf("commands lack %q:\n%s", want, got)
 		}
 	}
+	// In the order Run makes them.
+	if strings.Index(got, "agent list") > strings.Index(got, "repo list") {
+		t.Errorf("agent list comes after repo list:\n%s", got)
+	}
 	if len(f.calls()) != 0 {
 		t.Fatalf("calls %q", f.calls())
 	}

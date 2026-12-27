@@ -383,14 +383,18 @@ func (s *OrcaStart) Commands() []string {
 	cmds := []string{
 		line([]string{"status"}, ""),
 		line([]string{"open"}, "when the runtime is not ready"),
+	}
+	if s.Checkout != "" {
+		cmds = append(cmds, line([]string{"agent", "list"}, ""))
+	}
+	cmds = append(cmds,
 		line([]string{"repo", "list"}, ""),
 		line(s.repoAddArgs(), "when the main checkout is not registered"),
-		line(s.repoShowArgs(), "after repo add"),
-	}
+		line(s.repoShowArgs(), "after repo add"))
 	if s.Checkout == "" {
 		return append(cmds, line(s.createArgs(), ""))
 	}
-	return append(cmds, line([]string{"agent", "list"}, ""), line(s.launchArgs(), ""))
+	return append(cmds, line(s.launchArgs(), ""))
 }
 
 // Run opens Orca, registers the repository when needed and launches one agent:
