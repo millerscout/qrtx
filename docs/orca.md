@@ -30,10 +30,41 @@ The archive script warns and always exits 0: Orca runs hooks with `set -e`, and 
 - **Setup** is read from the new worktree's `orca.yaml`. A branch cut before `orca.yaml` reached its base has no setup script; build by hand there with `go build -o bin/qrtx ./src/qrtx`.
 - **Archive** is read from the **primary checkout**, the folder registered in Orca, and runs with the worktree as its working directory. A primary checkout that is behind main, or on a branch without `orca.yaml`, runs no archive script, and nothing breaks. Update the primary checkout once the work in it is safe.
 - The archive script runs only when the removal enables hooks: `orca worktree rm --worktree <selector> --run-hooks`. Without `--run-hooks` the plan is lost without a warning.
-- Orca asks you to approve a script from `orca.yaml` before it first runs. Expect one prompt per script.
+- Do not count on an approval prompt for these scripts. From the CLI, `orca worktree create --setup run` (Orca 1.4.304) ran setup from the base branch without asking.
 - Orca rejects the whole file on a duplicate key. A test (`TestOrcaYAML`) keeps the file strict.
 
 Setup is promised only for a workspace of a project that holds this repository on its own (a git project). Orca's pages say that the setup and archive scripts of a folder project run in the shared project folder; they do not say that a member repository's own `scripts.setup` runs inside a multi-repo task. That case is unverified here: make one task after the first merge and look for `bin/qrtx` in the member.
+
+## Start a change with `qrtx workspace start`
+
+```bash
+qrtx workspace start <slug> [--request <text>] [--dry-run]
+```
+
+One command opens Orca, adds the repository to it on first use, and starts a Claude agent on change `<slug>`. **You run it yourself.** qrtx never runs it from a hook, from `qrtx change handoff` or from another command, and it is not among the commands `qrtx install` allows without a prompt.
+
+Run it from a checkout whose project root is the repository root. It picks where the agent starts, in this order:
+
+| What the command finds | What it does |
+|---|---|
+| A checkout on branch `<slug>` | Starts the agent there. It refuses when that checkout lacks the plan and another one holds it uncommitted |
+| One checkout with uncommitted files under `sdd/changes/<slug>/` | Starts the agent there. Two or more: refuses and names them |
+| No plan on the default branch, and one checkout that holds it | Starts the agent there. Two or more: refuses and names them |
+| Nothing of the above, and no branch `<slug>` | Makes an Orca workspace on branch `<slug>`, cut from the default branch, with `orca.yaml` setup run, and starts the agent in it |
+| Nothing of the above, but a local or origin branch `<slug>` | Refuses and prints the `git worktree add` line that gives the branch a checkout |
+| The change archived | Refuses |
+
+Starting in an existing checkout does not run setup. When Orca names a new workspace's branch something else, the command says so and prints the `git branch -m` line; the agent is already running there.
+
+The prompt follows the state of the change: `/sdd-propose <slug>` (with your `--request` text) when there is no plan, continue the plan while it is `planning` or `applying`, validate and archive when it is `complete`. While planning, the agent uses your own model; when building or validating, `handoff_model`.
+
+The command refuses when another live session claims a task or a linked issue of the change, and, in an existing checkout, when Orca lists an agent there as working, blocked or waiting. It cannot see a writer that holds no claim and that Orca does not list; it warns about other live qrtx sessions in the chosen checkout. It never repeats a launch. After a failure, run `orca agent list` before you run it again. Two runs close together can start two agents, because a new agent is not listed until it reports.
+
+`--dry-run` prints the target, the prompt and the Orca commands, and calls nothing.
+
+### Agent permissions
+
+The command passes no permission flag, so the agent gets what Orca's settings give it. Orca's documentation says it may start Claude with `--dangerously-skip-permissions` by default (not verified here). Check **Settings → Agents** before you use the command.
 
 ## Organise several repositories as one project
 

@@ -91,7 +91,7 @@ func helpRequested(args []string) bool {
 }
 
 // Run executes one qrtx subcommand: verify-ast, graph, sync-from-code, mutate,
-// change, skills, constitution, tracker, init, sync or telemetry. `-h` or `--help`
+// change, skills, constitution, tracker, workspace, init, sync or telemetry. `-h` or `--help`
 // anywhere before "--" prints the subcommand's usage on stdout and runs
 // nothing. While telemetry is enabled, the command is also recorded locally.
 func Run(args []string, stdout, stderr io.Writer) error {

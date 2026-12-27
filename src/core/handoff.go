@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -17,10 +16,6 @@ import (
 // HandoffFile is the working note a session leaves in its change folder for
 // the session that continues the change. Archive removes it.
 const HandoffFile = "handoff.md"
-
-// OrcaBundleCLI is where the Orca app keeps its CLI on macOS; it is looked up
-// there when no orca is on PATH. Tests point it elsewhere.
-var OrcaBundleCLI = "/Applications/Orca.app/Contents/Resources/bin/orca"
 
 const (
 	handoffNotesHeading = "## Notes"
@@ -595,24 +590,10 @@ func handoffList(lines []string, where string) string {
 	return out
 }
 
-// handoffLaunch names one command per agent CLI found on this machine. On
-// Linux the Orca CLI is orca-ide, because orca there is the screen reader.
+// handoffLaunch names one command per agent CLI found on this machine.
 func handoffLaunch(worktree, prompt, model string) []HandoffLaunch {
 	out := []HandoffLaunch{}
-	orcaName := "orca"
-	if runtime.GOOS == "linux" {
-		orcaName = "orca-ide"
-	}
-	orca, err := exec.LookPath(orcaName)
-	if err != nil {
-		orca = ""
-		if runtime.GOOS == "darwin" {
-			if st, serr := os.Stat(OrcaBundleCLI); serr == nil && !st.IsDir() {
-				orca = OrcaBundleCLI
-			}
-		}
-	}
-	if orca != "" {
+	if orca, _ := findOrcaCLI(); orca != "" {
 		cmd := shellQuote(orca) + " agent launch --agent claude"
 		if worktree != "" {
 			cmd += " --worktree " + shellQuote("path:"+worktree)
