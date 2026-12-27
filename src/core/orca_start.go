@@ -495,19 +495,7 @@ func (s *OrcaStart) create(cli string, out io.Writer) error {
 func orcaReady(cli string) error {
 	deadline := time.Now().Add(orcaReadyWait)
 	state := func() (string, error) {
-		raw, err := runOrca(cli, min(orcaCallTimeout, max(time.Until(deadline), time.Second)), "status")
-		if err != nil {
-			return "", err
-		}
-		var st struct {
-			Runtime struct {
-				State string `json:"state"`
-			} `json:"runtime"`
-		}
-		if err := json.Unmarshal(raw, &st); err != nil {
-			return "", fmt.Errorf("orca status: unreadable answer: %w", err)
-		}
-		return st.Runtime.State, nil
+		return orcaState(cli, min(orcaCallTimeout, max(time.Until(deadline), time.Second)))
 	}
 	if got, err := state(); err == nil && got == "ready" {
 		return nil
@@ -564,9 +552,28 @@ func OrcaListed(cli, main string, timeout time.Duration) (bool, error) {
 	return false, nil
 }
 
+// orcaState is the runtime state `orca status` reports; "ready" means the app
+// can take calls. Asking does not open the app.
+func orcaState(cli string, timeout time.Duration) (string, error) {
+	raw, err := runOrca(cli, timeout, "status")
+	if err != nil {
+		return "", err
+	}
+	var st struct {
+		Runtime struct {
+			State string `json:"state"`
+		} `json:"runtime"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return "", fmt.Errorf("orca status: unreadable answer: %w", err)
+	}
+	return st.Runtime.State, nil
+}
+
 // OrcaUnlisted says whether there is a project to offer Orca: root is the top
-// level of a git repository, the Orca CLI is found and, asked with a limit of
-// timeout, does not list the main checkout. It writes nothing.
+// level of a git repository, the Orca CLI is found, reports ready and does not
+// list the main checkout. Each question has a limit of timeout. It writes
+// nothing.
 func OrcaUnlisted(root string, timeout time.Duration) (cli, main string, ok bool) {
 	list, err := listWorktrees(root)
 	if err != nil || len(list) == 0 || canonicalRoot(gitToplevel(root)) != canonicalRoot(root) {
@@ -580,6 +587,9 @@ func OrcaUnlisted(root string, timeout time.Duration) (cli, main string, ok bool
 	// A bare repository or a submodule is listed by its git directory, which
 	// is no checkout to add.
 	if _, err := os.Stat(filepath.Join(main, ".git")); err != nil {
+		return "", "", false
+	}
+	if state, err := orcaState(cli, timeout); err != nil || state != "ready" {
 		return "", "", false
 	}
 	listed, err := OrcaListed(cli, main, timeout)
