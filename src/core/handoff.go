@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -105,6 +107,188 @@ func PickChange(repoRoot, flag string) (string, error) {
 		return active[0], nil
 	}
 	return "", fmt.Errorf("pass --change <slug>; active changes: %s", list)
+}
+
+// SessionChange picks the change the hooks mean for session who, with the root
+// of the project that holds it. A claim of the session wins, held or released:
+// the newest one that stands for a change, a task key or an issue ref that the
+// change links. Its change counts in the claim's root; when it is no longer
+// active there, only the branch of repoRoot may name another. A session with no
+// claim gets the change named like the branch, else the only active change,
+// unless that one is archived under the same slug or claimed by another live
+// session; one that claimed only a card no change links gets the branch's. changeRoot is repoRoot unless the claim was made in
+// another project root. ok is false when no change can be named without
+// guessing. It takes no lock and writes nothing.
+func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, ok bool) {
+	dir, _ := trackerStateDir(repoRoot)
+	st := readSyncStateRO(dir)
+	scope := syncScope(repoRoot)
+	// byBranch is the change named like the branch, except not.
+	byBranch := func(not string) (string, string, bool) {
+		if b := gitBranch(repoRoot); b != not && activeChange(repoRoot, b) {
+			return repoRoot, b, true
+		}
+		return "", "", false
+	}
+	unclear := false
+	for _, c := range sessionClaims(dir, st, scope, who.ID) {
+		root := c.root
+		if root == canonicalRoot(repoRoot) {
+			root = repoRoot
+		}
+		if !isIssueKey(c.key) {
+			s, _, task := strings.Cut(c.key, "/")
+			if !task || !ValidChangeSlug(s) {
+				continue
+			}
+			if activeChange(root, s) {
+				return root, s, true
+			}
+			return byBranch(s)
+		}
+		links := issueLinks(repoRoot, root, c.key)
+		var linked []string
+		active, _ := ListChanges(root)
+		for _, s := range active {
+			if links(changeFilePath(root, s)) {
+				linked = append(linked, s)
+			}
+		}
+		switch {
+		case len(linked) == 1:
+			return root, linked[0], true
+		case len(linked) > 1:
+			if b := gitBranch(root); slices.Contains(linked, b) {
+				return root, b, true
+			}
+			unclear = true
+		default:
+			for _, r := range []string{root, repoRoot} {
+				archived, _ := filepath.Glob(filepath.Join(changesRoot(r), archiveDirName, "*", changeFileName))
+				for _, path := range archived {
+					s, named := archiveFolderSlug(filepath.Base(filepath.Dir(path)))
+					if named && links(path) {
+						return byBranch(s)
+					}
+				}
+			}
+			// The card may be of a change this checkout does not hold, so
+			// it says the only active change may not be the session's.
+			unclear = true
+		}
+	}
+	if r, s, found := byBranch(""); found || unclear {
+		return r, s, found
+	}
+	active, err := ListChanges(repoRoot)
+	if err != nil || len(active) != 1 {
+		return "", "", false
+	}
+	only := active[0]
+	archived, _ := filepath.Glob(filepath.Join(changesRoot(repoRoot), archiveDirName, "*"))
+	for _, folder := range archived {
+		if s, named := archiveFolderSlug(filepath.Base(folder)); named && s == only {
+			return "", "", false
+		}
+	}
+	for full, c := range st.Claims {
+		s, live := st.Sessions[c.Session]
+		if !strings.HasPrefix(full, scope+"|") || c.Session == who.ID || !live || !s.LeaseUntil.After(time.Now()) {
+			continue
+		}
+		if isIssueKey(c.Key) {
+			if issueLinks(repoRoot, repoRoot, c.Key)(changeFilePath(repoRoot, only)) {
+				return "", "", false
+			}
+		} else if strings.HasPrefix(c.Key, only+"/") {
+			return "", "", false
+		}
+	}
+	return repoRoot, only, true
+}
+
+func activeChange(root, slug string) bool {
+	if !ValidChangeSlug(slug) || slug == archiveDirName {
+		return false
+	}
+	_, err := os.Stat(changeFilePath(root, slug))
+	return err == nil
+}
+
+type sessionClaim struct {
+	key, root string
+	at        time.Time
+	seq       int64
+}
+
+// sessionClaims is what session claimed in scope, newest first: the claims it
+// holds and the claim events, which also name the released ones. The log is
+// trimmed, so neither holds them all.
+func sessionClaims(dir string, st *syncState, scope, session string) []sessionClaim {
+	var out []sessionClaim
+	for full, c := range st.Claims {
+		if c.Session == session && strings.HasPrefix(full, scope+"|") {
+			out = append(out, sessionClaim{key: c.Key, root: c.Root, at: c.At})
+		}
+	}
+	// An unreadable log leaves the held claims.
+	events, _ := readEvents(dir)
+	for _, e := range events {
+		if e.Kind != EventClaim || e.Session != session {
+			continue
+		}
+		// git cannot place a root that was removed, so its scope comes
+		// from the paths the event holds.
+		in := ""
+		if _, err := os.Stat(e.Root); err == nil {
+			in = syncScope(e.Root)
+		} else if rel, err := filepath.Rel(e.Worktree, e.Root); err == nil {
+			in = "repo:" + filepath.ToSlash(rel)
+		}
+		if in == scope {
+			out = append(out, sessionClaim{key: e.Key, root: e.Root, at: e.At, seq: e.Seq})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.at.Equal(b.at) {
+			return a.at.After(b.at)
+		}
+		if a.seq != b.seq {
+			return a.seq > b.seq
+		}
+		return a.key < b.key
+	})
+	return out
+}
+
+// issueLinks returns a test of whether the manifest at a path links the issue
+// ref key under issues:. The refs are read with the tracker of claimRoot, else
+// of repoRoot, and compared as written when neither opens.
+func issueLinks(repoRoot, claimRoot, key string) func(manifest string) bool {
+	if _, err := os.Stat(claimRoot); err != nil {
+		claimRoot = repoRoot
+	}
+	t, err := OpenTracker(claimRoot)
+	if err != nil {
+		t = nil
+	}
+	return func(path string) bool {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		man, err := ParseChangeMarkdown(string(raw), path)
+		if err != nil {
+			return false
+		}
+		for _, r := range man.Issues {
+			if strings.TrimSpace(r) == key || t != nil && (t.canonicalRef(r) == key || t.canonicalMoved(r) == t.canonicalMoved(key)) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // HandoffPrompt is the prompt that starts the session continuing slug.

@@ -172,7 +172,10 @@ type RotationInput struct {
 	// (0 switches the lines of that limit off).
 	Point, Ceiling, PhaseLimit int
 	// Slug is the picked change, "" when none can be picked.
-	Slug     string
+	Slug string
+	// Root is the project root that holds the change when it is not the
+	// one the hook ran in, so that the line names it; "" otherwise.
+	Root     string
 	Boundary PhaseBoundary
 	State    RotationState
 	// InApp is handoff_in_app: when true the phase and ceiling lines point at
@@ -203,6 +206,12 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 		return "", next
 	}
 	size := fmt.Sprintf("%s %s tokens (%s of the %s where Claude Code compacts the conversation).", RotationPrefix, KTokens(in.Tokens), sharePercent(in.Tokens, in.Point), KTokens(in.Point))
+	handoff := CLIName + " change handoff --change " + in.Slug
+	notes := "the handoff.md it writes"
+	if in.Root != "" {
+		handoff = "cd " + shellQuote(in.Root) + " && " + handoff
+		notes = filepath.Join(changeDir(in.Root, in.Slug), HandoffFile)
+	}
 	if in.Tokens >= in.Ceiling {
 		step := in.Ceiling / 2
 		if step < 1 {
@@ -216,7 +225,7 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 		if in.Slug == "" {
 			return size + " Commit your work and ask the user to continue in a fresh session.", next
 		}
-		return size + fmt.Sprintf(" Finish the task in hand, run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes, %s. Do it now: the handoff comes before the conversation is compacted.", CLIName, in.Slug, rotationHandoffEnding(in.InApp)), next
+		return size + fmt.Sprintf(" Finish the task in hand, run `%s`, fill the Notes of %s, %s. Do it now: the handoff comes before the conversation is compacted.", handoff, notes, rotationHandoffEnding(in.InApp)), next
 	}
 	next.Step = 0
 	if in.Slug == "" || in.PhaseLimit <= 0 || in.PhaseLimit >= in.Ceiling {
@@ -231,11 +240,11 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 	if in.Boundary.AtBoundary && in.Boundary.Finished > in.State.Phase {
 		next.Phase = in.Boundary.Finished
 		next.Prepare = true
-		return size + fmt.Sprintf(" Phase %q is finished. Do not start the next phase: run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes, %s.", in.Boundary.LastFinished, CLIName, in.Slug, rotationHandoffEnding(in.InApp)), next
+		return size + fmt.Sprintf(" Phase %q is finished. Do not start the next phase: run `%s`, fill the Notes of %s, %s.", in.Boundary.LastFinished, handoff, notes, rotationHandoffEnding(in.InApp)), next
 	}
 	if !in.State.Prepare {
 		next.Prepare = true
-		return size + fmt.Sprintf(" Prepare the handoff now: run `%s change handoff --change %s`, fill the Notes of the handoff.md it writes with what the plan does not hold, keep them current as you decide things, and carry on with the task.", CLIName, in.Slug), next
+		return size + fmt.Sprintf(" Prepare the handoff now: run `%s`, fill the Notes of %s with what the plan does not hold, keep them current as you decide things, and carry on with the task.", handoff, notes), next
 	}
 	return "", next
 }

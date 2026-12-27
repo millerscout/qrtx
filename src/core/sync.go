@@ -200,11 +200,15 @@ func lockWithin(path string, wait time.Duration) (func(), error) {
 			return unlock, nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("sync state is busy (lock %s held for over %s)", path, wait)
+			return nil, fmt.Errorf("%w (lock %s held for over %s)", errLockBusy, path, wait)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
 }
+
+// errLockBusy is in the error of lockWithin when another holder kept the lock
+// for the whole wait, as opposed to a lock that cannot be taken at all.
+var errLockBusy = errors.New("sync state is busy")
 
 // withSync runs fn on the sync state under the sync lock: it loads
 // state.json, expires dead leases, lets fn change the state, then writes the
@@ -751,13 +755,18 @@ func (e SyncEvent) Summary() string {
 	return e.Kind + " " + e.Key
 }
 
-// claimKey resolves an issue-ref claim key through tracker moves, so a moved
-// ref and its new ref claim the same issue. A key is an issue ref when it
-// holds ":" and the text before the first "@" or ":" is a backend name; task
-// keys (<slug>/<task id>) are kept as they are.
-func claimKey(repoRoot, key string) string {
+// isIssueKey reports whether a claim key is an issue ref: it holds ":" and the
+// text before the first "@" or ":" is a backend name. Other keys name tasks
+// (<slug>/<task id>).
+func isIssueKey(key string) bool {
 	i := strings.IndexAny(key, "@:")
-	if i <= 0 || !strings.Contains(key, ":") || !ValidBackendName(key[:i]) {
+	return i > 0 && strings.Contains(key, ":") && ValidBackendName(key[:i])
+}
+
+// claimKey resolves an issue-ref claim key through tracker moves, so a moved
+// ref and its new ref claim the same issue. Task keys are kept as they are.
+func claimKey(repoRoot, key string) string {
+	if !isIssueKey(key) {
 		return key
 	}
 	t, err := OpenTracker(repoRoot)

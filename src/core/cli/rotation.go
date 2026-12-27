@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,6 +23,10 @@ const (
 	// removed.
 	rotationMarkerMaxAge = 7 * 24 * time.Hour
 	rotationMarkerPrefix = "rotation-"
+	// compactionSearch is how far back from the end of a transcript a
+	// compaction is looked for, in blocks of compactionBlock.
+	compactionSearch = 32 << 20
+	compactionBlock  = 512 << 10
 )
 
 // ctxUsage is the latest main-conversation request of a transcript.
@@ -144,11 +149,151 @@ func rotationMarker(root, session string) string {
 	return filepath.Join(qrtx.StateDir(root), rotationMarkerPrefix+hex.EncodeToString(sum[:])[:16])
 }
 
+// compaction is the newest compaction of a transcript with the last
+// main-conversation request before it.
+type compaction struct {
+	Trigger   string
+	PreTokens int
+	// At is the time of the boundary, Last that of the request; each is
+	// zero when its entry has no time that parses.
+	At, Last time.Time
+	Model    string
+}
+
+// lastCompaction reads the transcript at path backwards, at most
+// compactionSearch bytes, for the newest compact_boundary of the main
+// conversation and the request before it. ok is false when either is not
+// there.
+func lastCompaction(path string) (c compaction, ok bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return c, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		return c, false
+	}
+	size := st.Size()
+	off := size
+	var (
+		carry    []byte // the start of the earliest line read, cut short
+		boundary bool
+	)
+	for off > 0 && size-off < compactionSearch {
+		n := min(int64(compactionBlock), off, compactionSearch-(size-off))
+		off -= n
+		block := make([]byte, n, n+int64(len(carry)))
+		if _, err := f.ReadAt(block, off); err != nil {
+			return c, false
+		}
+		lines := bytes.Split(append(block, carry...), []byte("\n"))
+		carry = nil
+		if off > 0 {
+			carry, lines = lines[0], lines[1:]
+		}
+		for i := len(lines) - 1; i >= 0; i-- {
+			line := lines[i]
+			want := `"usage"`
+			if !boundary {
+				want = `compact_boundary`
+			}
+			// An earlier boundary ends the search for the request too.
+			if !bytes.Contains(line, []byte(want)) && !bytes.Contains(line, []byte(`compact_boundary`)) {
+				continue
+			}
+			var e struct {
+				Type        string `json:"type"`
+				Subtype     string `json:"subtype"`
+				IsSidechain bool   `json:"isSidechain"`
+				Timestamp   string `json:"timestamp"`
+				Compact     struct {
+					Trigger   string `json:"trigger"`
+					PreTokens int    `json:"preTokens"`
+				} `json:"compactMetadata"`
+				Message json.RawMessage `json:"message"`
+			}
+			if json.Unmarshal(line, &e) != nil || e.IsSidechain {
+				continue
+			}
+			at, _ := time.Parse(time.RFC3339Nano, e.Timestamp)
+			if e.Type == "system" && e.Subtype == "compact_boundary" {
+				if boundary {
+					return c, false
+				}
+				boundary = true
+				c.Trigger, c.PreTokens, c.At = e.Compact.Trigger, e.Compact.PreTokens, at
+				continue
+			}
+			if !boundary {
+				continue
+			}
+			var m struct {
+				Model string           `json:"model"`
+				Usage *transcriptUsage `json:"usage"`
+			}
+			if json.Unmarshal(e.Message, &m) != nil || m.Usage == nil {
+				continue
+			}
+			c.Last, c.Model = at, m.Model
+			return c, true
+		}
+	}
+	return c, false
+}
+
+// compactionMark is the file that says a session was compacted and the size
+// is not recorded yet. It shares the markers' prefix, so it is pruned with
+// them.
+func compactionMark(root, session string) string {
+	return rotationMarker(root, session) + "-compacted"
+}
+
+// markCompaction sets the session's pending mark.
+func markCompaction(root string, who qrtx.SessionInfo) {
+	mark := compactionMark(root, who.ID)
+	if dir, err := qrtx.EnsureStateDir(root); err == nil && dir == filepath.Dir(mark) {
+		_ = os.WriteFile(mark, nil, 0o644)
+	}
+}
+
+// recordCompaction stores, for a session with a pending mark, the size Claude
+// Code reports for its newest automatic compaction, unless that one came
+// qrtx.CompactIdleGap or more after the last request. The mark then goes,
+// except when the store was busy, so that the next hook tries again. It never
+// fails.
+func recordCompaction(root string, hook hookInput, who qrtx.SessionInfo) {
+	mark := compactionMark(root, who.ID)
+	if hook.TranscriptPath == "" {
+		return
+	}
+	if _, err := os.Stat(mark); err != nil {
+		return
+	}
+	c, ok := lastCompaction(hook.TranscriptPath)
+	if ok && c.Trigger == "auto" && c.Model != "<synthetic>" && !c.At.IsZero() && !c.Last.IsZero() && c.At.Sub(c.Last) < qrtx.CompactIdleGap {
+		model := c.Model
+		if model == "" {
+			model = "unknown"
+		}
+		if err := qrtx.RecordCompactPoint(root, model, c.At, c.PreTokens); errors.Is(err, qrtx.ErrCompactLimitsBusy) {
+			return
+		}
+	}
+	_ = os.Remove(mark)
+}
+
 // rotationAdvice returns the line that tells the agent to prepare a handoff
 // or to hand the session off, or "" when there is nothing to say: rotation is
 // off, the transcript or the config cannot be read, or no line is due (see
 // qrtx.RotationDecide). It never fails.
 func rotationAdvice(root string, hook hookInput, who qrtx.SessionInfo, now time.Time) string {
+	return rotationAdviceFor(root, hook, who, now, func() (string, string, bool) { return qrtx.SessionChange(root, who) })
+}
+
+// rotationAdviceFor is rotationAdvice with the pick of the session's change
+// (see qrtx.SessionChange), for a caller that already made it.
+func rotationAdviceFor(root string, hook hookInput, who qrtx.SessionInfo, now time.Time, pick func() (string, string, bool)) string {
 	if strings.TrimSpace(hook.TranscriptPath) == "" {
 		return ""
 	}
@@ -175,10 +320,13 @@ func rotationAdvice(root string, hook hookInput, who qrtx.SessionInfo, now time.
 		state = qrtx.ParseRotationState(string(raw))
 	}
 	in := qrtx.RotationInput{Tokens: u.Tokens, Point: point, Ceiling: ceiling, PhaseLimit: cfg.RotatePhaseLimit(point), State: state, InApp: cfg.HandoffInAppOn()}
-	if slug, err := qrtx.PickChange(root, ""); err == nil {
+	if changeRoot, slug, ok := pick(); ok {
 		in.Slug = slug
+		if changeRoot != root {
+			in.Root = changeRoot
+		}
 		if in.PhaseLimit > 0 && u.Tokens < ceiling {
-			in.Boundary = qrtx.RotationBoundary(root, slug)
+			in.Boundary = qrtx.RotationBoundary(changeRoot, slug)
 		}
 	}
 	line, next := qrtx.RotationDecide(in)

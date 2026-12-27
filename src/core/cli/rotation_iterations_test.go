@@ -65,8 +65,13 @@ func TestRotationHooksIterations(t *testing.T) {
 	if _, line := advice(inboxHook(t, root, "A", transcript)); line != "" {
 		t.Errorf("rotation line at the summed size: %q", line)
 	}
-	compactHook(t, root, "A", transcript, "auto")
-	if got := qrtx.CompactPoint(root, "m"); got != 180000 {
-		t.Errorf("recorded %d, want 180000", got)
+	// the size of a compaction is the reported one, not that of a request
+	raw, err := os.ReadFile(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterCompaction(t, root, "A", transcriptLines(t, string(raw), boundaryLine(time.Now(), "auto", 183000)))
+	if got := qrtx.CompactPoint(root, "m"); got != 183000 {
+		t.Errorf("recorded %d, want 183000", got)
 	}
 }

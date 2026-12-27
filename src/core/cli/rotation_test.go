@@ -321,52 +321,293 @@ func compactHook(t *testing.T, root, session, transcript, trigger string) string
 	return out
 }
 
-// rotation-phase-boundary S1, S3, S12: what the PreCompact hook records and
-// writes.
-func TestCompactHook(t *testing.T) {
-	recorded := func(root, model string) bool {
-		return qrtx.CompactPoint(root, model) != qrtx.DefaultCompactPoint
+// requestLine is a transcript line with a usage of tokens.
+func requestLine(at time.Time, model string, tokens int) string {
+	stamp := ""
+	if !at.IsZero() {
+		stamp = fmt.Sprintf(`"timestamp":%q,`, at.UTC().Format(time.RFC3339Nano))
 	}
-	t.Run("records an automatic compaction", func(t *testing.T) {
+	if model != "" {
+		model = fmt.Sprintf(`"model":%q,`, model)
+	}
+	return fmt.Sprintf(`{"isSidechain":false,%s"type":"assistant","message":{%s"role":"assistant","usage":{"input_tokens":%d}}}`, stamp, model, tokens) + "\n"
+}
+
+// boundaryLine is the transcript line of a compaction.
+func boundaryLine(at time.Time, trigger string, preTokens int) string {
+	return fmt.Sprintf(`{"isSidechain":false,"timestamp":%q,"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":%q,"preTokens":%d}}`, at.UTC().Format(time.RFC3339Nano), trigger, preTokens) + "\n"
+}
+
+// fillerLines is at least n bytes of user lines that quote a boundary, as a
+// tool result can.
+func fillerLines(n int) string {
+	line := `{"isSidechain":false,"type":"user","message":{"role":"user","content":"\"subtype\":\"compact_boundary\" \"usage\" ` + strings.Repeat("x", 4000) + `"}}` + "\n"
+	return strings.Repeat(line, n/len(line)+1)
+}
+
+func transcriptLines(t *testing.T, lines ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// compacted is a transcript of a request of model, gap before a compaction of
+// preTokens.
+func compacted(t *testing.T, model string, gap time.Duration, trigger string, preTokens int) string {
+	t.Helper()
+	at := time.Now().Add(-time.Minute)
+	return transcriptLines(t, requestLine(at.Add(-gap), model, 312591), boundaryLine(at, trigger, preTokens))
+}
+
+// beginHook runs `sync begin --hook` the way SessionStart does.
+func beginHook(t *testing.T, root, session, source string) string {
+	t.Helper()
+	b, _ := json.Marshal(map[string]string{"session_id": session, "cwd": root, "hook_event_name": "SessionStart", "source": source})
+	withHookStdin(t, string(b))
+	out, _, err := run(t, "sync", "begin", "--hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// afterCompaction runs the two hooks that follow a compaction: the session
+// start and the next prompt.
+func afterCompaction(t *testing.T, root, session, transcript string) {
+	t.Helper()
+	beginHook(t, root, session, "compact")
+	inboxHook(t, root, session, transcript)
+}
+
+func markPending(root, session string) bool { return exists(compactionMark(root, session)) }
+
+// S1, S2, S4: what the hook after a compaction records.
+func TestRecordCompaction(t *testing.T) {
+	t.Run("the reported size", func(t *testing.T) {
 		root := rotationProject(t)
-		recent := time.Now().Add(-20 * time.Second)
-		compactHook(t, root, "A", transcriptWith(t, 356000, "m", recent), "auto")
-		if got := qrtx.CompactPoint(root, "m"); got != 356000 {
-			t.Fatalf("recorded %d, want 356000", got)
+		transcript := compacted(t, "m", time.Minute, "auto", 368097)
+		compactHook(t, root, "A", transcript, "auto")
+		if got := qrtx.CompactPoint(root, "m"); got != qrtx.DefaultCompactPoint {
+			t.Fatalf("the compact hook recorded %d", got)
 		}
-		compactHook(t, root, "A", transcriptWith(t, 350000, "", recent), "auto")
-		if got := qrtx.CompactPoint(root, "unknown"); got != 350000 {
-			t.Fatalf("model-less entry recorded as %d, want unknown=350000", got)
+		afterCompaction(t, root, "A", transcript)
+		if got := qrtx.CompactPoint(root, "m"); got != 368097 {
+			t.Fatalf("recorded %d, want 368097", got)
+		}
+		if markPending(root, "A") {
+			t.Error("the mark stayed")
 		}
 	})
-	t.Run("records nothing", func(t *testing.T) {
+	t.Run("the prompt counts against it", func(t *testing.T) {
 		root := rotationProject(t)
-		recent := time.Now().Add(-20 * time.Second)
-		compactHook(t, root, "A", transcriptWith(t, 356000, "old", time.Now().Add(-2*time.Hour)), "auto")
-		compactHook(t, root, "A", transcriptWith(t, 356000, "manual", recent), "manual")
-		compactHook(t, root, "A", transcriptWith(t, 356000, "<synthetic>", recent), "auto")
-		compactHook(t, root, "A", transcriptWith(t, 356000, "notime", time.Time{}), "auto")
-		zero := filepath.Join(t.TempDir(), "z.jsonl")
-		line := fmt.Sprintf(`{"isSidechain":false,"timestamp":%q,"message":{"model":"zero","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}`+"\n", recent.UTC().Format(time.RFC3339Nano))
-		if err := os.WriteFile(zero, []byte(line), 0o644); err != nil {
+		at := time.Now().Add(-time.Minute)
+		transcript := transcriptLines(t,
+			requestLine(at.Add(-time.Minute), "m", 150000), boundaryLine(at, "auto", 180000),
+			requestLine(at.Add(time.Second), "m", 160000))
+		beginHook(t, root, "A", "compact")
+		if _, line := advice(inboxHook(t, root, "A", transcript)); !strings.Contains(line, "180k") {
+			t.Fatalf("line: %q", line)
+		}
+	})
+	t.Run("no mark, no record", func(t *testing.T) {
+		root := rotationProject(t)
+		for _, source := range []string{"startup", "resume", "clear"} {
+			beginHook(t, root, "A", source)
+		}
+		inboxHook(t, root, "A", compacted(t, "m", time.Minute, "auto", 368097))
+		if got := qrtx.CompactPoint(root, "m"); got != qrtx.DefaultCompactPoint {
+			t.Errorf("recorded %d without a compaction of this session", got)
+		}
+	})
+	t.Run("off", func(t *testing.T) {
+		root := rotationProject(t)
+		writeConfig(t, root, "session_rotate_at: off\n")
+		afterCompaction(t, root, "A", compacted(t, "m", time.Minute, "auto", 368097))
+		if got := qrtx.CompactPoint(root, "m"); got != qrtx.DefaultCompactPoint || markPending(root, "A") {
+			t.Errorf("off: point %d, mark %v", got, markPending(root, "A"))
+		}
+	})
+	t.Run("once", func(t *testing.T) {
+		root := rotationProject(t)
+		transcript := compacted(t, "m", time.Minute, "auto", 368000)
+		for range 5 {
+			afterCompaction(t, root, "A", transcript)
+		}
+		// a copied transcript repeats the boundary under another session
+		afterCompaction(t, root, "B", transcript)
+		raw, err := os.ReadFile(filepath.Join(qrtx.StateDir(root), qrtx.CompactLimitsFile))
+		if err != nil {
 			t.Fatal(err)
 		}
-		compactHook(t, root, "A", zero, "auto")
-		compactHook(t, root, "A", filepath.Join(t.TempDir(), "none.jsonl"), "auto")
-		compactHook(t, root, "A", "", "auto")
-		for _, m := range []string{"old", "manual", "<synthetic>", "notime", "zero", "unknown"} {
-			if recorded(root, m) {
-				t.Errorf("a size was recorded for %q", m)
-			}
+		if n := strings.Count(string(raw), `"tokens"`); n != 1 {
+			t.Errorf("stored %d sizes, want 1:\n%s", n, raw)
 		}
 	})
+	t.Run("held lock", func(t *testing.T) {
+		root := rotationProject(t)
+		dir, err := qrtx.EnsureStateDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := holdLock(t, filepath.Join(dir, "compact-limits.lock"))
+		transcript := compacted(t, "m", time.Minute, "auto", 368097)
+		afterCompaction(t, root, "A", transcript)
+		if !markPending(root, "A") || qrtx.CompactPoint(root, "m") != qrtx.DefaultCompactPoint {
+			t.Fatal("the mark went with nothing recorded")
+		}
+		release()
+		inboxHook(t, root, "A", transcript)
+		if got := qrtx.CompactPoint(root, "m"); got != 368097 || markPending(root, "A") {
+			t.Errorf("next hook: point %d, mark %v", got, markPending(root, "A"))
+		}
+	})
+	t.Run("unusable lock", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("windows: a folder at the lock's path reads as a held lock")
+		}
+		root := rotationProject(t)
+		dir, err := qrtx.EnsureStateDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(dir, "compact-limits.lock"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		afterCompaction(t, root, "A", compacted(t, "m", time.Minute, "auto", 368097))
+		if markPending(root, "A") || qrtx.CompactPoint(root, "m") != qrtx.DefaultCompactPoint {
+			t.Error("a lock that can never be taken kept the mark")
+		}
+	})
+	t.Run("unnamed model", func(t *testing.T) {
+		root := rotationProject(t)
+		afterCompaction(t, root, "A", compacted(t, "", time.Minute, "auto", 350000))
+		if got := qrtx.CompactPoint(root, "unknown"); got != 350000 {
+			t.Errorf("recorded %d, want unknown=350000", got)
+		}
+	})
+}
+
+// S2: compactions that say nothing about the limit.
+func TestRecordCompactionIdle(t *testing.T) {
+	at := time.Now().Add(-time.Minute)
+	gap := func(d time.Duration) string { return requestLine(at.Add(-d), "m", 260000) }
+	boundary := boundaryLine(at, "auto", 260000)
+	for name, lines := range map[string][]string{
+		"50 minutes":  {gap(50 * time.Minute), boundary},
+		"an hour":     {gap(time.Hour), boundary},
+		"manual":      {gap(time.Minute), boundaryLine(at, "manual", 260000)},
+		"no size":     {gap(time.Minute), boundaryLine(at, "auto", 0)},
+		"synthetic":   {requestLine(at.Add(-time.Minute), "<synthetic>", 0), boundary},
+		"no time":     {requestLine(time.Time{}, "m", 260000), boundary},
+		"no request":  {boundary},
+		"not behind":  {boundary, gap(0)},
+		"older only":  {gap(time.Minute), boundaryLine(at.Add(-time.Second), "auto", 250000), boundary},
+		"no boundary": {gap(time.Minute)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := rotationProject(t)
+			afterCompaction(t, root, "A", transcriptLines(t, lines...))
+			for _, m := range []string{"m", "<synthetic>", "unknown"} {
+				if got := qrtx.CompactPoint(root, m); got != qrtx.DefaultCompactPoint {
+					t.Errorf("recorded %d for %q", got, m)
+				}
+			}
+			if markPending(root, "A") {
+				t.Error("the mark stayed")
+			}
+		})
+	}
+	t.Run("49 minutes", func(t *testing.T) {
+		root := rotationProject(t)
+		afterCompaction(t, root, "A", compacted(t, "m", 49*time.Minute, "auto", 368000))
+		if got := qrtx.CompactPoint(root, "m"); got != 368000 {
+			t.Errorf("recorded %d, want 368000", got)
+		}
+	})
+	t.Run("unreadable transcript", func(t *testing.T) {
+		root := rotationProject(t)
+		afterCompaction(t, root, "A", filepath.Join(t.TempDir(), "none.jsonl"))
+		if markPending(root, "A") {
+			t.Error("the mark stayed")
+		}
+	})
+}
+
+// S14: the boundary is far from the end of the transcript.
+func TestRecordCompactionFarBack(t *testing.T) {
+	at := time.Now().Add(-time.Minute)
+	head := []string{requestLine(at.Add(-time.Minute), "m", 312000), boundaryLine(at, "auto", 368000)}
+	t.Run("3 MiB", func(t *testing.T) {
+		root := rotationProject(t)
+		// the filler also puts the request across a block edge from the boundary
+		afterCompaction(t, root, "A", transcriptLines(t, head[0], fillerLines(compactionBlock), head[1], fillerLines(3<<20)))
+		if got := qrtx.CompactPoint(root, "m"); got != 368000 {
+			t.Errorf("recorded %d, want 368000", got)
+		}
+	})
+	t.Run("a line longer than a block", func(t *testing.T) {
+		root := rotationProject(t)
+		long := `{"isSidechain":false,"type":"user","message":{"content":"` + strings.Repeat("y", 3*compactionBlock) + `"}}` + "\n"
+		afterCompaction(t, root, "A", transcriptLines(t, head[0], head[1], long))
+		if got := qrtx.CompactPoint(root, "m"); got != 368000 {
+			t.Errorf("recorded %d, want 368000", got)
+		}
+	})
+	t.Run("past 32 MiB", func(t *testing.T) {
+		root := rotationProject(t)
+		transcript := transcriptLines(t, head[0], head[1], fillerLines(compactionSearch))
+		afterCompaction(t, root, "A", transcript)
+		if got := qrtx.CompactPoint(root, "m"); got != qrtx.DefaultCompactPoint || markPending(root, "A") {
+			t.Errorf("point %d, mark %v", got, markPending(root, "A"))
+		}
+	})
+}
+
+// S14: the next hook is an edit in a project with no change.
+func TestRecordCompactionNoChange(t *testing.T) {
+	root := rotationProject(t)
+	if err := os.RemoveAll(filepath.Join(root, "sdd", "changes", "demo")); err != nil {
+		t.Fatal(err)
+	}
+	transcript := compacted(t, "m", time.Minute, "auto", 368097)
+	beginHook(t, root, "A", "compact")
+	// an agent inside the session leaves the mark for the session itself
+	agentHook(t, "rotate", root, "A", transcript, "Edit", filepath.Join(root, "a.txt"), "")
+	if !markPending(root, "A") {
+		t.Fatal("an agent's edit took the mark")
+	}
+	if out := toolHook(t, "rotate", root, "A", transcript, "Edit", filepath.Join(root, "a.txt"), ""); out != "" {
+		t.Errorf("printed %q", out)
+	}
+	if got := qrtx.CompactPoint(root, "m"); got != 368097 {
+		t.Errorf("recorded %d, want 368097", got)
+	}
+}
+
+// S1: the PreCompact hook takes no size from the transcript.
+func TestCompactHookRecordsNothing(t *testing.T) {
+	root := rotationProject(t)
+	out := compactHook(t, root, "A", transcriptWith(t, 356000, "m", time.Now()), "auto")
+	if got := qrtx.CompactPoint(root, "m"); got != qrtx.DefaultCompactPoint {
+		t.Errorf("recorded %d", got)
+	}
+	if !strings.Contains(out, "sdd/changes/demo/handoff.md") || !exists(handoffPath(root, "demo")) {
+		t.Errorf("no handoff: %q", out)
+	}
+}
+
+// rotation-phase-boundary S1, S12: what the PreCompact hook writes.
+func TestCompactHook(t *testing.T) {
 	t.Run("off", func(t *testing.T) {
 		for _, body := range []string{"session_rotate_at: off\n", "session_rotate_at: 0\n"} {
 			root := rotationProject(t)
 			writeConfig(t, root, body)
-			out := compactHook(t, root, "A", transcriptWith(t, 356000, "m", time.Now()), "auto")
-			if out != "" || recorded(root, "m") || exists(handoffPath(root, "demo")) {
-				t.Errorf("%q: out %q recorded %v handoff %v", body, out, recorded(root, "m"), exists(handoffPath(root, "demo")))
+			out := compactHook(t, root, "A", "", "auto")
+			if out != "" || exists(handoffPath(root, "demo")) {
+				t.Errorf("%q: out %q handoff %v", body, out, exists(handoffPath(root, "demo")))
 			}
 		}
 	})
@@ -932,8 +1173,8 @@ func TestRotationAdviceDefaults(t *testing.T) {
 
 	t.Run("learned point", func(t *testing.T) {
 		root := rotationProject(t)
-		for _, n := range []int{352000, 355000, 359000} {
-			if err := qrtx.RecordCompactPoint(root, "m", n); err != nil {
+		for i, n := range []int{352000, 355000, 359000} {
+			if err := qrtx.RecordCompactPoint(root, "m", time.Unix(int64(1000+i), 0), n); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -1149,4 +1390,119 @@ func TestRotationPhase(t *testing.T) {
 			t.Fatalf("marker not rewritten: %q", raw)
 		}
 	})
+}
+
+// twoCheckouts is a hook checkout on branch b whose only active change is
+// demo, and a worktree, its path holding a space, with the change feat.
+// Session A has sync on there and claims nothing yet.
+func twoCheckouts(t *testing.T) (root, wt string) {
+	t.Helper()
+	root = handoffProject(t, false)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt = filepath.Join(dir, "my wt")
+	gitIn(t, root, "worktree", "add", "-q", "-b", "side", wt)
+	changes := filepath.Join(wt, "sdd", "changes")
+	raw, err := os.ReadFile(filepath.Join(changes, "demo", "change.sdd.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(changes, "demo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(changes, "feat"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(changes, "feat", "change.sdd.md"), []byte(strings.ReplaceAll(string(raw), "name: demo", "name: feat")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := qrtx.Heartbeat(wt, qrtx.SessionInfo{ID: "A", Worktree: wt}, time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	return root, wt
+}
+
+func claimFeat(t *testing.T, wt, session, task string) {
+	t.Helper()
+	if err := qrtx.Claim(wt, qrtx.SessionInfo{ID: session, Worktree: wt}, "feat/"+task, false, time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// S5, S6: every hook names the claimed change of the other checkout, never
+// the leftover one of its own.
+func TestRotationSessionChange(t *testing.T) {
+	root, wt := twoCheckouts(t)
+	claimFeat(t, wt, "A", "1.1")
+	named := []string{"`cd '" + wt + "' && qrtx change handoff --change feat`", filepath.Join(wt, "sdd", "changes", "feat", "handoff.md")}
+	check := func(line string) {
+		t.Helper()
+		for _, want := range named {
+			if !strings.Contains(line, want) {
+				t.Fatalf("line lacks %q: %q", want, line)
+			}
+		}
+		if strings.Contains(line, "demo") {
+			t.Fatalf("line names the leftover: %q", line)
+		}
+	}
+	check(promptLine(t, root, "A", 320000))
+
+	// an edit of the change's worktree counts, one of the hook's does not
+	claimFeat(t, wt, "E", "1.2")
+	if out := toolHook(t, "rotate", root, "E", transcriptOf(t, 320000), "Edit", filepath.Join(root, "a.txt"), ""); out != "" {
+		t.Fatalf("an edit of the other checkout: %q", out)
+	}
+	check(hookContext(t, toolHook(t, "rotate", root, "E", transcriptOf(t, 320000), "Edit", filepath.Join(wt, "a.txt"), "")))
+
+	out := compactHook(t, root, "A", "", "auto")
+	if !strings.Contains(out, named[1]) || !exists(handoffPath(wt, "feat")) || exists(handoffPath(root, "demo")) {
+		t.Fatalf("compact: %q", out)
+	}
+	if out := beginHook(t, root, "A", "compact"); !strings.Contains(out, "read "+named[1]+" and "+filepath.Join(wt, "sdd", "changes", "feat", "change.sdd.md")) {
+		t.Fatalf("compacted line: %q", out)
+	}
+
+	// S6: a session without a claim is not told to hand off a leftover
+	if err := os.MkdirAll(filepath.Join(root, "sdd", "changes", "archive", "2026-12-01-demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := promptLine(t, root, "N", 320000)
+	if !strings.Contains(line, "Commit your work") || strings.Contains(line, "demo") {
+		t.Fatalf("leftover: %q", line)
+	}
+	if out := compactHook(t, root, "N", "", "auto"); out != "" || exists(handoffPath(root, "demo")) {
+		t.Fatalf("compact of a leftover: %q", out)
+	}
+
+	// S5: the claimed change was archived since
+	if err := os.RemoveAll(filepath.Join(wt, "sdd", "changes", "feat")); err != nil {
+		t.Fatal(err)
+	}
+	claimFeat(t, wt, "F", "1.3")
+	if line := promptLine(t, root, "F", 320000); !strings.Contains(line, "Commit your work") {
+		t.Fatalf("archived: %q", line)
+	}
+}
+
+// S5: the prepare and phase lines run their command in the change's root, and
+// keep their text when that is the hook's root.
+func TestRotationSessionChangeCommand(t *testing.T) {
+	root, wt := twoCheckouts(t)
+	claimFeat(t, wt, "A", "1.1")
+	want := "`cd '" + wt + "' && qrtx change handoff --change feat`, fill the Notes of " + filepath.Join(wt, "sdd", "changes", "feat", "handoff.md") + " "
+	if line := promptLine(t, root, "A", 210000); !strings.Contains(line, "Prepare the handoff now") || !strings.Contains(line, want) {
+		t.Fatalf("prepare: %q", line)
+	}
+	in := qrtx.RotationInput{Tokens: 210000, Point: 367000, Ceiling: 312000, PhaseLimit: 200000, Slug: "feat", Root: wt,
+		Boundary: qrtx.PhaseBoundary{AtBoundary: true, Finished: 1, LastFinished: "Phase p1"}}
+	if line, _ := qrtx.RotationDecide(in); !strings.Contains(line, "Phase p1") || !strings.Contains(line, strings.TrimSuffix(want, " ")+",") {
+		t.Fatalf("phase: %q", line)
+	}
+	in.Root = ""
+	if line, _ := qrtx.RotationDecide(in); !strings.Contains(line, "run `qrtx change handoff --change feat`, fill the Notes of the handoff.md it writes, ") {
+		t.Fatalf("same root: %q", line)
+	}
 }
