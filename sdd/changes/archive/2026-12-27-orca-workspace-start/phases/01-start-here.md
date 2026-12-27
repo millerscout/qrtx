@@ -1,0 +1,6 @@
+# Phase 1: start an agent where the change already is
+
+- [x] 1.1 In `src/core/orca_cli.go`, move the CLI lookup out of `handoffLaunch` (`src/core/handoff.go`) into one function, and add a runner that executes it with an argument list, `--json` and a timeout and decodes `ok`, `result` and `error`; verify: `go test ./src/core -run 'TestHandoff' -count=1` passes unchanged.
+- [x] 1.2 In `src/core/orca_start_test.go`, a fake `orca` script (on `PATH` and as `OrcaBundleCLI`, never the real app) that records its arguments and answers from fixtures, and failing tests for the checkout choice, prompts, readiness, registration, guards, failures and dry run; verify: `go test ./src/core -run 'TestOrcaStart' -count=1` fails before 1.3 covers S1,S2,S3,S8,S9,S10,S11,S12,S13,S14,S15
+- [x] 1.3 In `src/core/orca_start.go`, the plan step (checkout choice, prompt, model, guards; no Orca call) and the run step (`open`, readiness, `repo list` and `repo add`, `agent list`, `agent launch --focus`); verify: the tests of 1.2 pass covers S1,S2,S3,S8,S9,S10,S11,S12,S13,S14,S15
+- [x] 1.4 In `src/core/cli/workspace.go`, `workspace start <slug> [--request <text>] [--dry-run]` with usage text, and the usage line in `src/core/cli/cli.go`; tests in `src/core/cli/workspace_start_test.go`; verify: `go test ./src/core/cli -run 'TestWorkspaceStart' -count=1` covers S15,S16,S17

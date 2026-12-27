@@ -55,14 +55,24 @@ func newLinker(repoRoot string) *linker {
 // tracker of claimRoot, else of repoRoot. known is false when none links it
 // but a plugin or a tracker that was needed gave no answer, so that one may.
 func (l *linker) linking(claimRoot, key string, paths []string) (found []int, known bool) {
-	refs := make([][]string, len(paths))
-	hasRefs := false
+	docs := make([]string, len(paths))
 	for i, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
+		if raw, err := os.ReadFile(path); err == nil {
+			docs[i] = string(raw)
+		}
+	}
+	return l.linkingDocs(claimRoot, key, docs)
+}
+
+// linkingDocs is linking for manifests already read, "" for one that could not.
+func (l *linker) linkingDocs(claimRoot, key string, docs []string) (found []int, known bool) {
+	refs := make([][]string, len(docs))
+	hasRefs := false
+	for i, doc := range docs {
+		if doc == "" {
 			continue
 		}
-		man, err := ParseChangeMarkdown(string(raw), path)
+		man, err := ParseChangeMarkdown(doc, "")
 		if err != nil {
 			continue
 		}

@@ -27,6 +27,10 @@ func TestOrcaDocs(t *testing.T) {
 		"task root",
 		"silent",
 		"unverified",
+		"qrtx workspace start",
+		"You run it yourself",
+		"Settings → Agents",
+		"without asking",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("docs/orca.md does not mention %q", want)
