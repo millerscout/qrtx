@@ -148,8 +148,9 @@ func (r *replacement) stop() {
 }
 
 // step moves the replacement on and reports whether to hand over now. The
-// trial takes the slot of a pass (busy), so it waits for the running step.
-func (r *replacement) step(busy *int32, eligible func() bool, logf func(string, ...any)) bool {
+// trial takes the slot of a pass (busy), so it waits for the running step, and
+// starts only once no slow step runs either.
+func (r *replacement) step(busy, slowBusy *int32, eligible func() bool, logf func(string, ...any)) bool {
 	if r.result != nil {
 		select {
 		case err := <-r.result:
@@ -173,7 +174,8 @@ func (r *replacement) step(busy *int32, eligible func() bool, logf func(string, 
 		return false
 	}
 	r.pending.Store(true)
-	if !atomic.CompareAndSwapInt32(busy, 0, 1) {
+	// pending keeps a new slow step from starting once this one is over.
+	if atomic.LoadInt32(slowBusy) == 1 || !atomic.CompareAndSwapInt32(busy, 0, 1) {
 		return false
 	}
 	r.trialled = *r.watch.seen

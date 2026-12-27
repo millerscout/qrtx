@@ -42,6 +42,7 @@ type trackerRule struct {
 	StatusMap    map[string]string `yaml:"status_map,omitempty"`
 	ReviewStatus string            `yaml:"review_status,omitempty"`
 	AutoCard     *bool             `yaml:"auto_card,omitempty"`
+	AutoLand     *bool             `yaml:"auto_land,omitempty"`
 	Mirror       string            `yaml:"mirror,omitempty"`
 	Comments     string            `yaml:"comments,omitempty"`
 	Timeout      int               `yaml:"timeout,omitempty"`
@@ -51,11 +52,11 @@ type trackerRule struct {
 }
 
 var trackerRuleKeys = map[string]bool{"match": true, "backend": true, "config": true, "status_map": true,
-	"review_status": true, "auto_card": true, "mirror": true, "comments": true, "timeout": true}
+	"review_status": true, "auto_card": true, "auto_land": true, "mirror": true, "comments": true, "timeout": true}
 
 func (r *trackerRule) block() TrackerConfig {
 	return TrackerConfig{Backend: r.Backend, Config: maps.Clone(r.Config), StatusMap: maps.Clone(r.StatusMap),
-		ReviewStatus: r.ReviewStatus, AutoCard: r.AutoCard, Mirror: r.Mirror, Comments: r.Comments, Timeout: r.Timeout}
+		ReviewStatus: r.ReviewStatus, AutoCard: r.AutoCard, AutoLand: r.AutoLand, Mirror: r.Mirror, Comments: r.Comments, Timeout: r.Timeout}
 }
 
 // matches reports whether repo (host/owner/name) is one of the rule's. The

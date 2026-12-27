@@ -185,6 +185,10 @@ type daemonWork func(root string, logw io.Writer)
 
 var daemonRootWork []daemonWork
 
+// daemonSlowWork is per-root work that may wait on a remote for minutes. It
+// runs in its own goroutine, so the outbox, watch and poll keep their tick.
+var daemonSlowWork []daemonWork
+
 // daemonWakeEvery is the longest the daemon sleeps, however long its tick is:
 // each wake reads the ticks again and refreshes the lock. Tests shorten it.
 var daemonWakeEvery = 5 * time.Second
@@ -281,7 +285,8 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 	logf("started (tick %s, interval %s)", set.Tick, set.Interval)
 	_ = withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error { return trimEventsLocked(tx.dir, tx.now) })
 
-	var busy int32
+	var busy, slowBusy int32
+	working := func() bool { return atomic.LoadInt32(&busy) == 1 || atomic.LoadInt32(&slowBusy) == 1 }
 	stopRequested := func() bool {
 		_, err := os.Stat(filepath.Join(dir, daemonStopFile))
 		return err == nil
@@ -303,6 +308,18 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 					return
 				}
 				w(r, logw)
+			}
+		}
+	}
+	runSlow := func(roots []string) {
+		for _, r := range roots {
+			for _, w := range daemonSlowWork {
+				if stopRequested() || repl.pending.Load() {
+					return
+				}
+				if rootExists(r) {
+					w(r, logw)
+				}
 			}
 		}
 	}
@@ -381,7 +398,7 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 		}
 		if stop {
 			repl.stop()
-		} else if repl.step(&busy, func() bool { return successorRoot(onDisk) != "" }, logf) {
+		} else if repl.step(&busy, &slowBusy, func() bool { return successorRoot(onDisk) != "" }, logf) {
 			if handOver() {
 				return nil
 			}
@@ -409,10 +426,10 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 			known = roots
 		}
 		if stop || len(roots) == 0 {
-			if stop && atomic.LoadInt32(&busy) == 1 {
+			if stop && working() {
 				logf("stop requested: waiting for the running step")
 			}
-			for i := 0; i < 600 && atomic.LoadInt32(&busy) == 1; i++ {
+			for i := 0; i < 600 && working(); i++ {
 				time.Sleep(50 * time.Millisecond)
 			}
 			for _, r := range known {
@@ -471,6 +488,17 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 					}
 				}()
 				runRoots(rs)
+			}(roots)
+		}
+		if !repl.pending.Load() && atomic.CompareAndSwapInt32(&slowBusy, 0, 1) {
+			go func(rs []string) {
+				defer func() {
+					atomic.StoreInt32(&slowBusy, 0)
+					if repl.pending.Load() {
+						repl.signal()
+					}
+				}()
+				runSlow(rs)
 			}(roots)
 		}
 	}

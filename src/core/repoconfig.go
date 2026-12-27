@@ -145,6 +145,10 @@ type TrackerConfig struct {
 	// AutoCard, when false, stops /sdd-propose from creating a card for a
 	// change that has none. Unset means on for hosted trackers.
 	AutoCard *bool `yaml:"auto_card,omitempty"`
+	// AutoLand, when false, stops the sync daemon from moving a card in review
+	// to Done after its changes reach origin's default branch. Unset means on
+	// where review_status is set and the backend is not file.
+	AutoLand *bool `yaml:"auto_land,omitempty"`
 	// Mirror is the granularity of issues qrtx creates: change (default) or
 	// phases, which adds a subtask per roadmap phase.
 	Mirror string `yaml:"mirror"`

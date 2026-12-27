@@ -19,6 +19,8 @@ type trackerSettings struct {
 	ReviewStatus string
 	// AutoCard is whether propose creates a card for a change with none.
 	AutoCard bool
+	// AutoLand is false when tracker.auto_land turns auto-land off.
+	AutoLand bool
 	// Rule is set when the settings come from a trackers.yaml rule.
 	Rule *trackerRule
 }
@@ -46,6 +48,7 @@ func validateTrackerConfig(c TrackerConfig) (trackerSettings, error) {
 	if c.AutoCard != nil {
 		s.AutoCard = *c.AutoCard
 	}
+	s.AutoLand = c.AutoLand == nil || *c.AutoLand
 	if err := checkBackendName(s.Backend); err != nil {
 		return s, fmt.Errorf("%s tracker.backend: %w", RepoConfigFile, err)
 	}

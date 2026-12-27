@@ -232,11 +232,39 @@ func fakeTrackerMain() int {
 			// A listing that never ends: every page has a next cursor.
 			return fakeReply(map[string]any{"issues": []Issue{}, "cursor": "more"}, "")
 		}
+		// A "by-category" file makes the listing honor the category filter.
+		if _, err := os.Stat(filepath.Join(fakeDir(), "by-category")); err == nil {
+			var f IssueFilter
+			_ = json.Unmarshal(a["filter"], &f)
+			kept := []Issue{}
+			for _, is := range s.Issues {
+				if len(f.Categories) == 0 || containsString(f.Categories, is.Status.Category) {
+					kept = append(kept, is)
+				}
+			}
+			return fakeReply(map[string]any{"issues": kept}, "")
+		}
+		// A "paged" file makes the listing return one issue per page.
+		if _, err := os.Stat(filepath.Join(fakeDir(), "paged")); err == nil && len(s.Issues) > 0 {
+			var f IssueFilter
+			_ = json.Unmarshal(a["filter"], &f)
+			n, _ := strconv.Atoi(f.Cursor)
+			next := ""
+			if n+1 < len(s.Issues) {
+				next = strconv.Itoa(n + 1)
+			}
+			return fakeReply(map[string]any{"issues": s.Issues[n : n+1], "cursor": next}, "")
+		}
 		return fakeReply(map[string]any{"issues": s.Issues}, "")
 	case OpGetIssue:
 		i := find(str("id"))
 		if i < 0 {
 			return fakeReply(nil, ErrCodeNotFound)
+		}
+		// A "get-status" file is the status the card has moved to since it was
+		// listed.
+		if b, err := os.ReadFile(filepath.Join(fakeDir(), "get-status")); err == nil {
+			s.Issues[i].Status.Name = strings.TrimSpace(string(b))
 		}
 		return fakeReply(s.Issues[i], "")
 	case OpCreateIssue:
@@ -320,6 +348,10 @@ func fakeTrackerMain() int {
 		// "badstatus" is a board that has no column for the requested status.
 		if mode == "badstatus" && str("native") != "" {
 			return fakeReply(nil, ErrCodeInvalidTransition)
+		}
+		// A "transition-down" file fails the write while reads still work.
+		if _, err := os.Stat(filepath.Join(fakeDir(), "transition-down")); err == nil {
+			return fakeReply(nil, ErrCodeUnavailable)
 		}
 		s.Issues[i].Status = IssueStatus{Name: str("native"), Category: str("category")}
 		saveFake(s)

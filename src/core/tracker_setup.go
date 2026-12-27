@@ -66,6 +66,14 @@ func SetTrackerConfig(repoRoot string, c TrackerConfig) (bool, error) {
 			_ = m.Content[i+1].Decode(&old)
 		}
 	}
+	// auto_land is the user's switch, not a property of the place written: a
+	// setup or migration that does not name it keeps it.
+	if c.AutoLand == nil {
+		c.AutoLand = old.AutoLand
+	}
+	if c.AutoLand != nil {
+		block["auto_land"] = *c.AutoLand
+	}
 	if hostTracker == nil {
 		count := len(c.Previous)
 		if count == 0 {

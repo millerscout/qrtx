@@ -45,6 +45,26 @@ The architecture scan never enters dot directories, `vendor`, `node_modules`, `t
 
 A `docs.wiki` block also turns on publishing at archive: `change archive` then queues the change's docs, sends them, and ticks a `## Wiki` task if the manifest has one. Without the block, archive does not touch the wiki. A failure to publish never fails the archive; `docs publish --retry` sends what is queued.
 
+### Closing cards after the merge: `tracker.auto_land`
+
+Where `tracker.review_status` is set and the backend is not `file`, the sync daemon moves a card in that status to Done once its changes are archived on origin's default branch. Every `sync.interval` (default 2 minutes) while a session is live, and on the daemon's first tick, it fetches that branch (never prompting; ssh runs in batch mode unless `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand` is set) and lists the unfinished cards, keeping those in the review status whatever category the board gives that column. A failed fetch uses the last known `origin` ref, and a tracker that cannot be reached is tried again at the next interval. Only a remote-tracking ref counts (`origin/HEAD`, else `origin/main`, else `origin/master`), so an archive on a feature branch or an unpushed `main` moves nothing.
+
+A card moves when it links at least one change and every change it links is archived there. It stays when:
+
+- it links a change of another repository, or (in a project below the git top level, or with `project` set) of another project;
+- an active change in any worktree links it, unless that change is already archived on origin and the worktree has not pulled the archive;
+- any worktree holds an archive of the change that origin lacks (by folder name or manifest text), or a new active change next to the merged archive; an unmerged archive also holds the cards its manifest links.
+
+Refs with a role (phase, deferred, domain) are not change links, and a card with none of the others is left alone. qrtx closes a card once for the archives it saw: move it back to In Review and it stays there. Each close shows in `qrtx sync inbox` and `sync.log`; the record is `autoland.json` in the shared state directory.
+
+```yaml
+tracker:
+  review_status: In Review
+  auto_land: false   # optional; turns auto-land off
+```
+
+`auto_land: false` in any worktree of the project (or in the `trackers.yaml` rule that applies) turns it off for all of them, and `qrtx tracker setup` keeps the key. Nothing runs when the daemon is off (`CI`, `--no-daemon`, `QRTX_NO_DAEMON=1`) or the repository has no `origin`. `qrtx tracker land` works as before. A daemon that was already running when you upgraded gets the behaviour at its next start (`qrtx sync stop` to hurry).
+
 ### `qrtx config` and `qrtx init`
 
 `qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `apply_builder`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
