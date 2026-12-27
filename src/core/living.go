@@ -195,15 +195,54 @@ const maxHiddenListed = 5
 
 var (
 	behaviourOwnerRE = regexp.MustCompile(`^- ([A-Za-z0-9][A-Za-z0-9_-]*/[SQ]\d+)\b`)
-	modifiesRE       = regexp.MustCompile(`\bMODIFIES ([A-Za-z0-9][A-Za-z0-9_-]*/[SQ]\d+)\b`)
+	modifiesRE       = regexp.MustCompile(`\bMODIFIES `)
+	// targetRE reads one item of a MODIFIES list; the slug may be left out
+	// after the first. targetJoinRE joins two items, and targetEndRE is what
+	// may follow an item with no slug when the list stops there.
+	targetRE     = regexp.MustCompile(`^(?:([A-Za-z0-9][A-Za-z0-9_-]*)/)?([SQD]\d+)\b`)
+	targetJoinRE = regexp.MustCompile(`^(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)`)
+	targetEndRE  = regexp.MustCompile(`^(?:\s*$|\s*[.;:()]|\s+WHEN\b)`)
 )
+
+// modifiedTargets returns the ids in the lists written right after MODIFIES,
+// such as `a/S4 and a/S6` or `a/Q2 and S3`, where an item with no slug takes
+// the one before it. A list ends at the first other word. An item with no slug
+// counts only when the list goes on or visibly ends after it, so prose such as
+// `a/S4 and S6 stays` does not hide S6.
+func modifiedTargets(line string) []string {
+	var out []string
+	for _, at := range modifiesRE.FindAllStringIndex(line, -1) {
+		rest, slug := line[at[1]:], ""
+		for {
+			m := targetRE.FindStringSubmatch(rest)
+			if m == nil {
+				break
+			}
+			rest = rest[len(m[0]):]
+			join := targetJoinRE.FindString(rest)
+			if m[1] != "" {
+				slug = m[1]
+			} else if slug == "" || (join == "" && !targetEndRE.MatchString(rest)) {
+				break
+			}
+			out = append(out, slug+"/"+m[2])
+			if join == "" {
+				break
+			}
+			rest = rest[len(join):]
+		}
+	}
+	return out
+}
 
 // dropSuperseded hides the promises a later archived promise says it MODIFIES
 // (`S1 (Q1) MODIFIES other-change/S4 WHEN …`), since the older one no longer
 // holds and only costs context. The contract file is untouched, so history
 // stays; the drop happens when propose-context reads the section. A block left
 // with no bullets loses its heading, and a one-line note says how many were
-// hidden. A promise never supersedes itself. ACE (arXiv 2510.04618) lists
+// hidden. A promise never supersedes itself. A D<n> target hides nothing:
+// behaviourBlock writes only requirements and scenarios into a contract, so
+// there is no decision line to hide. ACE (arXiv 2510.04618) lists
 // pruning outdated entries only as a possible extension, and WikiTrace (arXiv
 // 2611.14320) revises conflicting entries instead of hiding them, so this is
 // our design, not a result either paper shows.
@@ -215,10 +254,10 @@ func dropSuperseded(section string) string {
 		if m == nil {
 			continue
 		}
-		for _, t := range modifiesRE.FindAllStringSubmatch(l, -1) {
-			if t[1] != m[1] {
-				if _, seen := gone[t[1]]; !seen {
-					gone[t[1]] = m[1]
+		for _, t := range modifiedTargets(l) {
+			if t != m[1] {
+				if _, seen := gone[t]; !seen {
+					gone[t] = m[1]
 				}
 			}
 		}

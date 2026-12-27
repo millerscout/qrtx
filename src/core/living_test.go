@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -178,6 +179,49 @@ func TestDropSupersededHidesModifiedPromises(t *testing.T) {
 	}
 	if dropSuperseded("### x\n\n- x/S1 WHEN a THEN b\n") != "### x\n\n- x/S1 WHEN a THEN b\n" {
 		t.Fatal("a section with no MODIFIES must be unchanged")
+	}
+}
+
+func TestDropSupersededTargetLists(t *testing.T) {
+	const old = "### 2026-11-01 a\n\n- a/Q2 q\n- a/S1 s\n- a/S3 s\n- a/S4 s\n- a/S5 s\n- a/S6 s\n\n### 2026-12-01 b\n\n"
+	for _, c := range []struct {
+		modifies string
+		hidden   []string
+	}{
+		{"MODIFIES a/S4 and a/S6", []string{"a/S4", "a/S6"}},
+		{"MODIFIES a/S1, a/S4, and a/S6", []string{"a/S1", "a/S4", "a/S6"}},
+		{"MODIFIES a/S1, MODIFIES a/S3", []string{"a/S1", "a/S3"}},
+		{"MODIFIES a/Q2 and S3", []string{"a/Q2", "a/S3"}},
+		{"MODIFIES a/S4, S5 and S6", []string{"a/S4", "a/S5", "a/S6"}},
+		{"MODIFIES a/S4 and S6 (never again)", []string{"a/S4", "a/S6"}},
+		{"MODIFIES a/D2", nil},
+		{"MODIFIES a/D2 and a/S4", []string{"a/S4"}},
+		{"MODIFIES a/D2 and S4", []string{"a/S4"}},
+		{"MODIFIES a/S4, which a/S5 needs", []string{"a/S4"}},
+		{"MODIFIES a/S4 and S6 stays", []string{"a/S4"}},
+		{"MODIFIES a/S4 WHEN a/S5 and a/S6", []string{"a/S4"}},
+		{"MODIFIES b/S1 and a/S4", []string{"a/S4"}},
+	} {
+		section := old + "- b/S1 (Q1) " + c.modifies + " WHEN a THEN b\n"
+		got := dropSuperseded(section)
+		if len(c.hidden) == 0 {
+			if got != section {
+				t.Errorf("%q: the section must be unchanged: %q", c.modifies, got)
+			}
+			continue
+		}
+		if note := fmt.Sprintf("(%d superseded promise(s) hidden", len(c.hidden)); !strings.Contains(got, note) {
+			t.Errorf("%q: want %q in %q", c.modifies, note, got)
+		}
+		for _, id := range []string{"a/Q2", "a/S1", "a/S3", "a/S4", "a/S5", "a/S6", "b/S1"} {
+			hidden := slices.Contains(c.hidden, id)
+			if strings.Contains(got, "\n- "+id+" ") == hidden {
+				t.Errorf("%q: %s hidden must be %v: %q", c.modifies, id, hidden, got)
+			}
+			if strings.Contains(got, id+" (replaced by b/S1)") != hidden {
+				t.Errorf("%q: the note is wrong about %s: %q", c.modifies, id, got)
+			}
+		}
 	}
 }
 
