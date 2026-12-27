@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,15 @@ const (
 	// rebase merge may have added.
 	cleanupProofCommits = 50
 )
+
+// orcaRemoveTimeout bounds a removal through Orca, which runs the archive hook.
+// Orca's own CLI waits 5 minutes: 2 for the hook and 3 for the deletion. A
+// variable for tests.
+var orcaRemoveTimeout = 6 * time.Minute
+
+// leftoverKey is the branch setting that holds the folder Orca was asked to
+// remove, so a later run can still name it. It goes with the branch's settings.
+const leftoverKey = ".qrtxremoving"
 
 // cleanupMergeTree is the tree a merge of tip into base would give. A variable
 // for tests (an old git).
@@ -57,6 +67,8 @@ type CleanupPlan struct {
 	sha        string // the branch tip that was checked, "" with no branch
 	worktree   string // the worktree to remove, "" for none
 	keep       string // why the branch and its checkout stay, "" to delete
+	orca       string // the Orca CLI that removes the worktree, "" for git
+	left       string // the folder an earlier removal through Orca left, or ""
 }
 
 // Refused reports whether a check failed: RunCleanup then does nothing.
@@ -146,7 +158,23 @@ func PlanCleanup(root, slug, branch string, who SessionInfo) (*CleanupPlan, erro
 
 	p.Steps = append(p.Steps, "land the card of "+slug, "release the claims of "+slug)
 	if p.worktree != "" {
-		p.Steps = append(p.Steps, "remove the worktree "+p.worktree)
+		how := "orca worktree rm --run-hooks"
+		cli, err := orcaListing(p.worktree)
+		if err != nil {
+			why := orcaReason(err)
+			p.check("Orca is not used: %s", why)
+			how = "git worktree remove (" + why + ")"
+		} else {
+			p.orca = cli
+			if err := p.checkOrcaAgents(); err != nil {
+				p.refuse("%v", err)
+			}
+		}
+		p.Steps = append(p.Steps, "remove the worktree "+p.worktree+" with "+how)
+	} else if p.keep == "" {
+		if p.left = p.leftover(); p.left != "" {
+			p.Steps = append(p.Steps, "remove the leftover folder "+p.left)
+		}
 	}
 	switch {
 	case p.sha == "":
@@ -666,11 +694,23 @@ func RunCleanup(p *CleanupPlan, stdout io.Writer) error {
 
 	removed := true
 	if p.worktree != "" {
-		if err := p.removeWorktree(); err != nil {
+		note, err := p.removeWorktree(say)
+		var left leftFolder
+		switch {
+		case errors.As(err, &left):
+			// git no longer lists the worktree, so the branch can go.
+			fail("worktree", "%v", err)
+		case err != nil:
 			fail("worktree", "%v", err)
 			removed = false
+		default:
+			say("worktree", "removed %s%s", p.worktree, note)
+		}
+	} else if p.left != "" {
+		if err := removeStateFolder(p.left); err != nil {
+			fail("worktree", "%v", err)
 		} else {
-			say("worktree", "removed %s", p.worktree)
+			say("worktree", "removed %s", p.left)
 		}
 	} else if p.keep == "" {
 		say("worktree", "already done: %s has none", p.Branch)
@@ -905,8 +945,100 @@ func (p *CleanupPlan) checkWorktree() (bool, error) {
 	if id := activeElsewhere(p.main, p.worktree, p.who.ID, time.Now()); id != "" {
 		return false, fmt.Errorf("session %s is active in %s", id, p.worktree)
 	}
+	if p.orca != "" {
+		if err := p.checkOrcaAgents(); err != nil {
+			return false, err
+		}
+	}
 	return true, nil
 }
+
+// orcaListing returns the Orca CLI when Orca lists dir as a worktree it can
+// remove, else why git removes it. It never opens Orca.
+func orcaListing(dir string) (string, error) {
+	cli, _ := findOrcaCLI()
+	if cli == "" {
+		return "", errors.New("the Orca CLI is not found")
+	}
+	raw, err := runOrca(cli, orcaCallTimeout, "worktree", "show", "--worktree", "path:"+dir)
+	if err != nil {
+		return "", err
+	}
+	var shown struct {
+		Worktree *struct {
+			Path           string `json:"path"`
+			IsMainWorktree bool   `json:"isMainWorktree"`
+		} `json:"worktree"`
+	}
+	if err := json.Unmarshal(raw, &shown); err != nil || shown.Worktree == nil || shown.Worktree.Path == "" {
+		return "", fmt.Errorf("orca worktree show: unreadable answer: %s", raw)
+	}
+	if shown.Worktree.IsMainWorktree {
+		return "", errors.New("Orca lists it as the main worktree")
+	}
+	return cli, nil
+}
+
+// checkOrcaAgents refuses an agent at work in the worktree, and a list that
+// cannot be read. An agent whose checkout cannot be read is not this one's.
+func (p *CleanupPlan) checkOrcaAgents() error {
+	busy, err := orcaBusyAgent(p.orca)
+	if err != nil {
+		return err
+	}
+	dir := canonicalRoot(p.worktree)
+	for _, a := range busy {
+		if a.path == dir {
+			return fmt.Errorf("an agent is %s in %s (%s)", a.state, p.worktree, a.title)
+		}
+	}
+	return nil
+}
+
+// orcaReason is err on one short line: Orca's error code in place of its whole
+// error object, which lists every selector form it takes.
+func orcaReason(err error) string {
+	why := err.Error()
+	if head, object, ok := strings.Cut(why, ": {"); ok {
+		var said struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Error   struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if json.Unmarshal([]byte("{"+object), &said) == nil {
+			for _, s := range []string{said.Code, said.Error.Code, said.Message} {
+				if s != "" {
+					why = head + ": " + s
+					break
+				}
+			}
+		}
+	}
+	return truncateRunes(strings.Join(strings.Fields(why), " "), 200)
+}
+
+// leftover is the folder an earlier run asked Orca to remove, when it is still
+// there and git no longer lists it as a worktree.
+func (p *CleanupPlan) leftover() string {
+	out, err := gitOut(p.main, "config", "--local", "--get", "branch."+p.Branch+leftoverKey)
+	dir := strings.TrimSpace(out)
+	if err != nil || !filepath.IsAbs(dir) {
+		return ""
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return ""
+	}
+	list, err := listWorktrees(p.main)
+	if err != nil || slices.ContainsFunc(list, func(w worktree) bool { return w.Path == dir }) {
+		return ""
+	}
+	return dir
+}
+
+// leftFolder says that the worktree is gone from git but its folder stays.
+type leftFolder struct{ error }
 
 // missingFolder says why a listed worktree whose folder cannot be read is not
 // removed: it may have moved, or its disk may not be mounted.
@@ -915,11 +1047,60 @@ func missingFolder(path string, err error) string {
 }
 
 // removeWorktree checks the worktree again, because git deletes ignored files
-// without asking, and removes it without force.
-func (p *CleanupPlan) removeWorktree() error {
-	if listed, err := p.checkWorktree(); !listed {
-		return err
+// without asking, and removes it without force, through Orca when it lists it.
+// note is what the result line adds.
+func (p *CleanupPlan) removeWorktree(say cleanupSay) (note string, err error) {
+	listed, err := p.checkWorktree()
+	switch {
+	case err != nil:
+		return "", err
+	case p.orca != "" && !listed:
+		return "", p.removeLeftFolder()
+	case p.orca != "":
+		return p.removeThroughOrca(say)
+	case !listed:
+		return "", nil
 	}
+	return "", p.removeThroughGit()
+}
+
+// removeThroughOrca asks Orca to remove the worktree and run its archive hook.
+// After an error git is not asked to remove it: the hook may have run.
+func (p *CleanupPlan) removeThroughOrca(say cleanupSay) (string, error) {
+	if p.sha != "" {
+		if out, err := gitRun(p.main, "config", "--local", "branch."+p.Branch+leftoverKey, p.worktree); err != nil {
+			return "", fmt.Errorf("git config: %s", out)
+		}
+	}
+	raw, err := runOrca(p.orca, orcaRemoveTimeout, "worktree", "rm", "--worktree", "path:"+p.worktree, "--run-hooks")
+	if err == nil {
+		var answer struct {
+			Removed bool `json:"removed"`
+		}
+		if json.Unmarshal(raw, &answer) != nil || !answer.Removed {
+			err = fmt.Errorf("orca worktree rm: unreadable answer: %s", raw)
+		}
+	}
+	if err == nil {
+		return " (Orca, hooks run)", removeStateFolder(p.worktree)
+	}
+	list, lerr := listWorktrees(p.main)
+	if lerr != nil || slices.ContainsFunc(list, func(w worktree) bool { return w.Path == p.worktree }) {
+		return "", err
+	}
+	say("worktree", "warning: %v", err)
+	return "", p.removeLeftFolder()
+}
+
+// removeLeftFolder removes what is left of a worktree git no longer lists.
+func (p *CleanupPlan) removeLeftFolder() error {
+	if err := removeStateFolder(p.worktree); err != nil {
+		return leftFolder{err}
+	}
+	return nil
+}
+
+func (p *CleanupPlan) removeThroughGit() error {
 	out, err := gitRun(p.main, "worktree", "remove", p.worktree)
 	if err == nil {
 		return removeStateFolder(p.worktree)

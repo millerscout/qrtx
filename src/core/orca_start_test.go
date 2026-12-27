@@ -13,7 +13,8 @@ import (
 )
 
 // fakeOrcaScript records each call and answers from <verb>.json in
-// $QRTX_TEST_ORCA; <verb>.exit sets the exit code and <verb>.sleep hangs.
+// $QRTX_TEST_ORCA; <verb>.exit sets the exit code, <verb>.sleep hangs and
+// <verb>.sh runs first, to do what Orca would.
 const fakeOrcaScript = `#!/bin/sh
 dir="$QRTX_TEST_ORCA"
 line=""
@@ -22,6 +23,7 @@ printf '%s\n' "$line" >> "$dir/calls"
 verb="$1"
 case "$2" in ""|-*) ;; *) verb="$1_$2" ;; esac
 [ -f "$dir/$verb.sleep" ] && exec sleep 5
+[ -f "$dir/$verb.sh" ] && sh "$dir/$verb.sh"
 [ -f "$dir/$verb.json" ] && cat "$dir/$verb.json"
 [ "$verb" = open ] && [ -f "$dir/status_after.json" ] && cp "$dir/status_after.json" "$dir/status.json"
 [ -f "$dir/$verb.exit" ] && exit "$(cat "$dir/$verb.exit")"
