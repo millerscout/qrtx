@@ -1,0 +1,3 @@
+### Added
+
+- **Chain a build handoff into validation in Orca** (change `orca-launch-handoff`): set `handoff_chain: on` in `.sdd.yaml` and, inside Orca with `handoff_in_app: true`, a build handoff has the agent run the new `qrtx change chain --change <slug>` in the background. It starts and names the build session, waits until every task is done and no other session has been at work in the checkout for 3 minutes, then starts and names the validate session. It stops and says why when a session needs a person, the checkout goes quiet with tasks open, Orca stops answering or 6 hours pass; `--resume` goes on from the record it keeps. Off by default; with it off nothing changes. It never closes a session.

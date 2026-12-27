@@ -392,6 +392,20 @@ func handoffDelegateSteps(slug, folder, prompt, model, role string) []string {
 	)
 }
 
+// handoffModelEffort is the model and effort a handoff names for the session
+// it starts. The model is the default when the config cannot be read: only an
+// explicit off or inherit removes it. The effort needs a model.
+func handoffModelEffort(cfg RepoConfig, cfgErr error) (model, effort string) {
+	model = DefaultHandoffModel
+	if cfgErr == nil {
+		model = cfg.HandoffModelID()
+	}
+	if cfgErr == nil && model != "" {
+		effort = cfg.HandoffEffortValue()
+	}
+	return model, effort
+}
+
 // WriteHandoff writes sdd/changes/<slug>/handoff.md: the facts a fresh
 // session needs (open tasks, branch, commit, worktree, uncommitted files) and
 // a Notes section whose text it keeps from the file already there. A file
@@ -461,17 +475,8 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
 		return Handoff{}, err
 	}
-	// The model is the default when the config cannot be read: only an
-	// explicit off or inherit removes it.
 	cfg, cfgErr := LoadRepoConfig(repoRoot)
-	model := DefaultHandoffModel
-	if cfgErr == nil {
-		model = cfg.HandoffModelID()
-	}
-	effort := ""
-	if cfgErr == nil && model != "" {
-		effort = cfg.HandoffEffortValue()
-	}
+	model, effort := handoffModelEffort(cfg, cfgErr)
 	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model, effort)}
 	for _, line := range strings.Split(notes, "\n") {
 		if strings.TrimSpace(line) != "" {
@@ -485,7 +490,7 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") != handoffHostDesktop && os.Getenv(orcaSessionEnv) != "" {
 		// Without a worktree the steps would name no folder.
 		if cli, _ := findOrcaCLI(); cli != "" && worktree != "" {
-			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate)}
+			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn())}
 		}
 	}
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
@@ -636,24 +641,40 @@ const (
 // chat is pinned because renaming it takes a chat session id. The effort
 // follows the model, because Orca refuses one without the other.
 func orcaLaunchCmd(cli, worktree, prompt, model, effort string) string {
-	cmd := shellQuote(cli) + " agent launch --agent claude"
-	if worktree != "" {
-		cmd += " --worktree " + shellQuote("path:"+worktree)
+	args := orcaLaunchArgs(worktree, prompt, model, effort)
+	cmd := shellQuote(cli)
+	for i, a := range args {
+		if i > 0 && args[i-1] == "--prompt" {
+			cmd += " " + handoffQuote(a)
+			continue
+		}
+		cmd += " " + shellQuote(a)
 	}
-	cmd += " --surface chat"
+	return cmd
+}
+
+// orcaLaunchArgs are the words after the Orca CLI of that line, without
+// --json: the printed line and the chain command start a session with the
+// same flags.
+func orcaLaunchArgs(worktree, prompt, model, effort string) []string {
+	args := []string{"agent", "launch", "--agent", "claude"}
+	if worktree != "" {
+		args = append(args, "--worktree", "path:"+worktree)
+	}
+	args = append(args, "--surface", "chat")
 	if model != "" {
-		cmd += " --model " + shellQuote(model)
+		args = append(args, "--model", model)
 		if effort != "" {
-			cmd += " --effort " + shellQuote(effort)
+			args = append(args, "--effort", effort)
 		}
 	}
-	return cmd + " --prompt " + handoffQuote(prompt)
+	return append(args, "--prompt", prompt)
 }
 
 // handoffOrcaSteps is the block the agent follows inside Orca to start the
 // fresh session itself. Orca has no way to close or archive a session and no
 // relay of reports, so the new session replaces this one, which stays open.
-func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate bool) []string {
+func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool) []string {
 	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
 	cli = shellQuote(cli)
 	steps := []string{
@@ -663,6 +684,19 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
 		handoffNotStartedStep,
 		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+	}
+	// handoff_chain: one command starts the build session, waits for it and
+	// starts the validate session, so the steps that launch and name a session
+	// by hand give way to it. It applies to a build handoff only.
+	if chain && role == HandoffRoleBuild {
+		steps = []string{
+			"1. Run " + CLIName + " change chain --change " + slug + " as a background command (not in the foreground and not with a sleep). It starts the build session in this checkout as a chat, names it " + slug + " · build, waits until every task is done and no other session is at work, then starts and names the " + slug + " · validate session. It starts no new worktree and closes nothing. Do not start or name a session yourself.",
+			"2. When the command ends, say its last line in one line. When it stopped, that line says why and how to go on (" + CLIName + " change chain --change " + slug + " --resume): do not retry it, and do not run it again unless that line says to.",
+			"3. Orca has no way to close or archive a session, so do not archive, close or detach this one: it stays open. Say so in one line.",
+			"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry and do not work around it.",
+			"If the chain could not start, give the user the prompt and the launch lines below, when there are any.",
+			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
+		}
 	}
 	if delegate {
 		steps = append(steps, "Orca does not relay reports between sessions, so this handoff has no parent: the new session replaces this one, and a root's wait for a child's report does not apply.")

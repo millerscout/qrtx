@@ -43,7 +43,7 @@ func enters(n int) string { return strings.Repeat(kEnter, n) }
 // allSets gives every option with --set.
 func allSets() []string {
 	var args []string
-	for _, kv := range []string{"pr_mode=change", "pr_sync=off", "diff_check=warn", "edit_guard=on", "handoff_in_app=false", "handoff_model=off", "handoff_effort=off", "apply_builder=off", "pr_account=octocat", "session_rotate_at=off", "session_rotate_at_phase=off", "tracker.mirror=change"} {
+	for _, kv := range []string{"pr_mode=change", "pr_sync=off", "diff_check=warn", "edit_guard=on", "handoff_in_app=false", "handoff_model=off", "handoff_effort=off", "handoff_chain=off", "apply_builder=off", "pr_account=octocat", "session_rotate_at=off", "session_rotate_at_phase=off", "tracker.mirror=change"} {
 		args = append(args, "--set", kv)
 	}
 	return args
@@ -66,12 +66,12 @@ func untouched(t *testing.T, root, sdd string) {
 // pr_sync, after the summary.
 func TestWizardInitDefaults(t *testing.T) {
 	_, file := configProject(t, "")
-	raw := wizardKeys(t, enters(14))
+	raw := wizardKeys(t, enters(15))
 	out, _ := mustRun(t, "init", "--no-skills")
 	if got := file(); got != "pr_mode: change\npr_sync: off\n" {
 		t.Fatalf("file %q\n%s", got, out)
 	}
-	if raw.asked != 14 || raw.on {
+	if raw.asked != 15 || raw.on {
 		t.Fatalf("%d questions, raw %v", raw.asked, raw.on)
 	}
 	for _, want := range []string{"Issue tracker: keep the file backend", "About to write", "tracker: unchanged", "  pr_mode: change", "Write this: Write", "set pr_sync: off"} {
@@ -81,7 +81,7 @@ func TestWizardInitDefaults(t *testing.T) {
 	}
 	// A block that exists is kept, highlighted first.
 	_, file = configProject(t, "tracker:\n  backend: file\n")
-	wizardKeys(t, enters(14))
+	wizardKeys(t, enters(15))
 	out, _ = mustRun(t, "init", "--no-skills")
 	if !strings.Contains(out, "keep current (file)") || !strings.HasPrefix(file(), "tracker:\n  backend: file\n") {
 		t.Fatalf("%q\n%s", file(), out)
@@ -91,7 +91,7 @@ func TestWizardInitDefaults(t *testing.T) {
 // S5, S12: Cancel, Ctrl-C, Esc and the end of input write nothing.
 func TestWizardInitCancel(t *testing.T) {
 	for name, input := range map[string]string{
-		"cancel row": enters(13) + kDown + kDown + kEnter,
+		"cancel row": enters(14) + kDown + kDown + kEnter,
 		"ctrl-c":     enters(3) + kCtrlC,
 		"esc":        enters(3) + "\x1b",
 		"input ends": enters(3),
@@ -115,7 +115,7 @@ func TestWizardInitBack(t *testing.T) {
 	raw := wizardKeys(t, kLeft+kEnter+ // left on the first step
 		kDown+kEnter+ // pr_mode: phase
 		kLeft+kEnter+ // back from pr_sync; phase is still highlighted
-		enters(11)+ // the other options
+		enters(12)+ // the other options
 		kDown+kEnter+ // Back on the summary
 		kDown+kDown+kEnter+ // the last option again: phases
 		kEnter)
@@ -135,6 +135,7 @@ func TestWizardInitTypedValues(t *testing.T) {
 	wizardKeys(t, enters(6)+ // backend and five options
 		kDown+kDown+kDown+kEnter+"m1"+kEnter+ // handoff_model
 		kEnter+ // handoff_effort
+		kEnter+ // handoff_chain
 		kEnter+ // apply_builder
 		kEnter+ // pr_account
 		kDown+kDown+kEnter+"abc"+kEnter+kBack+kBack+kBack+"500"+kEnter+ // session_rotate_at
@@ -163,9 +164,9 @@ func TestWizardInitNothingToAsk(t *testing.T) {
 // S16: a --set key gets no step and is in the summary.
 func TestWizardInitSetKeys(t *testing.T) {
 	_, file := configProject(t, "")
-	raw := wizardKeys(t, enters(13))
+	raw := wizardKeys(t, enters(14))
 	out, _ := mustRun(t, "init", "--no-skills", "--set", "pr_mode=phase")
-	if raw.asked != 13 || strings.Contains(out, "Pull requests for a change") || !strings.Contains(out, "  pr_mode: phase\n") {
+	if raw.asked != 14 || strings.Contains(out, "Pull requests for a change") || !strings.Contains(out, "  pr_mode: phase\n") {
 		t.Fatalf("asked %d:\n%s", raw.asked, out)
 	}
 	if got := file(); got != "pr_mode: phase\npr_sync: off\n" {
@@ -239,7 +240,7 @@ func TestWizardTrackerSetupTypedIDAndDecline(t *testing.T) {
 // S12, S18: the credential question comes before the first write of init.
 func TestWizardInitBindingBeforeWrites(t *testing.T) {
 	fake, root, creds := pickerRig(t)
-	wizardKeys(t, enters(12)+kEnter+kCtrlC) // options, Write, then Ctrl-C at the credential question
+	wizardKeys(t, enters(13)+kEnter+kCtrlC) // options, Write, then Ctrl-C at the credential question
 	out, _, err := run(t, "init", "--tracker", "kaneo", "--url", fake.URL, "--project", "proj2", "--token-env", "KANEO_API_KEY")
 	if !errors.Is(err, errCancelled) {
 		t.Fatalf("%v\n%s", err, out)
@@ -400,7 +401,7 @@ func TestWizardConfigEditMergedKey(t *testing.T) {
 	const sdd = "base: &b\n  pr_mode: phase\n<<: *b\n"
 	_, file := configProject(t, sdd)
 	// pr_mode: the first row is not "use default"; pr_sync: rebase.
-	wizardKeys(t, kUp+kUp+kEnter+kDown+kDown+kEnter+enters(10)+kEnter)
+	wizardKeys(t, kUp+kUp+kEnter+kDown+kDown+kEnter+enters(11)+kEnter)
 	out, _ := mustRun(t, "config", "edit")
 	if !strings.Contains(out, `"use default" is not offered`) || file() != "base: &b\n  pr_mode: phase\n<<: *b\npr_mode: change\npr_sync: rebase\n" {
 		t.Fatalf("%q\n%s", file(), out)
@@ -425,7 +426,7 @@ func TestWizardApplyErrorListsWritten(t *testing.T) {
 		args = append(args, "--url", "http://127.0.0.1:1", "--project", "p", "--token-env", "K")
 		input := kDown + kEnter // Yes
 		if name == "init" {
-			input = enters(12) + kEnter + input // the options and Write
+			input = enters(13) + kEnter + input // the options and Write
 		}
 		wizardKeys(t, input)
 		out, _, err := run(t, args...)
@@ -453,9 +454,9 @@ func TestWizardRequiredField(t *testing.T) {
 func TestWizardConfigEdit(t *testing.T) {
 	const start = "pr_mode: phase # why\nx:   'kept'\nsession_rotate_at: 500\n"
 	_, file := configProject(t, start)
-	raw := wizardKeys(t, enters(12))
+	raw := wizardKeys(t, enters(13))
 	out, _ := mustRun(t, "config", "edit")
-	if file() != start || !strings.Contains(out, "nothing changed") || raw.asked != 12 {
+	if file() != start || !strings.Contains(out, "nothing changed") || raw.asked != 13 {
 		t.Fatalf("%d %q\n%s", raw.asked, file(), out)
 	}
 	// Enter on a set key keeps it: the highlight is on the current value.
@@ -468,7 +469,7 @@ func TestWizardConfigEdit(t *testing.T) {
 	wizardKeys(t, kUp+kUp+kEnter+ // pr_mode: use default
 		kEnter+
 		kDown+kDown+kEnter+ // diff_check: fail
-		enters(9)+kEnter)
+		enters(10)+kEnter)
 	out, _ = mustRun(t, "config", "edit")
 	if got := file(); got != "x:   'kept'\nsession_rotate_at: 500\ndiff_check: fail\n" {
 		t.Fatalf("file %q\n%s", got, out)

@@ -140,6 +140,45 @@ func TestRepoConfigHandoffEffort(t *testing.T) {
 	}
 }
 
+// orca-launch-handoff S1: handoff_chain is on only for a plain on; unset, off,
+// another word, a quoted value and another type all load and read as off, and
+// `config list` shows the key with the value that applies.
+func TestHandoffChainConfig(t *testing.T) {
+	for body, want := range map[string]bool{
+		"":                        false,
+		"handoff_chain: on\n":     true,
+		"handoff_chain: ON\n":     true,
+		"handoff_chain: off\n":    false,
+		"handoff_chain: true\n":   false,
+		"handoff_chain: yes\n":    false,
+		"handoff_chain:\n":        false,
+		"handoff_chain: [on]\n":   false,
+		"handoff_chain: \"on\"\n": false,
+		"handoff_chain: maybe\n":  false,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffChainOn(); got != want {
+			t.Errorf("%q: %v, want %v", body, got, want)
+		}
+	}
+	var found bool
+	for _, o := range ConfigOptions {
+		if o.Key == "handoff_chain" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("handoff_chain is not in ConfigOptions")
+	}
+}
+
 func TestRepoConfigHandoffModel(t *testing.T) {
 	d := DefaultHandoffModel
 	for body, want := range map[string]string{

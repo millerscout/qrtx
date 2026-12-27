@@ -73,6 +73,11 @@ type RepoConfig struct {
 	// it is off. A node so that no value can fail the load; read it with
 	// HandoffEffortValue.
 	HandoffEffort yaml.Node `yaml:"handoff_effort"`
+	// HandoffChain is handoff_chain: on has the Orca steps of a build handoff
+	// run `change chain`, which starts the build session, waits for its tasks
+	// and starts the validate session. Off unless on. A node so that no value
+	// can fail the load; read it with HandoffChainOn.
+	HandoffChain yaml.Node `yaml:"handoff_chain"`
 	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the
 	// qrtx-builder agent; off (the default) does not. A node so that no value
 	// can fail the load; read it with ApplyBuilder.
@@ -267,6 +272,16 @@ func (c RepoConfig) HandoffInAppOn() bool {
 		return true
 	}
 	return false
+}
+
+// HandoffChainOn resolves handoff_chain: true only for a plain on (any case).
+// No key, off, a quoted value, another word or another type is off.
+func (c RepoConfig) HandoffChainOn() bool {
+	n := c.HandoffChain
+	if n.Kind != yaml.ScalarNode || n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(n.Value), "on")
 }
 
 // DefaultHandoffModel is the model a handoff names when handoff_model is unset.

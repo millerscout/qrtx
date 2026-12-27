@@ -389,6 +389,9 @@ func ArchiveChange(repoRoot, slug string) error {
 	// plan and the contract are its record. It goes only once the move has
 	// succeeded, so a refused archive keeps it.
 	_ = os.Remove(filepath.Join(dest, HandoffFile))
+	// So is the record of a `change chain` that stopped: nothing is left to
+	// resume once the change is archived.
+	_ = RemoveChainRecord(repoRoot, slug)
 	return nil
 }
 
