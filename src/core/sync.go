@@ -369,8 +369,28 @@ type SyncSettings struct {
 	Interval time.Duration
 }
 
+const defaultSyncTick = 5 * time.Second
+
+// readSyncTick reads root's sync.tick for the running daemon. ok is false when
+// the file or the value cannot be read, so the last good one stays in use.
+func readSyncTick(repoRoot string) (tick time.Duration, ok bool) {
+	cfg, err := LoadRepoConfig(repoRoot)
+	if err != nil {
+		return 0, false
+	}
+	v := strings.TrimSpace(cfg.Sync.Tick)
+	if v == "" {
+		return defaultSyncTick, true
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, false
+	}
+	return d, true
+}
+
 func loadSyncSettings(repoRoot string) SyncSettings {
-	s := SyncSettings{Lease: time.Hour, Tick: 5 * time.Second, Interval: 2 * time.Minute}
+	s := SyncSettings{Lease: time.Hour, Tick: defaultSyncTick, Interval: 2 * time.Minute}
 	cfg, err := LoadRepoConfig(repoRoot)
 	if err != nil {
 		return s

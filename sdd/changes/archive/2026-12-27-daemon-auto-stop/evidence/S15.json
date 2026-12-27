@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "daemon-auto-stop",
+  "scenario": "S15",
+  "requirements": [
+    "Q7"
+  ],
+  "scenario_sha": "88dd3d14081431e5a3107dd2ea433bd512642a90c77cd5c5dcf66bd498942588",
+  "test": {
+    "command": "go test ./src/core -run '^TestDaemonTick' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b97f73411ce78837c6a523c3635f20eb42f0ca6c",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

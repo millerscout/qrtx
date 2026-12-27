@@ -113,12 +113,12 @@ What a session was last advised (the ceiling step, the number of finished phases
 
 | Command | What it does |
 |---|---|
-| `qrtx sync heartbeat [--session id] [--hook] [--quiet]` | Extends the session's lease. A repeat within `min(60s, lease/4)` only checks a marker file. It starts the daemon when none runs. It never fails the caller. |
+| `qrtx sync heartbeat [--session id] [--hook] [--quiet]` | Extends the session's lease. A repeat within `min(60s, lease/4)` only checks a marker file. It starts the daemon when none runs, and replaces one from an older release. It never fails the caller. |
 | `qrtx sync begin` / `end [--hook]` | Starts the session (and writes `QRTX_SESSION` to `$CLAUDE_ENV_FILE`), or ends it and releases its claims |
 | `qrtx sync claim <key> [--release]` | Claims (or releases) an issue ref or `<slug>/<task id>`. Fails, naming the holder, when another live session holds it. A release leaves the lease as it is. |
 | `qrtx sync inbox [--json] [--brief] [--hook]` | Shows the other sessions' events since your last look. Task ticks in your own worktree are left out unless another live session shares it. With `--brief`, 10 at most; the rest stay unread. |
 | `qrtx sync watch [--json]` | Streams new events |
-| `qrtx sync status [--json]` | Shows the daemon, sessions and their leases, claims, the outbox size, and the last remote poll. The daemon and the outbox size are reported even where sync never ran. |
+| `qrtx sync status [--json]` | Shows the daemon (its version and program; `unknown` for one from an older release), sessions and their leases, claims, the outbox size, and the last remote poll. The daemon and the outbox size are reported even where sync never ran. |
 | `qrtx sync stop` | Stops the daemon (it flushes pending tracker writes first) |
 
 ## The daemon
@@ -132,7 +132,16 @@ What a session was last advised (the ceiling step, the number of finished phases
 
 A daemon that was killed is seen as gone at once, and the next heartbeat (outside the debounce window) or claim starts another.
 
-The daemon keeps the state directory it resolved at start, so removing the worktree it was started from does not move its state or end service to the other worktrees. It skips a root that no longer exists as a directory and never creates one, and qrtx creates no `.sdd` folder under a path that is not an existing directory. Daemons started by an older binary keep the old behaviour (they recreate the removed folder): run `qrtx sync stop` once after upgrading, and the next heartbeat starts a new one.
+The daemon keeps the state directory it resolved at start, so removing the worktree it was started from does not move its state or end service to the other worktrees. It skips a root that no longer exists as a directory and never creates one, and qrtx creates no `.sdd` folder under a path that is not an existing directory.
+
+You do not have to stop the daemon after an update or a settings change:
+
+- **A replaced qrtx.** The daemon watches the program it was started from. When that file is replaced (`qrtx update`, `update --auto`, `go install`) by one that runs `help`, the daemon hands over to a new process, after the background step that is running: about 15 seconds with the default settings. Sessions, claims and the outbox stay. A missing, half-written or broken file leaves the old daemon serving.
+- **A daemon from an older release** cannot replace itself. The first heartbeat (outside its debounce window) or claim of the new qrtx in a repository asks it to leave and starts a new one, once per repository.
+- **Settings.** `sync.tick`, `sync.interval` and the `tracker:` block are read again while the daemon runs. When worktrees set different ticks, the smallest wins.
+- **What still needs `qrtx sync stop`:** a changed environment (`PATH`, `QRTX_*`, token variables), since a new daemon inherits the old one's, and a changed login that is still cached.
+
+Two different qrtx binaries used on one repository do not stop each other's daemon: the first one serves until its sessions end or its own file is replaced. A daemon started by a host that embeds qrtx under another program does not watch it.
 
 When no lease is live, it flushes the outbox once more and exits. With `CI` set, `--no-daemon` or `QRTX_NO_DAEMON=1`, no daemon is started; everything except the timer-driven parts still works, and expired leases are still treated as expired.
 
@@ -155,7 +164,9 @@ qrtx asks git where the repository is once for each root and remembers the answe
 | `state.json` | Sessions, claims, inbox cursors, the remote and watch snapshots |
 | `constitution-proposals.json` | Proposed constitution rules and their decisions (own lock; deleting `state.json` does not touch it) |
 | `events.jsonl` | The event log, trimmed to the newest 5000 events (or 7 days) when the daemon starts |
-| `daemon.json`, `daemon.lock` | The running daemon |
+| `daemon.json`, `daemon.lock`, `daemon.guard` | The running daemon: `daemon.json` holds its pid, start time, root, version and program |
+| `daemon.replaced` | The last request to an older daemon to leave; a new daemon removes it, as does `sync stop` |
+| `stop` | A request to the daemon to exit |
 | `sync.log` | The daemon's log, rotated at 1 MB |
 | `hb-*` | Heartbeat markers for the debounce |
 | `compact-points.json`, `compact-points.lock` | The context sizes of the last automatic compactions, five per model (own lock; delete it to forget them) |

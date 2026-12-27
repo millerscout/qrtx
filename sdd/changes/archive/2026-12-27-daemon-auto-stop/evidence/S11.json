@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "daemon-auto-stop",
+  "scenario": "S11",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "ee7d6063353b3180fb14feebf0138a625c78358f483d2c515e0668ff9b89cfdf",
+  "test": {
+    "command": "go test ./src/core -run '^TestDaemonLegacy' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "b97f73411ce78837c6a523c3635f20eb42f0ca6c",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}
