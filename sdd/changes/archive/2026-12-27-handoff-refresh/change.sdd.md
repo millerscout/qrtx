@@ -1,6 +1,6 @@
 ```change
 name: handoff-refresh
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:t6erem7ydmi92x2kekd6q4bu"]
 ```
@@ -93,9 +93,9 @@ PRs: one for the change
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core/cli -run BeginAfterCompact -count=1`; covers S1,S2,S3,S4,S6,S7,S8,S9
-- [ ] V1.2 `go test ./src/core -run Handoff -count=1`; covers S3,S5
-- [ ] V1.3 `go test ./src/core/cli -run 'ChangeHandoff|CompactHook' -count=1`; covers S5,S10
+- [x] V1.1 `go test ./src/core/cli -run BeginAfterCompact -count=1`; covers S1,S2,S3,S4,S6,S7,S8,S9
+- [x] V1.2 `go test ./src/core -run Handoff -count=1`; covers S3,S5
+- [x] V1.3 `go test ./src/core/cli -run 'ChangeHandoff|CompactHook' -count=1`; covers S5,S10
 
 ## Constitution
 

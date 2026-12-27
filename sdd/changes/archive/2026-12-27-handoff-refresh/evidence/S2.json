@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "handoff-refresh",
+  "scenario": "S2",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "9a9d0eeae13d11c3cab8250fd296d0770f157294a7a993023fee5e693c177928",
+  "test": {
+    "command": "go test ./src/core/cli -run BeginAfterCompact -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "212530b3c18c4b66127c37e6286a71f304398ced",
+    "dirty": false,
+    "line": "V1.1"
+  }
+}
