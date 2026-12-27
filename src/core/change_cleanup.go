@@ -591,6 +591,21 @@ func RunCleanup(p *CleanupPlan, stdout io.Writer) error {
 		failed = append(failed, step)
 	}
 
+	// The plan may be old: nothing is written when it no longer holds.
+	if p.worktree != "" {
+		if _, err := p.checkWorktree(); err != nil {
+			fail("worktree", "%v", err)
+			say("branch", "kept: its worktree is still there")
+			return fmt.Errorf("change cleanup %s: failed: %s", p.Slug, strings.Join(failed, ", "))
+		}
+	}
+	if p.sha != "" && p.keep == "" {
+		if out, err := gitOut(p.main, "rev-parse", "--verify", "--quiet", "refs/heads/"+p.Branch+"^{commit}"); err == nil && strings.TrimSpace(out) != p.sha {
+			fail("branch", "%s moved since it was checked", p.Branch)
+			return fmt.Errorf("change cleanup %s: failed: %s", p.Slug, strings.Join(failed, ", "))
+		}
+	}
+
 	man, err := ParseChangeMarkdown(p.manifest, archiveDirName+"/"+p.Slug)
 	var issues []string
 	if err != nil {
@@ -786,31 +801,44 @@ func (p *CleanupPlan) releaseClaims(t *Tracker, issues []string, say, fail clean
 	}
 }
 
-// removeWorktree checks the worktree again, because git deletes ignored files
-// without asking, and removes it without force.
-func (p *CleanupPlan) removeWorktree() error {
+// checkWorktree repeats the checks of the worktree that may no longer hold
+// since the plan was made, and reports whether git still lists it.
+func (p *CleanupPlan) checkWorktree() (bool, error) {
 	list, err := listWorktrees(p.main)
 	if err != nil {
-		return err
+		return false, err
 	}
 	i := slices.IndexFunc(list, func(w worktree) bool { return w.Path == p.worktree })
 	if i < 0 {
-		return nil
+		return false, nil
 	}
-	if w := list[i]; w.Branch != p.Branch || w.Head != p.sha {
-		return fmt.Errorf("%s changed since it was checked", p.worktree)
+	w := list[i]
+	if w.Branch != p.Branch || w.Head != p.sha {
+		return false, fmt.Errorf("%s changed since it was checked", p.worktree)
+	}
+	if w.Locked {
+		return false, fmt.Errorf("%s is locked", p.worktree)
 	}
 	if _, err := os.Stat(p.worktree); err == nil {
 		lost, err := worktreeLosses(p.worktree)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if len(lost) > 0 {
-			return fmt.Errorf("%s holds work that would be lost: %s", p.worktree, nameSome(lost))
+			return false, fmt.Errorf("%s holds work that would be lost: %s", p.worktree, nameSome(lost))
 		}
 		if id := activeElsewhere(p.main, p.worktree, p.who.ID, time.Now()); id != "" {
-			return fmt.Errorf("session %s is active in %s", id, p.worktree)
+			return false, fmt.Errorf("session %s is active in %s", id, p.worktree)
 		}
+	}
+	return true, nil
+}
+
+// removeWorktree checks the worktree again, because git deletes ignored files
+// without asking, and removes it without force.
+func (p *CleanupPlan) removeWorktree() error {
+	if listed, err := p.checkWorktree(); !listed {
+		return err
 	}
 	if out, err := gitRun(p.main, "worktree", "remove", p.worktree); err != nil {
 		return fmt.Errorf("git worktree remove: %s", out)

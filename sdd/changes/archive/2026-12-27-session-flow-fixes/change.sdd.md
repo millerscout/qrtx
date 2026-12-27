@@ -1,6 +1,6 @@
 ```change
 name: session-flow-fixes
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:j2kuaud8betm1xx3zx9r6pg2"]
 ```
@@ -154,10 +154,10 @@ PRs: one for the change
 
 ## Validate
 
-- [ ] V1.1 `go test ./src/core ./src/core/cli -run '^(TestCompactLimit|TestRecordCompaction|TestCompactHook)' -count=1 -short` covers S1,S2,S3,S4,S14
-- [ ] V1.2 `go test ./src/core ./src/core/cli -run '^(TestSessionChange|TestRotationSessionChange)' -count=1 -short` covers S5,S6
-- [ ] V1.3 `go test ./src/core ./src/core/cli -run '^TestChangeCleanup' -count=1 -short` covers S7,S8,S9,S10
-- [ ] V1.4 `go test ./src/core ./src/core/skills ./src/core/cli -run '^(TestConfigOptionPRAccount|TestSkillsPRAccount|TestSkillsQuietChild|TestHandoffChildBriefWaits)' -count=1 -short` covers S11,S12,S13
+- [x] V1.1 `go test ./src/core ./src/core/cli -run '^(TestCompactLimit|TestRecordCompaction|TestCompactHook)' -count=1 -short` covers S1,S2,S3,S4,S14
+- [x] V1.2 `go test ./src/core ./src/core/cli -run '^(TestSessionChange|TestRotationSessionChange)' -count=1 -short` covers S5,S6
+- [x] V1.3 `go test ./src/core ./src/core/cli -run '^TestChangeCleanup' -count=1 -short` covers S7,S8,S9,S10
+- [x] V1.4 `go test ./src/core ./src/core/skills ./src/core/cli -run '^(TestConfigOptionPRAccount|TestSkillsPRAccount|TestSkillsQuietChild|TestHandoffChildBriefWaits)' -count=1 -short` covers S11,S12,S13
 
 ## Constitution
 

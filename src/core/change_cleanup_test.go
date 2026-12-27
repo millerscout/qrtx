@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,6 +448,17 @@ func (e *cleanupEnv) wantGone(out string) {
 	}
 }
 
+// wantUntouched checks that the card is open and the claim on demo/1.1 held.
+func (e *cleanupEnv) wantUntouched(out string) {
+	e.t.Helper()
+	if c := fakeIssue(e.t, "F-1").Status.Category; c == CategoryCompleted {
+		e.t.Errorf("card landed\n%s", out)
+	}
+	if got := e.claimed(); !slices.Contains(got, "demo/1.1") {
+		e.t.Errorf("claim released: %v\n%s", got, out)
+	}
+}
+
 func wantLines(t *testing.T, out string, lines ...string) {
 	t.Helper()
 	for _, want := range lines {
@@ -490,6 +502,8 @@ func TestChangeCleanupRun(t *testing.T) {
 	t.Run("a commit after the check keeps the branch", func(t *testing.T) {
 		e := newCleanupEnv(t, "", "demo")
 		e.mergePR("squash")
+		e.session("me", e.wt, time.Now())
+		e.claim("me", e.wt, "demo/1.1")
 		p := e.plan("")
 		writeT(t, e.wt, "later.txt", "later\n")
 		e.commit("later")
@@ -497,10 +511,13 @@ func TestChangeCleanupRun(t *testing.T) {
 		if err := RunCleanup(p, &out); err == nil || !exists(e.wtTop) || e.sha("demo") == "" {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
+		e.wantUntouched(out.String())
 	})
 	t.Run("an ignored file after the check keeps the worktree", func(t *testing.T) {
 		e := newCleanupEnv(t, "", "demo")
 		e.mergePR("squash")
+		e.session("me", e.wt, time.Now())
+		e.claim("me", e.wt, "demo/1.1")
 		p := e.plan("")
 		writeT(t, e.wt, "debug.log", "late\n")
 		var out strings.Builder
@@ -508,17 +525,21 @@ func TestChangeCleanupRun(t *testing.T) {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
 		wantLines(t, out.String(), "worktree: failed", "branch: kept")
+		e.wantUntouched(out.String())
 	})
 	t.Run("a branch that moved without a worktree stays", func(t *testing.T) {
 		e := newCleanupEnv(t, "", "demo")
 		e.mergePR("squash")
 		gitT(t, e.top, "worktree", "remove", e.wtTop)
+		e.session("me", e.root, time.Now())
+		e.claim("me", e.root, "demo/1.1")
 		p := e.plan("")
 		gitT(t, e.top, "branch", "-f", "demo", "main")
 		var out strings.Builder
 		if err := RunCleanup(p, &out); err == nil || e.sha("demo") != e.sha("main") {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
+		e.wantUntouched(out.String())
 	})
 	t.Run("state folder", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "wt")
