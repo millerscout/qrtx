@@ -628,9 +628,19 @@ type SyncStatus struct {
 	Enabled  bool                `json:"enabled"`
 	Daemon   *DaemonInfo         `json:"daemon"`
 	Sessions []SyncSessionStatus `json:"sessions"`
-	Claims   []syncClaim         `json:"claims"`
+	Claims   []SyncClaimStatus   `json:"claims"`
 	Outbox   int                 `json:"outbox"`
 	LastPoll map[string]string   `json:"last_poll"`
+}
+
+// SyncClaimStatus is one claim in SyncStatus: the stored claim plus the name
+// Claude Code gives its holder (the name SendMessage takes). The name is
+// looked up per call and never stored, so syncClaim stays as persisted.
+type SyncClaimStatus struct {
+	syncClaim
+	Peer       string `json:"peer,omitempty"`
+	PeerShared bool   `json:"peer_shared,omitempty"`
+	PeerCount  int    `json:"-"`
 }
 
 // SyncSessionStatus is one session in SyncStatus.
@@ -642,13 +652,32 @@ type SyncSessionStatus struct {
 	Branch     string    `json:"branch,omitempty"`
 	// Unattributed says the session gave no id (see ResolveSession).
 	Unattributed bool `json:"unattributed,omitempty"`
+	// Name is the peer name Claude Code gives the session; NameShared says
+	// another running session carries it too (see PeerNames).
+	Name       string `json:"name,omitempty"`
+	NameShared bool   `json:"name_shared,omitempty"`
+	// NameCount is how many running sessions carry Name; the text report
+	// prints it, the JSON keeps the bool.
+	NameCount int `json:"-"`
+}
+
+// PeerLabel is the name as the text report prints it, with a marker when
+// several running sessions carry it. It is empty when the name is unknown.
+func PeerLabel(name string, count int) string {
+	if name == "" {
+		return ""
+	}
+	if count > 1 {
+		return fmt.Sprintf("%s [name shared by %d running sessions]", name, count)
+	}
+	return name
 }
 
 // ReadSyncStatus reads the state without changing it (expired sessions are
 // listed with live false) and creates nothing. Where sync never ran, Enabled
 // is false and the daemon and outbox are still reported.
 func ReadSyncStatus(repoRoot string, now time.Time) (SyncStatus, error) {
-	st := SyncStatus{Sessions: []SyncSessionStatus{}, Claims: []syncClaim{}, LastPoll: map[string]string{}}
+	st := SyncStatus{Sessions: []SyncSessionStatus{}, Claims: []SyncClaimStatus{}, LastPoll: map[string]string{}}
 	dir, _ := trackerStateDir(repoRoot)
 	s := newSyncState()
 	raw, err := os.ReadFile(filepath.Join(dir, syncStateFile))
@@ -682,11 +711,21 @@ func ReadSyncStatus(repoRoot string, now time.Time) (SyncStatus, error) {
 	// Claims under old keys are listed once, as the next locked load will
 	// keep them. It runs no git (see scopeFromFiles).
 	rekeyClaims(s.Claims, live, scopeFromFiles)
-	for id, ss := range s.Sessions {
-		st.Sessions = append(st.Sessions, SyncSessionStatus{ID: id, Live: live(id), LeaseUntil: ss.LeaseUntil, Worktree: ss.Worktree, Branch: ss.Branch, Unattributed: ss.Unattributed})
+	ids := make([]string, 0, len(s.Sessions)+len(s.Claims))
+	for id := range s.Sessions {
+		ids = append(ids, id)
 	}
 	for _, c := range s.Claims {
-		st.Claims = append(st.Claims, *c)
+		ids = append(ids, c.Session)
+	}
+	peers := PeerNames(ids)
+	for id, ss := range s.Sessions {
+		p := peers[id]
+		st.Sessions = append(st.Sessions, SyncSessionStatus{ID: id, Live: live(id), LeaseUntil: ss.LeaseUntil, Worktree: ss.Worktree, Branch: ss.Branch, Unattributed: ss.Unattributed, Name: p.Name, NameShared: p.IsShared(), NameCount: p.Shared})
+	}
+	for _, c := range s.Claims {
+		p := peers[c.Session]
+		st.Claims = append(st.Claims, SyncClaimStatus{syncClaim: *c, Peer: p.Name, PeerShared: p.IsShared(), PeerCount: p.Shared})
 	}
 	for k, v := range s.LastPoll {
 		st.LastPoll[k] = v.UTC().Format(time.RFC3339)

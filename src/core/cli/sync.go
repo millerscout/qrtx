@@ -1342,10 +1342,17 @@ func runSync(args []string, stdout, stderr io.Writer) error {
 			if s.Unattributed {
 				id += " (unattributed)"
 			}
+			if label := qrtx.PeerLabel(s.Name, s.NameCount); label != "" {
+				id += " (" + label + ")"
+			}
 			fmt.Fprintf(stdout, "session %s  %s  %s %s\n", id, state, s.Worktree, s.Branch)
 		}
 		for _, c := range st.Claims {
-			fmt.Fprintf(stdout, "claim %s  by %s\n", c.Key, c.Session)
+			by := c.Session
+			if label := qrtx.PeerLabel(c.Peer, c.PeerCount); label != "" {
+				by += " (" + label + ")"
+			}
+			fmt.Fprintf(stdout, "claim %s  by %s\n", c.Key, by)
 		}
 		fmt.Fprintf(stdout, "outbox: %d pending\n", st.Outbox)
 		return nil
