@@ -31,6 +31,10 @@ type PackageOverlap struct {
 	// GoesFirst names the change that goes first when the linked issues of
 	// the two changes are related by blocks, e.g. "x (A blocks B)".
 	GoesFirst string `json:"goes_first,omitempty"`
+	// Unordered is set when both changes link issues, the tracker was read and
+	// no blocks link joins them. Not part of the JSON output: finish-propose
+	// reads it, and consumers of propose-context --json keep their shape.
+	Unordered bool `json:"-"`
 }
 
 // GraphNeighbor is one contract import edge touching the draft packages.

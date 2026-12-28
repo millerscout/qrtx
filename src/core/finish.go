@@ -27,6 +27,11 @@ func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
 	for _, w := range rep.Warnings {
 		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
+	for _, o := range rep.Overlaps {
+		if o.Unordered {
+			_, _ = fmt.Fprintf(stderr, "warning: %q shares packages with this change and no blocks link joins their issues; run `%s tracker link <issue> blocks <issue>` so the later one waits (`%s change wait`)\n", o.OtherSlug, CLIName, CLIName)
+		}
+	}
 	if faults := proposeFaults(repoRoot, slug, len(rep.Overlaps) > 0, stdout, stderr); len(faults) > 0 {
 		return joinFaults(faults)
 	}

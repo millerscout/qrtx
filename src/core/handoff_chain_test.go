@@ -92,7 +92,9 @@ func chainFixture(t *testing.T) *chainFix {
 	t.Setenv(orcaSessionEnv, "own-session")
 	f := &chainFix{root: root, orca: &scriptOrca{}, now: time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), done: 0, total: 2}
 	pOrca, pNow, pSleep, pTasks := chainOrca, chainNow, chainSleep, chainTasks
-	pPoll := chainPoll
+	pPoll, pWait := chainPoll, waitCheck
+	// The chain tests are not about blockers: none is open unless a test says so.
+	waitCheck = func(string, string) (WaitResult, error) { return WaitResult{}, nil }
 	chainOrca = f.orca.run
 	chainNow = func() time.Time { return f.now }
 	chainPoll = 10 * time.Second
@@ -104,7 +106,7 @@ func chainFixture(t *testing.T) *chainFix {
 	}
 	chainTasks = func(string, string) (int, int, error) { return f.done, f.total, nil }
 	t.Cleanup(func() {
-		chainOrca, chainNow, chainSleep, chainTasks, chainPoll = pOrca, pNow, pSleep, pTasks, pPoll
+		chainOrca, chainNow, chainSleep, chainTasks, chainPoll, waitCheck = pOrca, pNow, pSleep, pTasks, pPoll, pWait
 	})
 	return f
 }
