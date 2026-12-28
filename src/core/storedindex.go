@@ -682,6 +682,16 @@ func (ix *StoredIndex) refresh() error {
 		return err
 	}
 	defer refStmt.Close()
+	defStmt, err := tx.Prepare(`INSERT INTO defs (path, ident, line) VALUES (?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer defStmt.Close()
+	termStmt, err := tx.Prepare(`INSERT INTO terms (path, term, n) VALUES (?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer termStmt.Close()
 	for _, c := range changes {
 		e := c.e
 		switch {
@@ -708,12 +718,12 @@ func (ix *StoredIndex) refresh() error {
 				}
 			}
 			for ident, line := range c.defs {
-				if _, err := tx.Exec(`INSERT INTO defs (path, ident, line) VALUES (?,?,?)`, e.path, ident, line); err != nil {
+				if _, err := defStmt.Exec(e.path, ident, line); err != nil {
 					return err
 				}
 			}
 			for term, n := range c.terms {
-				if _, err := tx.Exec(`INSERT INTO terms (path, term, n) VALUES (?,?,?)`, e.path, term, n); err != nil {
+				if _, err := termStmt.Exec(e.path, term, n); err != nil {
 					return err
 				}
 			}

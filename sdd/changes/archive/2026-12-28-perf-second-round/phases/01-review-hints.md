@@ -1,0 +1,5 @@
+# Phase 1: review hints
+
+- [x] 1.1 `src/core/review_touch.go`: give `storageKey` the literal every match holds and test `strings.Contains` before `k.re.MatchString` on each line. covers S1. verify: `go test ./src/core/ -run 'TestReview|TestUncitedCallers' -count=1`
+- [x] 1.2 `src/core/review_refs.go` `buildRefIndex`: run the dotted regexp only on lines holding `.`, the literal one only on lines holding a quote or backtick. covers S1. verify: `go test ./src/core/ -run 'TestRefHints' -count=1`
+- [x] 1.3 New `src/core/review_share.go`: a run scope holding sources, Go definitions, the reference index and the hints per plan text; open it in `allReviewHints`, `ScoreChangeManifest`, `LintActiveChanges` and `buildReviewPacket` (scopes nest). Definitions are copied before tree-sitter adds to them. Also `src/core/review.go`, `src/core/manifest_quality.go` and `src/core/review_share_test.go`. covers S1,S2. verify: `go test ./src/core/ -run 'TestReview|TestScore|TestRefHints|TestTreeSitterDefs' -count=1`

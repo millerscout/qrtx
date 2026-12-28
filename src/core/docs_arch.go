@@ -285,6 +285,10 @@ func BuildArchViewWith(repoRoot string, finder CallFinder) (ArchView, error) {
 	if err != nil {
 		return ArchView{}, err
 	}
+	// This is the scan ScanGoPackages would do again later in the same run.
+	if finder.Name == SyntacticFinder.Name {
+		sharedGoScan.put(repoRoot, pkgs)
+	}
 	name := path.Base(goModulePath(repoRoot))
 	if goModulePath(repoRoot) == "" {
 		name = filepath.Base(repoRoot)

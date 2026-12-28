@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-second-round",
+  "scenario": "S5",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "d6631ec3314e67f30e5a3280c1323a63bcddebaaa17177e056aec18db5b1154e",
+  "test": {
+    "command": "go test -race ./src/qrtx-tracker-kaneo/... -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a7602428e1fd4a1f355d784a8e889269c46a9ff8",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

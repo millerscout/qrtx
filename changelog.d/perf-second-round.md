@@ -1,0 +1,2 @@
+### Changed
+- **Faster change checks and tracker reads** (change `perf-second-round`): `change score`, `change verify`, `change lint-active` and `change review-packet` compute the review hints once and skip regexps on lines that cannot match. Sync hooks read the branch without a second git process, the Kaneo plugin sends a task's independent reads together, `docs gen` scans the Go packages once, and a cold index build prepares its inserts once. Output is unchanged.

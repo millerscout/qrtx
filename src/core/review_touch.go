@@ -97,6 +97,7 @@ func isTestSource(rel string) bool {
 
 type storageKey struct {
 	label string
+	lit   string // every match of re holds it, so a line without it is skipped
 	re    *regexp.Regexp
 	from  string
 }
@@ -106,12 +107,12 @@ type storageKey struct {
 func storageKeys(repoRoot string, cited []citedPath) []storageKey {
 	var out []storageKey
 	seen := map[string]bool{}
-	add := func(label string, re *regexp.Regexp, from string) {
+	add := func(label, lit string, re *regexp.Regexp, from string) {
 		if seen[label] {
 			return
 		}
 		seen[label] = true
-		out = append(out, storageKey{label: label, re: re, from: from})
+		out = append(out, storageKey{label: label, lit: lit, re: re, from: from})
 	}
 	done := map[string]bool{}
 	for _, c := range cited {
@@ -140,7 +141,7 @@ func storageKeys(repoRoot string, cited []citedPath) []storageKey {
 			switch {
 			case pkg.Name == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv") && len(call.Args) == 1:
 				if s, ok := stringLit(call.Args[0]); ok && len(s) >= 4 {
-					add(s, regexp.MustCompile(`\b`+regexp.QuoteMeta(s)+`\b`), c.path)
+					add(s, s, regexp.MustCompile(`\b`+regexp.QuoteMeta(s)+`\b`), c.path)
 				}
 			case pkg.Name == "filepath" && sel.Sel.Name == "Join":
 				var run []string
@@ -158,7 +159,7 @@ func storageKeys(repoRoot string, cited []citedPath) []storageKey {
 						quoted[i] = regexp.QuoteMeta(s)
 					}
 					// Matches "a/b", Python's "a" / "b" and Join("a", "b").
-					add(strings.Join(segs, "/"), regexp.MustCompile(strings.Join(quoted, `["'\s]*[/,]\s*["']?`)), c.path)
+					add(strings.Join(segs, "/"), segs[0], regexp.MustCompile(strings.Join(quoted, `["'\s]*[/,]\s*["']?`)), c.path)
 				}
 				for _, a := range call.Args {
 					if s, ok := stringLit(a); ok && s != "" && !strings.ContainsAny(s, "%*") {
@@ -229,7 +230,7 @@ func goDefs(repoRoot string, srcs []sourceFile) map[string][]codeDef {
 // go/parser, the rest through tree-sitter.
 // Only files containing one of the names the plan mentions are parsed.
 func codeDefs(repoRoot string, srcs []sourceFile, text string) map[string][]codeDef {
-	out := goDefs(repoRoot, srcs)
+	out := sharedReview.goDefs(repoRoot, srcs)
 	treeSitterDefs(srcs, out, planNames(text))
 	return out
 }
@@ -487,7 +488,7 @@ func reviewTouches(repoRoot, text string, claims []ReviewClaim) ([]ReviewTouch, 
 	if len(keys) == 0 && len(syms) == 0 && !claimsNeedSources(claims) {
 		return nil, nil, nil
 	}
-	srcs := loadSources(repoRoot)
+	srcs := sharedReview.sources(repoRoot)
 	citedDirs := map[string]bool{}
 	for _, c := range cited {
 		citedDirs[pathDir(c.path)] = true
@@ -518,7 +519,7 @@ func reviewTouches(repoRoot, text string, claims []ReviewClaim) ([]ReviewTouch, 
 				continue
 			}
 			for i, line := range s.lines {
-				if k.re.MatchString(line) {
+				if strings.Contains(line, k.lit) && k.re.MatchString(line) {
 					t := ReviewTouch{Key: k.label, Kind: "data", Path: s.path, Line: i + 1, Text: truncateRunes(strings.TrimSpace(line), 120), Cited: isCited(s.path)}
 					found = append(found, t)
 					if !t.Cited {

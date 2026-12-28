@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/millerscout/qrtx/src/core/tracker"
@@ -55,14 +56,35 @@ type Provider struct {
 }
 
 // permissionTransport keeps the missingPermissions of a 403, which kit's
-// error message leaves out.
+// error message leaves out. They are kept per method and path, so reads sent
+// together never read or clear each other's.
 type permissionTransport struct {
 	next    http.RoundTripper
-	missing []string
+	mu      sync.Mutex
+	missing map[string][]string
+}
+
+// keep stores the permissions for the call that started r, redirects included.
+func (t *permissionTransport) keep(r *http.Request, missing []string) {
+	for r.Response != nil && r.Response.Request != nil {
+		r = r.Response.Request
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.missing == nil {
+		t.missing = map[string][]string{}
+	}
+	t.missing[r.Method+" "+r.URL.Path] = missing
+}
+
+func (t *permissionTransport) of(method, path string) []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.missing[method+" "+path]
 }
 
 func (t *permissionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	t.missing = nil
+	t.keep(r, nil)
 	resp, err := t.next.RoundTrip(r)
 	if err != nil || resp.StatusCode != http.StatusForbidden {
 		return resp, err
@@ -76,7 +98,7 @@ func (t *permissionTransport) RoundTrip(r *http.Request) (*http.Response, error)
 		Missing []string `json:"missingPermissions"`
 	}
 	_ = json.Unmarshal(body, &m)
-	t.missing = m.Missing
+	t.keep(r, m.Missing)
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
 }
@@ -229,8 +251,10 @@ func (p *Provider) send(req kit.Request, out any) error {
 	var ae *tracker.AdapterError
 	if errors.As(err, &ae) && ae.Code == tracker.ErrCodeAuth {
 		msg := "Kaneo refused the API key or token (missing, invalid, expired, or without access): " + ae.Message
-		if len(p.denied.missing) > 0 {
-			msg += " (missing permission " + strings.Join(p.denied.missing, ", ") + ")"
+		path, _, _ := strings.Cut(req.Path, "?")
+		path = strings.TrimRight(p.client.Base.Path, "/") + "/" + strings.TrimLeft(path, "/")
+		if missing := p.denied.of(req.Method, path); len(missing) > 0 {
+			msg += " (missing permission " + strings.Join(missing, ", ") + ")"
 		}
 		// Keep RetryCredential: core replays a refused minted token once and
 		// names its oidc.yaml binding only when the service answered 401 to it.
@@ -253,6 +277,27 @@ func (p *Provider) waitFor(err error) bool {
 	}
 	time.Sleep(wait)
 	return true
+}
+
+// together sends independent reads at once and returns the first error in the
+// order given, which is the one reading them in turn would have met.
+func together(reads ...func() error) error {
+	errs := make([]error, len(reads))
+	var wg sync.WaitGroup
+	for i, read := range reads {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = read()
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // do is send, waiting out rate limits.
