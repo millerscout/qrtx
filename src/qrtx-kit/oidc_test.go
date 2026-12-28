@@ -96,3 +96,24 @@ func TestOIDCBindingLeavesCredentialsAlone(t *testing.T) {
 		t.Fatalf("default path %s", p)
 	}
 }
+
+// S10: cache: keychain only on a gateway helper.
+func TestOIDCCacheKey(t *testing.T) {
+	const h = "helper: [h], audience: A, token: id"
+	f, err := LoadOIDC(writeOIDC(t, "hosts:\n  h:\n    gateway: {"+h+", cache: keychain}\n    scopes: ['*']\n"))
+	if err != nil || f.Hosts["h"].Gateway.Cache != CacheKeychain {
+		t.Fatalf("gateway cache: %+v %v", f, err)
+	}
+	for name, body := range map[string]string{
+		"tracker slot": "hosts:\n  h:\n    " + "helper: [h]\n    audience: A\n    token: id\n    cache: keychain\n    scopes: ['*']\n",
+		"source":       "hosts:\n  h:\n    gateway: {source: github, audience: A, token: id, cache: keychain}\n    scopes: ['*']\n",
+		"other value":  "hosts:\n  h:\n    gateway: {" + h + ", cache: file}\n    scopes: ['*']\n",
+		"empty value":  "hosts:\n  h:\n    gateway: {" + h + ", cache: ''}\n    scopes: ['*']\n",
+		"null value":   "hosts:\n  h:\n    gateway: {" + h + ", cache: }\n    scopes: ['*']\n",
+	} {
+		p := writeOIDC(t, body)
+		if _, err := LoadOIDC(p); err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "h") || !strings.Contains(err.Error(), "cache") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
