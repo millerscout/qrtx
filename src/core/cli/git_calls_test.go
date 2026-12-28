@@ -131,7 +131,16 @@ func TestGitCallsDaemon(t *testing.T) {
 		}
 		return n
 	}
-	waitFor(t, "five ticks", 30*time.Second, func() bool { return count(calls(false), "worktree list") >= 5 })
+	// The daemon lists worktrees again only when the files the list comes from
+	// change, so touch one: each list is then a tick.
+	head := filepath.Join(repo, ".git", "HEAD")
+	waitFor(t, "five ticks", 30*time.Second, func() bool {
+		now := time.Now()
+		if err := os.Chtimes(head, now, now); err != nil {
+			t.Fatal(err)
+		}
+		return count(calls(false), "worktree list") >= 5
+	})
 	got := calls(false)
 	if n := count(got, combinedLookup); n > 2 {
 		t.Errorf("the daemon asked where its repository is %d times:\n%s", n, strings.Join(got, "\n"))
