@@ -339,13 +339,21 @@ func uncoveredSiteHints(ix refIndex, all string, claims []ReviewClaim, ph []plan
 		if literal && len(ix.literals[sym]) == 0 {
 			continue
 		}
-		word := regexp.MustCompile(`(?:^|[^\w])` + regexp.QuoteMeta(sym) + `(?:$|[^\w])`)
+		// Built on the first line that holds sym: most symbols a plan replaces
+		// are not in most sources.
+		var word *regexp.Regexp
 		var sites, uncovered, outside []string
 		for _, s := range ix.srcs {
 			if s.test || langFamily(s.path) == "sql" || langFamily(s.path) == "" || (!literal && !defLangs[langFamily(s.path)]) {
 				continue
 			}
 			for _, l := range s.lines {
+				if !strings.Contains(l, sym) {
+					continue
+				}
+				if word == nil {
+					word = regexp.MustCompile(`(?:^|[^\w])` + regexp.QuoteMeta(sym) + `(?:$|[^\w])`)
+				}
 				if word.MatchString(l) && !defLineRE.MatchString(l) && !goFuncLineRE.MatchString(l) {
 					sites = appendUnique(sites, s.path)
 					if !pathNamed(all, s.path) {
@@ -522,7 +530,8 @@ func pathNamed(text, path string) bool {
 		}
 	}
 	for _, c := range cands {
-		if c == "" {
+		// A match holds c, so a text without it needs no regexp.
+		if c == "" || !strings.Contains(text, c) {
 			continue
 		}
 		re := regexp.MustCompile("(?:^|[^A-Za-z0-9_/\\[\\]-])" + regexp.QuoteMeta(c) + "(?:$|[^A-Za-z0-9_\\[-])")

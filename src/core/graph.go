@@ -27,15 +27,15 @@ type GraphEdge struct {
 // It skips dot-directories, vendor and node_modules.
 func FindContractPackages(repoRoot string) ([]string, error) {
 	var out []string
-	err := filepath.Walk(repoRoot, func(path string, info os.FileInfo, err error) error {
+	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if info.IsDir() {
+		if d.IsDir() {
 			if path == repoRoot {
 				return nil
 			}
-			name := info.Name()
+			name := d.Name()
 			// Skip hidden dirs (.git, .claude/worktrees, .theia, ...): they hold
 			// tool state or stale copies of the tree, not project contracts.
 			if strings.HasPrefix(name, ".") {
@@ -47,7 +47,7 @@ func FindContractPackages(repoRoot string) ([]string, error) {
 			}
 			return nil
 		}
-		if info.Name() != contractFileName {
+		if d.Name() != contractFileName {
 			return nil
 		}
 		rel, err := filepath.Rel(repoRoot, filepath.Dir(path))

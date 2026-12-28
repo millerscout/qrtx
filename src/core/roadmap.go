@@ -84,8 +84,13 @@ func OpenQuestion(request string) string {
 	return fmt.Sprintf("needs user: what outcome should %q deliver?", firstSentence(request))
 }
 
+var (
+	laterWordRE   = regexp.MustCompile(`(?i)\blater\b`)
+	clauseSplitRE = regexp.MustCompile(`[.;]`)
+)
+
 func laterParagraph(paragraph string) bool {
-	return regexp.MustCompile(`(?i)\blater\b`).MatchString(paragraph)
+	return laterWordRE.MatchString(paragraph)
 }
 
 func phaseTitle(paragraph string) string {
@@ -465,7 +470,7 @@ func keepsPhaseLine(line, paragraph string) bool {
 func clauseSteps(paragraph string) []string {
 	paragraph = strings.TrimSpace(paragraph)
 	var steps []string
-	parts := regexp.MustCompile(`[.;]`).Split(paragraph, -1)
+	parts := clauseSplitRE.Split(paragraph, -1)
 	if len(parts) > 0 {
 		if first := strings.TrimSpace(parts[0]); first != "" {
 			steps = append(steps, first)
@@ -543,7 +548,7 @@ func sharesContentWord(line, paragraph string) bool {
 }
 
 func extraSentences(paragraph string) []string {
-	parts := regexp.MustCompile(`[.;]`).Split(paragraph, -1)
+	parts := clauseSplitRE.Split(paragraph, -1)
 	var out []string
 	for _, part := range parts[1:] {
 		part = strings.TrimSpace(part)

@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-hot-paths",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "ebe73f1a35702632e3d9bfb1ae2342f23e9266805a55591df47cf86b9ba173fe",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestRefHints|TestUncitedCallers|TestTreeSitterDefs' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "7fc2620262ae896170b76c52e457fa34e35201a7",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

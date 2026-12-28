@@ -3,6 +3,7 @@ package qrtx
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,5 +68,30 @@ func TestFindContractPackagesSkipsHiddenDirs(t *testing.T) {
 	}
 	if len(pkgs) != 1 || pkgs[0] != "internal/pkgok" {
 		t.Fatalf("packages=%v, want [internal/pkgok]", pkgs)
+	}
+}
+
+func TestFindContractPackagesWalk(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{
+		"a", "b/c", "vendor/x", "node_modules/y", ".hidden/z", "d/vendor/w",
+	} {
+		dir := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, contractFileName), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkgs, err := FindContractPackages(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(pkgs, ","), "a,b/c"; got != want {
+		t.Fatalf("packages=%q, want %q", got, want)
+	}
+	if _, err := FindContractPackages(filepath.Join(root, "missing")); err == nil {
+		t.Fatal("a missing root returned no error")
 	}
 }

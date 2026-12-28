@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-hot-paths",
+  "scenario": "S5",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "4d21f97891528ce46ffbe74f1bb03f99e84de60039118f8f55359e9b8c4a4d84",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestFindContractPackages' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "7fc2620262ae896170b76c52e457fa34e35201a7",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

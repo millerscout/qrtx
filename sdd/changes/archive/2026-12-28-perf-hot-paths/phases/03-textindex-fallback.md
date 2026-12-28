@@ -1,0 +1,4 @@
+# Phase 3: TextIndex fallback (kaneo:hq8nbrjcfi8njhyrp7931sip)
+
+- [x] 3.1 Read `src/core/storedindex.go` (`ready`, `fail`, `broken`) and the callers of `NewIndex`. Write under Observed when `TextIndex.Symbols` can run: only when the SQLite index fails to open or refresh, and whether that is common (a read-only checkout, a busy lock). Run `qrtx change propose-context` in this repo with `.qrtx/index.db` present and note that no fallback warning prints. covers S7. verify: `go test ./src/core/ -run 'TestStoredIndex' -count=1`
+- [x] 3.2 If the fallback is only a failure path, close `kaneo:hq8nbrjcfi8njhyrp7931sip` with `qrtx tracker close` and record `no change` with the evidence from 3.1. If a common path reaches it, move the regexp build out of the walk only when a measurement shows a gain. covers S7,S8. verify: `qrtx tracker get kaneo:hq8nbrjcfi8njhyrp7931sip --json` shows the issue completed, or a test shows the fallback result unchanged
