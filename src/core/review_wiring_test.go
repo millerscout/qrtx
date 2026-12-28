@@ -232,3 +232,48 @@ func TestSymbolUsePrefilterEquivalence(t *testing.T) {
 		t.Fatalf("patterns ran on %d of %d lines; want under a tenth", runs, checked)
 	}
 }
+
+// S1, S3: over this repository's own sources callsAt answers as the two checks
+// do in either order, and the definition check runs only on matching lines.
+func TestSymbolUseCallSite(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs := loadSources(root)
+	defs := goDefs(root, srcs)
+	var syms []planSymbol
+	for _, tok := range []string{"loadSources", "reviewShare.sources", "symbolUse", "ProposeRule", "FinishApply", "sectionMarkdown"} {
+		syms = append(syms, planSymbol{token: tok})
+	}
+	uses := symbolUses(defs, syms, map[string]bool{"src/core": true}, tsAliases{})
+	checks := 0
+	count := func() { checks++ }
+	defer func() { symbolDefChecks = nil }()
+	matched, defLines := 0, 0
+	for _, u := range uses {
+		for _, s := range srcs {
+			for _, line := range s.lines {
+				match, def := u.match(s.path, line), u.isDefLine(line)
+				if match {
+					matched++
+					if def {
+						defLines++
+					}
+				}
+				symbolDefChecks = count
+				got := u.callsAt(s.path, line)
+				symbolDefChecks = nil
+				if got != (!def && match) {
+					t.Fatalf("%s %s: %q: callsAt %v, match %v, definition %v", u.key, s.path, line, got, match, def)
+				}
+			}
+		}
+	}
+	if defLines == 0 {
+		t.Fatal("no matching definition line, so S1 is not exercised")
+	}
+	if checks != matched {
+		t.Fatalf("definition check ran %d times for %d matching lines", checks, matched)
+	}
+}
