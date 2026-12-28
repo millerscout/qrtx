@@ -17,6 +17,11 @@ func main() {
 	cli.Maintain(os.Args[1:], os.Stderr)
 	if err := cli.Run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "qrtx: %v\n", err)
+		// An error may carry its own exit code (`change wait`: 1 wait longer,
+		// 2 cannot tell).
+		if code, ok := qrtx.WaitExitCode(err); ok {
+			os.Exit(code)
+		}
 		os.Exit(1)
 	}
 }

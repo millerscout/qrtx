@@ -451,6 +451,12 @@ func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 	}
 
 	if !opt.Resume {
+		// A blocker of the change that has not landed holds the build back. The
+		// wait comes before the record exists, so there is nothing to go stale
+		// while it lasts, and it does not count against the chain's own limit.
+		if _, err := WaitForBlockers(repoRoot, slug, WaitOptions{Timeout: limit}, out); err != nil {
+			return err
+		}
 		// Created before anything is checked or launched, and only when none
 		// exists, so that two runs started together cannot both go on.
 		rec = &ChainRecord{Slug: slug, Folder: folder, Phase: chainBuildLaunching, Started: chainNow(), Keep: opt.Keep}
