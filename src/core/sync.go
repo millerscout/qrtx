@@ -39,6 +39,8 @@ const (
 	EventRemoteChange = "remote_change"
 	// EventAutoLand is a card the daemon moved to Done after its merge.
 	EventAutoLand = "auto_land"
+	// EventOrchestrate is a session `orchestrate launch` started or may have.
+	EventOrchestrate = "orchestrate"
 )
 
 // SyncEvent is one line of events.jsonl.
@@ -760,6 +762,8 @@ func (e SyncEvent) Summary() string {
 		return fmt.Sprintf("remote_change %s: %s", e.Key, e.Detail)
 	case EventAutoLand:
 		return fmt.Sprintf("auto_land %s: moved to Done, %s merged (%s)", e.Key, e.Change, e.Detail)
+	case EventOrchestrate:
+		return fmt.Sprintf("orchestrate %s: %s%s", e.Change, e.Detail, where)
 	}
 	return e.Kind + " " + e.Key
 }

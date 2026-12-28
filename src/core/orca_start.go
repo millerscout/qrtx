@@ -227,6 +227,11 @@ func (s *OrcaStart) pickCheckout(list []worktree) error {
 	return nil
 }
 
+// claimRefusal is the refusal of a start that another session's claim causes.
+type claimRefusal struct{ msg string }
+
+func (e *claimRefusal) Error() string { return e.msg }
+
 // checkClaims refuses when a live session other than who claims a task of the
 // change or an issue it links, and warns about other live sessions in the
 // chosen checkout.
@@ -268,7 +273,7 @@ func (s *OrcaStart) checkClaims(repoRoot string, who SessionInfo, now time.Time)
 			}
 		}
 		if held {
-			return fmt.Errorf("session %s claims %s (worktree %s); not starting a second writer", c.Session, c.Key, c.Worktree)
+			return &claimRefusal{fmt.Sprintf("session %s claims %s (worktree %s); not starting a second writer", c.Session, c.Key, c.Worktree)}
 		}
 	}
 	var others []string
@@ -649,7 +654,7 @@ func (s *OrcaStart) checkAgents(cli string) error {
 // orcaAgent is an agent Orca lists as working, blocked or waiting. path is its
 // checkout, "" when the worktreeId id cannot be read.
 type orcaAgent struct {
-	state, title, id, path string
+	state, title, id, path, session string
 }
 
 // orcaBusyAgent asks Orca which agents are at work, in any checkout.
@@ -663,6 +668,7 @@ func orcaBusyAgent(cli string) ([]orcaAgent, error) {
 			State      string `json:"state"`
 			Title      string `json:"title"`
 			WorktreeID string `json:"worktreeId"`
+			Session    string `json:"orcaSessionId"`
 		} `json:"agents"`
 	}
 	if err := json.Unmarshal(raw, &list); err != nil || list.Agents == nil {
@@ -673,7 +679,7 @@ func orcaBusyAgent(cli string) ([]orcaAgent, error) {
 		if a.State != "working" && a.State != "blocked" && a.State != "waiting" {
 			continue
 		}
-		found := orcaAgent{state: a.State, title: a.Title, id: a.WorktreeID}
+		found := orcaAgent{state: a.State, title: a.Title, id: a.WorktreeID, session: a.Session}
 		// <repo id>::<path>, with ::workspace:<id> for a folder workspace.
 		if _, path, ok := strings.Cut(a.WorktreeID, "::"); ok {
 			path, _, _ = strings.Cut(path, "::workspace:")

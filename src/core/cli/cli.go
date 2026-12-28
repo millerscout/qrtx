@@ -18,7 +18,7 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|telemetry|version [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|orchestrate|telemetry|version [--help]\n"
 
 const (
 	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | chain --change <slug> [--resume] [--quiet <seconds>] [--timeout <minutes>] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
@@ -31,8 +31,8 @@ const (
 	configUsage = "Usage: %s config list [--json] | get <key> | set <key> <value> | unset <key> | edit\n" +
 		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
-		"  diff_check, edit_guard, handoff_in_app, handoff_model, handoff_effort, handoff_chain, apply_builder,\n" +
-		"  pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
+		"  diff_check, edit_guard, handoff_in_app, handoff_model, handoff_effort, handoff_chain, orchestrator,\n" +
+		"  apply_builder, pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
 		"  unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
 		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
@@ -75,6 +75,7 @@ var subUsage = map[string]string{
 	"docs":           docsUsage,
 	"evidence":       evidenceUsage,
 	"workspace":      workspaceUsage,
+	"orchestrate":    orchestrateUsage,
 	"plugin":         pluginUsage,
 	"update":         updateUsage,
 	"auto":           autoUsage,
@@ -150,6 +151,9 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "workspace" {
 		return runWorkspace(args[1:], stdout, stderr)
+	}
+	if args[0] == "orchestrate" {
+		return runOrchestrate(args[1:], stdout, stderr)
 	}
 	if args[0] == "plugin" {
 		return runPluginCmd(args[1:], stdout, stderr)

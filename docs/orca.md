@@ -90,6 +90,30 @@ When a session's context fills up, `qrtx change handoff` writes `handoff.md` and
 
 To also have the validate session started for you, set `handoff_chain: on`. A build handoff then tells the agent to run `qrtx change chain --change <slug>` in the background; the command starts and names the build session, waits until the tasks are done and no other session is at work, and starts and names the validate session. It polls `orca agent list` because `orca agent wait` only follows the turn of an `agent send`. It never closes a session. See [sync.md](sync.md#the-chain-in-orca) for what stops it and how `--resume` goes on.
 
+## Orchestrate sessions
+
+A `qrtx-orchestrator` chat in Orca can look across the changes of a project and start their sessions for you. It is off by default: `qrtx config set orchestrator on` turns it on, and until then every `qrtx orchestrate` command refuses. `qrtx install` writes the agent file (`~/.claude/agents/qrtx-orchestrator.md`) whether or not the key is on.
+
+```bash
+qrtx orchestrate start                    # you run it: opens the chat on the main checkout
+qrtx orchestrate status [--json]          # changes, holders, Orca agents, level, every launch
+qrtx orchestrate level auto --cap 3       # or: level ask, level stop
+qrtx orchestrate launch <slug> --role build|validate [--approved] [--forget]
+qrtx orchestrate wait [--change <slug>] [--timeout <seconds>]
+```
+
+**Start.** `start [--level ask|auto] [--cap N]` starts a Claude chat with `orca agent launch`, with the model and effort of `handoff_model` and `handoff_effort`, and a prompt that says to read the agent file and follow it. `orca agent launch` cannot pass `claude --agent`, so the file's tool list does not bind that chat: what keeps it in bounds is the file's rules and that `launch` checks level, cap and duplicates. Run `start` yourself. It is your consent to the launches of the run, up to the cap in `auto`; nothing runs it from a hook, and `qrtx install` allows none of `start`, `launch` and `level` without a prompt, as with `workspace start`. With no Orca CLI, or Orca not ready, it prints the `claude --agent qrtx-orchestrator` line and starts nothing.
+
+**Level.** `ask` (the default) puts every launch to you first. `auto --cap N` starts up to N launches without asking, counted from that call, so calling it again starts the count over. `stop` refuses every launch. The next `launch` reads the level, so it changes while the orchestrator runs.
+
+**Launch.** It starts the session of one change in the checkout that holds it, names the chat `<slug> · <role>`, and records it. The change must exist in the checkout that holds it: `launch` starts the session there and does not copy an untracked `sdd/` anywhere. It refuses a second launch of the same change and role, a change that another live session claims or that has an agent at work in its checkout, and a change that no checkout holds (run `qrtx workspace start <slug>` for that one). In `ask` level it exits 3 and calls nothing unless `--approved` is given. `--approved` is the caller's word that you said yes: qrtx cannot prove it. When Orca's answer cannot be read, the record stays as `unknown`, because the session may have started; check `orca agent list`, then `--forget` removes the record. A refused launch shows in `status` with its reason: `stopped`, `cap`, `duplicate`, `unknown`, `claimed`, `busy`, `needs-approval`, `no-orca`, or `not-startable` (no launch can be made for the change as it is, for example because no checkout holds it). At the `ask` level `status` shows no cap, which is expected: only `auto` has one.
+
+**Wait.** It prints the next task tick or merged card that the [sync daemon](sync.md#the-daemon) logged, as one JSON line, or `timeout` (600 seconds by default, at most 1800). It reads the event log and never calls Orca. It does not see a session that is blocked or waiting; `status` does, when it asks Orca for the agent list.
+
+The run (level, count, launch records) is `orchestrate-run.json` in the state folder, shared by every worktree, so a new orchestrator chat goes on with it. Nothing closes a session.
+
+**What was checked.** The flags `launch` and `start` pass to `orca agent launch` come from the builder `qrtx change chain` uses, and the tests run them against a fake Orca CLI. Run once by hand on Orca 1.4.304 (2026-12-27), in a throwaway project with a development build: `start` opened the chat, and the prompted chat behaved as the agent. It ran `status` and asked before launching; a yes started `hello · build` and a no started nothing; `auto` with a cap of 1 and then `level stop` were obeyed at once, and a launch was then refused as `stopped`. Not checked there: a `validate` launch, and `wait` over a long run.
+
 ## Where qrtx works in a task folder
 
 qrtx treats the nearest folder holding `.sdd.yaml`, `go.mod` or `.git` as the repository root, and a root is a qrtx project when it holds `sdd/changes`, `sdd/constitution.md` or `.sdd.yaml`. A task root has none of those, so it is **not a qrtx project**, and the qrtx hooks (`qrtx sync … --hook`) are silent there: no inbox lines, no session-rotation line, no state. Run these from the task root to see it:

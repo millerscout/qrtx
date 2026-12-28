@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-orchestrator",
+  "scenario": "S7",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "0498cd81f8c2a590a4661545e5f19f731be96e70e9f1236c6902dff12b64e77d",
+  "test": {
+    "command": "go test ./src/core -run 'TestOrchestrate(Launch|Wait|Status)' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d3439ff5fd1c4b0c826efc9bc6e258b365cd7cf0",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

@@ -132,6 +132,7 @@ var ConfigOptions = []ConfigOption{
 	handoffModelOption(),
 	handoffEffortOption(),
 	handoffChainOption(),
+	orchestratorOption(),
 	applyBuilderOption(),
 	prAccountOption(),
 	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
@@ -205,6 +206,24 @@ func handoffChainOption() ConfigOption {
 		"In Orca, let a handoff start the build session, wait for it and start the validate session?", "off", "on")
 	o.resolve = func(n *yaml.Node) (string, string) {
 		if (RepoConfig{HandoffChain: *n}).HandoffChainOn() {
+			return "on", ""
+		}
+		if n.Kind == yaml.ScalarNode && n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
+			switch strings.ToLower(strings.TrimSpace(n.Value)) {
+			case "off", "":
+				return "off", ""
+			}
+		}
+		return "off", ConfigIgnored
+	}
+	return o
+}
+
+func orchestratorOption() ConfigOption {
+	o := enumOption("orchestrator", "off",
+		"In Orca, let the qrtx-orchestrator agent schedule sessions with `qrtx orchestrate`?", "off", "on")
+	o.resolve = func(n *yaml.Node) (string, string) {
+		if (RepoConfig{OrchestratorKey: *n}).Orchestrator() {
 			return "on", ""
 		}
 		if n.Kind == yaml.ScalarNode && n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {

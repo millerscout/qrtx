@@ -345,38 +345,45 @@ func dropAllow(settings map[string]any, added []string) bool {
 	return true
 }
 
-// agentItem is the line for the agent file, which belongs to the skills part.
-func (e Env) agentItem(action string) Item {
-	return Item{Name: "agent", Path: skills.AgentPath(e.ConfigDir), Action: action, Note: skills.AgentName}
+// agentItem is the line for an agent file, which belongs to the skills part.
+func (e Env) agentItem(name, action string) Item {
+	return Item{Name: "agent", Path: skills.AgentPathOf(e.ConfigDir, name), Action: action, Note: name}
 }
 
-// installAgent writes the builder agent file: see skills.WriteAgent. It returns
-// no item when an absent file stays absent.
-func installAgent(env Env) ([]Item, error) {
-	if env.DryRun {
-		state, err := skills.AgentState(env.ConfigDir)
-		if err != nil {
-			return nil, err
-		}
-		action := "unchanged"
-		switch state {
-		case skills.AgentMissing:
-			if env.NoNewAgent {
-				return nil, nil
+// installAgents writes the bundled agent files: see skills.WriteAgentOf. It
+// returns no item for an absent file that stays absent.
+func installAgents(env Env) ([]Item, error) {
+	var items []Item
+	for _, name := range skills.AgentNames {
+		if env.DryRun {
+			state, err := skills.AgentStateOf(env.ConfigDir, name)
+			if err != nil {
+				return items, err
 			}
-			action = "would create"
-		case skills.AgentStale:
-			action = "would update"
-		case skills.AgentEdited, skills.AgentLinked:
-			action = "kept"
+			action := "unchanged"
+			switch state {
+			case skills.AgentMissing:
+				if env.NoNewAgent {
+					continue
+				}
+				action = "would create"
+			case skills.AgentStale:
+				action = "would update"
+			case skills.AgentEdited, skills.AgentLinked:
+				action = "kept"
+			}
+			items = append(items, env.agentItem(name, action))
+			continue
 		}
-		return []Item{env.agentItem(action)}, nil
+		action, err := skills.WriteAgentOf(env.ConfigDir, name, env.Version, !env.NoNewAgent)
+		if err != nil {
+			return items, err
+		}
+		if action != "" {
+			items = append(items, env.agentItem(name, action))
+		}
 	}
-	action, err := skills.WriteAgent(env.ConfigDir, env.Version, !env.NoNewAgent)
-	if err != nil || action == "" {
-		return nil, err
-	}
-	return []Item{env.agentItem(action)}, nil
+	return items, nil
 }
 
 // installSkills creates the missing skills and refreshes the untouched stale
@@ -397,8 +404,8 @@ func installSkills(env Env) ([]Item, error) {
 			}
 			items = append(items, it)
 		}
-		agent, err := installAgent(env)
-		return append(items, agent...), err
+		agents, err := installAgents(env)
+		return append(items, agents...), err
 	}
 	kept, err := skills.InstallKeep(dir)
 	if err != nil {
@@ -428,8 +435,8 @@ func installSkills(env Env) ([]Item, error) {
 	if err := skills.RecordStamp(dir, env.Version); err != nil {
 		return items, err
 	}
-	agent, err := installAgent(env)
-	return append(items, agent...), err
+	agents, err := installAgents(env)
+	return append(items, agents...), err
 }
 
 type skillState struct {
@@ -550,20 +557,22 @@ func RemoveClaude(env Env) ([]Item, error) {
 func removeSkills(env Env) ([]Item, error) {
 	dir := env.skillsDir()
 	var items []Item
-	// The agent file first: the stamp, removed below, tells an older copy from
-	// an edited one. It has its own branch, because the loop below deletes the
-	// folder of each item and this one's folder is the user's agents/.
-	state, err := skills.RemoveAgent(env.ConfigDir, env.DryRun)
-	if err != nil {
-		return items, err
-	}
-	switch state {
-	case skills.AgentOK, skills.AgentStale:
-		items = append(items, env.agentItem(env.verb("remove")))
-	case skills.AgentEdited, skills.AgentLinked:
-		it := env.agentItem("kept")
-		it.Note += " (" + state + ")"
-		items = append(items, it)
+	// The agent files first: the stamp, removed below, tells an older copy from
+	// an edited one. They have their own loop, because the one below deletes the
+	// folder of each item and theirs is the user's agents/.
+	for _, name := range skills.AgentNames {
+		state, err := skills.RemoveAgentOf(env.ConfigDir, name, env.DryRun)
+		if err != nil {
+			return items, err
+		}
+		switch state {
+		case skills.AgentOK, skills.AgentStale:
+			items = append(items, env.agentItem(name, env.verb("remove")))
+		case skills.AgentEdited, skills.AgentLinked:
+			it := env.agentItem(name, "kept")
+			it.Note += " (" + state + ")"
+			items = append(items, it)
+		}
 	}
 	for _, s := range skillStates(env) {
 		it := Item{Name: "skills", Path: filepath.Dir(s.path), Note: s.name}
@@ -608,11 +617,13 @@ func CheckClaude(env Env) (items []Item, ok bool, err error) {
 		// An edit is yours to keep, so it does not fail the check.
 		mark(Item{Name: "skills", Path: s.path, Action: s.state, Note: s.name}, s.state == "ok" || s.state == "edited" || s.state == "linked")
 	}
-	agent, err := skills.AgentState(env.ConfigDir)
-	if err != nil {
-		return items, false, err
+	for _, name := range skills.AgentNames {
+		agent, err := skills.AgentStateOf(env.ConfigDir, name)
+		if err != nil {
+			return items, false, err
+		}
+		mark(env.agentItem(name, agent), agent == skills.AgentOK || agent == skills.AgentEdited || agent == skills.AgentLinked)
 	}
-	mark(env.agentItem(agent), agent == skills.AgentOK || agent == skills.AgentEdited || agent == skills.AgentLinked)
 	have, want, err := skills.CountSyncHooks(env.settingsPath())
 	if err != nil {
 		return items, false, err
@@ -728,7 +739,9 @@ func Inventory(env Env) (Survey, error) {
 	for _, it := range items {
 		switch it.Name {
 		case "agent":
-			inv.Agent = it.Action
+			if it.Note == skills.AgentName {
+				inv.Agent = it.Action
+			}
 		case "skills":
 			skillsTotal++
 			if it.Action == "missing" {
@@ -814,13 +827,17 @@ func RefreshHeld(env Env) ([]Item, error) {
 			items = append(items, Item{Name: "skills", Path: r.Path, Action: env.verb("update"), Note: r.Name})
 		}
 	}
-	agent, err := skills.AgentState(env.ConfigDir)
-	if err != nil {
-		return nil, err
-	}
 	skillsStale := len(items) > 0
-	if agent == skills.AgentStale {
-		items = append(items, env.agentItem(env.verb("update")))
+	var staleAgents []string
+	for _, name := range skills.AgentNames {
+		agent, err := skills.AgentStateOf(env.ConfigDir, name)
+		if err != nil {
+			return nil, err
+		}
+		if agent == skills.AgentStale {
+			staleAgents = append(staleAgents, name)
+			items = append(items, env.agentItem(name, env.verb("update")))
+		}
 	}
 	if len(items) == 0 || env.DryRun {
 		return items, nil
@@ -830,8 +847,8 @@ func RefreshHeld(env Env) ([]Item, error) {
 			return nil, err
 		}
 	}
-	if agent == skills.AgentStale {
-		if _, err := skills.WriteAgent(env.ConfigDir, env.Version, false); err != nil {
+	for _, name := range staleAgents {
+		if _, err := skills.WriteAgentOf(env.ConfigDir, name, env.Version, false); err != nil {
 			return nil, err
 		}
 	}

@@ -156,6 +156,30 @@ func TestBuilderAgentFile(t *testing.T) {
 	}
 }
 
+// orca-orchestrator S10: the agent file forbids what only the sessions and the
+// user may do.
+func TestOrchestratorAgent(t *testing.T) {
+	text := string(ReadAgentOf(OrchestratorName))
+	head, body, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n")
+	if !ok {
+		t.Fatal("no front matter")
+	}
+	for _, want := range []string{"name: " + OrchestratorName, "tools: Read, Bash, Grep, Glob"} {
+		if !strings.Contains(head+"\n", want+"\n") {
+			t.Errorf("front matter lacks %q", want)
+		}
+	}
+	for _, want := range []string{
+		"Never approve a launch yourself", "Only after they say yes in this conversation",
+		"Never tick a task", "archive a change", "`orca worktree rm`", "Never run `orca agent launch`",
+		"`qrtx orchestrate launch` or not at all", "qrtx orchestrate wait", "qrtx orchestrate level stop",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q", want)
+		}
+	}
+}
+
 // lean-build-sessions S8, S9: created, unchanged, kept, stale and edited.
 func TestBuilderAgentState(t *testing.T) {
 	cfg := t.TempDir()

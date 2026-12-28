@@ -78,6 +78,9 @@ type RepoConfig struct {
 	// and starts the validate session. Off unless on. A node so that no value
 	// can fail the load; read it with HandoffChainOn.
 	HandoffChain yaml.Node `yaml:"handoff_chain"`
+	// OrchestratorKey is orchestrator: on lets `qrtx orchestrate` run. Off unless
+	// on. A node so that no value can fail the load; read it with Orchestrator.
+	OrchestratorKey yaml.Node `yaml:"orchestrator"`
 	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the
 	// qrtx-builder agent; off (the default) does not. A node so that no value
 	// can fail the load; read it with ApplyBuilder.
@@ -278,6 +281,15 @@ func (c RepoConfig) HandoffInAppOn() bool {
 // No key, off, a quoted value, another word or another type is off.
 func (c RepoConfig) HandoffChainOn() bool {
 	n := c.HandoffChain
+	if n.Kind != yaml.ScalarNode || n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(n.Value), "on")
+}
+
+// Orchestrator resolves orchestrator: true only for a plain on (any case).
+func (c RepoConfig) Orchestrator() bool {
+	n := c.OrchestratorKey
 	if n.Kind != yaml.ScalarNode || n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
 		return false
 	}

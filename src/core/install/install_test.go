@@ -303,6 +303,43 @@ func agentItemOf(items []Item) (Item, bool) {
 	return Item{}, false
 }
 
+// orca-orchestrator S10: install writes, checks and removes the orchestrator
+// agent as it does the builder, and allows none of its launching commands.
+func TestOrchestrator(t *testing.T) {
+	e := env(t)
+	e.PlanWrites = true
+	path := skills.AgentPathOf(e.ConfigDir, skills.OrchestratorName)
+	item := func(items []Item) (got Item) {
+		for _, it := range items {
+			if it.Name == "agent" && it.Note == skills.OrchestratorName {
+				got = it
+			}
+		}
+		return got
+	}
+	for _, want := range []string{"created", "unchanged"} {
+		items, err := InstallClaude(e)
+		if it := item(items); err != nil || it.Action != want || it.Path != path {
+			t.Fatalf("want %s: %+v %v", want, items, err)
+		}
+	}
+	for _, rule := range e.wantAllow() {
+		if strings.Contains(rule, "orchestrate") {
+			t.Errorf("allows %s", rule)
+		}
+	}
+	checked, ok, err := CheckClaude(e)
+	if it := item(checked); err != nil || !ok || it.Action != "ok" {
+		t.Fatalf("check: %+v %v %v", checked, ok, err)
+	}
+	if _, err := RemoveClaude(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the agent file stayed: %v", err)
+	}
+}
+
 // lean-build-sessions S8: install writes the builder agent beside the skills
 // and a second run leaves it unchanged; an edited copy is kept and said so (S9).
 func TestBuilderAgentInstall(t *testing.T) {

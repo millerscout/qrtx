@@ -155,6 +155,8 @@ A branch checked out in the main checkout, and the default branch, are kept. The
 - watches the task checkboxes of `sdd/changes/*` in every worktree (`phases/*.md` when a change has them, else `change.sdd.md`) and reports each one that flips, the ticks of one file in task order. The event names the project inside the worktree where the file changed;
 - polls each root's remote tracker every `sync.interval` (2m), and reports issues that changed.
 
+`qrtx orchestrate wait` reads the daemon's task ticks and merged cards for the [orchestrator](orca.md#orchestrate-sessions), starting the daemon when none runs and keeping its caller's lease, and never calls Orca. `qrtx orchestrate launch` adds an `orchestrate` event, so each session's inbox shows the launches.
+
 A daemon that was killed is seen as gone at once, and the next heartbeat (outside the debounce window) or claim starts another.
 
 The daemon keeps the state directory it resolved at start, so removing the worktree it was started from does not move its state or end service to the other worktrees. It skips a root that no longer exists as a directory and never creates one, and qrtx creates no `.sdd` folder under a path that is not an existing directory.

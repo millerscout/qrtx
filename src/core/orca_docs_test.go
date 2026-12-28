@@ -33,6 +33,14 @@ func TestOrcaDocs(t *testing.T) {
 		"without asking",
 		"qrtx change cleanup",
 		"orca worktree rm",
+		"Orchestrate sessions",
+		"qrtx config set orchestrator on",
+		"qrtx orchestrate start",
+		"qrtx orchestrate status",
+		"qrtx orchestrate level",
+		"qrtx orchestrate launch",
+		"qrtx orchestrate wait",
+		"claude --agent qrtx-orchestrator",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("docs/orca.md does not mention %q", want)

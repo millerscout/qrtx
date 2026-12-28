@@ -224,36 +224,44 @@ func chainDecide(s chainSnapshot) chainStep {
 	return chainStep{"stop", fmt.Sprintf("no session has worked for %s and %d of %d tasks are open; run the command again with --resume if a session starts later", s.Quiet, s.Total-s.Done, s.Total)}
 }
 
-// chainLaunched is the part of an `agent launch` answer the chain reads.
-type chainLaunched struct {
-	Outcome struct {
-		Kind      string `json:"kind"`
-		SessionID string `json:"sessionId"`
-	} `json:"outcome"`
+// orcaLaunchAnswer reads what `agent launch` answered; ok is false when it
+// reports no session.
+func orcaLaunchAnswer(raw json.RawMessage) (id, kind string, ok bool) {
+	var got struct {
+		Outcome struct {
+			Kind      string `json:"kind"`
+			SessionID string `json:"sessionId"`
+		} `json:"outcome"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		return "", "", false
+	}
+	kind = got.Outcome.Kind
+	return got.Outcome.SessionID, kind, kind == "structured" || kind == "terminal"
 }
 
 // chainStartSession launches a Claude chat in folder once, checks the answer
-// and names the chat when it can. A launch is never repeated.
-func chainStartSession(cli, folder, prompt, model, effort, slug, role string, out io.Writer) (string, error) {
+// and names the chat when it can. A launch is never repeated. tag starts each
+// line it prints.
+func chainStartSession(cli, folder, prompt, model, effort, slug, role, tag string, out io.Writer) (string, error) {
 	const check = "the session may have started: check `orca agent list` before running this again"
 	raw, err := chainOrca(cli, orcaLaunchTimeout, orcaLaunchArgs(folder, prompt, model, effort)...)
 	if err != nil {
 		return "", fmt.Errorf("%w\n%s", err, check)
 	}
-	var got chainLaunched
-	if err := json.Unmarshal(raw, &got); err != nil || (got.Outcome.Kind != "structured" && got.Outcome.Kind != "terminal") {
+	id, kind, ok := orcaLaunchAnswer(raw)
+	if !ok {
 		return "", fmt.Errorf("orca agent launch: the answer reports no session: %s\n%s", raw, check)
 	}
-	id := got.Outcome.SessionID
-	fmt.Fprintf(out, "chain: started the %s session %s\n", role, orElse(id, "(no id)"))
-	if got.Outcome.Kind != "structured" || id == "" {
-		fmt.Fprintf(out, "chain: not renaming the %s session: the rename takes a chat session id and this one is a %s with no usable id\n", role, got.Outcome.Kind)
+	fmt.Fprintf(out, "%s: started the %s session %s\n", tag, role, orElse(id, "(no id)"))
+	if kind != "structured" || id == "" {
+		fmt.Fprintf(out, "%s: not renaming the %s session: the rename takes a chat session id and this one is a %s with no usable id\n", tag, role, kind)
 		return id, nil
 	}
 	if _, err := chainOrca(cli, orcaCallTimeout, "chat", "rename", "--session", id, "--name", slug+" · "+role); err != nil {
-		fmt.Fprintf(out, "chain: could not rename the %s session: %v\n", role, err)
+		fmt.Fprintf(out, "%s: could not rename the %s session: %v\n", tag, role, err)
 	} else {
-		fmt.Fprintf(out, "chain: named it %s · %s\n", slug, role)
+		fmt.Fprintf(out, "%s: named it %s · %s\n", tag, slug, role)
 	}
 	return id, nil
 }
@@ -347,7 +355,7 @@ func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 				return fmt.Errorf("a session is %s in %s (%q); not starting a second writer", o.State, folder, o.Title)
 			}
 		}
-		id, err := chainStartSession(cli, folder, buildPrompt, model, effort, slug, HandoffRoleBuild, out)
+		id, err := chainStartSession(cli, folder, buildPrompt, model, effort, slug, HandoffRoleBuild, "chain", out)
 		if err != nil {
 			// No watcher runs; the launching phase is what keeps a rerun out.
 			rec.Stopped = true
@@ -461,7 +469,7 @@ func chainStartValidate(repoRoot, cli string, rec *ChainRecord, own, model, effo
 	if err := writeChainRecord(repoRoot, rec); err != nil {
 		return err
 	}
-	id, err := chainStartSession(cli, rec.Folder, h.Prompt, model, effort, slug, HandoffRoleValidate, out)
+	id, err := chainStartSession(cli, rec.Folder, h.Prompt, model, effort, slug, HandoffRoleValidate, "chain", out)
 	if err != nil {
 		return fmt.Errorf("stopped: %w; the record %s is kept", err, ChainRecordPath(repoRoot, slug))
 	}

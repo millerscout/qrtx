@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -17,6 +18,10 @@ func main() {
 	cli.Maintain(os.Args[1:], os.Stderr)
 	if err := cli.Run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "qrtx: %v\n", err)
+		// 3 tells the orchestrator that a launch waits for the user's yes.
+		if errors.Is(err, qrtx.ErrNeedsApproval) {
+			os.Exit(3)
+		}
 		os.Exit(1)
 	}
 }
