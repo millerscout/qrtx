@@ -61,11 +61,16 @@ func buildRefIndex(srcs []sourceFile) refIndex {
 			continue
 		}
 		for _, l := range s.lines {
-			for _, m := range srcDottedRE.FindAllString(l, -1) {
-				ix.dotted[m] = true
+			// Each pattern needs its own punctuation, and most lines have none.
+			if strings.IndexByte(l, '.') >= 0 {
+				for _, m := range srcDottedRE.FindAllString(l, -1) {
+					ix.dotted[m] = true
+				}
 			}
-			for _, m := range srcLiteralRE.FindAllStringSubmatch(l, -1) {
-				ix.literals[m[1]] = appendUnique(ix.literals[m[1]], s.path)
+			if strings.ContainsAny(l, "'\"`") {
+				for _, m := range srcLiteralRE.FindAllStringSubmatch(l, -1) {
+					ix.literals[m[1]] = appendUnique(ix.literals[m[1]], s.path)
+				}
 			}
 		}
 	}
@@ -220,7 +225,7 @@ func refHints(srcs []sourceFile, text, phases string, claims []ReviewClaim) []Re
 	if len(toks) == 0 && !replaceWordRE.MatchString(all) {
 		return nil
 	}
-	ix := buildRefIndex(srcs)
+	ix := sharedReview.refIndex(srcs)
 	var hints []ReviewHint
 	famDone := map[string]bool{}
 	for _, t := range toks {

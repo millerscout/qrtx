@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-second-round",
+  "scenario": "S6",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "19dfd91b423decc46cc16f6c2e0261a0e0ef11babfd6ded0a04b505416efad06",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestDocsGen|TestScanGoPackages|TestStoredIndex' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a7602428e1fd4a1f355d784a8e889269c46a9ff8",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}

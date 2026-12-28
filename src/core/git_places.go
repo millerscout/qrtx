@@ -1,6 +1,7 @@
 package qrtx
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -214,6 +215,122 @@ func anyPresent(entries []gitEntry) bool {
 		}
 	}
 	return false
+}
+
+// headBranch is the branch `git rev-parse --abbrev-ref HEAD` would print, read
+// from the git folder without starting git for it. ok is false whenever that is
+// not certain, and the caller then asks git.
+func headBranch(repoRoot string) (branch string, ok bool) {
+	for _, name := range gitDiscoveryEnv {
+		if _, set := os.LookupEnv(name); set {
+			return "", false
+		}
+	}
+	places, real := lookupGitPlaces(repoRoot)
+	// Git can refuse a repository whose HEAD reads fine: trust it only when
+	// git named a work tree.
+	if real == "" || places.top == "" || places.common == "" {
+		return "", false
+	}
+	gitdir := ""
+	for dir := real; ; {
+		dot := filepath.Join(dir, ".git")
+		if fi, err := os.Stat(dot); err == nil {
+			if dir != realRoot(places.top) {
+				return "", false
+			}
+			if fi.IsDir() {
+				gitdir = dot
+			} else {
+				gitdir = gitdirOf(dot)
+			}
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", false
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	if gitdir == "" {
+		return "", false
+	}
+	head := filepath.Join(gitdir, "HEAD")
+	if fi, err := os.Lstat(head); err != nil || !fi.Mode().IsRegular() {
+		return "", false
+	}
+	raw, err := os.ReadFile(head)
+	if err != nil {
+		return "", false
+	}
+	name, found := strings.CutPrefix(strings.TrimRight(string(raw), "\r\n"), "ref: refs/heads/")
+	if !found || !plainBranchName(name) {
+		return "", false
+	}
+	common := places.common
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(real, common)
+	}
+	packed, err := os.ReadFile(filepath.Join(common, "packed-refs"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	isPacked := map[string]bool{}
+	for line := range strings.SplitSeq(string(packed), "\n") {
+		if _, ref, found := strings.Cut(strings.TrimRight(line, "\r"), " "); found {
+			isPacked[ref] = true
+		}
+	}
+	// absent is true only when neither folder holds anything at rel.
+	absent := func(rel string) bool {
+		if isPacked[rel] {
+			return false
+		}
+		for _, dir := range []string{gitdir, common} {
+			fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel)))
+			if err == nil && !fi.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return false
+			}
+		}
+		return true
+	}
+	// The branch must exist and name a commit: a symbolic ref is followed by
+	// git, and an unborn branch is an error there.
+	loose, err := os.ReadFile(filepath.Join(common, "refs", "heads", filepath.FromSlash(name)))
+	switch {
+	case err == nil:
+		oid := strings.TrimRight(string(loose), "\r\n")
+		if _, err := hex.DecodeString(oid); err != nil || len(oid) != 40 && len(oid) != 64 || strings.Trim(oid, "0") == "" {
+			return "", false
+		}
+	case !errors.Is(err, fs.ErrNotExist) || !isPacked["refs/heads/"+name]:
+		return "", false
+	}
+	// Another ref of the same short name makes git print "heads/<name>".
+	for _, other := range []string{name, "refs/" + name, "refs/tags/" + name, "refs/remotes/" + name, "refs/remotes/" + name + "/HEAD"} {
+		if !absent(other) {
+			return "", false
+		}
+	}
+	return name, true
+}
+
+// plainBranchName reports whether git accepts name in a ref. A name it refuses,
+// such as "a/../main", would also lead to another file than the one it spells.
+func plainBranchName(name string) bool {
+	if strings.ContainsAny(name, " ~^:?*[\\\x7f") || strings.Contains(name, "..") ||
+		strings.Contains(name, "@{") || strings.HasSuffix(name, ".") ||
+		strings.ContainsFunc(name, func(r rune) bool { return r < ' ' }) {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
 }
 
 // gitdirOf is the folder a .git file's "gitdir:" line names, "" for anything

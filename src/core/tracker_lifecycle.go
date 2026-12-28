@@ -53,6 +53,9 @@ func normalizeRemote(u string) string {
 }
 
 func gitBranch(repoRoot string) string {
+	if b, ok := headBranch(repoRoot); ok {
+		return b
+	}
 	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
 	cmd.Dir = repoRoot
 	hideWindow(cmd)

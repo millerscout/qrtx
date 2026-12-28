@@ -388,3 +388,106 @@ func TestGitPlacesSymlinks(t *testing.T) {
 		})
 	}
 }
+
+// gitBranchNow is what gitBranch did before headBranch: the reference.
+func gitBranchNow(root string) string {
+	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if b := strings.TrimSpace(string(out)); err == nil && b != "HEAD" {
+		return b
+	}
+	return ""
+}
+
+// headT is a repository whose HEAD names a branch git would not write.
+func headT(name string) func(t *testing.T) string {
+	return func(t *testing.T) string {
+		r := newGitRepoT(t)
+		writeT(t, r, ".git/HEAD", "ref: refs/heads/"+name+"\n")
+		return r
+	}
+}
+
+func TestHeadBranch(t *testing.T) {
+	cases := []struct {
+		name string
+		root func(t *testing.T) string
+		read bool // answered without asking git for the branch
+	}{
+		{"branch", newGitRepoT, true},
+		{"subfolder", func(t *testing.T) string { return mkdirT(t, newGitRepoT(t), "a") }, true},
+		{"slashed", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "checkout", "-q", "-b", "feat/x")
+			return r
+		}, true},
+		{"linked worktree", func(t *testing.T) string { return worktreeT(t, newGitRepoT(t)) }, true},
+		{"submodule on a branch", submoduleT, true},
+		{"packed ref", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "pack-refs", "--all")
+			return r
+		}, true},
+		{"detached", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "checkout", "-q", "--detach")
+			return r
+		}, false},
+		{"unborn", func(t *testing.T) string {
+			r := t.TempDir()
+			gitT(t, r, "init", "-q", "-b", "main")
+			return r
+		}, false},
+		{"tag of the same name", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "tag", "main")
+			return r
+		}, false},
+		{"packed tag of the same name", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "tag", "main")
+			gitT(t, r, "pack-refs", "--all")
+			return r
+		}, false},
+		{"remote of the same name", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "update-ref", "refs/remotes/main/HEAD", "HEAD")
+			return r
+		}, false},
+		{"symbolic branch", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			gitT(t, r, "symbolic-ref", "refs/heads/alias", "refs/heads/main")
+			gitT(t, r, "symbolic-ref", "HEAD", "refs/heads/alias")
+			return r
+		}, false},
+		{"symlinked HEAD", func(t *testing.T) string {
+			r := newGitRepoT(t)
+			head := filepath.Join(r, ".git", "HEAD")
+			if err := os.Remove(head); err != nil {
+				t.Fatal(err)
+			}
+			symlinkT(t, "refs/heads/main", head)
+			return r
+		}, false},
+		{"bare", bareT, false},
+		{"HEAD with ..", headT("a/../main"), false},
+		{"HEAD with .", headT("./main"), false},
+		{"HEAD with an empty part", headT("/main"), false},
+		{"outside git", func(t *testing.T) string { return t.TempDir() }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			freshPlaces(t)
+			root := c.root(t)
+			want := gitBranchNow(root)
+			got, ok := headBranch(root)
+			if ok != c.read || ok && got != want {
+				t.Errorf("headBranch = %q, %v; git says %q, read want %v", got, ok, want, c.read)
+			}
+			if got := gitBranch(root); got != want {
+				t.Errorf("gitBranch = %q, git says %q", got, want)
+			}
+		})
+	}
+}

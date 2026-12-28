@@ -87,6 +87,7 @@ func BuildReviewPacket(repoRoot, slug string) (ReviewPacket, error) {
 // buildReviewPacket builds the packet from the manifest text and the text of
 // its phase files (tasks live there, and some hints read them).
 func buildReviewPacket(repoRoot, slug, text, phases string) ReviewPacket {
+	defer shareReviewScan()()
 	p := ReviewPacket{Slug: slug}
 	p.Claims = reviewClaims(text)
 	p.Code = reviewCode(repoRoot, text)
@@ -94,7 +95,7 @@ func buildReviewPacket(repoRoot, slug, text, phases string) ReviewPacket {
 	p.Touches = touches
 	p.Callers = callerCode
 	p.Hints = append(reviewHints(repoRoot, text, p.Claims), touchHints...)
-	p.Hints = append(p.Hints, refHints(loadSources(repoRoot), text, phases, p.Claims)...)
+	p.Hints = append(p.Hints, refHints(sharedReview.sources(repoRoot), text, phases, p.Claims)...)
 	// A broken constitution config is reported by finish-propose; the packet
 	// is still useful without it.
 	p.Constitution, _ = LoadConstitution(repoRoot)
@@ -496,10 +497,14 @@ func deferredPromise(slug, text, bullet string) error {
 }
 
 // allReviewHints is every hint the packet shows, including uncited writers and callers.
+// The claims are those of text, so root and text name the answer within a run.
 func allReviewHints(repoRoot, text string, claims []ReviewClaim) []ReviewHint {
-	_, touchHints, _ := reviewTouches(repoRoot, text, claims)
-	hints := append(reviewHints(repoRoot, text, claims), touchHints...)
-	return append(hints, refHints(loadSources(repoRoot), text, changePhaseText(repoRoot, text), claims)...)
+	defer shareReviewScan()()
+	return sharedReview.cachedHints(repoRoot+"\x00"+text, func() []ReviewHint {
+		_, touchHints, _ := reviewTouches(repoRoot, text, claims)
+		hints := append(reviewHints(repoRoot, text, claims), touchHints...)
+		return append(hints, refHints(sharedReview.sources(repoRoot), text, changePhaseText(repoRoot, text), claims)...)
+	})
 }
 
 func termStem(s string) string {

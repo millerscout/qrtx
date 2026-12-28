@@ -319,20 +319,22 @@ func (p *Provider) load(id string) (loaded, error) {
 	if l.t, err = p.task(id); err != nil {
 		return l, err
 	}
-	if err := p.get("/api/label/task/"+id, &l.t.Labels); err != nil {
+	// Decoding the labels must not touch l.t while another read runs.
+	labels := l.t.Labels
+	if err := together(
+		func() error { return p.get("/api/label/task/"+id, &labels) },
+		func() error { return p.get("/api/custom-field/task/"+id, &l.f) },
+		func() error { return p.get("/api/column/"+p.cfg.Project, &l.b.columns) },
+		func() (err error) {
+			l.rels, err = p.relations()
+			return err
+		},
+	); err != nil {
 		return l, err
 	}
-	if err := p.get("/api/custom-field/task/"+id, &l.f); err != nil {
-		return l, err
-	}
+	l.t.Labels = labels
 	l.f = l.f.ours()
-	if err := p.get("/api/column/"+p.cfg.Project, &l.b.columns); err != nil {
-		return l, err
-	}
 	l.b.workspace = l.t.WorkspaceID
-	if l.rels, err = p.relations(); err != nil {
-		return l, err
-	}
 	return l, nil
 }
 
@@ -365,19 +367,56 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 		size = pageSize
 	}
 	var values fields
-	if err := p.get("/api/custom-field/project/"+p.cfg.Project+"/values", &values); err != nil {
+	var rels []relation
+	var b board
+	tasks := map[string]*kTask{}
+	pages := 1
+	if err := together(
+		func() error { return p.get("/api/custom-field/project/"+p.cfg.Project+"/values", &values) },
+		func() (err error) {
+			rels, err = p.relations()
+			return err
+		},
+		func() (err error) {
+			pages, err = p.listTasks(page, size, &b, tasks)
+			return err
+		},
+	); err != nil {
 		return nil, "", err
 	}
 	byTask := map[string]fields{}
 	for _, v := range values.ours() {
 		byTask[v.TaskID] = append(byTask[v.TaskID], v)
 	}
-	rels, err := p.relations()
-	if err != nil {
-		return nil, "", err
+	ordered := make([]*kTask, 0, len(tasks))
+	for _, t := range tasks {
+		ordered = append(ordered, t)
 	}
-	var b board
-	tasks := map[string]*kTask{}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Number > ordered[j].Number })
+	var out []tracker.Issue
+	for _, t := range ordered {
+		if t.DescriptionDeferred {
+			full, err := p.task(t.ID)
+			if err != nil {
+				return nil, "", err
+			}
+			t.Description = full.Description
+		}
+		t.ProjectID = p.cfg.Project
+		if is := p.toIssue(*t, b, byTask[t.ID], rels); matches(is, f) {
+			out = append(out, is)
+		}
+	}
+	next := ""
+	if page < pages {
+		next = fmt.Sprintf("%s%d", cursorPrefix, page+1)
+	}
+	return out, next, nil
+}
+
+// listTasks reads one page of tasks with all of its related pages into b and
+// tasks, and returns how many pages the list has.
+func (p *Provider) listTasks(page, size int, b *board, tasks map[string]*kTask) (int, error) {
 	seenLabel := map[string]bool{}
 	pages := 1
 	for related, relatedPages := 1, 1; related <= relatedPages; related++ {
@@ -398,7 +437,7 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 		}
 		q := url.Values{"limit": {fmt.Sprint(size)}, "page": {fmt.Sprint(page)}, "relatedPage": {fmt.Sprint(related)}, "sortBy": {"number"}, "sortOrder": {"desc"}}
 		if err := p.do(kit.Request{Method: "GET", Path: "/api/task/tasks/" + p.cfg.Project, Query: q}, &resp); err != nil {
-			return nil, "", err
+			return 0, err
 		}
 		b.workspace = resp.Data.WorkspaceID
 		all := append(append([]kTask{}, resp.Data.Planned...), resp.Data.Archived...)
@@ -425,30 +464,7 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 		}
 		pages, relatedPages = resp.Pagination.TotalPages, resp.Pagination.RelatedTotalPages
 	}
-	ordered := make([]*kTask, 0, len(tasks))
-	for _, t := range tasks {
-		ordered = append(ordered, t)
-	}
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Number > ordered[j].Number })
-	var out []tracker.Issue
-	for _, t := range ordered {
-		if t.DescriptionDeferred {
-			full, err := p.task(t.ID)
-			if err != nil {
-				return nil, "", err
-			}
-			t.Description = full.Description
-		}
-		t.ProjectID = p.cfg.Project
-		if is := p.toIssue(*t, b, byTask[t.ID], rels); matches(is, f) {
-			out = append(out, is)
-		}
-	}
-	next := ""
-	if page < pages {
-		next = fmt.Sprintf("%s%d", cursorPrefix, page+1)
-	}
-	return out, next, nil
+	return pages, nil
 }
 
 // matches applies the filter in-process. An assignee filter matches the name

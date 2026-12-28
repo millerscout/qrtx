@@ -57,6 +57,7 @@ func ScoreJSON(sc ManifestScore) map[string]any {
 
 // ScoreChangeManifest scores manifest quality; ValidateChangeManifest rules define verify pass.
 func ScoreChangeManifest(repoRoot, slug string) (ManifestScore, error) {
+	defer shareReviewScan()()
 	path := changeFilePath(repoRoot, slug)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -263,6 +264,7 @@ func pathBase(rel string) string {
 
 // LintActiveChanges prints verify and score for each active change; always succeeds.
 func LintActiveChanges(repoRoot string, w io.Writer) error {
+	defer shareReviewScan()()
 	slugs, err := ListChanges(repoRoot)
 	if err != nil {
 		return err
