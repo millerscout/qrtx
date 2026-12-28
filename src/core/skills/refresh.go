@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -94,6 +95,49 @@ func writeStamp(dir, version string, st stamp) error {
 // StampVersion is the qrtx version that last installed or refreshed the skills
 // under dir, empty when there is no stamp.
 func StampVersion(dir string) string { return readStamp(dir).Version }
+
+// BaseVersion reads the vMAJOR.MINOR.PATCH start of a version and ignores what
+// follows: a pseudo-version part (-0.2026…) or a +dirty suffix. ok is false for
+// anything that does not start that way (empty, dev, a branch name).
+func BaseVersion(v string) (triple [3]int, ok bool) {
+	v = strings.TrimSpace(v)
+	if !strings.HasPrefix(v, "v") {
+		return triple, false
+	}
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v[1:], ".")
+	if len(parts) != 3 {
+		return triple, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return triple, false
+		}
+		triple[i] = n
+	}
+	return triple, true
+}
+
+// NewerThan reports that the version the skills were written by is a higher
+// release than the running one, by their vMAJOR.MINOR.PATCH bases. Equal bases,
+// and any version that has no such base, are not newer, so the repair runs as
+// it always did.
+func NewerThan(stamp, running string) bool {
+	a, ok1 := BaseVersion(stamp)
+	b, ok2 := BaseVersion(running)
+	if !ok1 || !ok2 {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
+}
 
 // Answer is what the user said about replacing an unstamped skill.
 type Answer int
