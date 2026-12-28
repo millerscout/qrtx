@@ -302,7 +302,7 @@ func TestSkillsSlim(t *testing.T) {
 			"153515379408d61e02af001846f2327e3bc4c64badf4a40d3615c2787e24c51f", // Orca workers
 		},
 		"sdd-propose": {
-			"b8c54cebc568e9f95fb1b503f1e848d2f4b9f9a6307f1bd17cb2f8db7f31979c", // step 10
+			"ffe2f8ce5cee613e458ddcc162014269d57f5763b612a6f6e2dbbdc5a8d00c61", // step 10 (handoff_close rule added by handoff-closes-planning-chat)
 		},
 	} {
 		ref, err := os.ReadFile(filepath.Join(name, "references", "handoff.md"))
@@ -373,11 +373,23 @@ func TestSkillsNameHandoffClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := skillText(t, "sdd-archive")
+	propose, err := os.ReadFile(filepath.Join("sdd-propose", "references", "handoff.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// handoff-closes-planning-chat S1 to S5: the planning chat follows it too.
+	if strings.Contains(string(propose), "(this session stays open as the build session's parent;") {
+		t.Error("propose: an Orca planning chat is still told to stay open as the parent")
+	}
 	for name, c := range map[string]struct{ text, want string }{
-		"apply default": {string(ref), "`always`, the default, closes it with `qrtx orca close-self` once the new session has started, with no question about archiving"},
-		"apply ask":     {string(ref), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
-		"apply child":   {string(ref), "with `handoff_close` at `always` (the default) it closes its own chat with `qrtx orca close-self`"},
-		"archive skill": {archive, "an Orca session closes its own chat by `handoff_close` (default `always`; see the sdd-apply skill)"},
+		"propose default":   {string(propose), "`always`, the default, closes it with `qrtx orca close-self` once the new session has started, as the printed close step says, with no question about archiving"},
+		"propose ask":       {string(propose), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
+		"propose no phases": {string(propose), "for a change with phases and for a handoff the user asks for on a change without them"},
+		"propose outside":   {string(propose), "outside Orca this session stays open as the build session's parent"},
+		"apply default":     {string(ref), "`always`, the default, closes it with `qrtx orca close-self` once the new session has started, with no question about archiving"},
+		"apply ask":         {string(ref), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
+		"apply child":       {string(ref), "with `handoff_close` at `always` (the default) it closes its own chat with `qrtx orca close-self`"},
+		"archive skill":     {archive, "an Orca session closes its own chat by `handoff_close` (default `always`; see the sdd-apply skill)"},
 	} {
 		if !strings.Contains(c.text, c.want) {
 			t.Errorf("%s: lacks %q", name, c.want)
