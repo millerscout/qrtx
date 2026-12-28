@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-hot-paths-3",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "9e719497de4eaacf08e9011fc0494cc9a89fa2d6bad11ba76e3cadc8987d5211",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestWorktreesOfCached' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "ba553252c45cacd72af109f6763b0d0f7000af6e",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

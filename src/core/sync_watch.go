@@ -144,7 +144,8 @@ func watchRoot(root string, logw io.Writer) {
 	old := readSyncStateRO(dir)
 	var scanned []scannedFile
 	var prefixes []string
-	for _, wt := range worktreesOf(root) {
+	// Path and Branch are all the snapshot reads, and this runs every tick.
+	for _, wt := range worktreesOfCached(root) {
 		wroot := filepath.Join(wt.Path, rel)
 		fileRoot := canonicalRoot(wroot)
 		prefixes = append(prefixes, filepath.Join(wroot, "sdd", "changes")+string(filepath.Separator))

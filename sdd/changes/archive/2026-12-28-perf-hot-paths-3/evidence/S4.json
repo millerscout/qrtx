@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-hot-paths-3",
+  "scenario": "S4",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "3e7dbb279c3a6afc889cb04eb4f0643038b36f8fd0d0aeab34748442bf59da51",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestWatch|TestSyncScope' -count=1 -short",
+    "exit": 0,
+    "result": "pass",
+    "base": "ba553252c45cacd72af109f6763b0d0f7000af6e",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}
