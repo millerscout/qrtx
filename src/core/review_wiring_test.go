@@ -3,6 +3,7 @@ package qrtx
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -142,5 +143,92 @@ func TestAllCallersHint(t *testing.T) {
 	}
 	if out := FormatReviewPacket(p); !strings.Contains(out, "## Every call site") {
 		t.Fatalf("packet lacks call-site section\n%s", out)
+	}
+}
+
+// S2, S3: the literal check never changes an answer; the pattern still decides.
+func TestSymbolUseNeedle(t *testing.T) {
+	re := regexp.MustCompile(`(?:^|[^.\w])Save\(`)
+	u := symbolUse{key: "Save()", need: "Save", dir: "a", local: re, remote: re}
+	for line, want := range map[string]bool{
+		"x := Save(1)":    true,
+		"x := SaveAll(1)": false, // the name is part of a longer identifier
+		"x := Resave(1)":  false,
+		"nothing here":    false,
+	} {
+		if got := u.match("a/f.go", line); got != want {
+			t.Errorf("match(%q) = %v, want %v", line, got, want)
+		}
+	}
+	// A non-Go definition: the constructor and call patterns carry the name.
+	for _, d := range []codeDef{
+		{name: "Widget", path: "w.js", lang: "js", isType: true},
+		{name: "build", path: "w.js", lang: "js"},
+		{name: "run", recv: "Widget", path: "w.js", lang: "js"},
+		{name: "Widget", path: "w.rs", lang: "rs", isType: true},
+	} {
+		for _, f := range foreignUses(d, "", d.name, nil, tsAliases{}) {
+			if f.need == "" {
+				t.Errorf("%s %s: no literal set", d.path, f.key)
+			}
+			for _, line := range []string{"new Widget(1)", "Widget::new(1)", "Widget {", "build(2)", "w.run(3)", "other(4)"} {
+				plain := f
+				plain.need = ""
+				if f.match(d.path, line) != plain.match(d.path, line) {
+					t.Errorf("%s %s: %q differs with the literal check", d.path, f.key, line)
+				}
+				if plain.match(d.path, line) && !strings.Contains(line, f.need) {
+					t.Errorf("%s %s: %q matches without containing %q", d.path, f.key, line, f.need)
+				}
+			}
+		}
+	}
+}
+
+// S1, S4: over this repository's own sources the filtered answer equals the
+// pattern alone for every line, and patterns run on few lines.
+func TestSymbolUsePrefilterEquivalence(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs := loadSources(root)
+	defs := goDefs(root, srcs)
+	var syms []planSymbol
+	for _, tok := range []string{"loadSources", "reviewShare.sources", "symbolUse", "ProposeRule", "FinishApply", "sectionMarkdown"} {
+		syms = append(syms, planSymbol{token: tok})
+	}
+	uses := symbolUses(defs, syms, map[string]bool{"src/core": true}, tsAliases{})
+	if len(uses) < 4 {
+		t.Fatalf("only %d uses built", len(uses))
+	}
+	runs := 0
+	symbolRegexRuns = func() { runs++ }
+	defer func() { symbolRegexRuns = nil }()
+	checked := 0
+	for _, u := range uses {
+		if u.need == "" {
+			t.Errorf("use %s has no literal", u.key)
+		}
+		plain := u
+		plain.need = ""
+		for _, s := range srcs {
+			for _, line := range s.lines {
+				checked++
+				got := u.match(s.path, line)
+				symbolRegexRuns = nil
+				want := plain.match(s.path, line)
+				symbolRegexRuns = func() { runs++ }
+				if got != want {
+					t.Fatalf("%s %s: %q: filtered %v, pattern %v", u.key, s.path, line, got, want)
+				}
+				if want && !strings.Contains(line, u.need) {
+					t.Fatalf("%s: %q matches without containing %q", u.key, line, u.need)
+				}
+			}
+		}
+	}
+	if checked == 0 || runs*10 >= checked {
+		t.Fatalf("patterns ran on %d of %d lines; want under a tenth", runs, checked)
 	}
 }

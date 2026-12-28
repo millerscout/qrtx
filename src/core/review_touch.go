@@ -297,6 +297,7 @@ func planSymbols(claims []ReviewClaim) []planSymbol {
 
 type symbolUse struct {
 	key    string
+	need   string         // literal every matching line contains; checked before the patterns
 	dir    string         // package directory of the definition
 	local  *regexp.Regexp // use inside that package
 	remote *regexp.Regexp // use from other packages (package-qualified)
@@ -316,7 +317,17 @@ func (u symbolUse) local_(path string) bool {
 	return pathDir(path) == u.dir
 }
 
+// symbolRegexRuns is called each time match runs a pattern after the literal
+// check passed. Tests count with it; it is nil otherwise.
+var symbolRegexRuns func()
+
 func (u symbolUse) match(path, line string) bool {
+	if u.need != "" && !strings.Contains(line, u.need) {
+		return false
+	}
+	if symbolRegexRuns != nil {
+		symbolRegexRuns()
+	}
 	if u.local_(path) {
 		return u.local.MatchString(line)
 	}
@@ -363,22 +374,22 @@ func foreignUses(d codeDef, typ, name string, claims []string, aliases tsAliases
 	switch {
 	case d.isType:
 		u := base
-		u.key, u.local, u.remote = "new "+name, ctor(name), ctor(name)
+		u.key, u.need, u.local, u.remote = "new "+name, name, ctor(name), ctor(name)
 		return []symbolUse{u}
 	case d.recv == "" && typ == "":
 		u := base
-		u.key = name + "()"
+		u.key, u.need = name+"()", name
 		u.local = regexp.MustCompile(`(?:^|[^.\w$])` + q + `\s*\(`)
 		// Imported bare, or through a namespace import (mod.name).
 		u.remote = regexp.MustCompile(`(?:^|[^\w$])` + q + `\s*\(`)
 		return []symbolUse{u}
 	case d.recv != "" && (typ == "" || d.recv == typ):
 		u := base
-		u.key = d.recv + "." + name + "()"
+		u.key, u.need = d.recv+"."+name+"()", name
 		u.local = regexp.MustCompile(`\.` + q + `\s*\(`)
 		u.remote = u.local
 		t := base
-		t.key, t.local, t.remote = "new "+d.recv, ctor(d.recv), ctor(d.recv)
+		t.key, t.need, t.local, t.remote = "new "+d.recv, d.recv, ctor(d.recv), ctor(d.recv)
 		return []symbolUse{u, t}
 	}
 	return nil
@@ -411,7 +422,7 @@ func symbolUses(defs map[string][]codeDef, syms []planSymbol, citedDirs map[stri
 		pkg := regexp.QuoteMeta(filepath.Base(dir))
 		tq := regexp.QuoteMeta(typ)
 		return symbolUse{
-			key: "new " + typ, dir: dir, defs: map[string]bool{d.path: true}, claims: claims,
+			key: "new " + typ, need: typ, dir: dir, defs: map[string]bool{d.path: true}, claims: claims,
 			local:  regexp.MustCompile(`(?:^|[^.\w])New` + tq + `\(|[&\s(=]` + tq + `\{`),
 			remote: regexp.MustCompile(`\b` + pkg + `\.(?:New` + tq + `\(|` + tq + `\{)`),
 		}
@@ -450,7 +461,7 @@ func symbolUses(defs map[string][]codeDef, syms []planSymbol, citedDirs map[stri
 				add(typeUse(name, d, s.claims))
 			case d.recv == "" && typ == "":
 				add(symbolUse{
-					key: name + "()", dir: dir, defs: map[string]bool{d.path: true}, claims: s.claims,
+					key: name + "()", need: name, dir: dir, defs: map[string]bool{d.path: true}, claims: s.claims,
 					local:  regexp.MustCompile(`(?:^|[^.\w])` + q + `\(`),
 					remote: regexp.MustCompile(`\b` + pkg + `\.` + q + `\(`),
 				})
@@ -458,7 +469,7 @@ func symbolUses(defs map[string][]codeDef, syms []planSymbol, citedDirs map[stri
 				// Method calls go through a value, so match .Name( in files of
 				// the package or files that name the package.
 				add(symbolUse{
-					key: d.recv + "." + name + "()", dir: dir, defs: map[string]bool{d.path: true}, claims: s.claims,
+					key: d.recv + "." + name + "()", need: name, dir: dir, defs: map[string]bool{d.path: true}, claims: s.claims,
 					local:  regexp.MustCompile(`\.` + q + `\(`),
 					remote: regexp.MustCompile(`\.` + q + `\(`),
 				})
