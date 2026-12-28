@@ -26,7 +26,7 @@ The hooks:
 |---|---|---|
 | `SessionStart` | `qrtx sync begin --hook` | Registers the session, and exports `QRTX_SESSION` (through `$CLAUDE_ENV_FILE`) so the agent's own `qrtx` commands use the same session id. After a compaction it also rewrites `handoff.md` |
 | `UserPromptSubmit` | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive while you work |
-| `UserPromptSubmit` | `qrtx sync inbox --hook --brief` | Puts what the other sessions did into the prompt's context (10 lines at most; the rest stay unread for the next one). It then lists pending constitution proposals (`qrtx constitution propose`), at most three, once an hour, outside that cap |
+| `UserPromptSubmit` | `qrtx sync inbox --hook --brief` | Puts what the other sessions did into the prompt's context (10 lines at most; the rest stay unread for the next one). It then lists pending constitution proposals (`qrtx constitution propose`), at most three, once an hour, outside that cap. Each line is `- P1 <title> — <one-line summary> (evidence: …)`, and a last line tells the agent never to cite a proposal by ID alone (see `qrtx constitution edit` to reword one) |
 | `PostToolUse` (async) | `qrtx sync heartbeat --hook --quiet` | Keeps the lease alive during long agent runs, without delaying any tool |
 | `PostToolUse` (`Bash`) | `qrtx sync edit-guard --hook` | Reminds the agent to use the Edit tool after a scripted edit, and gives the rotation line due after a `qrtx change tick` |
 | `PostToolUse` (`Edit\|Write`) | `qrtx sync rotate --hook` | Gives the rotation line due right after an edit of a file of the project (see Session rotation) |

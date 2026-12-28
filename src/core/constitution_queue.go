@@ -44,6 +44,7 @@ type constitutionQueue struct {
 // AcceptResult says what accept did.
 type AcceptResult struct {
 	ID      string
+	Title   string
 	Rule    int
 	Path    string
 	Already bool
@@ -126,28 +127,13 @@ func ProposeRule(repoRoot, title, body, evidence string, now time.Time) (Constit
 		return out, err
 	}
 	err = withQueue(repoRoot, proposalLockWait, func(q *constitutionQueue) (bool, error) {
-		key := normTitle(title)
+		if err := checkTitleFree(q, docs, title, "", "propose"); err != nil {
+			return false, err
+		}
 		pending := 0
 		for _, p := range q.Proposals {
 			if p.Status == "pending" {
 				pending++
-			}
-			if normTitle(p.Title) == key {
-				return false, fmt.Errorf("propose: %q matches %s (%s)", title, p.ID, p.Status)
-			}
-		}
-		for _, d := range docs {
-			for _, r := range d.Rules {
-				bare := r
-				if d.Scope == "workspace" {
-					// A workspace rule is stored as "<name>/<title>"; a name never holds "/".
-					if _, title, ok := strings.Cut(r, "/"); ok {
-						bare = title
-					}
-				}
-				if normTitle(ruleTitlePrefixRE.ReplaceAllString(bare, "")) == key || normTitle(bare) == key {
-					return false, fmt.Errorf("propose: %q matches the existing rule %q in %s", title, r, d.Path)
-				}
 			}
 		}
 		if pending >= maxPendingProposals {
@@ -155,6 +141,121 @@ func ProposeRule(repoRoot, title, body, evidence string, now time.Time) (Constit
 		}
 		out = ConstitutionProposal{ID: "P" + strconv.Itoa(nextProposalNumber(q)), Title: title, Body: body, Evidence: evidence, Status: "pending", Created: now.UTC()}
 		q.Proposals = append(q.Proposals, out)
+		return true, nil
+	})
+	return out, err
+}
+
+// checkTitleFree refuses a title that another proposal (not selfID) or an
+// existing rule already uses.
+func checkTitleFree(q *constitutionQueue, docs []ConstitutionDoc, title, selfID, verb string) error {
+	key := normTitle(title)
+	for _, p := range q.Proposals {
+		if p.ID == selfID || normTitle(p.Title) != key {
+			continue
+		}
+		hint := ""
+		if p.Status != "accepted" {
+			hint = fmt.Sprintf("; reword it with `%s constitution edit %s`", CLIName, p.ID)
+		}
+		return fmt.Errorf("%s: %q matches %s (%s)%s", verb, title, p.ID, p.Status, hint)
+	}
+	for _, d := range docs {
+		for _, r := range d.Rules {
+			bare := r
+			if d.Scope == "workspace" {
+				// A workspace rule is stored as "<name>/<title>"; a name never holds "/".
+				if _, title, ok := strings.Cut(r, "/"); ok {
+					bare = title
+				}
+			}
+			if normTitle(ruleTitlePrefixRE.ReplaceAllString(bare, "")) == key || normTitle(bare) == key {
+				return fmt.Errorf("%s: %q matches the existing rule %q in %s", verb, title, r, d.Path)
+			}
+		}
+	}
+	return nil
+}
+
+// ProposalSummary is the first non-empty line of the body, cut at 120
+// characters. It is empty when the body only repeats the title.
+func ProposalSummary(p ConstitutionProposal) string {
+	if normTitle(p.Body) == normTitle(p.Title) {
+		return ""
+	}
+	for _, l := range strings.Split(p.Body, "\n") {
+		l = strings.Join(strings.Fields(l), " ")
+		if l == "" {
+			continue
+		}
+		if r := []rune(l); len(r) > 120 {
+			l = string(r[:117]) + "..."
+		}
+		return l
+	}
+	return ""
+}
+
+// ProposalLabel names a proposal for the user: ID, title and summary.
+func ProposalLabel(p ConstitutionProposal) string {
+	if s := ProposalSummary(p); s != "" {
+		return fmt.Sprintf("%s %s — %s", p.ID, p.Title, s)
+	}
+	return fmt.Sprintf("%s %s", p.ID, p.Title)
+}
+
+// EditProposal rewords a pending or rejected proposal. A rejected one is
+// reopened. Nil fields stay as they are.
+func EditProposal(repoRoot, id string, title, body, evidence *string) (ConstitutionProposal, error) {
+	var out ConstitutionProposal
+	if title == nil && body == nil && evidence == nil {
+		return out, errors.New("edit: pass --title, --body or --evidence")
+	}
+	docs, err := LoadConstitution(repoRoot)
+	if err != nil {
+		return out, err
+	}
+	err = withQueue(repoRoot, proposalLockWait, func(q *constitutionQueue) (bool, error) {
+		p, err := findProposal(q, id)
+		if err != nil {
+			return false, err
+		}
+		if p.Status == "accepted" {
+			return false, fmt.Errorf("edit: %s is already accepted as a rule", p.ID)
+		}
+		n := *p
+		if title != nil {
+			n.Title = strings.Join(strings.Fields(*title), " ")
+		}
+		if body != nil {
+			n.Body = strings.TrimSpace(*body)
+		}
+		if evidence != nil {
+			n.Evidence = strings.TrimSpace(*evidence)
+		}
+		if n.Title == "" || n.Evidence == "" {
+			return false, errors.New("edit: the title and evidence cannot be empty")
+		}
+		if n.Body == "" {
+			n.Body = n.Title
+		}
+		if err := checkTitleFree(q, docs, n.Title, p.ID, "edit"); err != nil {
+			return false, err
+		}
+		if n.Status == "rejected" {
+			pending := 0
+			for _, o := range q.Proposals {
+				if o.Status == "pending" {
+					pending++
+				}
+			}
+			if pending >= maxPendingProposals {
+				return false, fmt.Errorf("edit: the queue is full (%d pending); decide them first", pending)
+			}
+			n.Status, n.Why, n.OfferedAt = "pending", "", time.Time{}
+		}
+		*p = n
+		out = n
 		return true, nil
 	})
 	return out, err
@@ -209,7 +310,7 @@ func AcceptProposal(repoRoot, id, answer string, now time.Time) (AcceptResult, e
 		if err != nil {
 			return false, err
 		}
-		res.ID = p.ID
+		res.ID, res.Title = p.ID, p.Title
 		switch p.Status {
 		case "accepted":
 			res.Already = true
@@ -296,7 +397,7 @@ func OfferProposals(repoRoot string, now time.Time, w io.Writer) {
 		}
 		for _, p := range due {
 			p.OfferedAt = now.UTC()
-			lines = append(lines, fmt.Sprintf("- %s %s (evidence: %s)", p.ID, p.Title, oneLine(p.Evidence)))
+			lines = append(lines, fmt.Sprintf("- %s (evidence: %s)", ProposalLabel(*p), oneLine(p.Evidence)))
 		}
 		return len(lines) > 0, nil
 	})
@@ -307,6 +408,7 @@ func OfferProposals(repoRoot string, now time.Time, w io.Writer) {
 	for _, l := range lines {
 		_, _ = fmt.Fprintln(w, l)
 	}
+	_, _ = fmt.Fprintln(w, "Never cite a proposal by ID alone: put its title and rule text in the accept, reject or edit question.")
 }
 
 func oneLine(s string) string {
