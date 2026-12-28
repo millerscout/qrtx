@@ -18,11 +18,7 @@ import (
 
 var (
 	// A dotted lowercase identifier: permission codes, event names, config keys.
-	codeTokenRE = regexp.MustCompile("`([a-z][a-z0-9_]*(?:\\.(?:[a-z0-9_]+|\\*))+)`")
-	// Dotted identifiers anywhere in source (code or strings), for existence.
-	srcDottedRE = regexp.MustCompile(`[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)+`)
-	// Quoted literals in source.
-	srcLiteralRE = regexp.MustCompile("['\"`]([A-Za-z_][A-Za-z0-9_.:-]{2,})['\"`]")
+	codeTokenRE  = regexp.MustCompile("`([a-z][a-z0-9_]*(?:\\.(?:[a-z0-9_]+|\\*))+)`")
 	createWordRE = regexp.MustCompile(`(?i)\b(?:migrations?|insert\w*|adds?|added|creates?|created|introduc\w*|defines?|seeds?|new)\b`)
 	// Lowercase after the first letter, so HTTP methods (DELETE) do not count.
 	replaceWordRE = regexp.MustCompile(`\b(?:[Rr]eplac(?:e|es|ed|ing)|[Rr]emov(?:e|es|ed|ing)|[Mm]ov(?:e|es|ed|ing)\s+(?:\w+\s+){0,3}(?:off|to|onto)|[Mm]igrat(?:e|es|ed|ing)|[Dd]rop(?:s|ped|ping)?|[Dd]elet(?:e|es|ed|ing)|[Ss]top\s+call\w*|[Ss]wap(?:s|ped|ping)?|[Dd]eprecat(?:e|es|ed|ing))\b`)
@@ -63,18 +59,89 @@ func buildRefIndex(srcs []sourceFile) refIndex {
 		for _, l := range s.lines {
 			// Each pattern needs its own punctuation, and most lines have none.
 			if strings.IndexByte(l, '.') >= 0 {
-				for _, m := range srcDottedRE.FindAllString(l, -1) {
+				for _, m := range dottedIdents(l) {
 					ix.dotted[m] = true
 				}
 			}
 			if strings.ContainsAny(l, "'\"`") {
-				for _, m := range srcLiteralRE.FindAllStringSubmatch(l, -1) {
-					ix.literals[m[1]] = appendUnique(ix.literals[m[1]], s.path)
+				for _, m := range quotedLiterals(l) {
+					ix.literals[m] = appendUnique(ix.literals[m], s.path)
 				}
 			}
 		}
 	}
 	return ix
+}
+
+func isIdentStart(c byte) bool { return c >= 'a' && c <= 'z' || c == '_' }
+func isIdentByte(c byte) bool  { return isIdentStart(c) || c >= '0' && c <= '9' }
+func isQuoteByte(c byte) bool  { return c == '\'' || c == '"' || c == '`' }
+func isLiteralStart(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+}
+func isLiteralByte(c byte) bool {
+	return isLiteralStart(c) || c >= '0' && c <= '9' || c == '.' || c == ':' || c == '-'
+}
+
+// dottedIdents lists the dotted lowercase identifiers of a line, such as
+// `a.b_c.d`: the same strings, in the same order, as the expression
+// `[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)+` finds. Every class is ASCII, so a byte
+// scan finds what a rune scan would.
+func dottedIdents(l string) []string {
+	var out []string
+	for i := 0; i < len(l); {
+		if !isIdentStart(l[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(l) && isIdentByte(l[j]) {
+			j++
+		}
+		end := j
+		for end < len(l) && l[end] == '.' {
+			k := end + 1
+			for k < len(l) && isIdentByte(l[k]) {
+				k++
+			}
+			if k == end+1 {
+				break
+			}
+			end = k
+		}
+		if end > j {
+			out = append(out, l[i:end])
+			i = end
+		} else {
+			// No dot group follows this run, so no later start inside it has one.
+			i = j
+		}
+	}
+	return out
+}
+
+// quotedLiterals lists the text between quote marks, as the expression
+// `['"`]([A-Za-z_][A-Za-z0-9_.:-]{2,})['"`]` captures it: the marks may
+// differ, the closing mark is consumed, and matches do not overlap.
+func quotedLiterals(l string) []string {
+	var out []string
+	for i := 0; i < len(l); {
+		if !isQuoteByte(l[i]) || i+1 >= len(l) || !isLiteralStart(l[i+1]) {
+			i++
+			continue
+		}
+		k := i + 2
+		for k < len(l) && isLiteralByte(l[k]) {
+			k++
+		}
+		if k-(i+1) >= 3 && k < len(l) && isQuoteByte(l[k]) {
+			out = append(out, l[i+1:k])
+			i = k + 1
+		} else {
+			i++
+		}
+	}
+	return out
 }
 
 // family is the first segment of a dotted token, with its dot.
