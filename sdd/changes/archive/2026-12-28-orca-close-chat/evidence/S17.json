@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-close-chat",
+  "scenario": "S17",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "7784a9e1decae02af14eb05aa9e41532da57da8042934831961b100c8d5842c5",
+  "test": {
+    "command": "go test ./src/core -run 'TestChain|TestHandoffOrca|TestOrcaFlags'",
+    "exit": 0,
+    "result": "pass",
+    "base": "0be688d0fb4de2d6045ce48af48055d3a5ce34a5",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

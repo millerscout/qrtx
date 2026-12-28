@@ -1023,6 +1023,28 @@ func TestSkillProposeFromCode(t *testing.T) {
 	}
 }
 
+// orca-close-chat S7, S9, S10: the apply skill drives phase workers with
+// `change advance` and ticks only after its own test.
+func TestSkillApplyAdvance(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"only when the user asks for the phases to run as Orca workers",
+		"qrtx change advance --change <slug>", "--watch", "--release <n>", "worker_done",
+		"git merge --abort", "tick its tasks only when it passes", "build it in this session",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("sdd-apply: missing %q", want)
+		}
+	}
+	if strings.Contains(text, "orca agent wait") {
+		t.Error("sdd-apply still waits with `orca agent wait`")
+	}
+}
+
 // S26: the propose and apply skills tell an agent to check diagrams with
 // `docs gen --local-only` and to show the user the files it reports, while the
 // plan-mode rule that docs gen is a writer stays.

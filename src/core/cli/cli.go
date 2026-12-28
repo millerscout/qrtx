@@ -18,10 +18,10 @@ import (
 	"github.com/millerscout/qrtx/src/core/skills"
 )
 
-const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|telemetry|version [--help]\n"
+const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|orca|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | chain --change <slug> [--resume] [--quiet <seconds>] [--timeout <minutes>] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -51,8 +51,11 @@ const (
 		"  them; without a terminal pass --migrate copy|keep|none [--migrate-scope open|all].\n"
 	graphUsage        = "Usage: %s graph\n  Writes the repository's package graph.\n"
 	syncFromCodeUsage = "Usage: %s sync-from-code [--package <path>]... [--drifted-only]\n"
-	verifyASTUsage    = "Usage: %s verify-ast [--package <path>]...\n"
-	mutateUsage       = "Usage: %s mutate --package <path> [--package <path>]...\n"
+	orcaUsage         = "Usage: %s orca close-self\n" +
+		"  Closes the Orca chat this runs in, after a short delay: run it in the background as the last step.\n" +
+		"  It exits 0 and says so when the chat cannot be closed.\n"
+	verifyASTUsage = "Usage: %s verify-ast [--package <path>]...\n"
+	mutateUsage    = "Usage: %s mutate --package <path> [--package <path>]...\n"
 )
 
 // subUsage holds each subcommand's usage format (one %s: qrtx.CLIName).
@@ -75,6 +78,7 @@ var subUsage = map[string]string{
 	"docs":           docsUsage,
 	"evidence":       evidenceUsage,
 	"workspace":      workspaceUsage,
+	"orca":           orcaUsage,
 	"plugin":         pluginUsage,
 	"update":         updateUsage,
 	"auto":           autoUsage,
@@ -150,6 +154,14 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "workspace" {
 		return runWorkspace(args[1:], stdout, stderr)
+	}
+	if args[0] == "orca" {
+		if len(args) != 2 || args[1] != "close-self" {
+			fmt.Fprintf(stderr, orcaUsage, qrtx.CLIName)
+			return fmt.Errorf("qrtx orca: pass close-self")
+		}
+		qrtx.CloseSelf(stdout)
+		return nil
 	}
 	if args[0] == "plugin" {
 		return runPluginCmd(args[1:], stdout, stderr)
@@ -625,6 +637,8 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 				return fmt.Errorf("qrtx change chain: --change needs a slug")
 			case args[i] == "--resume":
 				opt.Resume = true
+			case args[i] == "--keep":
+				opt.Keep = true
 			case args[i] == "--quiet":
 				n, err := number(i, "--quiet (seconds)")
 				if err != nil {
@@ -640,7 +654,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 				opt.Timeout = time.Duration(n) * time.Minute
 				i++
 			default:
-				return fmt.Errorf("qrtx change chain: unknown argument %q; pass --change <slug> [--resume] [--quiet <seconds>] [--timeout <minutes>]", args[i])
+				return fmt.Errorf("qrtx change chain: unknown argument %q; pass --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>]", args[i])
 			}
 		}
 		slug, err := qrtx.PickChange(root, opt.Slug)
@@ -650,6 +664,40 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		opt.Slug = slug
 		if err := qrtx.RunChain(root, opt, stdout); err != nil {
 			return fmt.Errorf("qrtx change chain: %w", err)
+		}
+		return nil
+	case "advance":
+		const flags = "--change <slug> [--keep] [--release <n>] [--watch] [--json]"
+		opt := qrtx.AdvanceOptions{}
+		for i := 1; i < len(args); i++ {
+			switch {
+			case args[i] == "--change" && i+1 < len(args):
+				opt.Slug = args[i+1]
+				i++
+			case args[i] == "--release" && i+1 < len(args):
+				n, err := strconv.Atoi(args[i+1])
+				if err != nil || n <= 0 {
+					return fmt.Errorf("qrtx change advance: --release needs a phase number, got %q", args[i+1])
+				}
+				opt.Release = n
+				i++
+			case args[i] == "--keep":
+				opt.Keep = true
+			case args[i] == "--watch":
+				opt.Watch = true
+			case args[i] == "--json":
+				opt.JSON = true
+			default:
+				return fmt.Errorf("qrtx change advance: unknown argument %q; pass %s", args[i], flags)
+			}
+		}
+		slug, err := qrtx.PickChange(root, opt.Slug)
+		if err != nil {
+			return fmt.Errorf("qrtx change advance: %w", err)
+		}
+		opt.Slug = slug
+		if err := qrtx.RunAdvance(root, opt, stdout); err != nil {
+			return fmt.Errorf("qrtx change advance: %w", err)
 		}
 		return nil
 	case "archive":

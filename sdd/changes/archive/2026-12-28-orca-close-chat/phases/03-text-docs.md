@@ -1,0 +1,6 @@
+# Phase 3: printed steps and docs
+
+- [x] 3.1 Replace the "Orca has no way to close" lines in `src/core/handoff.go` (692, 700, 712) with the release step and the line "qrtx never closes the session you talk to", and update their tests (`src/core/handoff_orca_close_test.go`, `src/core/cli/handoff_test.go`, `src/core/cli/handoff_chain_test.go`). The close step follows D16 and S14: `qrtx orca close-self` when the go-ahead named archiving. verify: `go test ./src/core -run TestHandoffOrca`, covers S5,S14
+- [x] 3.2 Update `docs/sync.md` ("The chain in Orca", line 110) and `docs/orca.md` (line 89): chain workers and phase workers, `--keep`, `advance`, the watchdog, and that the root stays open. verify: `grep -rn "no way to close" src docs` prints nothing, covers S14
+- [x] 3.3 In the plans of the changes orca-orchestrator (Q7 and its Non-goal) and orca-parallel-fanout (S4, D5), reword the lines so they no longer contradict this change: the fanout Non-goal and Deferred item and the orchestrator D8 as well (D11, D12). verify: `qrtx change finish-propose --change orca-parallel-fanout` exits 0
+- [x] 3.4 Write `changelog.d/orca-close-chat.md` in the Added section. verify: `ls changelog.d/orca-close-chat.md`
