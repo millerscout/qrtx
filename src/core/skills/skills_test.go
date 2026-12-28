@@ -285,8 +285,10 @@ func TestSkillsSlim(t *testing.T) {
 			t.Errorf("%s core does not send handoff_in_app to references/handoff.md", name)
 		}
 	}
-	if size > 41332 {
-		t.Errorf("sdd-propose plus sdd-apply cores are %d B, want at most 41332", size)
+	// 41,332 B when the skills were slimmed; native-question-buttons added the
+	// AskUserQuestion wording to sdd-propose (408 B), so the cap is 41,740.
+	if size > 41740 {
+		t.Errorf("sdd-propose plus sdd-apply cores are %d B, want at most 41740", size)
 	}
 	// SHA-256 of each moved line as it was before the move. Update one only
 	// when its paragraph is changed on purpose.
@@ -816,7 +818,7 @@ func TestSkillsPRAccount(t *testing.T) {
 			"The root and each child make their `gh` writes as **PR account** says",
 		},
 		"sdd-propose": {
-			"the go-ahead (the `ExitPlanMode` approval in plan mode, the go-ahead question otherwise) also names that account",
+			"the go-ahead (plan approval or question) also names that account",
 			"never runs `gh auth switch` and never prints the token",
 			"asks the user when the account is not logged in or is not the one approved",
 		},
@@ -1020,15 +1022,15 @@ func TestSkillProposeNativeQuestions(t *testing.T) {
 	}
 	text := string(raw)
 	for rule, want := range map[string]string{
-		"next task":     "(\"Plan `<ref>` <title>?\") with `AskUserQuestion`, options Yes and No",
-		"clarify":       "asked with `AskUserQuestion` and one option per split or outcome",
+		"next task":     "Ask one question with `AskUserQuestion` (Yes, No): \"Plan `<ref>` <title>?\"",
+		"clarify":       "(`AskUserQuestion`, one option per split)",
 		"plan go-ahead": "in plan mode the `ExitPlanMode` approval is the go-ahead",
 		"no second ask": "you ask no go-ahead question after it",
-		"simple band":   "ask the go-ahead with `AskUserQuestion`",
+		"simple band":   "In the `simple` band ask it with `AskUserQuestion`",
 		"safe config":   "`constitution show`, `config get <key>`, `verify-ast`",
-		"read account":  "run `qrtx config get pr_account` and read `handoff_in_app` from `.sdd.yaml`, both in plan mode too",
-		"slug prose":    "asking for a slug or description stays in prose",
-		"fallback":      "Where the host has no `AskUserQuestion`, ask the same question in prose",
+		"read account":  "run `qrtx config get pr_account` and read `handoff_in_app` first",
+		"slug prose":    "Asking for a slug or description stays in prose",
+		"fallback":      "where the host has no `AskUserQuestion`, ask in prose",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
