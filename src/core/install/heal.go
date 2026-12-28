@@ -38,11 +38,11 @@ const (
 
 // Assessment is what a heal pass found, read-only.
 type Assessment struct {
-	Stale   []string // names of skills left from an older qrtx; also in Clear
+	Stale []string // names of skills left from an older qrtx; also in Clear
 	// Newer names the skills that differ from this binary's bundle because a
 	// newer qrtx wrote them (see skills.NewerThan). They are neither Stale nor
 	// Clear: the repair leaves them as they are and Heal says so once a day.
-	Newer []string
+	Newer   []string
 	Adopt   bool     // qrtx hooks exist but the manifest does not know them
 	Clear   []string // clear breakage heal repairs: every hook gone, stale skills, a dead binary path
 	Partial []string // a part the user may have removed by hand: heal only reports it
