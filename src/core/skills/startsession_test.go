@@ -8,19 +8,11 @@ import (
 // handoff-start-clarity S9,S10: the skills send an agent to the handoff
 // command and its reason before it concludes that no session can be started.
 func TestSkillsStartSession(t *testing.T) {
-	apply, err := Read("sdd-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
-	propose, err := Read("sdd-propose")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, c := range map[string]struct {
 		text string
 		want []string
 	}{
-		"sdd-apply": {string(apply), []string{
+		"sdd-apply": {skillText(t, "sdd-apply"), []string{
 			"Before you say no session can be started",
 			"until you have run `qrtx change handoff --change <slug> --delegate` and read all of its output",
 			"`No start steps:`",
@@ -29,7 +21,7 @@ func TestSkillsStartSession(t *testing.T) {
 			"never build or review in this session for that reason",
 			"Inside Orca none of this applies",
 		}},
-		"sdd-propose": {string(propose), []string{
+		"sdd-propose": {skillText(t, "sdd-propose"), []string{
 			"never conclude that no session can be started before you have run the command and read all of its output",
 			"`No start steps:` reason",
 			"ask the user once whether to run it",

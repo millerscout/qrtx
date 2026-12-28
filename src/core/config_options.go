@@ -133,6 +133,7 @@ var ConfigOptions = []ConfigOption{
 	handoffEffortOption(),
 	handoffChainOption(),
 	applyBuilderOption(),
+	applyBuilderModelOption(),
 	prAccountOption(),
 	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
 	rotateOption("session_rotate_at_phase", 55, "Context size, as a share of the compaction point or in tokens, from which a finished phase hands off?"),
@@ -239,6 +240,18 @@ func applyBuilderOption() ConfigOption {
 	o.resolve = func(n *yaml.Node) (string, string) {
 		got := (RepoConfig{BuilderKey: *n}).ApplyBuilder()
 		if got == BuilderOff && (n.Kind != yaml.ScalarNode || strings.TrimSpace(n.Value) != BuilderOff) {
+			return got, ConfigIgnored
+		}
+		return got, ""
+	}
+	return o
+}
+
+func applyBuilderModelOption() ConfigOption {
+	o := enumOption("apply_builder_model", BuilderModels[0], "Which model should the builder agent run on?", BuilderModels...)
+	o.resolve = func(n *yaml.Node) (string, string) {
+		got := (RepoConfig{BuilderModelKey: *n}).ApplyBuilderModel()
+		if n.Kind != yaml.ScalarNode || strings.TrimSpace(n.Value) != got {
 			return got, ConfigIgnored
 		}
 		return got, ""

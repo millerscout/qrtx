@@ -55,6 +55,10 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 		for _, v := range values {
 			if v.Key == args[0] {
 				fmt.Fprintln(stdout, v.Value)
+				// stdout stays the value alone, for the caller that passes it on.
+				if v.Invalid == qrtx.ConfigIgnored {
+					fmt.Fprintf(stderr, "note: the %s value in %s is ignored; %s applies\n", v.Key, qrtx.RepoConfigFile, v.Value)
+				}
 			}
 		}
 		return nil

@@ -250,9 +250,8 @@ func TestRefreshWritesThroughInProjectSymlink(t *testing.T) {
 // an older stamp version is the only thing rewritten.
 func TestRefreshWritesStampOnlyWhenChanged(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range Names {
-		b, _ := Read(name)
-		write(t, dir, name, string(b))
+	if _, err := Install(dir, false); err != nil {
+		t.Fatal(err)
 	}
 	if err := RecordStamp(dir, "v0.2.0"); err != nil {
 		t.Fatal(err)

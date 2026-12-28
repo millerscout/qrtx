@@ -21,7 +21,7 @@ Results that hold on real runs: a baseline that was run rather than estimated, c
 
 ## Builder per phase
 
-`apply_builder: phase` has `/sdd-apply` hand each phase to the `qrtx-builder` agent, which has only file, search and shell tools and runs on the session's model. **It is off by default and unmeasured:** nothing below used it, and nothing shows yet that it saves context or money.
+`apply_builder: phase` has `/sdd-apply` hand each phase to the `qrtx-builder` agent, which has only file, search and shell tools and runs on the model `apply_builder_model` names (default `sonnet`; `inherit` keeps the session's). **It is off by default and unmeasured:** nothing below used it, and nothing shows yet that it saves context or money.
 
 The baseline is the change `global-tracker-defaults`, built without it on 2026-12-26 at a compaction point of 319000 tokens, as printed by `go run ./scripts/buildbench --change global-tracker-defaults`. A row is a session that ticked a task of the change, in start order. The first two built it; the third ticked tasks while finishing it, and its other requests are those of the agents it started.
 

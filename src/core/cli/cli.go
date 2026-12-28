@@ -33,7 +33,7 @@ const (
 		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
 		"  diff_check, edit_guard, handoff_in_app, handoff_model, handoff_effort, handoff_chain, apply_builder,\n" +
-		"  pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
+		"  apply_builder_model, pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
 		"  unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
 		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
@@ -880,9 +880,7 @@ func runSkills(args []string, stdout, stderr io.Writer) error {
 	}
 	switch args[0] {
 	case "list":
-		for _, name := range skills.Names {
-			_, _ = fmt.Fprintln(stdout, name)
-		}
+		listSkills(stdout, stderr)
 		return nil
 	case "refresh":
 		return runSkillsRefresh(args[1:], stdout)

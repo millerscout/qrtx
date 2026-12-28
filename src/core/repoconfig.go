@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,6 +83,10 @@ type RepoConfig struct {
 	// qrtx-builder agent; off (the default) does not. A node so that no value
 	// can fail the load; read it with ApplyBuilder.
 	BuilderKey yaml.Node `yaml:"apply_builder"`
+	// BuilderModelKey is apply_builder_model: the model alias /sdd-apply starts
+	// the builder with. A node so that no value can fail the load; read it with
+	// ApplyBuilderModel.
+	BuilderModelKey yaml.Node `yaml:"apply_builder_model"`
 	// PRAccountKey is pr_account: the GitHub login the skills run `gh` writes
 	// as. It holds a login, never a token. A node so that no value can fail the
 	// load; read it with PRAccount.
@@ -345,6 +350,23 @@ func (c RepoConfig) ApplyBuilder() string {
 		return BuilderPhase
 	}
 	return BuilderOff
+}
+
+// BuilderInherit is the apply_builder_model value that names no model, so the
+// builder runs on the session's.
+const BuilderInherit = "inherit"
+
+// BuilderModels are the values of apply_builder_model, the default first. They
+// are aliases: the tool that starts an agent takes no full model id.
+var BuilderModels = []string{"sonnet", "opus", "haiku", BuilderInherit}
+
+// ApplyBuilderModel resolves apply_builder_model: the alias the key holds, else
+// the default.
+func (c RepoConfig) ApplyBuilderModel() string {
+	if v := strings.TrimSpace(c.BuilderModelKey.Value); c.BuilderModelKey.Kind == yaml.ScalarNode && slices.Contains(BuilderModels, v) {
+		return v
+	}
+	return BuilderModels[0]
 }
 
 // loginRE is a GitHub login: letters and digits, with inner hyphens, and inner
