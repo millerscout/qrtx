@@ -3,9 +3,104 @@ package qrtx
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// The expressions the byte scans replace; they stay here as the reference.
+var (
+	srcDottedRE  = regexp.MustCompile(`[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)+`)
+	srcLiteralRE = regexp.MustCompile("['\"`]([A-Za-z_][A-Za-z0-9_.:-]{2,})['\"`]")
+)
+
+func refDotted(l string) []string { return srcDottedRE.FindAllString(l, -1) }
+
+func refLiterals(l string) []string {
+	var out []string
+	for _, m := range srcLiteralRE.FindAllStringSubmatch(l, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+var scanEdgeLines = []string{
+	"", "no punctuation", "9abc.def", "a..b", "a.", ".a", "a.B", "a.b.", "x1.y_2.z", "Foo.bar", "A.b.c",
+	"é.b", "aé.b", "a.é", "a.b\xff.c", "a.b.c d.e", "a.b-c.d", "_.x", "a._", "1.2.3", "x.y\x00z.w", "...", "a.b.c.",
+	`"ab"`, `"abc"`, `'a.b:c-d'`, `"abc" "def"`, `"abc"'def'`, `"abc'`, `"abc`, "`tpl_name`", `x := "ab" + "cde"`,
+	`"9abc"`, `"_ab"`, `"a b c"`, `""abc""`, `"abc""def"`, `'abc'def'`, `"a.b:c-d_e"`, "\"é\"", "\"abé\"", `\"abc\"`,
+	`'ab'cd'`, `"abc"abc"abc"`, `"abc-"`, `"-abc"`,
+}
+
+func TestDottedIdents(t *testing.T) {
+	for _, l := range scanEdgeLines {
+		if got, want := dottedIdents(l), refDotted(l); !reflect.DeepEqual(got, want) {
+			t.Errorf("dottedIdents(%q) = %q, want %q", l, got, want)
+		}
+	}
+}
+
+func TestQuotedLiterals(t *testing.T) {
+	for _, l := range scanEdgeLines {
+		if got, want := quotedLiterals(l), refLiterals(l); !reflect.DeepEqual(got, want) {
+			t.Errorf("quotedLiterals(%q) = %q, want %q", l, got, want)
+		}
+	}
+}
+
+// S1: every line of this repository's sources gives the same lists.
+func TestScanEquivalence(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := 0
+	for _, s := range loadSources(root) {
+		for _, l := range s.lines {
+			lines++
+			if got, want := dottedIdents(l), refDotted(l); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s: dottedIdents(%q) = %q, want %q", s.path, l, got, want)
+			}
+			if got, want := quotedLiterals(l), refLiterals(l); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s: quotedLiterals(%q) = %q, want %q", s.path, l, got, want)
+			}
+		}
+	}
+	if lines < 1000 {
+		t.Fatalf("only %d lines scanned", lines)
+	}
+}
+
+// S4: the whole index equals the one the expressions build.
+func TestBuildRefIndexEquivalence(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs := loadSources(root)
+	want := refIndex{dotted: map[string]bool{}, literals: map[string][]string{}}
+	for _, s := range srcs {
+		if s.test {
+			continue
+		}
+		for _, l := range s.lines {
+			for _, m := range srcDottedRE.FindAllString(l, -1) {
+				want.dotted[m] = true
+			}
+			for _, m := range srcLiteralRE.FindAllStringSubmatch(l, -1) {
+				want.literals[m[1]] = appendUnique(want.literals[m[1]], s.path)
+			}
+		}
+	}
+	got := buildRefIndex(srcs)
+	if len(got.dotted) < 100 || len(got.literals) < 100 {
+		t.Fatalf("index too small: %d dotted, %d literals", len(got.dotted), len(got.literals))
+	}
+	if !reflect.DeepEqual(got.dotted, want.dotted) || !reflect.DeepEqual(got.literals, want.literals) {
+		t.Fatal("buildRefIndex differs from the expression-built index")
+	}
+}
 
 func hintsOfKind(p ReviewPacket, kind string) []ReviewHint {
 	var out []ReviewHint
