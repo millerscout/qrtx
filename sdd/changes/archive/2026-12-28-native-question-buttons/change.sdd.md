@@ -120,3 +120,5 @@ PRs: one for the change
 - G1 Validate V1.1 runs only `TestSkillPropose`, but the D7 pin lives in `TestSkillsPRAccount` → applied: V1.1 and task 1.2 verify now run `TestSkillPropose|TestSkillsPRAccount`.
 - G2 Tasks the cold review found missing: the archive and sync-base task → applied: task 1.4 added in the right order.
 - G3 `sdd-apply` keeps prose questions → deferred: Deferred section names `native-question-buttons-apply`.
+- G4 Step 10 reads `pr_account` before the go-ahead, but `config get` was not on the plan-mode safe list, so a plan could not name the account and a second question followed (found while applying, with `pr_account` set) → applied: `config get <key>` joins the safe list and the native-buttons paragraph says to read `pr_account` and `handoff_in_app` in plan mode; both pinned in `TestSkillProposeNativeQuestions`.
+- G5 `qrtx install` lets only a fixed set of read-only commands run without a prompt, and `config get` is not in it → deferred: add `config get` to that allowlist in `src/core/install/install.go` in a later change.

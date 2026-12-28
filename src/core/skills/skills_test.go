@@ -1025,6 +1025,8 @@ func TestSkillProposeNativeQuestions(t *testing.T) {
 		"plan go-ahead": "in plan mode the `ExitPlanMode` approval is the go-ahead",
 		"no second ask": "you ask no go-ahead question after it",
 		"simple band":   "ask the go-ahead with `AskUserQuestion`",
+		"safe config":   "`constitution show`, `config get <key>`, `verify-ast`",
+		"read account":  "run `qrtx config get pr_account` and read `handoff_in_app` from `.sdd.yaml`, both in plan mode too",
 		"slug prose":    "asking for a slug or description stays in prose",
 		"fallback":      "Where the host has no `AskUserQuestion`, ask the same question in prose",
 	} {
