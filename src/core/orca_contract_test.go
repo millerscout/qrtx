@@ -46,7 +46,32 @@ func orcaContractCalls() [][]string {
 	for _, a := range automations {
 		calls = append(calls, a.Args)
 	}
-	return calls
+	return append(calls, orcaWorkerCalls()...)
+}
+
+// orcaWorkerCalls are the orchestration calls of orca-close-chat.
+func orcaWorkerCalls() [][]string {
+	return [][]string{
+		orcaRunCreateArgs("s"),
+		orcaRunUseArgs("r"),
+		orcaWorkerStartArgs("r", "current", "t", "p", "m", "high"),
+		// A phase worker's new worktree.
+		append(orcaWorkerStartArgs("r", "new-child", "t", "p", "m", "high"), "--name", "n", "--base-branch", "b", "--repo", "path:/w"),
+		orcaInboxArgs("r"),
+		orcaWorkerListArgs("r"),
+		orcaWorkerReleaseArgs("d"),
+	}
+}
+
+// S1, S2: the installed Orca still has every orchestration flag.
+func TestOrcaFlags(t *testing.T) {
+	cli, skip := orcaContractCLI()
+	if skip != "" {
+		t.Skip(skip)
+	}
+	for _, p := range checkOrcaContract(orcaHelpRunner(cli), orcaWorkerCalls()) {
+		t.Error(p)
+	}
 }
 
 // orcaFlagsOf lists the flags in args, without --json, which every run adds.

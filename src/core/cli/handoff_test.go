@@ -1272,7 +1272,7 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 		"When the kind is structured (a chat) and there is a sessionId",
 		"chat rename --session <the sessionId from step 1> --name \"demo · build\"",
 		"When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line",
-		"do not archive, close or detach this one: it stays open",
+		"the users go-ahead named archiving, close this chat: run qrtx orca close-self",
 		"do not retry, do not run the later steps",
 	} {
 		if !strings.Contains(flat, want) {

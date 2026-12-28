@@ -1,0 +1,19 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "orca-close-chat",
+  "scenario": "S15",
+  "requirements": [
+    "Q5",
+    "Q8"
+  ],
+  "scenario_sha": "c27968adb4cf8a72e4ea7401b01f9fb12680e8cdeab73e22dc6099639615a936",
+  "test": {
+    "command": "go test ./src/core -run 'TestAdvance'",
+    "exit": 0,
+    "result": "pass",
+    "base": "0be688d0fb4de2d6045ce48af48055d3a5ce34a5",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

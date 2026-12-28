@@ -43,6 +43,9 @@ const (
 	chainBuildLaunching    = "build-launching"
 	chainBuilding          = "building"
 	chainValidateLaunching = "validate-launching"
+	// chainValidating is the wait for the report of a validate worker, whose
+	// chat is released once the change is archived.
+	chainValidating = "validating"
 )
 
 // ChainRecord is chain-<slug>.json in the state folder: what --resume needs.
@@ -56,12 +59,19 @@ type ChainRecord struct {
 	// Stopped is set when the wait stopped on its own: no watcher runs, so
 	// --resume may go on at once and not only after the liveness window.
 	Stopped bool `json:"stopped,omitempty"`
+	// Keep leaves every chat open. Run is the Orca Run of the change, and
+	// Workers the workers started on it, by role or phase number.
+	Keep    bool                    `json:"keep,omitempty"`
+	Run     string                  `json:"run_id,omitempty"`
+	Workers map[string]*ChainWorker `json:"workers,omitempty"`
 }
 
 // ChainOptions are the flags of `change chain`.
 type ChainOptions struct {
 	Slug   string
 	Resume bool
+	// Keep leaves the chats open instead of releasing verified workers.
+	Keep bool
 	// Quiet and Timeout are the defaults when zero.
 	Quiet, Timeout time.Duration
 }
@@ -187,6 +197,8 @@ type chainSnapshot struct {
 	Elapsed time.Duration
 	Quiet   time.Duration
 	Timeout time.Duration
+	// Outcome is what the build worker reported, "" when it has not.
+	Outcome string
 }
 
 // chainStep is what the loop does next.
@@ -207,10 +219,19 @@ func chainDecide(s chainSnapshot) chainStep {
 	if s.Errs > 0 {
 		return chainStep{"wait", ""}
 	}
+	busy := false
 	for _, o := range s.Sessions {
 		if o.State == "blocked" || o.State == "waiting" {
 			return chainStep{"stop", fmt.Sprintf("the session %q is %s and needs a person", o.Title, o.State)}
 		}
+		busy = busy || o.State == "working"
+	}
+	if s.Outcome == workerFailed {
+		return chainStep{"stop", "the build worker reported failed; its chat stays open"}
+	}
+	// A report needs no quiet time, only that nobody else is at work.
+	if s.Outcome != "" && !busy && s.Total > 0 && s.Done >= s.Total {
+		return chainStep{"validate", ""}
 	}
 	if s.QuietFor < s.Quiet {
 		return chainStep{"wait", ""}
@@ -265,10 +286,108 @@ func orElse(s, alt string) string {
 	return s
 }
 
+// chainStartWorker starts the session of role as a worker of the change's Run.
+// When Orca cannot, the session is launched as before and its chat stays open:
+// at once when no worker-start was sent, and otherwise only after a launching
+// state was recorded and Orca lists no session that the call may have made.
+func chainStartWorker(repoRoot, cli string, rec *ChainRecord, own, role, prompt, model, effort string, out io.Writer) (string, error) {
+	fallback := func(why error) (string, error) {
+		fmt.Fprintf(out, "chain: no worker for the %s session (%v); starting it as before, and its chat stays open\n", role, why)
+		return chainStartSession(cli, rec.Folder, prompt, model, effort, rec.Slug, role, out)
+	}
+	if rec.Run == "" {
+		run, err := createOrcaRun(cli, rec.Slug)
+		if err != nil {
+			return fallback(err)
+		}
+		rec.Run = run
+	}
+	before, err := chainSessions(cli, rec.Folder, own)
+	if err != nil {
+		return "", err
+	}
+	w := &ChainWorker{State: workerLaunching}
+	if rec.Workers == nil {
+		rec.Workers = map[string]*ChainWorker{}
+	}
+	rec.Workers[role] = w
+	if err := writeChainRecord(repoRoot, rec); err != nil {
+		return "", err
+	}
+	title := rec.Slug + " · " + role
+	task, dispatch, _, startErr := startOrcaWorker(cli, orcaWorkerStartArgs(rec.Run, "current", title, prompt, model, effort))
+	if startErr != nil {
+		const check = "the worker may have started: check `orca agent list` before running this again"
+		after, err := chainSessions(cli, rec.Folder, own)
+		if err != nil {
+			return "", fmt.Errorf("%w\n%s (%v)", startErr, check, err)
+		}
+		known := map[string]bool{}
+		for _, s := range before {
+			known[s.ID] = true
+		}
+		for _, s := range after {
+			if !known[s.ID] {
+				return "", fmt.Errorf("%w\n%s: the session %q appeared", startErr, check, s.Title)
+			}
+		}
+		delete(rec.Workers, role)
+		return fallback(startErr)
+	}
+	w.Task, w.Dispatch, w.State = task, dispatch, workerStarted
+	w.Session = orcaWorkerSession(cli, rec.Run, dispatch)
+	fmt.Fprintf(out, "chain: started the %s worker %s\n", role, orElse(w.Session, dispatch))
+	if w.Session != "" {
+		if _, err := chainOrca(cli, orcaCallTimeout, "chat", "rename", "--session", w.Session, "--name", title); err != nil {
+			fmt.Fprintf(out, "chain: could not rename the %s session: %v\n", role, err)
+		}
+	}
+	return w.Session, writeChainRecord(repoRoot, rec)
+}
+
+// chainReport reads whether the worker of role reported and returns its
+// outcome. An inbox that cannot be read is not an error: the poll of
+// `agent list` still sees the end of the work.
+func chainReport(cli string, rec *ChainRecord, role string) string {
+	w := rec.Workers[role]
+	if w == nil || w.Dispatch == "" {
+		return ""
+	}
+	if w.Outcome == "" {
+		reports, err := orcaReports(cli, rec.Run)
+		if err != nil || reports[w.Dispatch] == "" {
+			return ""
+		}
+		w.Outcome, w.State = reports[w.Dispatch], workerReported
+	}
+	return w.Outcome
+}
+
+// chainOthers drops the chats of workers that finished: they are kept open
+// and are not at work in the checkout.
+func chainOthers(sessions []chainSession, rec *ChainRecord) []chainSession {
+	finished := map[string]bool{}
+	for _, w := range rec.Workers {
+		if w.Session != "" && (w.State == workerReported || w.State == workerReleased) {
+			finished[w.Session] = true
+		}
+	}
+	var out []chainSession
+	for _, s := range sessions {
+		if !finished[s.ID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // RunChain starts the build session of change opt.Slug in this checkout, waits
 // until its tasks are done and no other session is at work, and starts the
-// validate session. It returns nil only when the validate session started; any
-// stop is an error that says why and what to do. It closes no session.
+// validate session. In Orca both are workers, released once their work is
+// verified unless opt.Keep is set, so the run also waits for the report of the
+// validate worker. It returns nil only when the validate session started and,
+// for a worker to release, reported; any stop is an error that says why and
+// what to do. It never closes the caller's session.
 func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 	slug := strings.TrimSpace(opt.Slug)
 	cfg, cfgErr := LoadRepoConfig(repoRoot)
@@ -306,6 +425,8 @@ func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 		return fmt.Errorf("nothing to resume: no chain record for %s; run without --resume", slug)
 	case !opt.Resume && rec != nil:
 		return fmt.Errorf("an earlier chain for %s left %s: run with --resume to go on, or delete it to start again", slug, ChainRecordPath(repoRoot, slug))
+	case rec != nil && rec.Phase == chainAdvancing:
+		return fmt.Errorf("the phases of %s are run by `%s change advance --change %s` (%s)", slug, CLIName, slug, ChainRecordPath(repoRoot, slug))
 	case rec != nil && rec.Phase == chainValidateLaunching:
 		validatePrompt, _ := HandoffPromptFor(slug, HandoffRoleValidate)
 		return fmt.Errorf("an earlier chain for %s may have started the validate session without a readable answer: check `orca agent list`; when there is none, start one yourself in %s with this prompt, then delete %s (running the chain again would start a build session):\n%s", slug, rec.Folder, ChainRecordPath(repoRoot, slug), validatePrompt)
@@ -332,7 +453,7 @@ func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 	if !opt.Resume {
 		// Created before anything is checked or launched, and only when none
 		// exists, so that two runs started together cannot both go on.
-		rec = &ChainRecord{Slug: slug, Folder: folder, Phase: chainBuildLaunching, Started: chainNow()}
+		rec = &ChainRecord{Slug: slug, Folder: folder, Phase: chainBuildLaunching, Started: chainNow(), Keep: opt.Keep}
 		if err := createChainRecord(repoRoot, rec); err != nil {
 			return err
 		}
@@ -347,7 +468,7 @@ func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 				return fmt.Errorf("a session is %s in %s (%q); not starting a second writer", o.State, folder, o.Title)
 			}
 		}
-		id, err := chainStartSession(cli, folder, buildPrompt, model, effort, slug, HandoffRoleBuild, out)
+		id, err := chainStartWorker(repoRoot, cli, rec, own, HandoffRoleBuild, buildPrompt, model, effort, out)
 		if err != nil {
 			// No watcher runs; the launching phase is what keeps a rerun out.
 			rec.Stopped = true
@@ -361,10 +482,20 @@ func RunChain(repoRoot string, opt ChainOptions, out io.Writer) error {
 	} else {
 		// Touched at once, so that a second --resume sees a watcher.
 		rec.Stopped = false
+		rec.Keep = rec.Keep || opt.Keep
 		if err := writeChainRecord(repoRoot, rec); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "chain: waiting again for %s from the record of %s\n", slug, rec.Started.Format(time.RFC3339))
+		// A replacement caller has no Run bound: join the recorded one.
+		if rec.Run != "" {
+			if _, err := chainOrca(cli, orcaCallTimeout, orcaRunUseArgs(rec.Run)...); err != nil {
+				fmt.Fprintf(out, "chain: could not join the run %s: %v\n", rec.Run, err)
+			}
+		}
+	}
+	if rec.Phase == chainValidating {
+		return chainWaitValidate(repoRoot, cli, rec, own, quiet, limit, out)
 	}
 	return chainWait(repoRoot, cli, rec, own, quiet, limit, model, effort, out)
 }
@@ -396,6 +527,10 @@ func chainWait(repoRoot, cli string, rec *ChainRecord, own string, quiet, limit 
 		if taskErr != nil && chainArchived(repoRoot, slug) {
 			// A build session that does the whole change, archive included,
 			// leaves nothing to validate; that is not a failed poll.
+			chainReport(cli, rec, HandoffRoleBuild)
+			if rec.Workers[HandoffRoleBuild] != nil {
+				releaseWorker(cli, rec.Workers[HandoffRoleBuild], own, "chain", rec.Keep, out)
+			}
 			_ = RemoveChainRecord(repoRoot, slug)
 			return fmt.Errorf("stopped: the change %s is archived, so the build session finished it and there is no validate session to start; the record is removed", slug)
 		}
@@ -409,6 +544,8 @@ func chainWait(repoRoot, cli string, rec *ChainRecord, own string, quiet, limit 
 			snap.Errs, snap.LastErr = errs, listErr
 		} else {
 			errs = 0
+			snap.Outcome = chainReport(cli, rec, HandoffRoleBuild)
+			sessions = chainOthers(sessions, rec)
 			for _, s := range sessions {
 				if s.State == "working" {
 					lastBusy = now
@@ -426,7 +563,17 @@ func chainWait(repoRoot, cli string, rec *ChainRecord, own string, quiet, limit 
 			}
 			return fmt.Errorf("stopped: %s; the record %s is kept", step.Reason, ChainRecordPath(repoRoot, slug))
 		case "validate":
-			return chainStartValidate(repoRoot, cli, rec, own, model, effort, out)
+			// Every task is ticked: the build work is verified.
+			if rec.Workers[HandoffRoleBuild] != nil {
+				releaseWorker(cli, rec.Workers[HandoffRoleBuild], own, "chain", rec.Keep, out)
+			}
+			if err := chainStartValidate(repoRoot, cli, rec, own, model, effort, out); err != nil {
+				return err
+			}
+			if rec.Phase != chainValidating {
+				return nil
+			}
+			return chainWaitValidate(repoRoot, cli, rec, own, quiet, limit, out)
 		}
 		if err := writeChainRecord(repoRoot, rec); err != nil {
 			return err
@@ -445,7 +592,75 @@ func chainArchived(repoRoot, slug string) bool {
 	return len(hits) > 0
 }
 
-// chainStartValidate starts the validate session once and removes the record.
+// chainWaitValidate waits for the report of the validate worker and releases
+// its chat once the change is archived. Every other end leaves it open.
+func chainWaitValidate(repoRoot, cli string, rec *ChainRecord, own string, quiet, limit time.Duration, out io.Writer) error {
+	slug := rec.Slug
+	w := rec.Workers[HandoffRoleValidate]
+	start := chainNow()
+	lastBusy := start
+	errs := 0
+	stop := func(reason string) error {
+		rec.Stopped = true
+		if err := writeChainRecord(repoRoot, rec); err != nil {
+			return fmt.Errorf("stopped: %s (and the record could not be written: %v)", reason, err)
+		}
+		return fmt.Errorf("stopped: %s; the validate chat stays open and the record %s is kept", reason, ChainRecordPath(repoRoot, slug))
+	}
+	for {
+		now := chainNow()
+		if outcome := chainReport(cli, rec, HandoffRoleValidate); outcome != "" {
+			switch {
+			case outcome == workerFailed:
+				return stop("the validate worker reported failed")
+			case !chainArchived(repoRoot, slug):
+				fmt.Fprintf(out, "chain: the chat stays open: the validate worker reported and %s is not archived\n", slug)
+			default:
+				releaseWorker(cli, w, own, "chain", rec.Keep, out)
+			}
+			return RemoveChainRecord(repoRoot, slug)
+		}
+		sessions, err := chainSessions(cli, rec.Folder, own)
+		if err != nil {
+			errs++
+			lastBusy = now
+			if errs >= chainMaxErrs {
+				return stop(fmt.Sprintf("Orca did not answer %d polls in a row: %v", errs, err))
+			}
+		} else {
+			errs = 0
+			if w != nil && w.Session == "" {
+				w.Session = orcaWorkerSession(cli, rec.Run, w.Dispatch)
+			}
+			for _, s := range sessions {
+				// Without its id, any session at work here may be the worker.
+				if w != nil && w.Session != "" && s.ID != w.Session {
+					continue
+				}
+				switch s.State {
+				case "working":
+					lastBusy = now
+				case "blocked", "waiting":
+					return stop(fmt.Sprintf("the session %q is %s and needs a person", s.Title, s.State))
+				}
+			}
+		}
+		if now.Sub(lastBusy) >= quiet {
+			return stop(fmt.Sprintf("the validate worker has not worked for %s and has not reported", quiet))
+		}
+		if now.Sub(start) >= limit {
+			return stop(fmt.Sprintf("the time limit of %s passed", limit))
+		}
+		if err := writeChainRecord(repoRoot, rec); err != nil {
+			return err
+		}
+		chainSleep(chainPoll)
+	}
+}
+
+// chainStartValidate starts the validate session once. It removes the record,
+// except for a worker to release later: then the record moves to
+// chainValidating.
 func chainStartValidate(repoRoot, cli string, rec *ChainRecord, own, model, effort string, out io.Writer) error {
 	slug := rec.Slug
 	h, err := WriteHandoffRole(repoRoot, slug, own, HandoffRoleValidate, false, chainNow())
@@ -461,13 +676,21 @@ func chainStartValidate(repoRoot, cli string, rec *ChainRecord, own, model, effo
 	if err := writeChainRecord(repoRoot, rec); err != nil {
 		return err
 	}
-	id, err := chainStartSession(cli, rec.Folder, h.Prompt, model, effort, slug, HandoffRoleValidate, out)
+	id, err := chainStartWorker(repoRoot, cli, rec, own, HandoffRoleValidate, h.Prompt, model, effort, out)
 	if err != nil {
+		_ = writeChainRecord(repoRoot, rec)
 		return fmt.Errorf("stopped: %w; the record %s is kept", err, ChainRecordPath(repoRoot, slug))
+	}
+	fmt.Fprintf(out, "chain: done: the validate session %s started for %s\n", orElse(id, "(no id)"), slug)
+	if rec.Workers[HandoffRoleValidate] != nil && !rec.Keep {
+		rec.Phase, rec.Stopped = chainValidating, false
+		return writeChainRecord(repoRoot, rec)
+	}
+	if rec.Keep && rec.Workers[HandoffRoleValidate] != nil {
+		fmt.Fprintln(out, "chain: the chat stays open: --keep was given")
 	}
 	if err := RemoveChainRecord(repoRoot, slug); err != nil {
 		fmt.Fprintf(out, "chain: could not remove the record: %v\n", err)
 	}
-	fmt.Fprintf(out, "chain: done: the validate session %s started for %s\n", orElse(id, "(no id)"), slug)
 	return nil
 }

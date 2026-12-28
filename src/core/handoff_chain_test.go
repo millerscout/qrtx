@@ -492,11 +492,12 @@ func TestChainRun(t *testing.T) {
 		if got := f.orca.called("chat|rename|--session|sess-2|--name|demo · validate"); len(got) != 1 {
 			t.Errorf("validate rename: %q", f.orca.calls)
 		}
-		// Only these three verbs: nothing closes, archives or sleeps a session.
+		// Only these verbs: nothing closes, archives or sleeps a session. This
+		// Orca names no run, so no worker is started.
 		for _, c := range f.orca.calls {
 			words := strings.Split(c, "|")
 			verb := words[0] + " " + words[1]
-			if verb != "agent list" && verb != "agent launch" && verb != "chat rename" {
+			if verb != "agent list" && verb != "agent launch" && verb != "chat rename" && verb != "orchestration run-create" {
 				t.Errorf("unexpected Orca call %q", c)
 			}
 		}
@@ -513,8 +514,8 @@ func TestChainRun(t *testing.T) {
 				t.Errorf("line without the prefix: %q", l)
 			}
 		}
-		if len(lines) != 5 {
-			t.Errorf("want 5 event lines, got %d:\n%s", len(lines), out)
+		if len(lines) != 7 { // two of them say the chat stays open
+			t.Errorf("want 7 event lines, got %d:\n%s", len(lines), out)
 		}
 		// The validate handoff was written the way `change handoff --role validate` writes it.
 		if _, err := os.Stat(filepath.Join(f.root, "sdd", "changes", "demo", HandoffFile)); err != nil {
