@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -65,13 +66,31 @@ func TestInstallRefusesSymlinkedSkillDir(t *testing.T) {
 
 var hostWordRE = regexp.MustCompile(`(?i)\b(aurora|aurora-llm|laya|zed|playbook)\b|` + "`terminal`")
 
-func TestSkillsHaveFrontmatterAndNoHostNames(t *testing.T) {
-	for _, name := range Names {
-		raw, err := Read(name)
+// skillText is a skill's core SKILL.md followed by its reference files, for
+// the tests whose promises hold wherever the text sits.
+func skillText(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := Read(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, err := filepath.Glob(filepath.Join(name, "references", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		more, err := os.ReadFile(ref)
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := string(raw)
+		raw = append(append(raw, '\n'), more...)
+	}
+	return string(raw)
+}
+
+func TestSkillsHaveFrontmatterAndNoHostNames(t *testing.T) {
+	for _, name := range Names {
+		text := skillText(t, name)
 		if !strings.HasPrefix(text, "---\nname: "+name+"\n") {
 			t.Fatalf("%s: frontmatter must start with name: %s", name, name)
 		}
@@ -103,22 +122,16 @@ func TestSkillsMentionHandoff(t *testing.T) {
 		},
 		"sdd-archive": {"start the next change in a new session", "`handoff.md`"},
 	} {
-		raw, err := Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		text := skillText(t, name)
 		for _, want := range wants {
-			if !strings.Contains(string(raw), want) {
+			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", name, want)
 			}
 		}
 	}
-	raw, err := Read("sdd-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
+	apply := skillText(t, "sdd-apply")
 	for _, gone := range []string{"The user starts the fresh session", "do not start one yourself"} {
-		if strings.Contains(string(raw), gone) {
+		if strings.Contains(apply, gone) {
 			t.Errorf("sdd-apply still says %q", gone)
 		}
 	}
@@ -213,12 +226,8 @@ func TestBuilderAgentState(t *testing.T) {
 // lean-build-sessions S12: one paragraph hands phases to the builder, only
 // where apply_builder is phase.
 func TestSkillApplyBuilder(t *testing.T) {
-	raw, err := Read("sdd-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var paras []string
-	for _, l := range strings.Split(string(raw), "\n") {
+	for _, l := range strings.Split(skillText(t, "sdd-apply"), "\n") {
 		if strings.Contains(l, AgentName) || strings.Contains(l, "apply_builder") {
 			paras = append(paras, l)
 		}
@@ -228,11 +237,94 @@ func TestSkillApplyBuilder(t *testing.T) {
 	}
 	for _, want := range []string{
 		"`qrtx config get apply_builder`", "Unless it prints `phase`", "an error included", "skip this paragraph",
-		"`qrtx-builder` agent", "one builder at a time", "`git status --short`", "run the test the phase names", "tick the tasks only when it passes",
+		"`qrtx-builder` agent", "one builder at a time", "`qrtx config get apply_builder_model`", "when that is `inherit`, pass no model",
+		"`git status --short`", "run the test the phase names", "tick the tasks only when it passes",
 		"the builder fails", "the test fails", "no agent named `qrtx-builder` is available", "build the phase in this session", "`qrtx install`",
 	} {
 		if !strings.Contains(paras[0], want) {
 			t.Errorf("builder paragraph lacks %q", want)
+		}
+	}
+	// The model is the project's choice, so the user-wide agent file names none.
+	agent, err := os.ReadFile(filepath.Join("agents", AgentName+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(agent), "\nmodel:") {
+		t.Error("the builder agent file names a model")
+	}
+}
+
+// slim-skills S1, S2, S3, S10: the cores stay small and free of the conditional
+// text, send a project to the reference file by its setting, and the moved
+// paragraphs are there word for word.
+func TestSkillsSlim(t *testing.T) {
+	size := 0
+	for _, name := range []string{"sdd-propose", "sdd-apply"} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size += len(raw)
+		core := string(raw)
+		for _, gone := range []string{"Hand-back:", "Phases as Orca workers", "Sessions by role"} {
+			if strings.Contains(core, gone) {
+				t.Errorf("%s core holds %q", name, gone)
+			}
+		}
+		pointer := false
+		for _, line := range strings.Split(core, "\n") {
+			pointer = pointer || strings.Contains(line, "`handoff_in_app: true`") &&
+				strings.Contains(line, "`references/handoff.md`") && strings.Contains(line, "before")
+		}
+		if !pointer {
+			t.Errorf("%s core does not send handoff_in_app to references/handoff.md", name)
+		}
+	}
+	if size > 41332 {
+		t.Errorf("sdd-propose plus sdd-apply cores are %d B, want at most 41332", size)
+	}
+	// SHA-256 of each moved line as it was before the move. Update one only
+	// when its paragraph is changed on purpose.
+	for name, hashes := range map[string][]string{
+		"sdd-apply": {
+			"42e772caa63fbf42804f9ac25375fcb59aaa830974f3eb59070cdb8c478713de", // sessions by role
+			"ff73c389d70a64b7565b192bfe4ab004604c8a8b8de826a2d3c7843ffca9edd0", // hand-back
+			"5a89e001c3e7aff70554da0363bba2b7d977138eb5e244708049b4177cbf64db", // no session can be started
+			"3942ed8e5ee625eec66a83aa22864e746ef44651c0e0a07a7288cbdf9fe5382d", // child
+			"33bdb688c05eb1c1e30ba4e8a5f4ef8eb7bbdcfd355954eeb27d168dfcad5d77", // parent
+			"153515379408d61e02af001846f2327e3bc4c64badf4a40d3615c2787e24c51f", // Orca workers
+		},
+		"sdd-propose": {
+			"b8c54cebc568e9f95fb1b503f1e848d2f4b9f9a6307f1bd17cb2f8db7f31979c", // step 10
+		},
+	} {
+		ref, err := os.ReadFile(filepath.Join(name, "references", "handoff.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		have := map[string]bool{}
+		for _, line := range strings.Split(string(ref), "\n") {
+			have[fmt.Sprintf("%x", sha256.Sum256([]byte(line)))] = true
+		}
+		for _, h := range hashes {
+			if !have[h] {
+				t.Errorf("%s reference lacks the moved line %s", name, h[:12])
+			}
+		}
+	}
+	// Sentences moved out of paragraphs that stayed.
+	apply, err := os.ReadFile(filepath.Join("sdd-apply", "references", "handoff.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Where the project sets `handoff_in_app: true` in `.sdd.yaml`, a child stops after its phase, even when no rotation line came (see **Hand-back**); this replaces going on to the next open phase for a child only.",
+		"Where `handoff_in_app` is on, it also covers starting a session for each phase that needs one and one for validation. Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each child that hands back (and a session replaced because its context is full), so do not ask again.",
+		"Where the command lists steps, only the root starts sessions: a child runs the handoff and writes the Notes as above, then reports as **Hand-back** says and stops, and a root whose child is still working waits for that child's report instead of handing off.",
+	} {
+		if !strings.Contains(string(apply), want) {
+			t.Errorf("sdd-apply reference lacks %q", want)
 		}
 	}
 }
@@ -242,16 +334,13 @@ func TestSkillApplyBuilder(t *testing.T) {
 // go-ahead which named archiving covers archiving each child that hands back and
 // a session replaced for a full context.
 func TestSkillApplyReadRules(t *testing.T) {
-	raw, err := Read("sdd-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
+	text := skillText(t, "sdd-apply")
 	for name, want := range map[string]string{
 		"read rule":  "find a symbol with a search and read the lines around it; read a whole file only when it is short (about 300 lines) or about to be rewritten, and do not print several files with one command",
 		"Notes rule": "the files and symbols the next open phase touches, so the next session searches for them instead of reading around",
 		"archiving":  "Where `handoff_in_app` is on, a go-ahead that named archiving also covers archiving each child that hands back (and a session replaced because its context is full)",
 	} {
-		if !strings.Contains(string(raw), want) {
+		if !strings.Contains(text, want) {
 			t.Errorf("%s: sdd-apply lacks %q", name, want)
 		}
 	}
@@ -277,11 +366,7 @@ func TestSkillsCarryReadRule(t *testing.T) {
 // and name no host tool.
 func TestSkillsHandoffToggle(t *testing.T) { // handoff-toggle S7
 	for _, name := range []string{"sdd-apply", "sdd-propose"} {
-		raw, err := Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(raw)
+		text := skillText(t, name)
 		for _, want := range []string{"`handoff_in_app: true` in `.sdd.yaml`", "Where the project does not set `handoff_in_app: true` in `.sdd.yaml` (the default)", "lists none", "lists no steps"} {
 			if name == "sdd-apply" && want == "lists no steps" || name == "sdd-propose" && want == "lists none" {
 				continue
@@ -295,13 +380,7 @@ func TestSkillsHandoffToggle(t *testing.T) { // handoff-toggle S7
 
 func TestSkillsByRole(t *testing.T) {
 	const release = "release this session's claims (`qrtx sync claim <key> --release` for each task key and each issue ref it holds) because the next session claims the same keys while this one is still alive"
-	read := func(name string) string {
-		raw, err := Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
+	read := func(name string) string { return skillText(t, name) }
 	check := func(name string, wants ...string) {
 		text := read(name)
 		for _, want := range wants {
@@ -420,16 +499,13 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 // key as change.
 func TestSkillsCleanup(t *testing.T) {
 	for _, name := range []string{"sdd-apply", "sdd-archive"} {
-		raw, err := os.ReadFile(filepath.Join(name, "SKILL.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		text := skillText(t, name)
 		for _, want := range []string{"`qrtx change cleanup <slug>` from the main checkout", "have ended their turns", "do not work around it by hand"} {
-			if !strings.Contains(string(raw), want) {
+			if !strings.Contains(text, want) {
 				t.Errorf("%s does not say %q", name, want)
 			}
 		}
-		if strings.Contains(string(raw), "clean up the merged branch and worktree") {
+		if strings.Contains(text, "clean up the merged branch and worktree") {
 			t.Errorf("%s tells a second cleanup procedure", name)
 		}
 	}
@@ -440,11 +516,7 @@ func TestSkillsPRSplit(t *testing.T) {
 		"sdd-propose": {"`pr_mode:`", "mergeable alone", "`PRs:`"},
 		"sdd-apply":   {"one PR", "default branch", "last phase"},
 	} {
-		raw, err := Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(raw)
+		text := skillText(t, name)
 		i := strings.Index(text, "**PR split:**")
 		if i < 0 {
 			t.Errorf("%s: no PR split bullet", name)
@@ -715,11 +787,7 @@ func TestSkillsPRAccount(t *testing.T) {
 			"asks the user when the account is not logged in or is not the one approved",
 		},
 	} {
-		raw, err := Read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(raw)
+		text := skillText(t, name)
 		wants = append(wants, "`qrtx config get pr_account`", "`t=$(gh auth token -u <login>) && GH_TOKEN=\"$t\" gh …`", "the setting alone is not approval")
 		for _, want := range wants {
 			if !strings.Contains(text, want) {
@@ -734,17 +802,14 @@ func TestSkillsPRAccount(t *testing.T) {
 
 // session-flow-fixes S13: a child waits inside its turn.
 func TestSkillsQuietChild(t *testing.T) {
-	raw, err := Read("sdd-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
+	text := skillText(t, "sdd-apply")
 	for prefix, want := range map[string]string{
-		"   - Run a test run longer than": "A child (see **Hand-back**) does not end its turn to wait for it: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
-		"   - While the reviewer reads":   "A child does not end its turn to wait for the reviewer: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
-		"- **Child:** when you start":     "Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. End your turn only with `PHASE DONE`, `CONTEXT FULL`, `BUILT`, the PR link or a question.",
+		"- While a test run is in the background": "A child (see **Hand-back**) does not end its turn to wait for it: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"- While the reviewer reads":              "A child does not end its turn to wait for the reviewer: once nothing else is left, it waits in the same turn, at most 10 minutes per wait.",
+		"- **Child:** when you start":             "Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. End your turn only with `PHASE DONE`, `CONTEXT FULL`, `BUILT`, the PR link or a question.",
 	} {
 		found := false
-		for _, line := range strings.Split(string(raw), "\n") {
+		for _, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(line, prefix) {
 				found = strings.Contains(line, want)
 			}
@@ -1026,11 +1091,7 @@ func TestSkillProposeFromCode(t *testing.T) {
 // orca-close-chat S7, S9, S10: the apply skill drives phase workers with
 // `change advance` and ticks only after its own test.
 func TestSkillApplyAdvance(t *testing.T) {
-	raw, err := Read("sdd-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(raw)
+	text := skillText(t, "sdd-apply")
 	for _, want := range []string{
 		"only when the user asks for the phases to run as Orca workers",
 		"qrtx change advance --change <slug>", "--watch", "--release <n>", "worker_done",

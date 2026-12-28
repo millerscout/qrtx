@@ -412,9 +412,9 @@ func installSkills(env Env) ([]Item, error) {
 	for _, r := range kept {
 		final[r.Name] = r
 	}
-	for _, r := range refreshed {
-		if r.Action == "updated" || r.Action == "created" {
-			final[r.Name] = r.Result
+	for name, r := range skills.Summary(refreshed) {
+		if r.Action == "updated" || (r.Action == "skipped" && final[name].Action != "skipped") {
+			final[name] = r
 		}
 	}
 	for _, name := range skills.Names {
@@ -434,46 +434,18 @@ func installSkills(env Env) ([]Item, error) {
 
 type skillState struct {
 	name, path, state string // state: ok, missing, stale, edited, linked
+	// See skills.State.
+	coreEdited bool
+	untouched  []string
 }
 
-// skillStates reads each bundled skill's state without writing anything. A copy
-// is stale when `skills refresh` would update it (an untouched copy of an older
-// bundle, by the stamp) and edited when refresh would keep it, so install, heal
-// and remove agree with `qrtx skills refresh` about what an edit is.
+// skillStates reads each bundled skill's state without writing anything (see
+// skills.States), so install, heal and remove agree with `qrtx skills refresh`
+// about what an edit is.
 func skillStates(env Env) []skillState {
-	dir := env.skillsDir()
-	results, _ := skills.RefreshWith(dir, skills.RefreshOptions{Version: env.Version, DryRun: true})
-	byName := map[string]skills.RefreshResult{}
-	for _, r := range results {
-		byName[r.Name] = r
-	}
 	var out []skillState
-	for _, name := range skills.Names {
-		want, _ := skills.Read(name)
-		skillDir := filepath.Join(dir, name)
-		path := filepath.Join(skillDir, "SKILL.md")
-		s := skillState{name: name, path: path}
-		info, err := os.Lstat(skillDir)
-		switch {
-		case err != nil:
-			s.state = "missing"
-		case info.Mode()&fs.ModeSymlink != 0:
-			s.state = "linked"
-		default:
-			have, readErr := os.ReadFile(path)
-			r, refreshed := byName[name]
-			switch {
-			case readErr != nil:
-				s.state = "missing"
-			case bytes.Equal(have, want):
-				s.state = "ok"
-			case refreshed && strings.HasPrefix(r.Action, "would update"):
-				s.state = "stale"
-			default:
-				s.state = "edited"
-			}
-		}
-		out = append(out, s)
+	for _, s := range skills.States(env.skillsDir(), env.Version) {
+		out = append(out, skillState{s.Name, s.Path, s.State, s.CoreEdited, s.Untouched})
 	}
 	return out
 }
@@ -570,9 +542,31 @@ func removeSkills(env Env) ([]Item, error) {
 		switch s.state {
 		case "missing":
 			it.Action = "unchanged"
+			// Without its SKILL.md a skill can still hold references qrtx wrote.
+			if len(s.untouched) > 0 {
+				it.Action = env.verb("remove")
+				if !env.DryRun {
+					for _, p := range s.untouched {
+						if err := os.Remove(p); err != nil {
+							return items, err
+						}
+					}
+					// Both fail, and are ignored, unless empty.
+					_ = os.Remove(filepath.Join(filepath.Dir(s.path), "references"))
+					_ = os.Remove(filepath.Dir(s.path))
+				}
+			}
 		case "edited", "linked":
 			it.Action = "kept"
 			it.Note = s.name + " (" + s.state + ")"
+			// Only a reference is the user's: what qrtx wrote still goes.
+			if s.state == "edited" && !s.coreEdited && !env.DryRun {
+				for _, p := range s.untouched {
+					if err := os.Remove(p); err != nil {
+						return items, err
+					}
+				}
+			}
 		default: // ok, stale: still the text qrtx wrote
 			it.Action = env.verb("remove")
 			if !env.DryRun {
@@ -809,8 +803,10 @@ func RefreshHeld(env Env) ([]Item, error) {
 		return nil, err
 	}
 	var items []Item
+	listed := map[string]bool{}
 	for _, r := range dry {
-		if strings.HasPrefix(r.Action, "would update") {
+		if strings.HasPrefix(r.Action, "would update") && !listed[r.Name] {
+			listed[r.Name] = true
 			items = append(items, Item{Name: "skills", Path: r.Path, Action: env.verb("update"), Note: r.Name})
 		}
 	}

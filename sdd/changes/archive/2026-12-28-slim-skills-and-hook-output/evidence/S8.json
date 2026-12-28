@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "slim-skills-and-hook-output",
+  "scenario": "S8",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "8f27a9d3225a810fa547ac24dc08b5017e4b9e5c136852340141ff98e9aa7666",
+  "test": {
+    "command": "go test ./src/core/install/ ./src/core/cli/ -run 'TestSkill|TestInstall|TestUpdate|TestSetup' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a7602428e1fd4a1f355d784a8e889269c46a9ff8",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

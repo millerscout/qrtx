@@ -64,6 +64,34 @@ func skillsDir(root string) (dir, skip string) {
 	return dir, ""
 }
 
+// listSkills prints one "<name>\t<state>" line per bundled skill, for the folder
+// that applies here: the project's when it holds skills, else the global one,
+// else the project's (every skill missing). The folder goes to stderr, so the
+// name stays the first field of every stdout line.
+func listSkills(stdout, stderr io.Writer) {
+	dir := ""
+	if root, err := qrtx.RepoRoot(); err == nil && !isGlobalSkillsRoot(root) {
+		if d, skip := skillsDir(root); skip == "" {
+			dir = d
+		}
+	}
+	if dir == "" || !skills.Installed(dir) {
+		if g := globalSkillsDir(); g != "" {
+			dir = g
+		}
+	}
+	if dir == "" {
+		for _, name := range skills.Names {
+			_, _ = fmt.Fprintf(stdout, "%s\tmissing\n", name)
+		}
+		return
+	}
+	_, _ = fmt.Fprintf(stderr, "skills in %s\n", dir)
+	for _, s := range skills.States(dir, runningVersion()) {
+		_, _ = fmt.Fprintf(stdout, "%s\t%s\n", s.Name, s.State)
+	}
+}
+
 // refreshProject updates the sdd skills already installed in root to the ones
 // bundled with this binary, then handles each .sdd.yaml option the file does
 // not set yet: it asks on a terminal in modePrompt, and otherwise lists what is
@@ -99,13 +127,7 @@ func refreshProject(root string, mode refreshMode, w io.Writer) projectResult {
 	editedKept := false
 	for _, r := range rr {
 		what := r.Path
-		switch r.Action {
-		case "updated", "would update":
-			res.Updated++
-		case "unchanged":
-			res.Unchanged++
-		default:
-			res.Kept++
+		if r.Action != "updated" && r.Action != "would update" && r.Action != "unchanged" {
 			switch {
 			case r.Note == "local edits":
 				editedKept = true
@@ -115,6 +137,17 @@ func refreshProject(root string, mode refreshMode, w io.Writer) projectResult {
 			}
 		}
 		_, _ = fmt.Fprintf(w, "%s %s\n", r.Action, what)
+	}
+	// The totals count skills, not files.
+	for _, r := range skills.Summary(rr) {
+		switch r.Action {
+		case "updated", "would update":
+			res.Updated++
+		case "unchanged":
+			res.Unchanged++
+		default:
+			res.Kept++
+		}
 	}
 	if err != nil {
 		res.Err = err

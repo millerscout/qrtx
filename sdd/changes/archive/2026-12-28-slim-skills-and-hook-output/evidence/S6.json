@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "slim-skills-and-hook-output",
+  "scenario": "S6",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "ee2141f0e1d3db938609c0823ae4491eda79ca9363f37df1136ebb6352e20323",
+  "test": {
+    "command": "go test ./src/core/skills/ -run 'TestInstall|TestSkillRefs|TestRefresh|TestStamp' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a7602428e1fd4a1f355d784a8e889269c46a9ff8",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

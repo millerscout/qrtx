@@ -240,6 +240,40 @@ func TestDefaultVerifyPackages(t *testing.T) {
 	}
 }
 
+// slim-skills S9: apply_builder_model is an alias, sonnet unless it names
+// another; anything else is ignored.
+func TestApplyBuilderModel(t *testing.T) {
+	for _, tc := range []struct{ content, value, source, invalid string }{
+		{"", "sonnet", "default", ""},
+		{"apply_builder_model: sonnet\n", "sonnet", "file", ""},
+		{"apply_builder_model: opus\n", "opus", "file", ""},
+		{"apply_builder_model: haiku\n", "haiku", "file", ""},
+		{"apply_builder_model: inherit\n", "inherit", "file", ""},
+		{"apply_builder_model: claude-opus-5-5\n", "sonnet", "file", ConfigIgnored},
+		{"apply_builder_model: fast\n", "sonnet", "file", ConfigIgnored},
+		{"apply_builder_model: [opus]\n", "sonnet", "file", ConfigIgnored},
+	} {
+		root, _ := configRoot(t, tc.content)
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, v := range values {
+			if v.Key != "apply_builder_model" {
+				continue
+			}
+			found = true
+			if v.Value != tc.value || v.Source != tc.source || v.Invalid != tc.invalid {
+				t.Errorf("%q: %+v", tc.content, v)
+			}
+		}
+		if !found {
+			t.Fatal("apply_builder_model is not listed")
+		}
+	}
+}
+
 func TestStatusForRepoWithNothingToVerify(t *testing.T) {
 	ClearStatusCache()
 	st, err := StatusForRepo(t.TempDir(), true)
