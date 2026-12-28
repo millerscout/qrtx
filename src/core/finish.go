@@ -16,6 +16,9 @@ var validateCmdBacktickRE = regexp.MustCompile("`([^`]+)`")
 
 // FinishPropose runs propose-context (warn-only), manifest verify, and score.
 func FinishPropose(repoRoot, slug string, stdout, stderr io.Writer) error {
+	// One run for the whole command: the manifest check and the score both ask
+	// for the review hints of the same plan, and the second finds them kept.
+	defer shareReviewScan()()
 	slug = strings.TrimSpace(slug)
 	if !ValidChangeSlug(slug) {
 		return fmt.Errorf("invalid change slug %q", slug)

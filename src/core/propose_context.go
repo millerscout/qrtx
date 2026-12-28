@@ -20,7 +20,8 @@ type ProposeContextOpts struct {
 	RefreshGraph bool
 	Project      string
 	// WarningsOnly skips what finish-propose never prints: the backlog, the
-	// issue summary and the known fixes.
+	// issue summary, the known fixes and the components (so a failed package
+	// scan gives no `components:` warning).
 	WarningsOnly bool
 }
 
@@ -163,10 +164,14 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 		}
 	}
 	out.GraphNeighbors = graphNeighbors(g, out.Packages, maxGraphNeighborLines)
-	if comps, cerr := componentsFor(repoRoot, slug, out.Packages); cerr != nil {
-		out.Warnings = append(out.Warnings, "components: "+cerr.Error())
-	} else {
-		out.Components = comps
+	// finish-propose reads only the warnings and the overlaps, and the scan of
+	// every Go package is most of this function's time.
+	if !opts.WarningsOnly {
+		if comps, cerr := componentsFor(repoRoot, slug, out.Packages); cerr != nil {
+			out.Warnings = append(out.Warnings, "components: "+cerr.Error())
+		} else {
+			out.Components = comps
+		}
 	}
 
 	if !opts.WarningsOnly {

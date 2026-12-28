@@ -496,11 +496,19 @@ func deferredPromise(slug, text, bullet string) error {
 	return fmt.Errorf("%s: review fix defers a case %s still promises; handle it (Decision, Scenario or task), or change %s and name the case in Non-goals or Deferred: %s", slug, promised, promised, truncateRunes(bullet, 120))
 }
 
+// reviewHintsComputed is called each time allReviewHints computes its answer
+// instead of finding it kept by the run. Tests count with it; it is nil
+// otherwise. It is a plain variable, so a test that sets it must not run in parallel.
+var reviewHintsComputed func()
+
 // allReviewHints is every hint the packet shows, including uncited writers and callers.
 // The claims are those of text, so root and text name the answer within a run.
 func allReviewHints(repoRoot, text string, claims []ReviewClaim) []ReviewHint {
 	defer shareReviewScan()()
 	return sharedReview.cachedHints(repoRoot+"\x00"+text, func() []ReviewHint {
+		if reviewHintsComputed != nil {
+			reviewHintsComputed()
+		}
 		_, touchHints, _ := reviewTouches(repoRoot, text, claims)
 		hints := append(reviewHints(repoRoot, text, claims), touchHints...)
 		return append(hints, refHints(sharedReview.sources(repoRoot), text, changePhaseText(repoRoot, text), claims)...)
