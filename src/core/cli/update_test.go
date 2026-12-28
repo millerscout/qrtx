@@ -333,6 +333,56 @@ func TestUpdateList(t *testing.T) {
 	}
 }
 
+// update-list-no-skills-label S1, S3: a project that holds none of the sdd
+// skills is listed as global, never behind or current, next to one that has
+// them, and --list still writes nothing.
+func TestUpdateListNoSkills(t *testing.T) {
+	projectsFile(t)
+	a := staleProject(t, true)
+	bare := qrtx.CanonicalPath(t.TempDir())
+	if err := os.WriteFile(filepath.Join(bare, ".sdd.yaml"), []byte("project: p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := qrtx.RememberProject(bare); err != nil {
+		t.Fatal(err)
+	}
+	beforeA, beforeBare := tree(t, a), tree(t, bare)
+	release(t, "v0.12.0")
+	out, _, err := run(t, "update", "--list")
+	if err != nil || !strings.Contains(out, bare+" - global\n") || strings.Contains(out, bare+" - behind") || strings.Contains(out, bare+" - current") {
+		t.Fatalf("%v %q", err, out)
+	}
+	if !strings.Contains(out, a+" v0.1.0 behind\n") {
+		t.Fatalf("the project with skills lost its label: %q", out)
+	}
+	// A leftover stamp file with no skill folder still prints the dash.
+	stampOnly := qrtx.CanonicalPath(t.TempDir())
+	if err := os.MkdirAll(filepath.Join(stampOnly, ".claude", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stampOnly, ".claude", "skills", skills.StampFile), []byte(`{"version":"v0.1.0","skills":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := qrtx.RememberProject(stampOnly); err != nil {
+		t.Fatal(err)
+	}
+	// A remembered folder that is gone is not a project on the global skills.
+	gone := qrtx.CanonicalPath(t.TempDir())
+	if err := qrtx.RememberProject(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = run(t, "update", "--list")
+	if err != nil || !strings.Contains(out, stampOnly+" - global\n") || strings.Contains(out, gone+" - global") || !strings.Contains(out, gone+" - behind\n") {
+		t.Fatalf("%v %q", err, out)
+	}
+	if !reflect.DeepEqual(beforeA, tree(t, a)) || !reflect.DeepEqual(beforeBare, tree(t, bare)) {
+		t.Fatal("--list changed files")
+	}
+}
+
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

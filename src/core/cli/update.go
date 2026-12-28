@@ -30,7 +30,7 @@ const updateUsage = "Usage: %[1]s update [<dir>...] [--all] [--list] [--dry-run]
 	"     project (outside one it only says so); --all covers every project qrtx remembers;\n" +
 	"  4. the installed plugins.\n" +
 	"  --no-binary, --no-install and --no-plugins leave that step out. --list shows the remembered\n" +
-	"  projects and whether each is behind. --dry-run does the release lookup and writes nothing\n" +
+	"  projects and whether each is behind (global: it holds no sdd skills, so the global ones apply). --dry-run does the release lookup and writes nothing\n" +
 	"  else. --no-prompt asks nothing and sets no option. --check only looks up the latest release\n" +
 	"  and records it; --auto (what the background install runs) installs the binary and updates\n" +
 	"  the plugins and nothing else; --quiet, with either, prints no progress lines. It never runs\n" +
@@ -540,7 +540,14 @@ func updateList(stdout io.Writer) error {
 	for _, p := range list {
 		stamp, behind := qrtx.ProjectStamp(p, running)
 		state := "current"
-		if behind {
+		_, statErr := os.Stat(p)
+		switch {
+		case statErr == nil && !skills.Installed(filepath.Join(p, ".claude", "skills")):
+			// No project skills: the global ones apply, so nothing is behind.
+			// Same test as qrtx.ProjectsBehind. A folder that is gone is not a
+			// project using the global skills, so it keeps its old label.
+			state, stamp = "global", ""
+		case behind:
 			state = "behind"
 		}
 		if stamp == "" {
