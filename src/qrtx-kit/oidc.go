@@ -26,7 +26,13 @@ type Mint struct {
 	Audience string   `yaml:"audience,omitempty"`
 	Token    string   `yaml:"token,omitempty"` // id | access
 	Expect   Expect   `yaml:"expect,omitempty"`
+	// Cache is "keychain" to reuse a gateway helper's token across processes
+	// until it expires; only a gateway: block with a helper takes it.
+	Cache string `yaml:"cache,omitempty"`
 }
+
+// CacheKeychain is the one value of Mint.Cache.
+const CacheKeychain = "keychain"
 
 // Set reports whether m names a way to mint a token.
 func (m Mint) Set() bool { return len(m.Helper) > 0 || m.Source != "" }
@@ -61,7 +67,7 @@ func OIDCPath() (string, error) {
 }
 
 var oidcHostKeys = map[string]bool{"helper": true, "source": true, "audience": true, "token": true, "expect": true, "gateway": true, "scopes": true}
-var mintKeys = map[string]bool{"helper": true, "source": true, "audience": true, "token": true, "expect": true}
+var mintKeys = map[string]bool{"helper": true, "source": true, "audience": true, "token": true, "expect": true, "cache": true}
 
 // OIDCPresets are the helper argv lists setup can write by name. Each is a
 // fixed argv built from the audience, never a shell string.
@@ -119,6 +125,18 @@ func (b OIDCBinding) ScopeAllowed(scope string) bool {
 func (b OIDCBinding) Validate(host string) error {
 	if !b.Set() && b.Gateway == nil {
 		return fmt.Errorf("oidc binding for %s needs a helper or a source", host)
+	}
+	// LoadOIDC already refuses a top-level cache key; this covers built bindings.
+	if b.Cache != "" {
+		return fmt.Errorf("oidc binding for %s: cache goes only in the gateway: block", host)
+	}
+	if g := b.Gateway; g != nil && g.Cache != "" {
+		if g.Cache != CacheKeychain {
+			return fmt.Errorf("oidc binding for %s: gateway cache must be %s", host, CacheKeychain)
+		}
+		if len(g.Helper) == 0 {
+			return fmt.Errorf("oidc binding for %s: gateway cache needs a helper", host)
+		}
 	}
 	if b.Set() {
 		if err := checkMint("oidc", host, "", b.Mint); err != nil {
@@ -178,6 +196,10 @@ func LoadOIDC(path string) (OIDCFile, error) {
 		if gw, ok := fields["gateway"].(map[string]any); ok {
 			if err := checkMintKeys(path, host+" gateway", gw, mintKeys); err != nil {
 				return OIDCFile{}, err
+			}
+			// An empty or null value would decode as no cache key at all.
+			if v, has := gw["cache"]; has && v != CacheKeychain {
+				return OIDCFile{}, fmt.Errorf("%s: host %s: gateway cache must be %s", path, host, CacheKeychain)
 			}
 		}
 		b, _ := yaml.Marshal(fields)
