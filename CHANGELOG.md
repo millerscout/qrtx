@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A contract test for the Orca CLI** (change `orca-cli-contract-test`): `TestOrcaCLIContract` reads Orca's top-level and per-command help and fails, naming the command and the flag, when a flag qrtx passes (`--surface`, `--agent`, `--model`, `--effort` and the rest) is no longer there. It asks for help only and is skipped when no Orca CLI is found. `docs/orca.md` now says that per-command help works in Orca 1.4.304 and that the top-level help leaves some flags out.
+
 ## v0.11.92 — 2026-12-27
 
 ### Changed
