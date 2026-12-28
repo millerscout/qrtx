@@ -329,6 +329,36 @@ func TestSkillsSlim(t *testing.T) {
 	}
 }
 
+// wait-for-blockers S10: step 1 of the apply skill checks the blockers once and
+// stops when one has not landed; only `change chain` polls.
+func TestSkillApplyWait(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var para string
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "- **Blockers:**") {
+			para = l
+		}
+	}
+	if para == "" {
+		t.Fatal("the apply skill has no Blockers line")
+	}
+	for _, want := range []string{
+		"`qrtx change wait --change <slug>`", "once", "`no blockers open`", "exit 1", "or 2", "edit nothing",
+		"do not loop it", "`qrtx change chain` is the command that waits", "older `qrtx`",
+	} {
+		if !strings.Contains(para, want) {
+			t.Errorf("Blockers line lacks %q", want)
+		}
+	}
+	// It comes before the claim, so no claim is taken for a blocked change.
+	if strings.Index(string(raw), "- **Blockers:**") > strings.Index(string(raw), "- **Claim the work**") {
+		t.Error("the blockers check must come before the claim")
+	}
+}
+
 // lean-build-sessions S6, S7: the apply skill reads source by search and
 // range, leaves the next session a list of where to look, and says that a
 // go-ahead which named archiving covers archiving each child that hands back and

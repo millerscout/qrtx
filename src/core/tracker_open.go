@@ -441,6 +441,7 @@ func orderOverlaps(repoRoot, slug string, mine []string, overlaps []PackageOverl
 			}
 		}
 		overlaps[i].GoesFirst = strings.Join(firsts, "; ")
+		overlaps[i].Unordered = len(firsts) == 0 && len(theirs[o.OtherSlug]) > 0
 	}
 	return ""
 }
