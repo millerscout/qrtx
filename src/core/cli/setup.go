@@ -844,6 +844,9 @@ func describeOIDC(b kit.OIDCBinding) string {
 	}
 	if b.Gateway != nil {
 		parts = append(parts, "gateway audience: "+b.Gateway.Audience)
+		if b.Gateway.Cache != "" {
+			parts = append(parts, "gateway cache: "+b.Gateway.Cache)
+		}
 	}
 	parts = append(parts, "scopes: ["+strings.Join(b.Scopes, ", ")+"]")
 	return strings.Join(parts, ", ")

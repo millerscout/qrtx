@@ -174,8 +174,9 @@ func (e *execTracker) run(op string, args any) (json.RawMessage, error) {
 	if isAE && op == OpCapabilities && ae.Code == ErrCodeAuth && hasTokenCommandBinding() {
 		ae.Message += "; a plugin built before core resolved token_command keys runs the command itself without your environment: run `qrtx plugin update`"
 	}
-	if isAE && e.keyFrom == keyFromKeychain && cred != nil {
+	if isAE && e.keyFrom == keyFromKeychain && cred != nil && !servedFromKeychain(cred.Gateway) {
 		// The same stored key would be refused again, so it is not replayed.
+		// A gateway token kept from an earlier process can be minted anew.
 		ae.RetryCredential = false
 	}
 	if err != nil && cred != nil && errors.As(err, &ae) && ae.Code == ErrCodeAuth && ae.RetryCredential {
@@ -343,7 +344,11 @@ func (e *execTracker) mintBinding(fresh bool) (*AdapterCredential, error) {
 			return &c, nil
 		}
 	}
-	c, exp, err := mintCredentialExp(b, e.host, scope)
+	// Before any helper runs, so a failed mint leaves no refused token behind.
+	if fresh && b.Gateway != nil && b.Gateway.Cache == kit.CacheKeychain {
+		deleteGatewayToken(e.host, scope)
+	}
+	c, exp, err := mintCredentialExp(b, e.host, scope, fresh)
 	if err != nil {
 		dropCredential(key)
 		return nil, err
@@ -410,9 +415,14 @@ func loginSlotCredential(c AdapterCredential, slot string) AdapterCredential {
 // dropCachedCredential forgets the reused credential of this host and scope,
 // and, when the service rejected the credential itself (rejected), for a login
 // host the cached token in its keychain entry too, so a later process does not
-// reload a token the service refused. A plain auth error leaves the entry alone.
+// reload a token the service refused. A plain auth error leaves the login entry
+// alone, but drops a cached gateway token: a proxy may refuse the account
+// without asking for a retry, and the next process must run the helper.
 func (e *execTracker) dropCachedCredential(rejected bool) {
 	dropCredential(tokenKey(e.host, e.credScope()))
+	if cachesGateway(e.host) {
+		deleteGatewayToken(e.host, e.credScope())
+	}
 	lb, ok := loginBinding(e.host)
 	if ok {
 		dropCredential(loginTokenKey(e.host, e.credScope(), lb))
@@ -452,7 +462,7 @@ func loginTokenKey(host, scope string, b kit.LoginBinding) string {
 }
 
 // cachedCredential returns the reused credential for key while it has more
-// than tokenReuseMargin left. The cache lives in memory only.
+// than tokenReuseMargin left. This cache lives in memory only.
 func cachedCredential(key string) (AdapterCredential, bool) {
 	tokenMu.Lock()
 	defer tokenMu.Unlock()

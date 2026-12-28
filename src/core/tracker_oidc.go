@@ -28,17 +28,18 @@ func oidcAuthErr(format string, a ...any) error {
 // mintCredential mints the short-lived credential an oidc binding describes
 // for host and scope: the tracker token and, when the binding has one, the
 // gateway identity. The scope is checked first, so a helper never runs for a
-// scope the binding does not list. The token stays in memory; errors name the
-// helper and what differed, never a token.
+// scope the binding does not list. Only a gateway token whose block says
+// `cache: keychain` leaves memory (mintGatewayExp); errors name the helper and
+// what differed, never a token.
 func mintCredential(b kit.OIDCBinding, host, scope string) (AdapterCredential, error) {
-	c, _, err := mintCredentialExp(b, host, scope)
+	c, _, err := mintCredentialExp(b, host, scope, false)
 	return c, err
 }
 
 // mintCredentialExp is mintCredential that also returns the earliest `exp` of
 // the tokens it minted; the zero time means a token has no readable `exp`, so
-// the credential must not be reused.
-func mintCredentialExp(b kit.OIDCBinding, host, scope string) (AdapterCredential, time.Time, error) {
+// the credential must not be reused. fresh skips a cached gateway token.
+func mintCredentialExp(b kit.OIDCBinding, host, scope string, fresh bool) (AdapterCredential, time.Time, error) {
 	if !b.ScopeAllowed(scope) {
 		shown := scope
 		if shown == "" {
@@ -66,7 +67,7 @@ func mintCredentialExp(b kit.OIDCBinding, host, scope string) (AdapterCredential
 		note(e)
 	}
 	if b.Gateway != nil {
-		tok, e, err := mintTokenExp(*b.Gateway, host, scope)
+		tok, e, err := mintGatewayExp(*b.Gateway, host, scope, fresh)
 		if err != nil {
 			return AdapterCredential{}, time.Time{}, fmt.Errorf("gateway: %w", err)
 		}

@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "gateway-token-cache",
+  "scenario": "S12",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "bb10cf6fa2671f25c46318447112f5d2bae152bc1f4f9d7e2bcbaa2c61fced32",
+  "test": {
+    "command": "go test ./src/core -run 'GatewayCache|TestOIDC|TestCredentialRetry'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a7602428e1fd4a1f355d784a8e889269c46a9ff8",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}
