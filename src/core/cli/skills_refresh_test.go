@@ -201,7 +201,7 @@ func TestStaleSkillsNote(t *testing.T) {
 }
 
 // S5: skills install and init both write the stamp with the version and one
-// hash per skill.
+// hash per skill file (slim-skills D2).
 func TestStampWritten(t *testing.T) {
 	for _, args := range [][]string{{"skills", "install"}, {"init", "--no-constitution"}} {
 		root := t.TempDir()
@@ -220,12 +220,26 @@ func TestStampWritten(t *testing.T) {
 		if err := json.Unmarshal(raw, &st); err != nil {
 			t.Fatal(err)
 		}
-		if st.Version != qrtx.CurrentVersion() || len(st.Skills) != len(skills.Names) {
+		var keys []string
+		for _, name := range skills.Names {
+			rels, err := skills.Files(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range rels {
+				key := name
+				if rel != "SKILL.md" {
+					key += "/" + rel
+				}
+				keys = append(keys, key)
+			}
+		}
+		if st.Version != qrtx.CurrentVersion() || len(st.Skills) != len(keys) {
 			t.Fatalf("%v: stamp %+v", args, st)
 		}
-		for _, name := range skills.Names {
-			if len(st.Skills[name]) != 64 {
-				t.Fatalf("%v: %s hash %q", args, name, st.Skills[name])
+		for _, key := range keys {
+			if len(st.Skills[key]) != 64 {
+				t.Fatalf("%v: %s hash %q", args, key, st.Skills[key])
 			}
 		}
 	}
