@@ -167,6 +167,19 @@ Run it yourself from the main checkout once the pull request has merged. It make
 
 Checked on Orca 1.4.304: `worktree rm --run-hooks` removes a clean workspace, refuses one with an untracked file and leaves the branch. Assumed and not checked: Orca closes the chats and terminals open in the workspace, and the archive script runs.
 
+## Tried and dropped: an orchestrator agent
+
+qrtx does not have an agent that schedules sessions in Orca. One was built as the change `orca-orchestrator` (a `qrtx-orchestrator` chat started by `qrtx orchestrate start`, with `launch`, `wait`, `status` and `level` commands) and tried in a sandbox project on Orca 1.4.304 in December 2026. It was dropped because it did not work well in use, and PR #284 was closed unmerged. The plan and code stay on the branch `orca-orchestrator` of the repository, with a `DROPPED.md` that gives the reasons.
+
+What the trial showed, so that a later try can avoid it:
+
+- A launch approval was a claim by the agent (`--approved`), which qrtx cannot check; any plain request from the user was passed on as a yes.
+- A chat that waits on `qrtx orchestrate wait` shows as `working` in Orca, so a second orchestrator in the same checkout made every launch refuse as `busy`, and `status` did not say which agent was working.
+- `orca agent launch` cannot start Claude as a named agent (`claude --agent`), and Orca cannot close a session.
+- The cost of an agent that stays open was never measured.
+
+Sessions are still started by you: `qrtx workspace start`, `qrtx change handoff` with `handoff_chain`, and `qrtx change cleanup` stay user-run. The related ideas `orca-parallel-fanout` and `orca-orchestration-backend` were not dropped.
+
 ## See also
 
 [Install](install.md) wires qrtx's skills and hooks into Claude Code. [Sync](sync.md) describes the hooks and says where they act.
