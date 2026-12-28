@@ -24,7 +24,20 @@ const landYAML = "tracker:\n  backend: fake\n  timeout: 5\n  review_status: In R
 // daemon switches cleared so that a pass really runs.
 func newLandEnv(t *testing.T, rel, yaml string) *landEnv {
 	t.Helper()
-	e := &landEnv{t: t, rel: rel, bare: filepath.Join(t.TempDir(), "origin.git"), fake: t.TempDir()}
+	e := newLandTracker(t, rel)
+	e.top = t.TempDir()
+	e.root = filepath.Join(e.top, rel)
+	e.bare = filepath.Join(t.TempDir(), "origin.git")
+	e.other = filepath.Join(t.TempDir(), "other")
+	e.buildRepos(yaml)
+	return e
+}
+
+// newLandTracker is the part of a landEnv that is not a repository: the fake
+// tracker and the daemon switches.
+func newLandTracker(t *testing.T, rel string) *landEnv {
+	t.Helper()
+	e := &landEnv{t: t, rel: rel, fake: t.TempDir()}
 	t.Setenv("QRTX_FAKE_DIR", e.fake)
 	installHelper(t, "qrtx-tracker-fake")
 	// A heartbeat must not start the test binary as a daemon.
@@ -33,24 +46,29 @@ func newLandEnv(t *testing.T, rel, yaml string) *landEnv {
 	t.Cleanup(func() { DaemonCommand = saved })
 	t.Setenv("QRTX_NO_DAEMON", "")
 	t.Setenv("CI", "")
+	return e
+}
 
-	e.top = newGitRepoT(t)
-	e.root = filepath.Join(e.top, rel)
+// buildRepos makes the repository at top, its bare origin and the other clone.
+func (e *landEnv) buildRepos(yaml string) {
+	t := e.t
+	t.Helper()
+	if err := os.MkdirAll(e.top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initRepoT(t, e.top)
 	writeT(t, e.root, RepoConfigFile, yaml)
 	gitT(t, e.top, "add", ".")
 	gitT(t, e.top, "commit", "-q", "-m", "cfg")
 	gitT(t, e.top, "init", "-q", "--bare", "-b", "main", e.bare)
 	gitT(t, e.top, "remote", "add", "origin", e.bare)
 	gitT(t, e.top, "push", "-q", "-u", "origin", "main")
-	e.other = filepath.Join(t.TempDir(), "other")
 	gitT(t, e.top, "clone", "-q", e.bare, e.other)
-	return e
 }
 
 // orca-workspace-cleanup S12: auto-land lands cards and leaves workspaces.
 func TestAutoLandNoOrca(t *testing.T) {
-	e := newCleanupEnv(t, "", "demo")
-	e.mergePR("squash")
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
 	e.orcaLists()
 	e.wantDone(e.run(), "F-1")
 	if got := e.orca.calls(); len(got) != 0 {

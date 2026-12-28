@@ -80,7 +80,9 @@ jobs:
       - name: go mod tidy
         run: go mod tidy && git diff --exit-code go.mod go.sum
       - run: go vet ./...
-      - run: go test ./...
+      # The steps run in bash with pipefail, so a failed `go test` fails the
+      # step. testtimes prints what `go test` would and the slowest tests.
+      - run: go test -json ./... | go run ./scripts/testtimes
       - name: example plan verifies
         run: go run ./src/qrtx change verify --change tic-tac-toe
         env:
