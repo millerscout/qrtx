@@ -816,7 +816,7 @@ func TestSkillsPRAccount(t *testing.T) {
 			"The root and each child make their `gh` writes as **PR account** says",
 		},
 		"sdd-propose": {
-			"the go-ahead question also names that account",
+			"the go-ahead (the `ExitPlanMode` approval in plan mode, the go-ahead question otherwise) also names that account",
 			"never runs `gh auth switch` and never prints the token",
 			"asks the user when the account is not logged in or is not the one approved",
 		},
@@ -1007,6 +1007,29 @@ func TestSkillApplyProposalProcedure(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("skill lacks %q", want)
+		}
+	}
+}
+
+// The propose skill asks its fixed-choice questions with AskUserQuestion, takes
+// the ExitPlanMode approval as the go-ahead in plan mode, and falls back to prose.
+func TestSkillProposeNativeQuestions(t *testing.T) {
+	raw, err := Read("sdd-propose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for rule, want := range map[string]string{
+		"next task":     "(\"Plan `<ref>` <title>?\") with `AskUserQuestion`, options Yes and No",
+		"clarify":       "asked with `AskUserQuestion` and one option per split or outcome",
+		"plan go-ahead": "in plan mode the `ExitPlanMode` approval is the go-ahead",
+		"no second ask": "you ask no go-ahead question after it",
+		"simple band":   "ask the go-ahead with `AskUserQuestion`",
+		"slug prose":    "asking for a slug or description stays in prose",
+		"fallback":      "Where the host has no `AskUserQuestion`, ask the same question in prose",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: missing %q", rule, want)
 		}
 	}
 }
