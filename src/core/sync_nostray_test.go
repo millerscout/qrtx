@@ -227,6 +227,49 @@ func TestDaemonSkipsMissingRoot(t *testing.T) {
 	}
 }
 
+// removeAllRetry is os.RemoveAll that tries again every 10 ms until it works or
+// limit has passed, and returns the last error. A daemon that is still writing
+// under the folder can add a file between RemoveAll's read of a directory and
+// its removal, which fails with "directory not empty" and is gone on the next try.
+func removeAllRetry(path string, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := os.RemoveAll(path)
+		if err == nil || !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// fix-daemon-state-dir-test-flake S3: a folder that cannot be removed ends in
+// its own error once the limit has passed, and one that can is removed.
+func TestRemoveAllRetry(t *testing.T) {
+	skipOnWindows(t, "directory permissions")
+	if os.Geteuid() == 0 {
+		t.Skip("root removes folders whatever their permissions")
+	}
+	ok := filepath.Join(t.TempDir(), "ok")
+	writeT(t, ok, "a/b.txt", "x")
+	if err := removeAllRetry(ok, time.Second); err != nil || exists(ok) {
+		t.Fatalf("removable folder: err %v exists %v", err, exists(ok))
+	}
+
+	stuck := filepath.Join(t.TempDir(), "stuck")
+	writeT(t, stuck, "locked/file.txt", "x")
+	if err := os.Chmod(filepath.Join(stuck, "locked"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(stuck, "locked"), 0o700) })
+	start := time.Now()
+	if err := removeAllRetry(stuck, 100*time.Millisecond); err == nil {
+		t.Fatal("a folder that cannot be removed returned no error")
+	}
+	if time.Since(start) < 100*time.Millisecond {
+		t.Fatal("it gave up before the limit")
+	}
+}
+
 func TestDaemonExitsWhenStateDirGone(t *testing.T) {
 	root := t.TempDir()
 	writeT(t, root, RepoConfigFile, "sync:\n  tick: 100ms\n")
@@ -234,7 +277,8 @@ func TestDaemonExitsWhenStateDirGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := startTestDaemon(t, root, root)
-	if err := os.RemoveAll(root); err != nil {
+	// The daemon keeps ticking while its folder goes, so a write can race the removal.
+	if err := removeAllRetry(root, 2*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	select {

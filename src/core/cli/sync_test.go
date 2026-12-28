@@ -234,7 +234,7 @@ func TestSyncInboxProposals(t *testing.T) {
 	if out, _, _ := run(t, "sync", "inbox", "--hook", "--brief"); strings.TrimSpace(out) != "" {
 		t.Fatalf("no proposals should print nothing: %q", out)
 	}
-	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--evidence", "ev one"); err != nil {
+	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--body", "do alpha", "--evidence", "ev one"); err != nil {
 		t.Fatal(err)
 	}
 	withHookStdin(t, hook)
@@ -246,7 +246,7 @@ func TestSyncInboxProposals(t *testing.T) {
 	}
 	withHookStdin(t, hook)
 	out, _, _ := run(t, "sync", "inbox", "--hook", "--brief")
-	if !strings.Contains(out, "Constitution proposals waiting:") || !strings.Contains(out, "P1 Alpha rule") {
+	if !strings.Contains(out, "Constitution proposals waiting:") || !strings.Contains(out, "P1 Alpha rule — do alpha (evidence: ev one)") {
 		t.Fatalf("offer: %q", out)
 	}
 	withHookStdin(t, hook)
@@ -274,7 +274,7 @@ func TestSyncInboxProposalsAfterCappedEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 14 || !strings.HasPrefix(lines[11], "…and 15 more") || lines[12] != "Constitution proposals waiting:" || !strings.HasPrefix(lines[13], "- P1 ") {
+	if len(lines) != 15 || !strings.HasPrefix(lines[11], "…and 15 more") || lines[12] != "Constitution proposals waiting:" || !strings.HasPrefix(lines[13], "- P1 ") || !strings.Contains(lines[14], "Never cite a proposal by ID alone") {
 		t.Fatalf("order:\n%s", out)
 	}
 }

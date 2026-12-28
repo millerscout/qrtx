@@ -268,7 +268,7 @@ func TestSkillsSlim(t *testing.T) {
 		size += len(raw)
 		core := string(raw)
 		// A sentence cut at the end of a line can take the newline with it.
-		if m := regexp.MustCompile(`\.[ \t]{2,}- .{0,30}`).FindString(core); m != "" {
+		if m := regexp.MustCompile(`\.[ \t]{2,}- .{0,30}|\.[0-9]\. \S.{0,30}`).FindString(core); m != "" {
 			t.Errorf("%s core runs two bullets together: %q", name, m)
 		}
 		for _, gone := range []string{"Hand-back:", "Phases as Orca workers", "Sessions by role"} {
@@ -1000,6 +1000,9 @@ func TestSkillApplyProposalProcedure(t *testing.T) {
 		"one accept, reject or edit question per proposal",
 		"--answer \"<the user's reply>\"",
 		"Never answer for the user",
+		"Never cite a proposal by ID alone",
+		"the ID, the title and the rule text",
+		"qrtx constitution edit <id>",
 		"qrtx constitution propose",
 	} {
 		if !strings.Contains(text, want) {

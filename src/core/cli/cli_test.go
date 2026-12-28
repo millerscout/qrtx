@@ -198,17 +198,23 @@ func TestConstitutionQueueCLI(t *testing.T) {
 	if _, _, err := run(t, "constitution", "propose", "Alpha rule", "--body", "do alpha"); err == nil {
 		t.Fatal("propose without evidence should fail")
 	}
-	if out, _, err := run(t, "constitution", "propose", "Alpha rule", "--body", "do alpha", "--evidence", "measured twice"); err != nil || !strings.Contains(out, "P1") {
+	if out, _, err := run(t, "constitution", "propose", "Alpha rule", "--body", "do alpha", "--evidence", "measured twice"); err != nil || !strings.Contains(out, "queued P1: Alpha rule — do alpha") {
 		t.Fatalf("propose: %q %v", out, err)
 	}
-	if out, _, err := run(t, "constitution", "list", "--pending"); err != nil || !strings.Contains(out, "measured twice") {
+	if out, _, err := run(t, "constitution", "list", "--pending"); err != nil || !strings.Contains(out, "measured twice") || !strings.Contains(out, "body: do alpha") {
 		t.Fatalf("list: %q %v", out, err)
+	}
+	if out, _, err := run(t, "constitution", "edit", "P1", "--body", "do alpha well"); err != nil || !strings.Contains(out, "edited P1 Alpha rule — do alpha well [pending]") {
+		t.Fatalf("edit: %q %v", out, err)
+	}
+	if _, _, err := run(t, "constitution", "edit", "P1"); err == nil {
+		t.Fatal("edit without a field should fail")
 	}
 	if _, _, err := run(t, "constitution", "accept", "P1"); err == nil {
 		t.Fatal("accept without --answer should fail")
 	}
 	out, _, err := run(t, "constitution", "accept", "P1", "--answer", "yes")
-	if err != nil || !strings.Contains(out, "Rule 4") {
+	if err != nil || !strings.Contains(out, "Rule 4") || !strings.Contains(out, "P1 (Alpha rule)") {
 		t.Fatalf("accept: %q %v", out, err)
 	}
 	if _, _, err := run(t, "constitution", "propose", "Beta", "--evidence", "e"); err != nil {
@@ -217,7 +223,7 @@ func TestConstitutionQueueCLI(t *testing.T) {
 	if _, _, err := run(t, "constitution", "reject", "P2"); err == nil {
 		t.Fatal("reject without --why should fail")
 	}
-	if out, _, err := run(t, "constitution", "reject", "P2", "--why", "too narrow"); err != nil || !strings.Contains(out, "rejected") {
+	if out, _, err := run(t, "constitution", "reject", "P2", "--why", "too narrow"); err != nil || !strings.Contains(out, "P2 (Beta) rejected") {
 		t.Fatalf("reject: %q %v", out, err)
 	}
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- **Constitution proposals carry their rule** (change `proposal-rule-summary`): `propose`, `accept`, `reject` and the `Constitution proposals waiting:` hook name a proposal by ID, title and a one-line summary of the rule, `constitution list` prints the body, and `/sdd-apply` and the hook say never to cite a proposal by ID alone.
+
+### Added
+
+- `qrtx constitution edit <id> [--title] [--body] [--evidence]` rewords a pending or rejected proposal under the same ID; a rejected one becomes pending again.
+
 ## v0.11.99 — 2026-12-28
 
 ### Added
