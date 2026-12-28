@@ -80,6 +80,7 @@ func GenerateDocsWith(repoRoot string, slugs []string, finder CallFinder, opts .
 	for _, f := range opts {
 		f(&o)
 	}
+	defer shareGoScan()()
 	handBy, err := loadAllHandSpecs(repoRoot, slugs)
 	if err != nil {
 		return DocsOutput{}, err

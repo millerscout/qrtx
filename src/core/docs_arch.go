@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // The architecture view: one node per Go package, linked to its
@@ -88,8 +89,59 @@ const maxNodeIDLen = 48
 // non-test .go file, except dot directories, vendor, node_modules and
 // testdata. Imports are resolved by module prefix, with no contract needed.
 func ScanGoPackages(repoRoot string) ([]GoPackage, error) {
+	if pkgs, ok := sharedGoScan.get(repoRoot); ok {
+		return pkgs, nil
+	}
 	pkgs, _, err := scanGoPackages(repoRoot, SyntacticFinder)
+	if err == nil {
+		sharedGoScan.put(repoRoot, pkgs)
+	}
 	return pkgs, err
+}
+
+// sharedGoScan holds one ScanGoPackages result while a docs run is open
+// (shareGoScan), so a run that draws a view per change reads and parses the
+// repository's Go files once, not once per change. Outside a run it holds
+// nothing and every call scans.
+var sharedGoScan goScanShare
+
+type goScanShare struct {
+	mu    sync.Mutex
+	depth int
+	root  string
+	pkgs  []GoPackage
+	ok    bool
+}
+
+// shareGoScan opens a run; the returned func closes it and drops the result.
+func shareGoScan() func() {
+	sharedGoScan.mu.Lock()
+	sharedGoScan.depth++
+	sharedGoScan.mu.Unlock()
+	return func() {
+		sharedGoScan.mu.Lock()
+		defer sharedGoScan.mu.Unlock()
+		if sharedGoScan.depth--; sharedGoScan.depth == 0 {
+			sharedGoScan.root, sharedGoScan.pkgs, sharedGoScan.ok = "", nil, false
+		}
+	}
+}
+
+func (s *goScanShare) get(root string) ([]GoPackage, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.depth == 0 || !s.ok || s.root != root {
+		return nil, false
+	}
+	return append([]GoPackage(nil), s.pkgs...), true
+}
+
+func (s *goScanShare) put(root string, pkgs []GoPackage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.depth > 0 {
+		s.root, s.pkgs, s.ok = root, append([]GoPackage(nil), pkgs...), true
+	}
 }
 
 // scanGoPackages is ScanGoPackages with a call finder; it also returns the
