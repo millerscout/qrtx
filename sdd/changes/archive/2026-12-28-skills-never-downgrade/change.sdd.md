@@ -77,7 +77,8 @@ PRs: one for the change
 ## Non-goals
 
 - Stopping or restarting the daemon on update: the daemon already hands itself over.
-- A guard for a binary whose own version is not `vN.N.N` (a plain `go build`): it still refreshes skills at a session start.
+- A guard for a binary whose own version has no `vN.N.N` base (a build without VCS stamping prints `(devel)`): it still refreshes skills at a session start.
+- A stamp written by a branch build (`v0.11.101-0.…`) is still replaced at a session start by a release whose base is equal or higher (D3): the guard compares bases only.
 - A guard for explicit `qrtx install`, and `config get` in the install allowlist (`kaneo:g5fag3ntsaiekla96etqpj4m`).
 
 ## Deferred
@@ -119,7 +120,7 @@ PRs: one for the change
 - R11 `skills refresh` and the project stamp listing → not a conflict because they are explicit or read-only.
 - R12 constitution Rules 1-9 against C1-C7 → None: each touched rule has a C line; Rule 6 and Rule 8 are not touched.
 
-- R13 (critic of the diff) a binary with no `vN.N.N` version (a plain `go build` prints `(devel)`) never trips the guard, so a development build still refreshes skills a newer release wrote → set aside: a person who builds from source expects their bundle installed, and refusing would block that; the guard protects release binaries, which is the case that failed. Stated in Non-goals.
+- R13 (critic of the diff) a binary whose version has no `vN.N.N` base (a build without VCS stamping, such as `-buildvcs=false` or one made outside the repo, prints `(devel)`; a normal build in the repo prints a `v0.11.101-0.…` pseudo-version, which does count) never trips the guard, so a development build still refreshes skills a newer release wrote → set aside: a person who builds from source expects their bundle installed, and refusing would block that; the guard protects release binaries, which is the case that failed. Stated in Non-goals.
 
 ## Gaps
 
