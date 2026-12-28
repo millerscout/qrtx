@@ -401,8 +401,21 @@ func (u symbolUse) inScope(s sourceFile, needImport bool) bool {
 	return u.local_(s.path) || importsModule(s, u.module, u.aliases)
 }
 
+// callsAt reports whether line uses u without defining it. match goes first: it
+// rejects most lines on a literal check, so the definition pattern runs on few.
+func (u symbolUse) callsAt(path, line string) bool {
+	return u.match(path, line) && !u.isDefLine(line)
+}
+
+// symbolDefChecks is called each time isDefLine runs. Tests count with it; it is
+// nil otherwise.
+var symbolDefChecks func()
+
 // isDefLine reports a line that defines rather than calls.
 func (u symbolUse) isDefLine(line string) bool {
+	if symbolDefChecks != nil {
+		symbolDefChecks()
+	}
 	if u.module == "" {
 		return goFuncLineRE.MatchString(line)
 	}
@@ -625,7 +638,7 @@ func reviewTouches(repoRoot, text string, claims []ReviewClaim) ([]ReviewTouch, 
 				continue
 			}
 			for i, line := range s.lines {
-				if u.isDefLine(line) || !u.match(s.path, line) {
+				if !u.callsAt(s.path, line) {
 					continue
 				}
 				t := ReviewTouch{Key: u.key, Kind: "caller", Path: s.path, Line: i + 1, Text: truncateRunes(strings.TrimSpace(line), 120), Cited: isCited(s.path)}

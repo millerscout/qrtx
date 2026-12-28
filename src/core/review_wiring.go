@@ -322,7 +322,7 @@ func callSites(u symbolUse, srcs []sourceFile) []ReviewCode {
 			continue
 		}
 		for i, line := range s.lines {
-			if u.isDefLine(line) || !u.match(s.path, line) {
+			if !u.callsAt(s.path, line) {
 				continue
 			}
 			from, to := i+1-allCallersContext, i+1+allCallersContext
