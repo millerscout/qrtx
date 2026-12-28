@@ -4,7 +4,7 @@ qrtx is tested in layers. Each catches what the previous one can't.
 
 | Layer | What it proves | Run it |
 |---|---|---|
-| Unit and package tests | Each function and command, with fake trackers and in-process CLI runs | `go test ./...` |
+| Unit and package tests | Each function and command, with fake trackers and in-process CLI runs | `go test ./...` in CI; locally `go run ./scripts/shorttest`, which tests what changed |
 | Race detector | No data races in the daemon, outbox and lock code | `go test -race ./...` |
 | JSON goldens | The JSON that agents and scripts read (`sync status`, `sync inbox`, `tracker list`, `tracker check`, the `propose-context` backlog, event lines) keeps its shape | `go test ./src/core/cli/ -run Golden` |
 | Fuzzing | Merge, marker, ADF and manifest editing survive arbitrary input | `go test -run '^$' -fuzz FuzzMergeIssues -fuzztime 10s .` (see `ci.yml` for all four) |

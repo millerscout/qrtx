@@ -35,29 +35,26 @@ func newCleanupEnv(t *testing.T, rel, branch string) *cleanupEnv {
 	return newCleanupEnvPlanned(t, rel, branch, false)
 }
 
+// newMergedCleanupEnv is newCleanupEnv with the branch already merged into
+// origin's main the way how names.
+func newMergedCleanupEnv(t *testing.T, rel, branch, how string) *cleanupEnv {
+	t.Helper()
+	return newCleanupEnvFrom(t, cleanupRepos{rel: rel, branch: branch, merged: how})
+}
+
 // newCleanupEnvPlanned is newCleanupEnv, with planned the manifest already on
 // main before the branch is cut.
 func newCleanupEnvPlanned(t *testing.T, rel, branch string, planned bool) *cleanupEnv {
 	t.Helper()
-	e := &cleanupEnv{landEnv: newLandEnv(t, rel, landYAML), branch: branch}
-	writeT(t, e.top, ".gitignore", cleanupIgnore)
-	if planned {
-		writeT(t, e.root, cleanupActive, manifest("demo", "fake:F-1"))
-	}
-	gitT(t, e.top, "add", ".")
-	gitT(t, e.top, "commit", "-q", "-m", "ignore")
-	gitT(t, e.top, "push", "-q")
-	e.wtTop = filepath.Join(canonicalRoot(t.TempDir()), "wt")
-	gitT(t, e.top, "worktree", "add", "-q", "-b", branch, e.wtTop, "main")
-	e.wt = filepath.Join(e.wtTop, rel)
-	writeT(t, e.wt, "work.txt", "work\n")
-	writeT(t, e.wt, cleanupActive, manifest("demo", "fake:F-1"))
-	e.commit("work")
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(e.wt, cleanupArchived)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitT(t, e.wtTop, "mv", filepath.Join(rel, cleanupActive), filepath.Join(rel, cleanupArchived))
-	e.commit("archive")
+	return newCleanupEnvFrom(t, cleanupRepos{rel: rel, branch: branch, planned: planned})
+}
+
+func newCleanupEnvFrom(t *testing.T, k cleanupRepos) *cleanupEnv {
+	t.Helper()
+	land := newLandTracker(t, k.rel)
+	dir := canonicalRoot(t.TempDir())
+	k.into(t, dir)
+	e := k.at(land, dir)
 	seedFake(t, e.fake, inReviewCard("F-1", e.link("demo")))
 	// No cleanup test may reach a real Orca app.
 	if runtime.GOOS == "windows" {
@@ -165,12 +162,15 @@ func TestChangeCleanupPlanMerged(t *testing.T) {
 		{"subproject", "squash", "svc"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newCleanupEnv(t, tc.rel, "demo")
+			var e *cleanupEnv
 			if tc.how == "rebase" {
+				e = newCleanupEnv(t, tc.rel, "demo")
 				writeT(t, e.wt, "fix.txt", "fix\n")
 				e.commit("fix after the archive")
+				e.mergePR(tc.how)
+			} else {
+				e = newMergedCleanupEnv(t, tc.rel, "demo", tc.how)
 			}
-			e.mergePR(tc.how)
 			p := e.plan("")
 			if p.Refused() {
 				t.Fatalf("refused: %v", p.Refusals)
@@ -192,11 +192,9 @@ func TestChangeCleanupPlanMerged(t *testing.T) {
 }
 
 func TestChangeCleanupPlanRefuses(t *testing.T) {
+	// merged marks a setup that starts from the branch already squash-merged.
 	merged := func(change func(t *testing.T, e *cleanupEnv)) func(*testing.T, *cleanupEnv) {
-		return func(t *testing.T, e *cleanupEnv) {
-			e.mergePR("squash")
-			change(t, e)
-		}
+		return change
 	}
 	for _, tc := range []struct {
 		name, branch, want string
@@ -263,7 +261,11 @@ func TestChangeCleanupPlanRefuses(t *testing.T) {
 		})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newCleanupEnv(t, "", "demo")
+			how := "squash"
+			if tc.name == "not merged" {
+				how = ""
+			}
+			e := newMergedCleanupEnv(t, "", "demo", how)
 			e.session("me", e.root, time.Now())
 			e.claim("me", e.root, "demo/9.9")
 			tc.setup(t, e)
@@ -288,8 +290,7 @@ func TestChangeCleanupPlanRefuses(t *testing.T) {
 		{"a detached worktree holds the archive", "detached worktree"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newCleanupEnv(t, "", "feature")
-			e.mergePR("squash")
+			e := newMergedCleanupEnv(t, "", "feature", "squash")
 			if strings.HasPrefix(tc.name, "a detached") {
 				gitT(t, e.wtTop, "checkout", "-q", "--detach")
 				gitT(t, e.top, "branch", "-q", "-D", "feature")
@@ -307,8 +308,7 @@ func TestChangeCleanupPlanRefuses(t *testing.T) {
 	}
 
 	t.Run("a branch cut after the merge does not block", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		gitT(t, e.top, "worktree", "remove", e.wtTop)
 		gitT(t, e.top, "branch", "-q", "-D", "demo")
 		gitT(t, e.top, "pull", "-q")
@@ -322,8 +322,7 @@ func TestChangeCleanupPlanRefuses(t *testing.T) {
 		}
 	})
 	t.Run("main checkout stays", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		gitT(t, e.top, "worktree", "remove", e.wtTop)
 		gitT(t, e.top, "checkout", "-q", "demo")
 		p := e.plan("")
@@ -336,8 +335,7 @@ func TestChangeCleanupPlanRefuses(t *testing.T) {
 		}
 	})
 	t.Run("default branch stays", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		p := e.plan("main")
 		if p.Refused() || p.worktree != "" || !strings.Contains(p.keep, "default branch") {
 			t.Fatalf("plan: %+v", p)
@@ -350,8 +348,7 @@ func TestChangeCleanupPlanRefuses(t *testing.T) {
 }
 
 func TestChangeCleanupPlanRebaseRevert(t *testing.T) {
-	e := newCleanupEnvPlanned(t, "", "demo", true)
-	e.mergePR("rebase")
+	e := newCleanupEnvFrom(t, cleanupRepos{branch: "demo", planned: true, merged: "rebase"})
 	if err := os.Remove(filepath.Join(e.wt, "work.txt")); err != nil {
 		t.Fatal(err)
 	}
@@ -364,8 +361,7 @@ func TestChangeCleanupPlanRebaseRevert(t *testing.T) {
 // patch ids ignore whitespace, so only the tree shows a re-indent that the
 // rebase merge never saw.
 func TestChangeCleanupPlanRebaseReindent(t *testing.T) {
-	e := newCleanupEnv(t, "", "demo")
-	e.mergePR("rebase")
+	e := newMergedCleanupEnv(t, "", "demo", "rebase")
 	archive := e.sha("demo")
 	gitT(t, e.wtTop, "reset", "-q", "--hard", "demo~2")
 	writeT(t, e.wt, "work.txt", "    work\n")
@@ -434,11 +430,14 @@ func TestChangeCleanupPlanRebaseHistories(t *testing.T) {
 		}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newCleanupEnv(t, "", "demo")
+			var e *cleanupEnv
 			if tc.before != nil {
+				e = newCleanupEnv(t, "", "demo")
 				tc.before(e)
+				e.mergePR(tc.how)
+			} else {
+				e = newMergedCleanupEnv(t, "", "demo", tc.how)
 			}
-			e.mergePR(tc.how)
 			if tc.after != nil {
 				tc.after(e)
 			}
@@ -493,8 +492,7 @@ func wantLines(t *testing.T, out string, lines ...string) {
 
 func TestChangeCleanupRun(t *testing.T) {
 	t.Run("merged", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		writeT(t, e.wt, ".qrtx/state", "ours\n")
 		e.session("me", e.wt, time.Now())
 		e.session("gone", e.root, time.Now().Add(-48*time.Hour))
@@ -523,8 +521,7 @@ func TestChangeCleanupRun(t *testing.T) {
 		}
 	})
 	t.Run("a commit after the check keeps the branch", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		e.session("me", e.wt, time.Now())
 		e.claim("me", e.wt, "demo/1.1")
 		p := e.plan("")
@@ -537,8 +534,7 @@ func TestChangeCleanupRun(t *testing.T) {
 		e.wantUntouched(out.String())
 	})
 	t.Run("an ignored file after the check keeps the worktree", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		e.session("me", e.wt, time.Now())
 		e.claim("me", e.wt, "demo/1.1")
 		p := e.plan("")
@@ -551,8 +547,7 @@ func TestChangeCleanupRun(t *testing.T) {
 		e.wantUntouched(out.String())
 	})
 	t.Run("a branch that moved without a worktree stays", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		gitT(t, e.top, "worktree", "remove", e.wtTop)
 		e.session("me", e.root, time.Now())
 		e.claim("me", e.root, "demo/1.1")
@@ -582,9 +577,8 @@ func TestChangeCleanupRun(t *testing.T) {
 
 func TestChangeCleanupRunLeftover(t *testing.T) {
 	// The main checkout is behind and still holds the change as active.
-	e := newCleanupEnv(t, "", "demo")
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
 	writeT(t, e.root, cleanupActive, manifest("demo", "fake:F-1"))
-	e.mergePR("squash")
 	out, err := e.cleanup()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -595,9 +589,8 @@ func TestChangeCleanupRunLeftover(t *testing.T) {
 	e.wantGone(out)
 
 	// A card another active change links stays, and the step fails.
-	e = newCleanupEnv(t, "", "demo")
+	e = newMergedCleanupEnv(t, "", "demo", "squash")
 	writeT(t, e.root, "sdd/changes/other/change.sdd.md", manifest("other", "fake:F-1"))
-	e.mergePR("squash")
 	out, err = e.cleanup()
 	if err == nil || fakeIssue(t, "F-1").Status.Category != CategoryStarted {
 		t.Fatalf("%v\n%s", err, out)
@@ -607,8 +600,7 @@ func TestChangeCleanupRunLeftover(t *testing.T) {
 }
 
 func TestChangeCleanupRunOffline(t *testing.T) {
-	e := newCleanupEnv(t, "", "demo")
-	e.mergePR("squash")
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
 	e.session("me", e.root, time.Now())
 	e.claim("me", e.root, "fake:F-1")
 	setFakeMode(t, e.fake, "down")
@@ -628,8 +620,7 @@ func TestChangeCleanupRunOffline(t *testing.T) {
 }
 
 func TestChangeCleanupRunAgain(t *testing.T) {
-	e := newCleanupEnv(t, "", "demo")
-	e.mergePR("squash")
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
 	// The worktree went, the branch did not.
 	gitT(t, e.top, "worktree", "remove", e.wtTop)
 	out, err := e.cleanup()
@@ -647,8 +638,7 @@ func TestChangeCleanupRunAgain(t *testing.T) {
 	wantLines(t, out, "card: fake:F-1 already done", "claims: already done", "worktree: already done", "branch: already done")
 
 	// A folder removed by hand is refused until git no longer lists it.
-	e = newCleanupEnv(t, "", "demo")
-	e.mergePR("squash")
+	e = newMergedCleanupEnv(t, "", "demo", "squash")
 	if err := os.RemoveAll(e.wtTop); err != nil {
 		t.Fatal(err)
 	}
@@ -700,8 +690,7 @@ func (e *cleanupEnv) wantKept(out string) {
 
 func mergedOrcaEnv(t *testing.T) *cleanupEnv {
 	t.Helper()
-	e := newCleanupEnv(t, "", "demo")
-	e.mergePR("squash")
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
 	e.orcaLists()
 	return e
 }
@@ -746,16 +735,19 @@ func TestChangeCleanupOrcaRefused(t *testing.T) {
 	// S3
 	for name, setup := range map[string]func(e *cleanupEnv){
 		"not merged":  func(e *cleanupEnv) {},
-		"uncommitted": func(e *cleanupEnv) { e.mergePR("squash"); writeT(e.t, e.wt, "work.txt", "more\n") },
-		"unpushed":    func(e *cleanupEnv) { e.mergePR("squash"); writeT(e.t, e.wt, "new.txt", "n\n"); e.commit("new") },
+		"uncommitted": func(e *cleanupEnv) { writeT(e.t, e.wt, "work.txt", "more\n") },
+		"unpushed":    func(e *cleanupEnv) { writeT(e.t, e.wt, "new.txt", "n\n"); e.commit("new") },
 		"claimed": func(e *cleanupEnv) {
-			e.mergePR("squash")
 			e.session("live", e.wt, time.Now())
 			e.claim("live", e.wt, "demo/1.1")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := newCleanupEnv(t, "", "demo")
+			how := "squash"
+			if name == "not merged" {
+				how = ""
+			}
+			e := newMergedCleanupEnv(t, "", "demo", how)
 			e.orcaLists()
 			setup(e)
 			p := e.plan("")

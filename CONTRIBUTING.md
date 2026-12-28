@@ -7,19 +7,32 @@ Thanks for helping. Issues and pull requests are welcome.
 ```bash
 go build ./...
 go vet ./...
-go test ./...
-CGO_ENABLED=0 go test ./...   # the pure-Go build must pass too
+go run ./scripts/shorttest   # the tests of what you changed
 ```
+
+CI runs every test, with cgo on and off, on every pull request.
 
 ### Local test loop
 
-The full `go test ./...` takes minutes uncached, and CI runs it on every pull request, so locally:
+The full `go test ./...` takes minutes and can make the machine unusable, so leave it, and whole runs of `src/core` and `src/core/cli`, to CI. Locally:
 
 - While working on one change, run only what it touches, with an anchored filter and `-short`: `go test -short ./src/core/cli/ -run '^TestName'`. A bare word such as `-run Config` also matches slow tests that have nothing to do with the change.
-- Before committing, run `go run ./scripts/shorttest`. It runs the same tests as `go test -short ./...` in less time, because it splits the two slowest packages over several processes (`-workers <n>`, default half the CPUs). `-short` skips the slowest tests (daemon, tracker migration, telemetrybench, animated docs images, the release scripts), each marked `if testing.Short() { t.Skip(...) }`, and finishes much sooner.
+- Before committing, run `go run ./scripts/shorttest`. It tests what differs from `origin/main` (`-base <ref>` for another branch): a changed package whole, but in `src/core` and `src/core/cli` only the tests of changed test files and of `<name>_test.go` and `<name>_*_test.go` for a changed `<name>.go`. It runs with `-short`, two packages at a time, `GOMAXPROCS=2` and at low priority, and on macOS and Linux one run at a time on the machine. It lists what it leaves to CI, so a pass is not a full pass. `-n` prints the commands without running them.
+- `go run ./scripts/shorttest -all` runs what `go test -short ./...` runs, split over several processes (`-workers <n>`, default half the CPUs). It loads the machine heavily.
+- `-short` skips the slowest tests (daemon, tracker migration, telemetrybench, animated docs images, the release scripts), each marked `if testing.Short() { t.Skip(...) }`.
 - When a release script changes (`scripts/release-cut.sh`, `scripts/release-tag.sh`, `scripts/changelog-collect.sh`), also run its tests, which `-short` skips: `go test ./src/core -run '^TestRelease(Cut|Tag|Hand)'`.
-- Leave the complete `go test ./...` to CI. Never add `-short` to a workflow.
+- Never add `-short` to a workflow. CI's test step names the slowest tests in its log and job summary.
 - A change's Validate lines are re-run by `finish-apply`, so make them targeted `-run` commands, not `go test ./...`.
+
+#### macOS: slow first run of new scripts
+
+macOS checks each newly written executable the first time it runs, which can add a few hundred milliseconds to every fake script a test writes. To see whether your terminal pays this, run in it:
+
+```bash
+f=$(mktemp) && printf '#!/bin/sh\n' >"$f" && chmod +x "$f" && /usr/bin/time -p "$f"; rm -f "$f"
+```
+
+An exempt terminal prints a `real` time near 0.00; 0.1 or more means the check runs. To exempt an app, add it under System Settings > Privacy & Security > Developer Tools and restart it, together with any background process it keeps for its shells. Each app that starts your shells (Terminal, an agent app) needs its own entry. The setting loosens this macOS security check for every program that app starts, so turn it on only if you accept that.
 
 Go 1.24 or newer. With cgo enabled, the tree-sitter grammars need a C compiler.
 

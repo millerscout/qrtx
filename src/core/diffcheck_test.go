@@ -34,11 +34,17 @@ func writeT(t *testing.T, root, rel, body string) {
 func newGitRepoT(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	initRepoT(t, root)
+	return root
+}
+
+// initRepoT makes root a repository with one commit on main.
+func initRepoT(t *testing.T, root string) {
+	t.Helper()
 	gitT(t, root, "init", "-q", "-b", "main")
 	writeT(t, root, "base.go", "package x\n")
 	gitT(t, root, "add", ".")
 	gitT(t, root, "commit", "-q", "-m", "base")
-	return root
 }
 
 func TestTouchedFiles(t *testing.T) {

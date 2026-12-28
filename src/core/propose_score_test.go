@@ -19,7 +19,7 @@ var testDir string
 // removeStaleTestDirs removes the folders of test runs that a panic, a timeout
 // or a kill ended before their cleanup. A day is far longer than any run.
 func removeStaleTestDirs() {
-	for _, prefix := range []string{"qrtx-bin-", "qrtx-plugin-test-", "qrtx-telemetry-test-"} {
+	for _, prefix := range []string{"qrtx-bin-", "qrtx-plugin-test-", "qrtx-telemetry-test-", "qrtx-gitfixture-"} {
 		dirs, _ := filepath.Glob(filepath.Join(os.TempDir(), prefix+"*"))
 		for _, dir := range dirs {
 			if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && time.Since(fi.ModTime()) > 24*time.Hour {
@@ -55,6 +55,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	restoreGit()
 	_ = os.RemoveAll(testDir)
+	_ = os.RemoveAll(gitFixtureDir)
 	os.Exit(code)
 }
 

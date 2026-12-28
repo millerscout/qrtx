@@ -825,6 +825,25 @@ func TestSkillApplyAgentHabits(t *testing.T) {
 	}
 }
 
+// faster-test-suite S12: both skills run the project's local check and leave
+// its whole suite to CI.
+func TestSkillApplyAndArchiveLocalCheck(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-apply":   {"Run the local check the constitution or docs name", "never a suite left to CI"},
+		"sdd-archive": {"Run the project's local check, as its constitution or contributor docs name it", "do not run a whole suite that they leave to CI", "re-run the local check of step 3"},
+	} {
+		raw, err := Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+	}
+}
+
 // session-flow-fixes S12: both skills name the PR account in the go-ahead, run
 // `gh` with its token for one command and never switch the active account.
 func TestSkillsPRAccount(t *testing.T) {

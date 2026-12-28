@@ -123,8 +123,7 @@ func TestChangeCleanupMissingFolder(t *testing.T) {
 		}
 	}
 	t.Run("at the plan", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		move(e)
 		p := e.plan("")
 		got := strings.Join(p.Refusals, "\n")
@@ -134,8 +133,7 @@ func TestChangeCleanupMissingFolder(t *testing.T) {
 		listed(e)
 	})
 	t.Run("after the plan", func(t *testing.T) {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		p := e.plan("")
 		move(e)
 		var out strings.Builder
@@ -152,8 +150,7 @@ func TestChangeCleanupLinkedElsewhere(t *testing.T) {
 		{"another worktree's manifest cannot be read", "```change\nname: [\n```\n", "cannot be read"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newCleanupEnv(t, "", "demo")
-			e.mergePR("squash")
+			e := newMergedCleanupEnv(t, "", "demo", "squash")
 			side := filepath.Join(canonicalRoot(t.TempDir()), "side")
 			gitT(t, e.top, "worktree", "add", "-q", "-b", "side", side, "main")
 			writeT(t, side, "sdd/changes/b/change.sdd.md", tc.manifest)
@@ -191,8 +188,7 @@ func TestChangeCleanupSymbolicBranch(t *testing.T) {
 		gitT(e.t, e.top, "symbolic-ref", "refs/heads/demo", "refs/heads/keep")
 	}
 	start := func(t *testing.T) *cleanupEnv {
-		e := newCleanupEnv(t, "", "demo")
-		e.mergePR("squash")
+		e := newMergedCleanupEnv(t, "", "demo", "squash")
 		gitT(t, e.top, "worktree", "remove", e.wtTop)
 		return e
 	}
@@ -219,8 +215,7 @@ func TestChangeCleanupSymbolicBranch(t *testing.T) {
 }
 
 func TestChangeCleanupBranchConfig(t *testing.T) {
-	e := newCleanupEnv(t, "", "demo")
-	e.mergePR("squash")
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
 	gitT(t, e.top, "config", "branch.demo.remote", "origin")
 	gitT(t, e.top, "config", "branch.demo.merge", "refs/heads/demo")
 	out, err := e.cleanup()

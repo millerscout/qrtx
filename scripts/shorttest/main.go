@@ -1,10 +1,16 @@
-// Command shorttest runs what `go test -short ./...` runs, in less time. The
-// two slowest packages run their tests one at a time, and most of those tests
-// set environment variables or change directory, so they cannot share a
-// process. This command builds each of the two once and runs its tests in
-// several processes at the same time; the other packages go through `go test`.
+// Command shorttest is the local test check. By default it runs, with -short
+// and under a load cap, only the tests of what differs from the base branch:
+// a changed package whole, but of the two slowest packages only the tests of
+// the changed files. CI runs the rest.
 //
-//	go run ./scripts/shorttest [-workers n]
+// With -all it runs what `go test -short ./...` runs, in less time: the two
+// slowest packages run their tests one at a time, and most of those tests set
+// environment variables or change directory, so they cannot share a process.
+// It builds each of the two once and runs its tests in several processes at
+// the same time. That loads the machine heavily.
+//
+//	go run ./scripts/shorttest [-base ref] [-n]
+//	go run ./scripts/shorttest -all [-workers n]
 package main
 
 import (
@@ -37,21 +43,136 @@ var splitPackages = []string{"./src/core", "./src/core/cli"}
 const batchSize = 12
 
 func main() {
-	workers := flag.Int("workers", max(2, runtime.NumCPU()/2), "processes that run tests at the same time")
+	all := flag.Bool("all", false, "run every test, not only those of the changed files")
+	dry := flag.Bool("n", false, "print the commands of a changed run and do not run them")
+	base := flag.String("base", "origin/main", "branch the changed files are compared with")
+	workers := flag.Int("workers", max(2, runtime.NumCPU()/2), "with -all, processes that run tests at the same time")
 	flag.Parse()
-	if flag.NArg() > 0 || *workers < 1 {
-		fmt.Fprintln(os.Stderr, "usage: go run ./scripts/shorttest [-workers n]")
+	if flag.NArg() > 0 || *workers < 1 || (*all && *dry) {
+		fmt.Fprintln(os.Stderr, "usage: go run ./scripts/shorttest [-base ref] [-n] | -all [-workers n]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
 	restoreGit := testgit.Use()
-	err := run(ctx, os.Stdout, ".", splitPackages, *workers)
+	err := check(ctx, os.Stdout, ".", options{all: *all, dry: *dry, base: *base, workers: *workers, lock: lockPath(), split: splitPackages})
 	restoreGit()
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "shorttest:", err)
 		os.Exit(1)
 	}
+}
+
+type options struct {
+	all, dry bool
+	base     string
+	workers  int
+	lock     string // file held while tests run, "" for none
+	split    []string
+}
+
+// lockPath is one file for the machine, so that worktrees take turns.
+func lockPath() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "qrtx", "shorttest.lock")
+}
+
+// check runs the changed tests, or all of them, holding the lock.
+func check(ctx context.Context, out io.Writer, root string, o options) error {
+	if o.dry {
+		return runChanged(ctx, out, root, o, nil)
+	}
+	held, err := lockRun(ctx, out, o.lock)
+	if err != nil {
+		return err
+	}
+	if held != nil {
+		defer held.Close()
+	}
+	if o.all {
+		return run(ctx, out, root, o.split, o.workers)
+	}
+	return runChanged(ctx, out, root, o, held)
+}
+
+// runChanged tests what differs from the base, one `go test` after another.
+// Each child inherits held, so the lock lasts as long as any test does.
+func runChanged(ctx context.Context, out io.Writer, root string, o options, held *os.File) error {
+	files, err := changedFiles(ctx, root, o.base)
+	if err != nil {
+		return err
+	}
+	s, err := selectTests(ctx, root, files, o.split)
+	if err != nil {
+		return err
+	}
+	if len(s.left) > 0 {
+		fmt.Fprintf(out, "left to CI:\n  %s\n", strings.Join(s.left, "\n  "))
+	}
+	commands := s.commands()
+	if len(commands) == 0 && len(s.over) == 0 {
+		if len(s.left) == 0 {
+			fmt.Fprintln(out, "nothing to test")
+		} else {
+			fmt.Fprintln(out, "no tests ran: everything that changed is left to CI")
+		}
+		return nil
+	}
+
+	var bad []string
+	for _, args := range commands {
+		if o.dry {
+			fmt.Fprintln(out, "go", quoted(args))
+			continue
+		}
+		if i := slices.Index(args, "-run"); i >= 0 {
+			pkg := args[len(args)-1]
+			fmt.Fprintf(out, "testing %s: %d selected tests\n", pkg, strings.Count(args[i+1], "|")+1)
+		} else {
+			fmt.Fprintf(out, "testing %s\n", strings.Join(s.whole, " "))
+		}
+		name := "go"
+		if nice, err := exec.LookPath("nice"); err == nil {
+			name, args = nice, slices.Concat([]string{"-n", "10", "go"}, args)
+		}
+		cmd := command(ctx, root, name, args...)
+		cmd.Env = append(os.Environ(), "GOMAXPROCS=2")
+		cmd.Stdout, cmd.Stderr = out, out
+		if held != nil {
+			cmd.ExtraFiles = []*os.File{held}
+		}
+		err := cmd.Run()
+		if ctx.Err() != nil {
+			return errors.New("interrupted")
+		}
+		if err != nil {
+			bad = append(bad, args[len(args)-1])
+		}
+	}
+	if len(s.over) > 0 {
+		return fmt.Errorf("not run, too many tests selected: %s (run the tests you mean with `go test -run`, or leave it to CI)", strings.Join(s.over, ", "))
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("failed: %s", strings.Join(bad, ", "))
+	}
+	if !o.dry {
+		fmt.Fprintln(out, "passed: only the tests selected for the changed files ran, with -short; the rest is left to CI")
+	}
+	return nil
+}
+
+// quoted joins args for a shell.
+func quoted(args []string) string {
+	out := slices.Clone(args)
+	for i, a := range out {
+		if strings.ContainsAny(a, "^$|()") {
+			out[i] = "'" + a + "'"
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // pkg is one split package.
