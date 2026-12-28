@@ -312,3 +312,33 @@ func snapshot(t *testing.T, dir string) map[string]string {
 	})
 	return out
 }
+
+// S3, S5: a version counts by its vMAJOR.MINOR.PATCH base; anything without one
+// is never newer, so the repair runs as before.
+func TestNewerThan(t *testing.T) {
+	const pseudo = "v0.11.101-0.20261228165712-a629551deede+dirty"
+	for _, c := range []struct {
+		stamp, running string
+		want           bool
+	}{
+		{"v0.11.111", "v0.11.110", true},
+		{"v0.11.110", "v0.11.110", false},
+		{"v0.11.100", "v0.11.110", false},
+		{"v1.0.0", "v0.99.99", true},
+		{pseudo, "v0.11.100", true},
+		{pseudo, "v0.11.101", false},
+		{"v0.11.111", pseudo, true},
+		{"", "v0.11.110", false},
+		{"dev", "v0.11.110", false},
+		{"v0.11.111", "", false},
+		{"v0.11", "v0.10.0", false},
+		{"v0.11.x", "v0.10.0", false},
+	} {
+		if got := NewerThan(c.stamp, c.running); got != c.want {
+			t.Errorf("NewerThan(%q, %q) = %v, want %v", c.stamp, c.running, got, c.want)
+		}
+	}
+	if tr, ok := BaseVersion(pseudo); !ok || tr != [3]int{0, 11, 101} {
+		t.Errorf("BaseVersion(%q) = %v, %v", pseudo, tr, ok)
+	}
+}

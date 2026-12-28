@@ -38,7 +38,11 @@ const (
 
 // Assessment is what a heal pass found, read-only.
 type Assessment struct {
-	Stale   []string // names of skills left from an older qrtx; also in Clear
+	Stale []string // names of skills left from an older qrtx; also in Clear
+	// Newer names the skills that differ from this binary's bundle because a
+	// newer qrtx wrote them (see skills.NewerThan). They are neither Stale nor
+	// Clear: the repair leaves them as they are and Heal says so once a day.
+	Newer   []string
 	Adopt   bool     // qrtx hooks exist but the manifest does not know them
 	Clear   []string // clear breakage heal repairs: every hook gone, stale skills, a dead binary path
 	Partial []string // a part the user may have removed by hand: heal only reports it
@@ -126,9 +130,14 @@ func Assess(env Env) (Assessment, error) {
 		}
 	}
 	if st.has("skills") {
+		newer := skills.NewerThan(skills.StampVersion(env.skillsDir()), env.Version)
 		for _, s := range states {
 			switch s.state {
 			case "stale":
+				if newer {
+					a.Newer = append(a.Newer, s.name)
+					continue
+				}
 				a.Stale = append(a.Stale, s.name)
 				a.Clear = append(a.Clear, "skill "+s.name+" is from an older qrtx")
 			case "missing":
@@ -200,10 +209,13 @@ func Heal(env Env, mode HealMode) (string, error) {
 			return "", err
 		}
 	}
-	if a.Healthy() {
-		return "", nil
-	}
 	now := env.now()
+	if a.Healthy() {
+		return newerNotice(env, a, now), nil
+	}
+	if len(a.Newer) > 0 {
+		env.KeepNewerSkills = true // the repair below must not write the older skills, stamp or agent
+	}
 	if mode == HealSkills && len(a.Stale) > 0 {
 		// At a session start only the skills are refreshed on their own; a reset
 		// settings file or a dead binary path is reported below.
@@ -254,6 +266,24 @@ func Heal(env Env, mode HealMode) (string, error) {
 	env.writeHealStamp(stamp)
 	all := append(append([]string{}, a.Clear...), a.Partial...)
 	return "qrtx: " + strings.Join(all, "; ") + "; run `qrtx install` to restore", nil
+}
+
+// newerNotice is the one line for an install that is otherwise healthy but whose
+// skills a newer qrtx wrote: they differ from this binary's bundle and are left
+// as they are. It comes at most once a day, and never without a state dir to
+// remember that in.
+func newerNotice(env Env, a Assessment, now time.Time) string {
+	if len(a.Newer) == 0 || env.StateDir == "" {
+		return ""
+	}
+	stamp := env.readHealStamp()
+	if now.Sub(stamp.Notice) < noticeEvery {
+		return ""
+	}
+	stamp.Notice = now
+	env.writeHealStamp(stamp)
+	return "qrtx: skills were installed by " + skills.StampVersion(env.skillsDir()) + " (this is " + env.Version +
+		"); left as they are; run `qrtx install` to replace them"
 }
 
 func (e Env) now() time.Time {

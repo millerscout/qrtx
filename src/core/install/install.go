@@ -77,6 +77,10 @@ type Env struct {
 	// NoNewAgent keeps an absent agent file absent: only `qrtx install` creates
 	// it, so update and heal set it. A stale copy is still replaced.
 	NoNewAgent bool
+	// KeepNewerSkills makes installSkills write no skill, no stamp and no agent
+	// file: heal sets it when a newer qrtx wrote the skills, so its older bundle
+	// does not replace them. An explicit install leaves it false.
+	KeepNewerSkills bool
 	// Now is the clock; nil means time.Now. Tests set it.
 	Now func() time.Time
 	// StateDir is qrtx's own state dir, where heal keeps its rate-limit stamp.
@@ -384,6 +388,12 @@ func installAgent(env Env) ([]Item, error) {
 func installSkills(env Env) ([]Item, error) {
 	dir := env.skillsDir()
 	var items []Item
+	if env.KeepNewerSkills {
+		for _, name := range skills.Names {
+			items = append(items, Item{Name: "skills", Path: filepath.Join(dir, name, "SKILL.md"), Action: "kept", Note: name + " (newer qrtx)"})
+		}
+		return items, nil
+	}
 	if env.DryRun {
 		for _, s := range skillStates(env) {
 			it := Item{Name: "skills", Path: s.path, Action: "unchanged", Note: s.name}
