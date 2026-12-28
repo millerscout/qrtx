@@ -9,9 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // The N=8 bench (docs/SDD_VS_OPSX_BASELINE.md section 7.6) found that SDD
@@ -59,7 +62,7 @@ type sourceFile struct {
 
 // loadSources reads the repo's source files once (tests included, flagged).
 func loadSources(repoRoot string) []sourceFile {
-	var out []sourceFile
+	var paths []string
 	_ = filepath.WalkDir(repoRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -76,16 +79,53 @@ func loadSources(repoRoot string) []sourceFile {
 		if info, err := d.Info(); err != nil || info.Size() > touchMaxFileSize {
 			return nil
 		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(repoRoot, p)
-		rel = filepath.ToSlash(rel)
-		out = append(out, sourceFile{path: rel, lines: strings.Split(string(b), "\n"), test: isTestSource(rel)})
+		paths = append(paths, p)
 		return nil
 	})
+	// Read on every core; each worker fills its own slot, so the list keeps walk order.
+	read := make([]*sourceFile, len(paths))
+	parallelEach(len(paths), func(i int) {
+		b, err := os.ReadFile(paths[i])
+		if err != nil {
+			return
+		}
+		rel, _ := filepath.Rel(repoRoot, paths[i])
+		rel = filepath.ToSlash(rel)
+		read[i] = &sourceFile{path: rel, lines: strings.Split(string(b), "\n"), test: isTestSource(rel)}
+	})
+	var out []sourceFile
+	for _, s := range read {
+		if s != nil {
+			out = append(out, *s)
+		}
+	}
 	return out
+}
+
+// parallelEach calls fn once for each index 0..n-1 on at most GOMAXPROCS
+// goroutines and returns after the last call. fn must write only to state
+// owned by its index.
+func parallelEach(n int, fn func(i int)) {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > n {
+		workers = n
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				fn(i)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // isTestSource reports whether a slash path under the repo root is a test file.
@@ -194,15 +234,21 @@ type codeDef struct {
 
 // goDefs indexes non-test Go funcs, methods and struct types by name.
 func goDefs(repoRoot string, srcs []sourceFile) map[string][]codeDef {
-	out := map[string][]codeDef{}
+	var files []sourceFile
 	for _, s := range srcs {
-		if s.test || !strings.HasSuffix(s.path, ".go") {
-			continue
+		if !s.test && strings.HasSuffix(s.path, ".go") {
+			files = append(files, s)
 		}
+	}
+	// Parse the text loadSources already holds (Split and Join on "\n" give the
+	// bytes back), on every core; each worker fills its own slot.
+	per := make([][]codeDef, len(files))
+	parallelEach(len(files), func(i int) {
+		s := files[i]
 		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, filepath.Join(repoRoot, s.path), nil, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(fset, s.path, strings.Join(s.lines, "\n"), parser.SkipObjectResolution)
 		if err != nil {
-			continue
+			return
 		}
 		for _, d := range f.Decls {
 			switch decl := d.(type) {
@@ -211,16 +257,22 @@ func goDefs(repoRoot string, srcs []sourceFile) map[string][]codeDef {
 				if decl.Recv != nil && len(decl.Recv.List) == 1 {
 					def.recv = recvName(decl.Recv.List[0].Type)
 				}
-				out[def.name] = append(out[def.name], def)
+				per[i] = append(per[i], def)
 			case *ast.GenDecl:
 				for _, sp := range decl.Specs {
 					if ts, ok := sp.(*ast.TypeSpec); ok {
 						if _, ok := ts.Type.(*ast.StructType); ok {
-							out[ts.Name.Name] = append(out[ts.Name.Name], codeDef{name: ts.Name.Name, path: s.path, isType: true, lang: "go"})
+							per[i] = append(per[i], codeDef{name: ts.Name.Name, path: s.path, isType: true, lang: "go"})
 						}
 					}
 				}
 			}
+		}
+	})
+	out := map[string][]codeDef{}
+	for _, defs := range per { // file order, so each name keeps its sequential order
+		for _, def := range defs {
+			out[def.name] = append(out[def.name], def)
 		}
 	}
 	return out
