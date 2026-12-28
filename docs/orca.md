@@ -10,7 +10,7 @@ The Orca CLI is not on `PATH` after you install the app. Add its folder to your 
 export PATH="$PATH:/Applications/Orca.app/Contents/Resources/bin"
 ```
 
-Open a new shell and run `orca status`. In Orca 1.4.304 per-command help such as `orca repo add --help` fails with `Unknown command`; the top-level `orca --help` lists every command with its flags and is the reference.
+Open a new shell and run `orca status`. In Orca 1.4.304 per-command help such as `orca agent launch --help` works for every command qrtx calls, and it is the fuller source: the top-level `orca --help` has no usage line for `agent list`, `chat rename` or `automations`, and it leaves `--surface` off `agent launch` and `worktree create`. (Run each as separate words; a shell that passes `"agent launch"` as one argument gets `Unknown command`.) `go test ./src/core -run TestOrcaCLIContract` reads both and fails, naming the command and the flag, when a flag qrtx passes is in neither; it asks for help only and is skipped when no Orca CLI is found.
 
 ## What this repository's `orca.yaml` does
 
