@@ -5,28 +5,76 @@ import (
 	"testing"
 )
 
-// S14, S5: no Orca step says a session cannot be closed, and every step that
-// closes this chat waits for the go-ahead.
+// S14, S5, handoff-closes-old-chat S2 to S7: no Orca step says a session cannot
+// be closed, and the step that closes this chat follows handoff_close: always
+// closes with no go-ahead, ask keeps the go-ahead, never leaves the chat open.
 func TestHandoffOrcaCloseStep(t *testing.T) {
 	for _, c := range []struct {
 		role  string
 		chain bool
 	}{{HandoffRoleBuild, false}, {HandoffRoleBuild, true}, {HandoffRoleValidate, false}} {
-		steps := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", c.role, false, c.chain)
-		closes := 0
-		for _, s := range steps {
-			if strings.Contains(s, "way to "+"close") {
-				t.Errorf("%+v: %q", c, s)
-			}
-			if strings.Contains(s, "orca close-self") {
+		for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
+			steps := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", c.role, false, c.chain, mode)
+			closes := 0
+			for _, s := range steps {
+				if strings.Contains(s, "way to "+"close") {
+					t.Errorf("%+v %s: %q", c, mode, s)
+				}
+				if !strings.Contains(s, "orca close-self") || strings.Contains(s, "agent launch") {
+					continue
+				}
 				closes++
-				if !strings.Contains(s, "go-ahead named archiving") || !strings.Contains(s, "background") {
-					t.Errorf("%+v: unconditioned close %q", c, s)
+				if !strings.Contains(s, "background") {
+					t.Errorf("%+v %s: close not in the background %q", c, mode, s)
+				}
+				asks := strings.Contains(s, "go-ahead named archiving")
+				if asks != (mode == HandoffCloseAsk) {
+					t.Errorf("%+v %s: go-ahead condition is %v in %q", c, mode, asks, s)
 				}
 			}
+			want := 1
+			if mode == HandoffCloseNever {
+				want = 0
+			}
+			if closes != want {
+				t.Errorf("%+v %s: %d close steps in %q", c, mode, closes, steps)
+			}
 		}
-		if closes != 1 {
-			t.Errorf("%+v: %d close steps in %q", c, closes, steps)
+	}
+}
+
+// S2, S5: step 3 waits for the launch and tolerates a skipped rename; the
+// validate chat closes only after the PR is linked.
+func TestHandoffOrcaCloseConditions(t *testing.T) {
+	build := strings.Join(handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, false, HandoffCloseAlways), "\n")
+	if !strings.Contains(build, "3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self") {
+		t.Errorf("step 3 of the build handoff:\n%s", build)
+	}
+	validate := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleValidate, false, false, HandoffCloseAlways)
+	if !strings.HasPrefix(validate[2], "3. Do not close this chat yet") {
+		t.Errorf("validate step 3: %q", validate[2])
+	}
+	last := validate[len(validate)-1]
+	if !strings.HasPrefix(last, "5. Only when step 4 is done and steps 1 and 2 succeeded, close this chat") {
+		t.Errorf("validate last step: %q", last)
+	}
+}
+
+// S8: the prompt of the started session ends with the closing sentence under
+// always only, and HandoffPrompt itself never holds it.
+func TestHandoffOrcaStartedPromptCloses(t *testing.T) {
+	for mode, want := range map[string]bool{HandoffCloseAlways: true, HandoffCloseAsk: false, HandoffCloseNever: false} {
+		steps := strings.Join(handoffOrcaSteps("orca", "demo", "/w", HandoffPrompt("demo"), "m", "high", HandoffRoleBuild, false, false, mode), "\n")
+		if got := strings.Contains(steps, "close this chat: run qrtx orca close-self as a background command, as your last tool call.'"); got != want {
+			t.Errorf("%s: closing sentence in the launch prompt is %v, want %v:\n%s", mode, got, want, steps)
+		}
+	}
+	if strings.Contains(HandoffPrompt("demo"), "close-self") {
+		t.Errorf("HandoffPrompt holds the closing sentence: %q", HandoffPrompt("demo"))
+	}
+	for _, role := range HandoffRoles {
+		if p, _ := HandoffPromptFor("demo", role); strings.Contains(p, "close-self") {
+			t.Errorf("the %s prompt holds the closing sentence: %q", role, p)
 		}
 	}
 }

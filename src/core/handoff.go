@@ -113,7 +113,9 @@ func PickChange(repoRoot, flag string) (string, error) {
 // of the project that holds it. A claim of the session wins, held or released:
 // the newest one that stands for a change, a task key or an issue ref that the
 // change links. Its change counts in the claim's root; when it is no longer
-// active there, only the branch of repoRoot may name another. A session with no
+// active there, only the branch of repoRoot may name another. When older
+// claims stand for another active change (a different slug or root), the
+// session has no single change and none is named. A session with no
 // claim gets the change named like the branch, else the only active change,
 // unless that one is archived under the same slug or claimed by another live
 // session; one that claimed only a card no change links gets the branch's. changeRoot is repoRoot unless the claim was made in
@@ -133,7 +135,33 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 	unclear := false
 	links := newLinker(repoRoot)
 	seen := map[[2]string]bool{}
+	// first is the first active change the claims resolve to. Later claims
+	// that resolve to another active change make the pick ambiguous: a session
+	// that worked on two changes has no single one (handoff-closes-old-chat).
+	// A task key of the same change, or a claim that resolves to nothing active,
+	// leaves it as it is.
+	var first struct {
+		root, slug, canon string
+		have, many        bool
+	}
+	type sharedCard struct {
+		canon  string
+		linked []string
+	}
+	var shared []sharedCard
+	see := func(root, slug string) {
+		canon := canonicalRoot(root)
+		switch {
+		case !first.have:
+			first.root, first.slug, first.canon, first.have = root, slug, canon, true
+		case first.slug != slug || first.canon != canon:
+			first.many = true
+		}
+	}
 	for _, c := range sessionClaims(dir, st, scope, who.ID) {
+		if first.many {
+			break
+		}
 		root := c.root
 		if root == canonicalRoot(repoRoot) {
 			root = repoRoot
@@ -149,7 +177,11 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 				continue
 			}
 			if activeChange(root, s) {
-				return root, s, true
+				see(root, s)
+				continue
+			}
+			if first.have {
+				continue
 			}
 			return byBranch(s)
 		}
@@ -165,17 +197,30 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 		// Which change holds the card cannot be told now, so an older claim
 		// would be a guess.
 		if len(linked) == 0 && !known {
+			if first.have {
+				continue
+			}
 			return byBranch("")
 		}
 		switch {
 		case len(linked) == 1:
-			return root, linked[0], true
+			see(root, linked[0])
 		case len(linked) > 1:
 			if b := gitBranch(root); slices.Contains(linked, b) {
-				return root, b, true
+				see(root, b)
+				continue
 			}
+			// A card linked by several changes, none the branch's, says nothing
+			// of which one the session worked on: it agrees with a change
+			// found from another claim only when that change is one of them.
+			shared = append(shared, sharedCard{canonicalRoot(root), linked})
 			unclear = true
 		default:
+			// Once a change is found, a card that links none cannot change it:
+			// the archive scan below would only set unclear.
+			if first.have {
+				continue
+			}
 			roots := []string{root}
 			if canonicalRoot(repoRoot) != canonicalRoot(root) {
 				roots = append(roots, repoRoot)
@@ -187,17 +232,28 @@ func SessionChange(repoRoot string, who SessionInfo) (changeRoot, slug string, o
 			}
 			found, known = links.linking(root, c.key, archived)
 			for _, i := range found {
-				if s, named := archiveFolderSlug(filepath.Base(filepath.Dir(archived[i]))); named {
+				if s, named := archiveFolderSlug(filepath.Base(filepath.Dir(archived[i]))); named && !first.have {
 					return byBranch(s)
 				}
 			}
-			if !known {
+			if !known && !first.have {
 				return byBranch("")
 			}
 			// The card may be of a change this checkout does not hold, so
 			// it says the only active change may not be the session's.
 			unclear = true
 		}
+	}
+	if first.have {
+		for _, c := range shared {
+			if c.canon != first.canon || !slices.Contains(c.linked, first.slug) {
+				first.many = true
+			}
+		}
+		if first.many {
+			return "", "", false
+		}
+		return first.root, first.slug, true
 	}
 	if r, s, found := byBranch(""); found || unclear {
 		return r, s, found
@@ -497,7 +553,7 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 		case cli == "":
 			h.NoSteps = "the Orca CLI was not found (looked: " + strings.Join(looked, ", ") + "); put it on PATH, see docs/orca.md"
 		case worktree != "":
-			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn())}
+			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn(), cfg.HandoffCloseMode())}
 		}
 	}
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
@@ -692,16 +748,38 @@ func orcaLaunchArgs(worktree, prompt, model, effort string) []string {
 // in the background, the command closes after the last message is sent.
 var handoffOrcaClose = "run " + CLIName + " orca close-self as a background command, as your last tool call, then write your final message and end your turn. When it cannot close the chat, it says so in one line and the chat stays open."
 
+// handoffCloseStep is the numbered step that closes this chat, by handoff_close
+// mode: always closes once when holds, ask also needs the go-ahead to have
+// named archiving, never leaves the chat open. when is the condition the step
+// shares with every mode, such as "steps 1 and 2 succeeded".
+func handoffCloseStep(num int, mode, when string) string {
+	switch mode {
+	case HandoffCloseNever:
+		return fmt.Sprintf("%d. handoff_close is never: leave this chat open and say so in one line.", num)
+	case HandoffCloseAsk:
+		return fmt.Sprintf("%d. Only when %s and the user's go-ahead named archiving, close this chat: %s Otherwise leave it open and say so in one line.", num, when, handoffOrcaClose)
+	}
+	return fmt.Sprintf("%d. Only when %s, close this chat: %s Otherwise leave it open and say so in one line.", num, when, handoffOrcaClose)
+}
+
+// handoffCloseSentence ends the prompt of a session an Orca handoff starts, so
+// that a session which handed back closes itself too (handoff_close always).
+// It holds no quote or backtick, like the prompts it follows.
+const handoffCloseSentence = " Once your report is sent and nothing is left for you to do, close this chat: run qrtx orca close-self as a background command, as your last tool call."
+
 // handoffOrcaSteps is the block the agent follows inside Orca to start the
 // fresh session itself. Orca has no relay of reports, so the new session
-// replaces this one, which closes itself when the go-ahead named archiving.
-func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool) []string {
+// replaces this one, which closes itself by the handoff_close mode.
+func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool, closeMode string) []string {
+	if closeMode == HandoffCloseAlways {
+		prompt += handoffCloseSentence
+	}
 	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
 	cli = shellQuote(cli)
 	steps := []string{
 		"1. Start the session in this checkout, as a chat: run " + launch + " --json. It starts no new worktree.",
 		"2. Read the kind from result.outcome.kind and the session id from result.outcome.sessionId in the answer. When the kind is structured (a chat) and there is a sessionId, name it: run " + cli + " chat rename --session <the sessionId from step 1> --name \"" + slug + " · " + role + "\". When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line: the rename takes a chat session id, and without --session it would rename this chat.",
-		"3. Only when steps 1 and 2 succeeded and the user's go-ahead named archiving, close this chat: " + handoffOrcaClose + " Otherwise leave it open and say so in one line.",
+		handoffCloseStep(3, closeMode, "step 1 succeeded and step 2 succeeded or was skipped"),
 		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
 		handoffNotStartedStep,
 		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
@@ -713,7 +791,7 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 		steps = []string{
 			"1. Run " + CLIName + " change chain --change " + slug + " as a background command (not in the foreground and not with a sleep). It starts the build session in this checkout as a chat, names it " + slug + " · build, waits until every task is done and no other session is at work, then starts and names the " + slug + " · validate session. It starts no new worktree. Where Orca runs them as workers, it releases each chat once its work is verified (--keep leaves them open); it never closes this one. Do not start or name a session yourself.",
 			"2. When the command ends, say its last line in one line. When it stopped, that line says why and how to go on (" + CLIName + " change chain --change " + slug + " --resume): do not retry it, and do not run it again unless that line says to.",
-			"3. Only when the chain ended without stopping, the change is archived and the user's go-ahead named archiving, close this chat: " + handoffOrcaClose + " Otherwise leave it open and say so in one line.",
+			handoffCloseStep(3, closeMode, "the chain ended without stopping and the change is archived"),
 			"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry and do not work around it.",
 			"If the chain could not start, give the user the prompt and the launch lines below, when there are any.",
 			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
@@ -726,7 +804,7 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 		// then the close come last.
 		steps[2] = "3. Do not close this chat yet: step 4 still needs it. Say in one line that it stays open until the PR is linked."
 		steps = append(steps, "4. When the PR of this change is open (the session you started opens it; read its number from that chat or from gh pr view), run "+cli+" worktree set --worktree "+shellQuote("path:"+folder)+" --pr <number> --display-name "+slug+" --comment \"change "+slug+": <card url>\". Take the card URL from "+CLIName+" tracker get <ref> for the card under issues: in change.sdd.md, and leave out the colon and the URL when the change links none. Do not run orca reference add.",
-			"5. Only after step 4 and only when the user's go-ahead named archiving, close this chat: "+handoffOrcaClose)
+			handoffCloseStep(5, closeMode, "step 4 is done and steps 1 and 2 succeeded"))
 	}
 	return steps
 }

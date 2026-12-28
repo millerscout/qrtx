@@ -179,6 +179,43 @@ func TestSessionChangeReleased(t *testing.T) {
 	wantPick(t, root, "A", root, "b")
 }
 
+// handoff-closes-old-chat S9, S10: claims that resolve to two active changes
+// name none; several task keys of one change, or an older claim of an archived
+// change, still name the one; a newest archived claim names none as before.
+func TestSessionChangeTwoChanges(t *testing.T) {
+	root := pickRepo(t)
+	pickChangeAt(t, root, "a")
+	pickChangeAt(t, root, "b")
+	now := time.Now()
+	claimAs(t, root, "A", "a/1.1", false, now)
+	claimAs(t, root, "A", "a/1.2", false, now.Add(time.Second))
+	wantPick(t, root, "A", root, "a")
+
+	claimAs(t, root, "A", "b/1.1", false, now.Add(2*time.Second))
+	wantPick(t, root, "A", "", "")
+	// released claims count too, and the branch does not break the tie
+	claimAs(t, root, "A", "b/1.1", true, now.Add(3*time.Second))
+	claimAs(t, root, "A", "a/1.1", true, now.Add(3*time.Second))
+	claimAs(t, root, "A", "a/1.2", true, now.Add(3*time.Second))
+	wantPick(t, root, "A", "", "")
+	gitIn(t, root, "checkout", "-q", "-b", "a")
+	wantPick(t, root, "A", "", "")
+	// another session with one change is not affected
+	claimAs(t, root, "B", "b/2.1", false, now)
+	wantPick(t, root, "B", root, "b")
+
+	// one active and one archived change name the active one, in either order
+	pickChangeAt(t, root, "archive/2026-12-01-c")
+	claimAs(t, root, "C", "c/1.1", false, now)
+	claimAs(t, root, "C", "a/1.1", false, now.Add(time.Second))
+	wantPick(t, root, "C", root, "a")
+	// the newest claim archived and the branch naming no active change: none
+	claimAs(t, root, "D", "a/1.9", false, now)
+	claimAs(t, root, "D", "c/1.9", false, now.Add(time.Second))
+	gitIn(t, root, "checkout", "-q", "main")
+	wantPick(t, root, "D", "", "")
+}
+
 // S5: an issue ref stands for the change that links it.
 func TestSessionChangeIssueRef(t *testing.T) {
 	root := pickRepo(t)
@@ -209,6 +246,23 @@ func TestSessionChangeIssueRef(t *testing.T) {
 	}
 	pickChangeAt(t, wt, "archive/2026-12-01-a", "kaneo:card1")
 	wantPick(t, root, "A", "", "")
+}
+
+// handoff-closes-old-chat S9: a card that two active changes link does not
+// confirm the change an older claim names unless that change is one of them.
+func TestSessionChangeSharedCard(t *testing.T) {
+	root := pickRepo(t)
+	pickChangeAt(t, root, "a", "kaneo:shared")
+	pickChangeAt(t, root, "b", "kaneo:shared")
+	pickChangeAt(t, root, "c")
+	now := time.Now()
+	claimAs(t, root, "A", "a/1.1", false, now)
+	claimAs(t, root, "A", "kaneo:shared", false, now.Add(time.Second))
+	wantPick(t, root, "A", root, "a")
+	claimAs(t, root, "A", "kaneo:shared", true, now.Add(2*time.Second))
+	claimAs(t, root, "B", "c/1.1", false, now)
+	claimAs(t, root, "B", "kaneo:shared", false, now.Add(time.Second))
+	wantPick(t, root, "B", "", "")
 }
 
 // S6: an archived twin of the only active change says it is left over.

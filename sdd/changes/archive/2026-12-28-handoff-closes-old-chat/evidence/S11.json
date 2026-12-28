@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "handoff-closes-old-chat",
+  "scenario": "S11",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "4056db70d4bd0fc99fa455922e2a805c09449a951bc1f4b11241bcb738ff1944",
+  "test": {
+    "command": "go test ./src/core/cli ./src/core/skills -run 'TestChangeHandoffOrca|TestChainCmd|TestHandoff|TestRotationSessionChange|TestSkills|TestWizard' -short -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "fa69472b86aa1c4be0939c7f4a6e832a73ee689a",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

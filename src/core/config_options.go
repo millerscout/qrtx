@@ -132,6 +132,7 @@ var ConfigOptions = []ConfigOption{
 	handoffModelOption(),
 	handoffEffortOption(),
 	handoffChainOption(),
+	handoffCloseOption(),
 	applyBuilderOption(),
 	applyBuilderModelOption(),
 	prAccountOption(),
@@ -215,6 +216,23 @@ func handoffChainOption() ConfigOption {
 			}
 		}
 		return "off", ConfigIgnored
+	}
+	return o
+}
+
+func handoffCloseOption() ConfigOption {
+	o := enumOption("handoff_close", HandoffCloseAlways,
+		"In Orca, should a finished handoff close the old chat (always), only when the go-ahead named archiving (ask), or never?",
+		HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever)
+	o.resolve = func(n *yaml.Node) (string, string) {
+		got := (RepoConfig{HandoffClose: *n}).HandoffCloseMode()
+		if n.Kind == yaml.ScalarNode && n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
+			switch strings.ToLower(strings.TrimSpace(n.Value)) {
+			case HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever, "":
+				return got, ""
+			}
+		}
+		return got, ConfigIgnored
 	}
 	return o
 }
