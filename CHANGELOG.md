@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.100 — 2026-12-28
+
 ### Changed
 
 - **Constitution proposals carry their rule** (change `proposal-rule-summary`): `propose`, `accept`, `reject` and the `Constitution proposals waiting:` hook name a proposal by ID, title and a one-line summary of the rule, `constitution list` prints the body, and `/sdd-apply` and the hook say never to cite a proposal by ID alone.
