@@ -267,6 +267,10 @@ func TestSkillsSlim(t *testing.T) {
 		}
 		size += len(raw)
 		core := string(raw)
+		// A sentence cut at the end of a line can take the newline with it.
+		if m := regexp.MustCompile(`\.[ \t]{2,}- .{0,30}`).FindString(core); m != "" {
+			t.Errorf("%s core runs two bullets together: %q", name, m)
+		}
 		for _, gone := range []string{"Hand-back:", "Phases as Orca workers", "Sessions by role"} {
 			if strings.Contains(core, gone) {
 				t.Errorf("%s core holds %q", name, gone)
