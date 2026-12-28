@@ -1629,6 +1629,24 @@ func TestRotationSessionChange(t *testing.T) {
 	}
 }
 
+// handoff-closes-old-chat S9: a session whose claims reach two active changes
+// is told no change: the ceiling line gives the generic wording and compaction
+// writes no handoff for either.
+func TestRotationSessionChangeTwoChanges(t *testing.T) {
+	root, wt := twoCheckouts(t)
+	claimFeat(t, wt, "G", "1.1")
+	if err := qrtx.Claim(root, qrtx.SessionInfo{ID: "G", Worktree: root}, "demo/1.1", false, time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	line := promptLine(t, root, "G", 320000)
+	if !strings.Contains(line, "Commit your work") || strings.Contains(line, "change handoff") || strings.Contains(line, "feat") || strings.Contains(line, "demo") {
+		t.Fatalf("two changes: %q", line)
+	}
+	if out := compactHook(t, root, "G", "", "auto"); out != "" || exists(handoffPath(wt, "feat")) || exists(handoffPath(root, "demo")) {
+		t.Fatalf("compact of two changes: %q", out)
+	}
+}
+
 // S5: the prepare and phase lines run their command in the change's root, and
 // keep their text when that is the hook's root.
 func TestRotationSessionChangeCommand(t *testing.T) {

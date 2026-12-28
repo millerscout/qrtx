@@ -1272,7 +1272,7 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 		"When the kind is structured (a chat) and there is a sessionId",
 		"chat rename --session <the sessionId from step 1> --name \"demo · build\"",
 		"When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line",
-		"the users go-ahead named archiving, close this chat: run qrtx orca close-self",
+		"3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self",
 		"do not retry, do not run the later steps",
 	} {
 		if !strings.Contains(flat, want) {
@@ -1291,6 +1291,50 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 	dout, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--delegate")
 	if !strings.Contains(dout, "chat rename") || !strings.Contains(dout, "has no parent") {
 		t.Errorf("--delegate in Orca:\n%s", dout)
+	}
+}
+
+// handoff-closes-old-chat S2 to S4, S8, S11: handoff_close picks the close step
+// of the Orca steps, the closing sentence reaches only the prompt in those
+// steps, and a desktop handoff and the launch lines hold no close-self.
+func TestChangeHandoffOrcaCloseMode(t *testing.T) {
+	const sentence = "run qrtx orca close-self as a background command, as your last tool call."
+	for config, want := range map[string][2]bool{ // closes, asks the go-ahead
+		"handoff_in_app: true\n":                          {true, false},
+		"handoff_in_app: true\nhandoff_close: always\n":   {true, false},
+		"handoff_in_app: true\nhandoff_close: ask\n":      {true, true},
+		"handoff_in_app: true\nhandoff_close: never\n":    {false, false},
+		"handoff_in_app: true\nhandoff_close: nonsense\n": {true, false},
+	} {
+		orcaHandoff(t, config)
+		out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+		flat := strings.ReplaceAll(out, "'", "")
+		step := strings.Contains(flat, "close this chat: run qrtx orca close-self")
+		asks := strings.Contains(flat, "go-ahead named archiving, close this chat")
+		if step != want[0] || asks != want[1] {
+			t.Errorf("%q: close step %v, go-ahead %v, want %v:\n%s", config, step, asks, want, out)
+		}
+		if never := strings.Contains(flat, "handoff_close is never"); never != strings.Contains(config, "never") {
+			t.Errorf("%q: never line is %v", config, never)
+		}
+		// The sentence rides in the launch prompt of the steps under always only.
+		inPrompt := strings.Contains(flat, "--prompt") && strings.Contains(flat, "nothing is left for you to do, close this chat: "+sentence)
+		if inPrompt != (want[0] && !want[1]) {
+			t.Errorf("%q: sentence in the launch prompt is %v:\n%s", config, inPrompt, out)
+		}
+		// The launch lines after the steps keep the plain prompt.
+		if i := strings.Index(out, "Launch lines"); i >= 0 && strings.Contains(out[i:], "close-self") {
+			t.Errorf("%q: the launch lines hold the closing sentence:\n%s", config, out[i:])
+		}
+	}
+	// The desktop steps stay as they are: archive by the session tool, never close-self.
+	root := handoffProject(t, false)
+	noAgentCLIs(t)
+	write(t, filepath.Join(root, qrtx.RepoConfigFile), "handoff_in_app: true\nhandoff_close: always\n")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")
+	out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1")
+	if strings.Contains(out, "close-self") || !strings.Contains(strings.ReplaceAll(out, "'", ""), "go-ahead named archiving") {
+		t.Errorf("desktop handoff:\n%s", out)
 	}
 }
 

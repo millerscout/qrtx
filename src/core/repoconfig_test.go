@@ -179,6 +179,55 @@ func TestHandoffChainConfig(t *testing.T) {
 	}
 }
 
+// handoff-closes-old-chat S1: handoff_close reads as always unless a plain
+// ask or never is set, and a value outside the three is refused by config set
+// without changing the file.
+func TestHandoffCloseConfig(t *testing.T) {
+	for body, want := range map[string]string{
+		"":                           HandoffCloseAlways,
+		"handoff_close: always\n":    HandoffCloseAlways,
+		"handoff_close: ask\n":       HandoffCloseAsk,
+		"handoff_close: NEVER\n":     HandoffCloseNever,
+		"handoff_close:\n":           HandoffCloseAlways,
+		"handoff_close: maybe\n":     HandoffCloseAlways,
+		"handoff_close: \"never\"\n": HandoffCloseAlways,
+		"handoff_close: [never]\n":   HandoffCloseAlways,
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, RepoConfigFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadRepoConfig(root)
+		if err != nil {
+			t.Fatalf("%q does not load: %v", body, err)
+		}
+		if got := cfg.HandoffCloseMode(); got != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+	for _, v := range []string{"ask", "never", "always"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, RepoConfigFile), []byte("pr_mode: change\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetConfigOption(dir, "handoff_close", v); err != nil {
+			t.Fatalf("set %s: %v", v, err)
+		}
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, RepoConfigFile)
+	if err := os.WriteFile(path, []byte("pr_mode: change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	if err := SetConfigOption(root, "handoff_close", "maybe"); err == nil {
+		t.Error("handoff_close maybe was accepted")
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("a refused value changed the file:\n%s\nwas:\n%s", after, before)
+	}
+}
+
 func TestRepoConfigHandoffModel(t *testing.T) {
 	d := DefaultHandoffModel
 	for body, want := range map[string]string{

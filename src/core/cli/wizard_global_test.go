@@ -94,7 +94,7 @@ func TestWizardGlobalDecline(t *testing.T) {
 	_, root, creds, _ := wizardRig(t, "widget")
 	before := readIf(t, creds)
 	wizardKeys(t, kEnter+"bill"+kEnter+
-		enters(13)+ // the options; tracker.mirror is not asked
+		enters(14)+ // the options; tracker.mirror is not asked
 		kEnter+ // Write
 		kEnter) // No
 	out, _, err := run(t, "init")
@@ -118,7 +118,7 @@ func TestWizardGlobalDecline(t *testing.T) {
 func TestWizardGlobalInitAndHeld(t *testing.T) {
 	fake, root, _, _ := wizardRig(t, "widget")
 	fake.ProjectID = "proj2"
-	wizardKeys(t, kEnter+"bill"+kEnter+enters(13)+kEnter+kDown+kEnter)
+	wizardKeys(t, kEnter+"bill"+kEnter+enters(14)+kEnter+kDown+kEnter)
 	out, _ := mustRun(t, "init", "--no-skills", "--no-constitution")
 	if cfg := readIf(t, filepath.Join(root, qrtx.RepoConfigFile)); strings.Contains(cfg, "tracker:") {
 		t.Fatalf("block written:\n%s\n%s", cfg, out)

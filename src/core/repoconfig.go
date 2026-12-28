@@ -79,6 +79,11 @@ type RepoConfig struct {
 	// and starts the validate session. Off unless on. A node so that no value
 	// can fail the load; read it with HandoffChainOn.
 	HandoffChain yaml.Node `yaml:"handoff_chain"`
+	// HandoffClose is handoff_close: whether the Orca steps of a handoff close
+	// the chat they run in (always, the default), only when the user's go-ahead
+	// named archiving (ask), or never. A node so that no value can fail the
+	// load; read it with HandoffCloseMode.
+	HandoffClose yaml.Node `yaml:"handoff_close"`
 	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the
 	// qrtx-builder agent; off (the default) does not. A node so that no value
 	// can fail the load; read it with ApplyBuilder.
@@ -287,6 +292,28 @@ func (c RepoConfig) HandoffChainOn() bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(n.Value), "on")
+}
+
+// The values of handoff_close.
+const (
+	HandoffCloseAlways = "always"
+	HandoffCloseAsk    = "ask"
+	HandoffCloseNever  = "never"
+)
+
+// HandoffCloseMode resolves handoff_close: always, ask or never (any case,
+// plain scalar). No key, an empty value, a quoted value, another word or
+// another type is always.
+func (c RepoConfig) HandoffCloseMode() string {
+	n := c.HandoffClose
+	if n.Kind != yaml.ScalarNode || n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		return HandoffCloseAlways
+	}
+	switch v := strings.ToLower(strings.TrimSpace(n.Value)); v {
+	case HandoffCloseAsk, HandoffCloseNever:
+		return v
+	}
+	return HandoffCloseAlways
 }
 
 // DefaultHandoffModel is the model a handoff names when handoff_model is unset.

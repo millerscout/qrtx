@@ -295,7 +295,7 @@ func TestSkillsSlim(t *testing.T) {
 	for name, hashes := range map[string][]string{
 		"sdd-apply": {
 			"42e772caa63fbf42804f9ac25375fcb59aaa830974f3eb59070cdb8c478713de", // sessions by role
-			"ff73c389d70a64b7565b192bfe4ab004604c8a8b8de826a2d3c7843ffca9edd0", // hand-back
+			"70e2040d3af644d339bb328aefa0f87d97eb5b84d89db4bb6cf6671226ee351c", // hand-back (handoff_close sentence added by handoff-closes-old-chat)
 			"5a89e001c3e7aff70554da0363bba2b7d977138eb5e244708049b4177cbf64db", // no session can be started
 			"3942ed8e5ee625eec66a83aa22864e746ef44651c0e0a07a7288cbdf9fe5382d", // child
 			"33bdb688c05eb1c1e30ba4e8a5f4ef8eb7bbdcfd355954eeb27d168dfcad5d77", // parent
@@ -362,6 +362,26 @@ func TestSkillApplyWait(t *testing.T) {
 	// It comes before the claim, so no claim is taken for a blocked change.
 	if strings.Index(string(raw), "- **Blockers:**") > strings.Index(string(raw), "- **Claim the work**") {
 		t.Error("the blockers check must come before the claim")
+	}
+}
+
+// handoff-closes-old-chat S12: the apply and archive skills name handoff_close
+// and its default, and say that always needs no go-ahead naming archiving.
+func TestSkillsNameHandoffClose(t *testing.T) {
+	ref, err := os.ReadFile(filepath.Join("sdd-apply", "references", "handoff.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := skillText(t, "sdd-archive")
+	for name, c := range map[string]struct{ text, want string }{
+		"apply default": {string(ref), "`always`, the default, closes it with `qrtx orca close-self` once the new session has started, with no question about archiving"},
+		"apply ask":     {string(ref), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
+		"apply child":   {string(ref), "with `handoff_close` at `always` (the default) it closes its own chat with `qrtx orca close-self`"},
+		"archive skill": {archive, "an Orca session closes its own chat by `handoff_close` (default `always`; see the sdd-apply skill)"},
+	} {
+		if !strings.Contains(c.text, c.want) {
+			t.Errorf("%s: lacks %q", name, c.want)
+		}
 	}
 }
 
