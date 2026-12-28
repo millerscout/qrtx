@@ -25,6 +25,7 @@ const (
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
+		"       %[1]s constitution edit <id> [--title \"<title>\"] [--body \"<text>\"] [--evidence \"<text>\"]\n" +
 		"       %[1]s constitution list [--pending] [--json]\n" +
 		"       %[1]s constitution accept <id> --answer \"<the user's reply>\"\n" +
 		"       %[1]s constitution reject <id> --why \"<reason>\"\n"
@@ -1036,7 +1037,30 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(stdout, "queued %s: %s\n", p.ID, p.Title)
+		if s := qrtx.ProposalSummary(p); s != "" {
+			_, _ = fmt.Fprintf(stdout, "queued %s: %s — %s\n", p.ID, p.Title, s)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "queued %s: %s\n", p.ID, p.Title)
+		}
+		return nil
+	case "edit":
+		pos := positionals(args[1:], "--title", "--body", "--evidence")
+		if len(pos) != 1 {
+			usage()
+			return fmt.Errorf("constitution edit: pass one proposal id")
+		}
+		field := func(name string) *string {
+			if !hasFlag(args, name) {
+				return nil
+			}
+			v := flagValue(args, name)
+			return &v
+		}
+		p, err := qrtx.EditProposal(root, pos[0], field("--title"), field("--body"), field("--evidence"))
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "edited %s [%s]\n", qrtx.ProposalLabel(p), p.Status)
 		return nil
 	case "list":
 		list, err := qrtx.ListProposals(root, hasFlag(args, "--pending"))
@@ -1055,6 +1079,9 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 		}
 		for _, p := range list {
 			_, _ = fmt.Fprintf(stdout, "%s [%s] %s\n  evidence: %s\n", p.ID, p.Status, p.Title, p.Evidence)
+			if body := strings.TrimSpace(p.Body); body != "" && body != p.Title {
+				_, _ = fmt.Fprintf(stdout, "  body: %s\n", strings.ReplaceAll(body, "\n", "\n    "))
+			}
 			if p.Answer != "" {
 				_, _ = fmt.Fprintf(stdout, "  answer: %s\n", p.Answer)
 			}
@@ -1077,7 +1104,7 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 			_, _ = fmt.Fprintf(stdout, "%s is already accepted\n", res.ID)
 			return nil
 		}
-		_, _ = fmt.Fprintf(stdout, "%s accepted as Rule %d in %s (not committed)\n", res.ID, res.Rule, res.Path)
+		_, _ = fmt.Fprintf(stdout, "%s (%s) accepted as Rule %d in %s (not committed)\n", res.ID, res.Title, res.Rule, res.Path)
 		if st, err := os.Stat(filepath.Join(root, "sdd", "changes")); err == nil && st.IsDir() {
 			_, _ = fmt.Fprintln(stdout, "note: this edit must travel in an sdd plan (Rule 1); attach it to a change.")
 		}
@@ -1092,7 +1119,7 @@ func runConstitution(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(stdout, "%s rejected\n", p.ID)
+		_, _ = fmt.Fprintf(stdout, "%s (%s) rejected\n", p.ID, p.Title)
 		return nil
 	default:
 		usage()

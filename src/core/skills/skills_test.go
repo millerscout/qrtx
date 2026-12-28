@@ -931,6 +931,9 @@ func TestSkillApplyProposalProcedure(t *testing.T) {
 		"one accept, reject or edit question per proposal",
 		"--answer \"<the user's reply>\"",
 		"Never answer for the user",
+		"Never cite a proposal by ID alone",
+		"the ID, the title and the rule text",
+		"qrtx constitution edit <id>",
 		"qrtx constitution propose",
 	} {
 		if !strings.Contains(text, want) {

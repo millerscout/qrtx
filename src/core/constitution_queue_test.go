@@ -234,3 +234,65 @@ func TestConstitutionQueueOfferRotationAndTitle(t *testing.T) {
 		t.Fatalf("newline kept in title: %q", p.Title)
 	}
 }
+
+func TestProposalSummary(t *testing.T) {
+	long := strings.Repeat("x", 200)
+	for body, want := range map[string]string{
+		"Alpha":                    "",
+		"\n\n first  line\nsecond": "first line",
+		long:                       strings.Repeat("x", 117) + "...",
+	} {
+		if got := ProposalSummary(ConstitutionProposal{Title: "Alpha", Body: body}); got != want {
+			t.Errorf("summary(%q) = %q, want %q", body, got, want)
+		}
+	}
+	l := ProposalLabel(ConstitutionProposal{ID: "P2", Title: "T", Body: "do it"})
+	if l != "P2 T — do it" {
+		t.Fatalf("label %q", l)
+	}
+}
+
+func TestProposalEdit(t *testing.T) {
+	root := queueRepo(t)
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	ProposeRule(root, "Alpha", "old", "ev", now)
+	ProposeRule(root, "Beta", "b", "ev", now)
+	s := func(v string) *string { return &v }
+
+	if _, err := EditProposal(root, "P1", nil, nil, nil); err == nil {
+		t.Fatal("edit without a field")
+	}
+	if _, err := EditProposal(root, "P9", s("x"), nil, nil); err == nil {
+		t.Fatal("edit unknown id")
+	}
+	if _, err := EditProposal(root, "P1", s("beta"), nil, nil); err == nil || !strings.Contains(err.Error(), "P2") {
+		t.Fatalf("title of another proposal: %v", err)
+	}
+	if _, err := EditProposal(root, "P1", s("one"), nil, nil); err == nil || !strings.Contains(err.Error(), "Rule 1") {
+		t.Fatalf("title of a rule: %v", err)
+	}
+	p, err := EditProposal(root, "P1", s("Gamma"), s("new body"), nil)
+	if err != nil || p.ID != "P1" || p.Title != "Gamma" || p.Body != "new body" || p.Evidence != "ev" {
+		t.Fatalf("edit pending: %+v %v", p, err)
+	}
+	list, _ := ListProposals(root, false)
+	if len(list) != 2 {
+		t.Fatalf("edit made a proposal: %v", list)
+	}
+
+	// A rejected proposal is reopened, and propose of its title points to edit.
+	RejectProposal(root, "P1", "reword it", now)
+	if _, err := ProposeRule(root, "Gamma", "x", "e", now); err == nil || !strings.Contains(err.Error(), "matches P1 (rejected)") || !strings.Contains(err.Error(), "constitution edit P1") {
+		t.Fatalf("hint: %v", err)
+	}
+	p, err = EditProposal(root, "P1", nil, s("reworded"), nil)
+	if err != nil || p.Status != "pending" || p.Why != "" || !p.OfferedAt.IsZero() {
+		t.Fatalf("reopen: %+v %v", p, err)
+	}
+
+	// An accepted one is refused.
+	AcceptProposal(root, "P2", "yes", now)
+	if _, err := EditProposal(root, "P2", s("Delta"), nil, nil); err == nil {
+		t.Fatal("edit of an accepted proposal")
+	}
+}
