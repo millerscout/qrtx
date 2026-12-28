@@ -54,7 +54,8 @@ func (ix TextIndex) Symbols(_ string, name string, limit int) []CodeHit {
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 0, 64*1024), textIndexMaxFileBytes)
 		for line := 1; sc.Scan(); line++ {
-			if !defRE.MatchString(sc.Text()) {
+			// A match holds name, so most lines skip the regexp.
+			if text := sc.Text(); !strings.Contains(text, name) || !defRE.MatchString(text) {
 				continue
 			}
 			rel, _ := filepath.Rel(ix.Root, path)

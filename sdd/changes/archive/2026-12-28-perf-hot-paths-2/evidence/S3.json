@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "perf-hot-paths-2",
+  "scenario": "S3",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "b3d67c595bff26fd1ef7419383aa90dd71446c023ce8a4faa7d9e0cbd0f7c1f9",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestScanGoPackagesSharedInRun' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "84de1b68ef16c40af4e76a7c282d26020d0782db",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

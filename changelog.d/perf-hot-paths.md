@@ -1,0 +1,3 @@
+### Changed
+
+- **Cheaper review hints and contract scan** (change `perf-hot-paths`): `qrtx change review-packet` runs its per-symbol regexps only on lines that contain the symbol, `roadmap` parsing builds its constant regexps once, and `FindContractPackages` walks with `filepath.WalkDir`. The text-index fallback skips its regexp on lines without the symbol, and one `docs gen` run scans the repository's Go packages once instead of once per change (change `perf-hot-paths-2`). Output is unchanged. The sync daemon asks git for the worktree list only when a file that list comes from changed, not on every 5 s tick (change `perf-hot-paths-3`).

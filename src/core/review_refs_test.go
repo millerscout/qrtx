@@ -144,3 +144,81 @@ func TestUncitedCallersTypeScript(t *testing.T) {
 		t.Errorf("a file that does not import the module must not count: %+v", hs)
 	}
 }
+
+const refsGatePlan = "```change\nname: gate\nstatus: planning\npackages: []\n```\n\n## User request\n\nGate the routes.\n\n## Acceptance\n\n- A1 Routes are gated.\n\n## Requirements\n\n- Q1 routes SHALL be gated.\n\n## Scenarios\n\n- S1 (Q1) WHEN a call is made THEN it is gated.\n\n## Decisions\n\n- D1 Replace `%s` with the helper. Rejected: leaving it.\n\n## Phases\n\n### Phase 1 — Routes\n\nstatus: review\ntasks: sdd/changes/gate/phases/01-routes.md\n"
+
+func refsGateTree(t *testing.T, sym string) string {
+	t.Helper()
+	root := t.TempDir()
+	call := "  await supabase.rpc('my_gate_check', { code: 'x' })\n"
+	writeTree(t, root, map[string]string{
+		"sdd/changes/gate/change.sdd.md":       strings.Replace(refsGatePlan, "%s", sym, 1),
+		"sdd/changes/gate/phases/01-routes.md": "# Phase 1\n\n- [ ] 1.1 Edit `src/app/orders/route.ts` to use the helper. covers S1 — verify: `npm test`.\n",
+		"src/app/orders/route.ts":              call,
+		"src/app/[id]/page.ts":                 call,
+		"src/app/api/items.v2/route.ts":        call,
+		"src/app/api/unrelated/route.ts":       "export const x = 1\n",
+	})
+	return root
+}
+
+// A symbol the sources use: the hint names every file the plan does not.
+func TestRefHintsMetachars(t *testing.T) {
+	p, err := BuildReviewPacket(refsGateTree(t, "my_gate_check"), "gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := hintsOfKind(p, "uncovered-sites")
+	if !hintMentions(hs, "`my_gate_check`", "src/app/[id]/page.ts", "src/app/api/items.v2/route.ts") {
+		t.Errorf("want uncovered-sites naming the [id] and items.v2 files; hints: %+v", p.Hints)
+	}
+	for _, h := range hs {
+		if strings.Contains(h.Text, "src/app/orders/route.ts") {
+			t.Errorf("the plan names orders/route.ts, the hint should not: %s", h.Text)
+		}
+	}
+}
+
+// A symbol no source holds: no hint, no error.
+func TestRefHintsAbsentSymbol(t *testing.T) {
+	p, err := BuildReviewPacket(refsGateTree(t, "ghost_gate_check"), "gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hs := hintsOfKind(p, "uncovered-sites"); len(hs) != 0 {
+		t.Errorf("want no uncovered-sites hint for an absent symbol; got %+v", hs)
+	}
+}
+
+func BenchmarkRefHints(b *testing.B) {
+	files := map[string]string{
+		"sdd/changes/gate/change.sdd.md":       strings.Replace(refsGatePlan, "%s", "my_gate_check", 1),
+		"sdd/changes/gate/phases/01-routes.md": "# Phase 1\n\n- [ ] 1.1 Edit `src/app/r0/route.ts`. covers S1 — verify: `npm test`.\n",
+	}
+	for i := 0; i < 400; i++ {
+		var sb strings.Builder
+		for l := 0; l < 60; l++ {
+			sb.WriteString("  const value" + strings.Repeat("x", l%7) + " = compute(input, options)\n")
+		}
+		if i%10 == 0 {
+			sb.WriteString("  await supabase.rpc('my_gate_check', { code: 'x' })\n")
+		}
+		files["src/app/r"+strings.Repeat("a", i%5)+string(rune('a'+i%26))+"/"+strings.Repeat("d", i/26)+"/route.ts"] = sb.String()
+	}
+	root := b.TempDir()
+	for p, body := range files {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := BuildReviewPacket(root, "gate"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
