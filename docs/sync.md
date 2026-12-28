@@ -3,7 +3,8 @@
 When several agent sessions work in one repository (Claude Code sessions, worktrees, terminals), `qrtx sync` lets them see each other:
 
 - **Sessions and leases:** a session lives as long as its lease. A lease lasts one hour (`sync.lease`). Every heartbeat, `begin` and claim (new or repeated) extends it; releasing a claim does not. When every session has been idle past its lease, sync closes on its own: claims are released, pending tracker writes are flushed, and the daemon exits. The next heartbeat or claim opens it again.
-- **Claims:** a claim says "I'm working on this", for an issue (`github:12`) or a task (`dark-mode/2.1`). A second session's claim fails and names who holds it, with their worktree and branch. Claims are advisory and local to this machine; other machines see work as taken through the tracker's assignee and "started" status.
+- **Claims:** a claim says "I'm working on this", for an issue (`github:12`) or a task (`dark-mode/2.1`). A second session's claim fails and names who holds it, with their worktree and branch, and with the holder's peer name (see **Peer names**). Claims are advisory and local to this machine; other machines see work as taken through the tracker's assignee and "started" status.
+- **Peer names:** the session id qrtx shows is Claude Code's session id, but `ListAgents` and `SendMessage` know a session by its name. `sync status` and a refused claim read that name from Claude Code's own session files (`~/.claude/sessions/<pid>.json`, or `$CLAUDE_CONFIG_DIR/sessions`) and print it after the id: `claim demo/2.1  by 375c1042-… (leben-ab)`. Pass that name to `SendMessage`. With `--json`, a session has `name` and a claim has `peer`. When two running sessions share a name it is marked `[name shared by N running sessions]` (`name_shared`, `peer_shared`): the name then does not address one session. Running is a signal-0 probe of the file's pid; Windows cannot tell, so there every file counts as running and the newest `updatedAt` picks among files of one session. Nothing is stored, and where the files are missing or unreadable the output is the same as without names. The `[ref]` that `ListAgents` shows is not in those files, so qrtx does not print it.
 - **Inbox:** each session sees what the others did since its last look: claims, releases, expired claims, tasks checked off in any worktree (no commit needed), and remote tracker changes.
 
 ## Quick start (Claude Code)
@@ -132,7 +133,7 @@ What a session was last advised (the ceiling step, the number of finished phases
 | `qrtx sync claim <key> [--release]` | Claims (or releases) an issue ref or `<slug>/<task id>`. Fails, naming the holder, when another live session holds it. A release leaves the lease as it is. |
 | `qrtx sync inbox [--json] [--brief] [--hook]` | Shows the other sessions' events since your last look. Task ticks in your own worktree are left out unless another live session shares it. With `--brief`, 10 at most; the rest stay unread. |
 | `qrtx sync watch [--json]` | Streams new events |
-| `qrtx sync status [--json]` | Shows the daemon (its version and program; `unknown` for one from an older release), sessions and their leases, claims, the outbox size, and the last remote poll. The daemon and the outbox size are reported even where sync never ran. |
+| `qrtx sync status [--json]` | Shows the daemon (its version and program; `unknown` for one from an older release), sessions and their leases (each with the peer name Claude Code gives it), claims (with their holder's peer name), the outbox size, and the last remote poll. The daemon and the outbox size are reported even where sync never ran. |
 | `qrtx sync stop` | Stops the daemon (it flushes pending tracker writes first) |
 
 ## Cleanup after a merge

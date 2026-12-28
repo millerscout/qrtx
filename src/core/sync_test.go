@@ -502,7 +502,7 @@ func TestSyncMigrateLegacyClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	holders := func(claims []syncClaim) string {
+	holders := func(claims []SyncClaimStatus) string {
 		var out []string
 		for _, c := range claims {
 			out = append(out, c.Key+"="+c.Session)

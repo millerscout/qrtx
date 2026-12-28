@@ -579,10 +579,18 @@ type ClaimHeldError struct {
 	Session  string
 	Worktree string
 	Branch   string
+	// Peer is the name Claude Code gives the holder (what SendMessage
+	// takes); PeerShared says another running session carries it too.
+	Peer       string
+	PeerShared int
 }
 
 func (e *ClaimHeldError) Error() string {
-	return fmt.Sprintf("%s is claimed by session %s (worktree %s, branch %s)", e.Key, e.Session, e.Worktree, e.Branch)
+	holder := e.Session
+	if label := PeerLabel(e.Peer, e.PeerShared); label != "" {
+		holder += " (" + label + ")"
+	}
+	return fmt.Sprintf("%s is claimed by session %s (worktree %s, branch %s)", e.Key, holder, e.Worktree, e.Branch)
 }
 
 // ErrSyncNotEnabled is returned by Claim where sync never ran.
@@ -611,7 +619,8 @@ func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.
 		}
 		tx.touchSession(who, set.Lease)
 		if ok && held.Session != who.ID && tx.live(held.Session) {
-			return &ClaimHeldError{Key: key, Session: held.Session, Worktree: held.Worktree, Branch: held.Branch}
+			p := PeerNames([]string{held.Session})[held.Session]
+			return &ClaimHeldError{Key: key, Session: held.Session, Worktree: held.Worktree, Branch: held.Branch, Peer: p.Name, PeerShared: p.Shared}
 		}
 		if !ok || held.Session != who.ID {
 			tx.state.Claims[full] = &syncClaim{Session: who.ID, Root: canonicalRoot(repoRoot), Key: key, Worktree: who.Worktree, Branch: who.Branch, At: tx.now}
