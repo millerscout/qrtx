@@ -259,13 +259,17 @@ func TestSkillApplyBuilder(t *testing.T) {
 // text, send a project to the reference file by its setting, and the moved
 // paragraphs are there word for word.
 func TestSkillsSlim(t *testing.T) {
-	size := 0
+	// One limit per core, so a change to one skill never draws on the margin of
+	// the other. Raising a limit is a visible edit here.
+	limits := map[string]int{"sdd-propose": 27500, "sdd-apply": 19000}
 	for _, name := range []string{"sdd-propose", "sdd-apply"} {
 		raw, err := Read(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		size += len(raw)
+		if len(raw) > limits[name] {
+			t.Errorf("%s core is %d B, want at most %d", name, len(raw), limits[name])
+		}
 		core := string(raw)
 		// A sentence cut at the end of a line can take the newline with it.
 		if m := regexp.MustCompile(`\.[ \t]{2,}- .{0,30}|\.[0-9]\. \S.{0,30}`).FindString(core); m != "" {
@@ -284,11 +288,6 @@ func TestSkillsSlim(t *testing.T) {
 		if !pointer {
 			t.Errorf("%s core does not send handoff_in_app to references/handoff.md", name)
 		}
-	}
-	// 41,332 B when the skills were slimmed; native-question-buttons added the
-	// AskUserQuestion wording to sdd-propose (408 B), so the cap is 41,740.
-	if size > 41740 {
-		t.Errorf("sdd-propose plus sdd-apply cores are %d B, want at most 41740", size)
 	}
 	// SHA-256 of each moved line as it was before the move. Update one only
 	// when its paragraph is changed on purpose.
