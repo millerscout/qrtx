@@ -313,7 +313,9 @@ func sessionClaims(dir string, st *syncState, scope, session string) []sessionCl
 	// An unreadable log leaves the held claims.
 	events, _ := readEvents(dir)
 	for _, e := range events {
-		if e.Kind != EventClaim || e.Session != session {
+		// A planning claim counts only while held: a session that planned one
+		// change and builds another is on the one it builds (D8).
+		if e.Kind != EventClaim || e.Session != session || strings.HasSuffix(e.Key, "/plan") {
 			continue
 		}
 		// git cannot place a root that was removed, so its scope comes

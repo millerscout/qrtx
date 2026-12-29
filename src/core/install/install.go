@@ -41,7 +41,7 @@ const (
 const Block = BlockBegin + `
 ## qrtx
 
-When the working directory is a qrtx project (its root holds ` + "`sdd/changes`, `sdd/constitution.md` or `.sdd.yaml`" + `), plan every non-trivial change with ` + "`/sdd-propose`" + ` before editing code, implement it with ` + "`/sdd-apply`" + `, and archive it with ` + "`/sdd-archive`" + `. In any other repository ignore this block.
+When the working directory is a qrtx project (its root holds ` + "`sdd/changes`, `sdd/constitution.md` or `.sdd.yaml`" + `), plan every non-trivial change with ` + "`/sdd-propose`" + ` before editing code, implement it with ` + "`/sdd-apply`" + `, and archive it with ` + "`/sdd-archive`" + `. Asked for the next change without a name, run ` + "`qrtx change list --claims`" + ` first, start none that is held, and name those in one line. In any other repository ignore this block.
 ` + BlockEnd + "\n"
 
 // ReadOnlyAllow are the permission rules install adds so these qrtx commands

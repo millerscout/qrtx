@@ -75,6 +75,8 @@ type syncClaim struct {
 	Worktree string    `json:"worktree,omitempty"`
 	Branch   string    `json:"branch,omitempty"`
 	At       time.Time `json:"at"`
+	// OrcaChat is the Orca chat that made the claim; an older qrtx drops it.
+	OrcaChat string `json:"orca_chat,omitempty"`
 }
 
 type watchEntry struct {
@@ -425,6 +427,9 @@ type SessionInfo struct {
 	Branch   string
 	// Unattributed says no session id was given: ID is the fallback.
 	Unattributed bool
+	// OrcaChat is the caller's Orca chat id; "" for another session or
+	// outside Orca.
+	OrcaChat string
 }
 
 // ResolveSession picks the session id: explicit flag, then the hook's
@@ -442,6 +447,11 @@ func ResolveSession(repoRoot, flag, hookSession string) SessionInfo {
 	default:
 		info.ID = fmt.Sprintf("%s:%d", info.Worktree, os.Getppid())
 		info.Unattributed = true
+	}
+	// The environment names the calling chat, so it is not recorded on a
+	// claim made for another session (--session).
+	if f := strings.TrimSpace(flag); f == "" || f == strings.TrimSpace(os.Getenv("QRTX_SESSION")) {
+		info.OrcaChat = os.Getenv(orcaSessionEnv)
 	}
 	return info
 }
@@ -623,8 +633,10 @@ func Claim(repoRoot string, who SessionInfo, key string, release bool, now time.
 			return &ClaimHeldError{Key: key, Session: held.Session, Worktree: held.Worktree, Branch: held.Branch, Peer: p.Name, PeerShared: p.Shared}
 		}
 		if !ok || held.Session != who.ID {
-			tx.state.Claims[full] = &syncClaim{Session: who.ID, Root: canonicalRoot(repoRoot), Key: key, Worktree: who.Worktree, Branch: who.Branch, At: tx.now}
+			tx.state.Claims[full] = &syncClaim{Session: who.ID, Root: canonicalRoot(repoRoot), Key: key, Worktree: who.Worktree, Branch: who.Branch, At: tx.now, OrcaChat: who.OrcaChat}
 			tx.emit(SyncEvent{Session: who.ID, Kind: EventClaim, Root: canonicalRoot(repoRoot), Key: key, Worktree: who.Worktree, Branch: who.Branch})
+		} else if who.OrcaChat != "" {
+			held.OrcaChat = who.OrcaChat
 		}
 		if allowDaemon {
 			_, err := ensureDaemonLocked(repoRoot, tx.dir)

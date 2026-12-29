@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "claim-aware-next",
+  "scenario": "S13",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "d2b6b654af4eda59cbab555522bbac36ce98c672a32322d8c992c6338922bb41",
+  "test": {
+    "command": "go test ./src/core -run 'ChangeHoldersPlanClaim'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a8669a2cba792baeb4f0afddfefa46c6c3023d9b",
+    "dirty": true,
+    "line": "V2.3"
+  }
+}

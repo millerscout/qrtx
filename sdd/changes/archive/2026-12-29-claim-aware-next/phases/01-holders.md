@@ -1,0 +1,7 @@
+# Phase 01: holders in list and status
+
+Outcome: `change list --claims` and `change status` show which other live session holds a change.
+
+- [x] 1.1 Test first. Add `src/core/change_holders.go`: from `ReadScopedClaims` (in `src/core/sync_daemon.go`, extended with worktree and branch), the other live sessions that hold each slug by D1 and D7, writing nothing; make `checkClaims` in `orca_start.go` use the same matching without changing its messages or how it reads the state (D10). Tests cover task and card claims, the caller's own claim, an expired lease, sync never run and an unreadable state (covers S4; verify: `go test ./src/core -run 'ChangeHolders|OrcaStart'`)
+- [x] 1.2 Test first. In `src/core/cli/cli.go` add `change list --claims`, `claimed_by` in `change status`, and the skip to a free change when `--change` is missing; name holders with `PeerNames`, showing name and short id and marking a shared name (D11); a read failure is one stderr warning; update `changeUsage`, tests in `src/core/cli/change_claims_test.go`; a caller with no session id skips nothing (D9) (covers S1,S2,S3,S5,S6,S7,S16,S17; verify: `go test ./src/core/cli -run 'ChangeListClaims|ChangeStatusClaims'`)
+- [x] 1.3 Test first. Store the Orca chat id on a claim (`syncClaim` in `src/core/sync.go`, set through `SessionInfo`), and show it with the chat name from `orca agent list` in `claimed_by` and `change list --claims` (D12) (covers S18,S19,S20; verify: `go test ./src/core ./src/core/cli -run 'OrcaChatClaim'`)

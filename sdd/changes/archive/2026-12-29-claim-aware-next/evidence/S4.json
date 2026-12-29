@@ -1,0 +1,19 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "claim-aware-next",
+  "scenario": "S4",
+  "requirements": [
+    "Q1",
+    "Q2"
+  ],
+  "scenario_sha": "7511e6d7d24e6b71d95539a84b406e330094d784cbab37ce95ffd643742bc606",
+  "test": {
+    "command": "go test ./src/core -run 'ChangeHolders|OrcaStart'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a8669a2cba792baeb4f0afddfefa46c6c3023d9b",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}
