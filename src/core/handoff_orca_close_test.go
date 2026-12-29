@@ -14,7 +14,7 @@ func TestHandoffOrcaCloseStep(t *testing.T) {
 		chain bool
 	}{{HandoffRoleBuild, false}, {HandoffRoleBuild, true}, {HandoffRoleValidate, false}} {
 		for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
-			steps := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", c.role, false, c.chain, mode, "r1")
+			steps := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", c.role, false, c.chain, false, mode, "r1")
 			closes := 0
 			for _, s := range steps {
 				if strings.Contains(s, "way to "+"close") {
@@ -47,13 +47,13 @@ func TestHandoffOrcaCloseStep(t *testing.T) {
 // S2, S5: step 3 waits for the launch and tolerates a skipped rename; the
 // validate chat closes only after the PR is linked.
 func TestHandoffOrcaCloseConditions(t *testing.T) {
-	build := strings.Join(handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, false, HandoffCloseAlways, "r1"), "\n")
+	build := strings.Join(handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, false, false, HandoffCloseAlways, "r1"), "\n")
 	if !strings.Contains(build, "3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self --handed-off") {
 		t.Errorf("step 3 of the build handoff:\n%s", build)
 	}
 	// keep-root-chat S4: the chain never closes the chat that ran it.
 	for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
-		chain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, true, mode, "r1")
+		chain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, true, false, mode, "r1")
 		if !strings.HasPrefix(chain[2], "3. Keep this chat open: only the user closes it") {
 			t.Errorf("%s: chain step 3: %q", mode, chain[2])
 		}
@@ -61,7 +61,7 @@ func TestHandoffOrcaCloseConditions(t *testing.T) {
 			t.Errorf("%s: a chain step closes a chat:\n%s", mode, all)
 		}
 	}
-	validate := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleValidate, false, false, HandoffCloseAlways, "r1")
+	validate := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleValidate, false, false, false, HandoffCloseAlways, "r1")
 	if s := orcaStep(t, validate, "3. "); !strings.HasPrefix(s, "3. Do not close this chat yet") {
 		t.Errorf("validate step 3: %q", s)
 	}
@@ -77,7 +77,7 @@ func TestHandoffOrcaCloseConditions(t *testing.T) {
 func TestHandoffOrcaReplacementPromptKeepsRoot(t *testing.T) {
 	for _, role := range HandoffRoles {
 		for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
-			steps := handoffOrcaSteps("orca", "demo", "/w", HandoffPrompt("demo"), "m", "high", role, false, false, mode, "r1")
+			steps := handoffOrcaSteps("orca", "demo", "/w", HandoffPrompt("demo"), "m", "high", role, false, false, false, mode, "r1")
 			launch := orcaStep(t, steps, "1. ")
 			wantAll(t, role+" "+mode+" prompt", launch, handoffRootSentence+"'")
 			if strings.Contains(launch, "close-self") {

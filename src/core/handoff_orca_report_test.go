@@ -8,7 +8,7 @@ import (
 )
 
 func orcaDelegate(role, mode string) []string {
-	return handoffOrcaSteps("orca", "demo", "/w", HandoffPrompt("demo"), "m", "high", role, true, false, mode, "r1")
+	return handoffOrcaSteps("orca", "demo", "/w", HandoffPrompt("demo"), "m", "high", role, true, false, false, mode, "r1")
 }
 
 func wantAll(t *testing.T, what, text string, wants ...string) {
@@ -109,16 +109,44 @@ func TestHandoffOrcaRootSteps(t *testing.T) {
 
 // The id comes from the environment, so the command the child runs quotes it.
 func TestHandoffOrcaRootIDQuoted(t *testing.T) {
-	steps := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, true, false, HandoffCloseAlways, "a$(b)")
+	steps := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, true, false, false, HandoffCloseAlways, "a$(b)")
 	brief := handoffOrcaChildBrief("orca", "demo", HandoffRoleBuild, handoffOrcaRootID("a$(b)"))
 	wantAll(t, "brief", brief, "agent send 'orca_session_id:a$(b)' ")
 	wantAll(t, "steps", orcaStep(t, steps, "1. "), "agent send ")
 }
 
+// chain-chat-closes S12: a chain validation chat that is replaced closes right
+// after the launch, and the new one is not told that it is the root.
+func TestHandoffOrcaFromChain(t *testing.T) {
+	for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
+		prompt := "p" + handoffChainCloseSentence("demo", HandoffRoleValidate, mode)
+		steps := handoffOrcaSteps("orca", "demo", "/w", prompt, "m", "high", HandoffRoleValidate, false, true, true, mode, "r1")
+		all := strings.Join(steps, "\n")
+		for _, not := range []string{"only the user closes", "root of this change", "takes over as the root", "Do not close this chat yet", "worktree set", "\n4. "} {
+			if strings.Contains(all, not) {
+				t.Errorf("%s: the steps hold %q:\n%s", mode, not, all)
+			}
+		}
+		step := orcaStep(t, steps, "3. ")
+		if got := strings.Contains(step, "close-self --handed-off"); got != (mode != HandoffCloseNever) {
+			t.Errorf("%s: step 3 closes is %v: %q", mode, got, step)
+		}
+		if got := strings.Contains(step, "go-ahead named archiving"); got != (mode == HandoffCloseAsk) {
+			t.Errorf("%s: step 3 asks is %v: %q", mode, got, step)
+		}
+		launch := orcaStep(t, steps, "1. ")
+		for _, want := range []string{"close-self --change demo --wait", "add --from-chain"} {
+			if got := strings.Contains(launch, want); got != (mode != HandoffCloseNever) {
+				t.Errorf("%s: %q in the prompt is %v: %q", mode, want, got, launch)
+			}
+		}
+	}
+}
+
 // S9, S10, S14: without --delegate the steps replace this chat and open with the
 // child and waiting-root rules; the chain keeps its steps.
 func TestHandoffOrcaReplaceSteps(t *testing.T) {
-	plain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, false, HandoffCloseAlways, "r1")
+	plain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, false, false, HandoffCloseAlways, "r1")
 	wantAll(t, "first", plain[0], "you are a child", "start no session", "report to the root")
 	wantAll(t, "second", plain[1], "has not finished does not hand off")
 	all := strings.Join(plain, "\n")
@@ -127,7 +155,7 @@ func TestHandoffOrcaReplaceSteps(t *testing.T) {
 		t.Errorf("a plain step closes the root:\n%s", all)
 	}
 	for _, delegate := range []bool{false, true} {
-		chain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, delegate, true, HandoffCloseAlways, "r1")
+		chain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, delegate, true, false, HandoffCloseAlways, "r1")
 		wantAll(t, "chain", strings.Join(chain, "\n"), "1. Run qrtx change chain", "send no report to this one")
 		if !strings.HasPrefix(chain[0], "1. ") {
 			t.Errorf("chain steps gained a preamble: %q", chain[0])

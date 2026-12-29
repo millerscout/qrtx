@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "chain-chat-closes",
+  "scenario": "S12",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "9580595d2dd308eac8153e76d0daa51c56030e6ad2e0542bc3375cb8acf97e2b",
+  "test": {
+    "command": "go test ./src/core/cli -run 'Handoff|CloseSelf'",
+    "exit": 0,
+    "result": "pass",
+    "base": "3bd646adaa1208559485db08fec69cfda2747383",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

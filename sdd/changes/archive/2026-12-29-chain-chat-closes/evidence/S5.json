@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "chain-chat-closes",
+  "scenario": "S5",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "0727b848c39f787b33d432e449f1341bd195364b151c521f55c97efb76341dac",
+  "test": {
+    "command": "go test ./src/core -run 'CloseSelf|ChangeMerged'",
+    "exit": 0,
+    "result": "pass",
+    "base": "3bd646adaa1208559485db08fec69cfda2747383",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

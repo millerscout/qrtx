@@ -680,7 +680,9 @@ func TestChainClosePrompt(t *testing.T) {
 		}
 	}
 
-	sentence := "close this chat: run qrtx orca close-self --change demo as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + "."
+	// chain-chat-closes S10, S11.
+	const fromChain = "add --from-chain to the change handoff --role validate command"
+	sentence := "close this chat: run qrtx orca close-self --change demo --wait as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + "."
 	for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
 		for _, refused := range []bool{false, true} {
 			f, w := workerFixture(t)
@@ -700,7 +702,10 @@ func TestChainClosePrompt(t *testing.T) {
 			if len(calls) != 2 {
 				t.Fatalf("%s refused=%v: starts %q", mode, refused, calls)
 			}
-			for _, call := range calls {
+			for i, call := range calls {
+				if got := strings.Contains(call, fromChain); got != (i == 1 && mode != HandoffCloseNever) {
+					t.Errorf("%s refused=%v: --from-chain instruction is %v in %q", mode, refused, got, call)
+				}
 				if got := strings.Contains(call, sentence); got != (mode != HandoffCloseNever) {
 					t.Errorf("%s refused=%v: closing sentence is %v in %q", mode, refused, got, call)
 				}

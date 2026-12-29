@@ -22,7 +22,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|orca|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list [--claims] | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
+	changeUsage       = "Usage: %s change new <slug> | list [--claims] | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--from-chain] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -53,9 +53,11 @@ const (
 		"  them; without a terminal pass --migrate copy|keep|none [--migrate-scope open|all].\n"
 	graphUsage        = "Usage: %s graph\n  Writes the repository's package graph.\n"
 	syncFromCodeUsage = "Usage: %s sync-from-code [--package <path>]... [--drifted-only]\n"
-	orcaUsage         = "Usage: %s orca close-self --change <slug> | --handed-off\n" +
+	orcaUsage         = "Usage: %s orca close-self --change <slug> [--wait] | --handed-off\n" +
 		"  Closes the Orca chat this runs in, after a short delay: run it in the background as the last step.\n" +
 		"  --change closes the chat that finished the change, only once origin's default branch holds its archive.\n" +
+		"  --wait, when the archive is pushed and not merged, leaves a process behind that closes the chat,\n" +
+		"  once it is idle, after the merge; it gives up after 14 days.\n" +
 		"  --handed-off closes a chat whose work goes on in another session. With neither, nothing closes.\n" +
 		"  It exits 0 and says so when the chat cannot be closed.\n"
 	verifyASTUsage = "Usage: %s verify-ast [--package <path>]...\n"
@@ -628,11 +630,14 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		return qrtx.RunValidateTasks(root, slug, stdout, stderr)
 	case "handoff":
 		slug, session, role, delegate, asJSON := "", "", qrtx.HandoffRoleBuild, false, false
+		fromChain := false
 		for i := 1; i < len(args); i++ {
 			switch {
 			case args[i] == "--change" && i+1 < len(args):
 				slug = args[i+1]
 				i++
+			case args[i] == "--from-chain":
+				fromChain = true
 			case args[i] == "--session" && i+1 < len(args):
 				session = args[i+1]
 				i++
@@ -647,7 +652,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			case args[i] == "--json":
 				asJSON = true
 			default:
-				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json]", args[i])
+				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--from-chain] [--json]", args[i])
 			}
 		}
 		slug, err := qrtx.PickChange(root, slug)
@@ -658,7 +663,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if who.Unattributed {
 			who.ID = ""
 		}
-		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, delegate, time.Now())
+		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, delegate, fromChain, time.Now())
 		if err != nil {
 			return err
 		}

@@ -253,7 +253,7 @@ func TestChainRelease(t *testing.T) {
 		if got := f.orca.called("orchestration|worker-release|"); len(got) != 1 {
 			t.Errorf("releases %q\n%s", got, out)
 		}
-		for _, want := range []string{"the chat stays open: the validate worker reported and demo is not merged", "orca close-self --change demo"} {
+		for _, want := range []string{"the chat stays open: the validate worker reported and demo is not merged", "orca close-self --change demo --wait"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("the output lacks %q:\n%s", want, out)
 			}

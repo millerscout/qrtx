@@ -1301,6 +1301,58 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 	}
 }
 
+// chain-chat-closes S12, S13, S14: --from-chain carries the chain's close
+// sentences to a replacement, with handoff_in_app on or off.
+func TestChangeHandoffFromChain(t *testing.T) {
+	const (
+		closes = "close-self --change demo --wait"
+		onward = "add --from-chain to the change handoff --role validate command"
+		asRoot = "You are the root of this change"
+	)
+	args := []string{"change", "handoff", "--change", "demo", "--session", "s1", "--role", "validate"}
+	for _, config := range []string{"handoff_in_app: true\n", "handoff_in_app: false\n", "handoff_in_app: true\nhandoff_close: never\n"} {
+		orcaHandoff(t, config)
+		never := strings.Contains(config, "never")
+		out, _ := mustRun(t, append(args, "--from-chain")...)
+		js, _ := mustRun(t, append(args, "--from-chain", "--json")...)
+		var h qrtx.Handoff
+		if err := json.Unmarshal([]byte(js), &h); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{closes, onward} {
+			if got := strings.Contains(h.Prompt, want); got == never {
+				t.Errorf("%q: %q in the prompt is %v: %s", config, want, got, h.Prompt)
+			}
+			if got := strings.Contains(out, want); got == never {
+				t.Errorf("%q: %q in the output is %v:\n%s", config, want, got, out)
+			}
+		}
+		if strings.Contains(out, asRoot) || strings.Contains(out, "only the user closes") {
+			t.Errorf("%q: the replacement is told to stay open:\n%s", config, out)
+		}
+		plain, _ := mustRun(t, args...)
+		if strings.Contains(plain, closes) || strings.Contains(plain, "--from-chain") {
+			t.Errorf("%q: without --from-chain:\n%s", config, plain)
+		}
+	}
+
+	root := orcaHandoff(t, "handoff_in_app: true\n")
+	for _, bad := range [][]string{
+		{"--from-chain"},
+		{"--role", "build", "--from-chain"},
+		{"--role", "validate", "--delegate", "--from-chain"},
+	} {
+		var out, errOut strings.Builder
+		err := Run(append([]string{"change", "handoff", "--change", "demo", "--session", "s1"}, bad...), &out, &errOut)
+		if err == nil || !strings.Contains(err.Error(), "--from-chain goes with --role validate") {
+			t.Errorf("%q: %v", bad, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "sdd", "changes", "demo", qrtx.HandoffFile)); !os.IsNotExist(err) {
+			t.Errorf("%q wrote %s: %v", bad, qrtx.HandoffFile, err)
+		}
+	}
+}
+
 // handoff-closes-old-chat S2 to S4, S11: handoff_close picks the close step of
 // the Orca steps. keep-root-chat S3: the replacement's prompt, in those steps
 // only, says it is the root that only the user closes. A desktop handoff and the
@@ -1565,11 +1617,12 @@ func TestChangeHandoffOrcaDrift(t *testing.T) {
 // S8 of finish-before-close.
 func TestCloseSelfFlags(t *testing.T) {
 	var got []string
-	pRoot, pHanded, pChange := closeRoot, closeHandedOff, closeChange
-	t.Cleanup(func() { closeRoot, closeHandedOff, closeChange = pRoot, pHanded, pChange })
+	pRoot, pHanded, pChange, pWait := closeRoot, closeHandedOff, closeChange, closeWait
+	t.Cleanup(func() { closeRoot, closeHandedOff, closeChange, closeWait = pRoot, pHanded, pChange, pWait })
 	closeRoot = func() (string, error) { got = append(got, "root"); return "r", nil }
 	closeHandedOff = func(io.Writer) { got = append(got, "handed-off") }
 	closeChange = func(root, slug string, _ io.Writer) { got = append(got, root+" "+slug) }
+	closeWait = func(root, slug string, _ io.Writer) { got = append(got, "wait "+root+" "+slug) }
 	run := func(args ...string) (string, error) {
 		got = nil
 		var out, errOut strings.Builder
@@ -1583,6 +1636,9 @@ func TestCloseSelfFlags(t *testing.T) {
 	if _, err := run("--change", "demo"); err != nil || strings.Join(got, ",") != "root,r demo" {
 		t.Fatalf("--change: %v %q", err, got)
 	}
+	if _, err := run("--change", "demo", "--wait"); err != nil || strings.Join(got, ",") != "root,wait r demo" {
+		t.Fatalf("--wait: %v %q", err, got)
+	}
 	out, err := run()
 	if err != nil || len(got) != 0 || strings.Count(out, "\n") != 1 || !strings.Contains(out, "--change <slug>") || !strings.Contains(out, "--handed-off") {
 		t.Fatalf("bare: %v %q %q", err, got, out)
@@ -1590,6 +1646,7 @@ func TestCloseSelfFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"--handed-off", "--change", "demo"}, {"--change", "demo", "--handed-off"}, {"--now"},
 		{"--change"}, {"--change", "../x"}, {"--change", "archive"}, {"--change", " demo"},
+		{"--wait"}, {"--handed-off", "--wait"}, {"--change", "../x", "--wait"},
 	} {
 		if out, err := run(args...); err == nil || len(got) != 0 || !strings.Contains(out, "Usage:") {
 			t.Fatalf("%q: %v %q %q", args, err, got, out)
