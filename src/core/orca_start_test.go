@@ -967,6 +967,12 @@ func TestWorkspaceMoveKeepsUncommitted(t *testing.T) {
 			gitIn(t, root, "add", "code.go")
 			writeAt(t, filepath.Join(root, "code.go"), "x\n")
 		},
+		"staged, then edited again": func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			writeAt(t, filepath.Join(root, "code.go"), "y\n")
+			gitIn(t, root, "add", "code.go")
+			writeAt(t, filepath.Join(root, "code.go"), "z\n")
+		},
 		"deleted": func(t *testing.T, root string) {
 			commitFile(t, root, "code.go", "x\n")
 			if err := os.Remove(filepath.Join(root, "code.go")); err != nil {
@@ -980,11 +986,7 @@ func TestWorkspaceMoveKeepsUncommitted(t *testing.T) {
 			namedTasks(t, root)
 			f := newFakeOrca(t, root)
 			setup(t, root)
-			way := "git stash push -u --"
-			if strings.HasPrefix(name, "staged") {
-				way = "git restore --staged --"
-			}
-			wantRefused(t, root, f, "uncommitted", "code.go", way)
+			wantRefused(t, root, f, "uncommitted", "code.go", "git stash push -u --")
 		})
 	}
 }
@@ -998,6 +1000,10 @@ func TestWorkspaceMoveKeepsStagedAndConflicted(t *testing.T) {
 		"staged deletion": {func(t *testing.T, root string) {
 			commitFile(t, root, "code.go", "x\n")
 			gitIn(t, root, "rm", "-q", "code.go")
+		}, "git restore --staged --"},
+		"staged rename": {func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			gitIn(t, root, "mv", "code.go", "new.go")
 		}, "git restore --staged --"},
 		"conflict": {func(t *testing.T, root string) {
 			commitFile(t, root, "code.go", "x\n")
@@ -1019,6 +1025,17 @@ func TestWorkspaceMoveKeepsStagedAndConflicted(t *testing.T) {
 			_, err := moveDemo(t, root)
 			if strings.Contains(err.Error(), "git stash") {
 				t.Errorf("offers a stash: %v", err)
+			}
+			if c.want != "git restore --staged --" {
+				return
+			}
+			// Following the two hints in turn lets the move go ahead.
+			pickWorktree(t, root, "demo")
+			gitIn(t, root, "restore", "--staged", "--", "code.go")
+			wantRefused(t, root, f, "git stash push -u -- code.go")
+			gitIn(t, root, "stash", "push", "-q", "-u", "--", "code.go")
+			if out, err := moveDemo(t, root); err != nil {
+				t.Fatalf("%v\n%s", err, out)
 			}
 		})
 	}

@@ -871,7 +871,7 @@ func buildUnderWay(here, slug, base string, who SessionInfo, now time.Time) erro
 		}
 		return refuse(fmt.Sprintf("session %s claims %s", c.Session, c.Key))
 	}
-	uncommitted, staged, unmerged, committed, err := namedEdits(here, slug, base)
+	uncommitted, removed, unmerged, committed, err := namedEdits(here, slug, base)
 	if err != nil {
 		return fmt.Errorf("could not look for edits to the files the tasks of %s name: %w", slug, err)
 	}
@@ -884,14 +884,15 @@ func buildUnderWay(here, slug, base string, who SessionInfo, now time.Time) erro
 			}
 			return strings.Join(out, " ")
 		}
-		// `git stash push` of a path fails on a conflict and on some staged
-		// states (a staged deletion), so it is offered only without them.
+		// `git stash push` of a path fails on a conflict and on a staged
+		// deletion. Unstaging is offered for the latter only: elsewhere the
+		// index may hold the one copy of an edit.
 		var way string
 		switch {
 		case len(unmerged) > 0:
 			way = "resolve or abort the merge or rebase that left conflicts, then run this again"
-		case len(staged) > 0:
-			way = fmt.Sprintf("if that is other work, unstage it with `git restore --staged -- %s` and run this again", quoted(staged))
+		case len(removed) > 0:
+			way = fmt.Sprintf("if that is other work, unstage the deletion with `git restore --staged -- %s` and run this again", quoted(removed))
 		default:
 			way = fmt.Sprintf("if that is other work, stash only those with `git stash push -u -- %s` and run this again", quoted(uncommitted))
 		}
@@ -912,9 +913,9 @@ func buildUnderWay(here, slug, base string, who SessionInfo, now time.Time) erro
 // left out, that are edited in folder here and not on the default branch:
 // uncommitted, or committed and different from base and from its copy on
 // origin, so that a squash merge counts as delivered. Change folders are left
-// out. staged and unmerged are the uncommitted ones that are in the index or
-// in conflict.
-func namedEdits(here, slug, base string) (uncommitted, staged, unmerged, committed []string, err error) {
+// out. removed and unmerged are the uncommitted ones whose deletion is staged
+// or that are in conflict.
+func namedEdits(here, slug, base string) (uncommitted, removed, unmerged, committed []string, err error) {
 	claims, err := taskClaims(here, slug)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -961,7 +962,7 @@ func namedEdits(here, slug, base string) (uncommitted, staged, unmerged, committ
 		edited = append(edited, files...)
 	}
 	uncommitted = named(edited)
-	index, err := list(append(slices.Clone(diff), "--cached", "HEAD", "--")...)
+	deleted, err := list(append(slices.Clone(diff), "--cached", "--diff-filter=D", "HEAD", "--")...)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -969,9 +970,9 @@ func namedEdits(here, slug, base string) (uncommitted, staged, unmerged, committ
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	staged, unmerged = named(index), named(conflicts)
+	removed, unmerged = named(deleted), named(conflicts)
 	if base == "" || !unmergedCommits(here, base) {
-		return uncommitted, staged, unmerged, nil, nil
+		return uncommitted, removed, unmerged, nil, nil
 	}
 	refs := []string{base}
 	if !strings.HasPrefix(base, "origin/") {
@@ -1000,7 +1001,7 @@ func namedEdits(here, slug, base string) (uncommitted, staged, unmerged, committ
 		// Matching either ref means the file was delivered.
 		ahead = slices.DeleteFunc(ahead, func(f string) bool { return !slices.Contains(lacking, f) })
 	}
-	return uncommitted, staged, unmerged, named(ahead), nil
+	return uncommitted, removed, unmerged, named(ahead), nil
 }
 
 // checkTarget refuses when checkout to holds another plan of the change.
