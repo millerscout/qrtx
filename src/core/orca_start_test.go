@@ -1012,7 +1012,8 @@ func TestWorkspaceMoveKeepsStagedAndConflicted(t *testing.T) {
 			gitIn(t, root, "checkout", "-q", "main")
 			commitFile(t, root, "code.go", "b\n")
 			// The merge stops on the conflict, so it exits non-zero.
-			_, _ = gitOut(root, "merge", "-q", "side")
+			// It needs an identity to get that far, which a CI runner has not.
+			_, _ = gitOut(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "side")
 		}, "resolve or abort"},
 	} {
 		t.Run(name, func(t *testing.T) {
