@@ -64,7 +64,7 @@ func TestHandoffOrcaStepsChain(t *testing.T) {
 		}
 	}
 	// --delegate keeps its line that Orca has no parent.
-	if d := handoffOut(t, "--delegate"); !strings.Contains(d, "has no parent") || !strings.Contains(d, "change chain") {
+	if d := handoffOut(t, "--delegate"); !strings.Contains(d, "has no parent") || !strings.Contains(d, "change chain") || strings.Contains(d, "does not relay") {
 		t.Errorf("--delegate with the chain:\n%s", d)
 	}
 }

@@ -19,14 +19,14 @@ func TestSkillsStartSession(t *testing.T) {
 			"ask the user once whether to start the session with that line",
 			"say in one line which reason applied",
 			"never build or review in this session for that reason",
-			"Inside Orca none of this applies",
+			"Inside Orca the same root and child rules hold",
 		}},
 		"sdd-propose": {skillText(t, "sdd-propose"), []string{
 			"never conclude that no session can be started before you have run the command and read all of its output",
 			"`No start steps:` reason",
 			"ask the user once whether to run it",
 			"say in one line why",
-			"Inside Orca there is no parent to report to",
+			"Inside Orca the chat you planned in stays open as the root",
 		}},
 	} {
 		for _, w := range c.want {

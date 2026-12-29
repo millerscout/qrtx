@@ -1289,10 +1289,15 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 	if err := json.Unmarshal([]byte(js), &h); err != nil || h.App == nil || h.App.Host != "orca" || len(h.App.Steps) == 0 {
 		t.Fatalf("json app %+v: %v", h.App, err)
 	}
-	// --delegate prints the same steps and says that Orca has no parent.
+	// --delegate keeps this chat open as the root and launches a child of it.
 	dout, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--delegate")
-	if !strings.Contains(dout, "chat rename") || !strings.Contains(dout, "has no parent") {
-		t.Errorf("--delegate in Orca:\n%s", dout)
+	for _, want := range []string{"chat rename", "You are a child of the root session orca_session_id:", "Keep this chat open"} {
+		if !strings.Contains(dout, want) {
+			t.Errorf("--delegate in Orca lacks %q:\n%s", want, dout)
+		}
+	}
+	if strings.Contains(dout, "close this chat: run qrtx orca close-self --handed-off") {
+		t.Errorf("--delegate closes this chat:\n%s", dout)
 	}
 }
 

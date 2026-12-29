@@ -110,15 +110,27 @@ func TestHandoffNoSteps(t *testing.T) {
 	})
 }
 
-// handoff-start-clarity S7: every Orca handoff says this session is the root.
+// orca-report-to-root S1, S9: a replacing Orca handoff says the new session
+// takes over as the root, a delegating one that this session stays it, and none
+// says that Orca relays no reports.
 func TestHandoffOrcaRoot(t *testing.T) {
 	orcaHandoff(t, "handoff_in_app: true\n")
-	for _, args := range [][]string{nil, {"--delegate"}, {"--role", "validate"}} {
-		out, _ := mustRun(t, append([]string{"change", "handoff", "--change", "demo", "--session", "s1"}, args...)...)
-		for _, want := range []string{"this session is the root for starting sessions", "Orca does not relay reports"} {
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{nil, []string{"takes over as the root of change demo", "does not hand off"}},
+		{[]string{"--role", "validate"}, []string{"takes over as the root of change demo", "does not hand off"}},
+		{[]string{"--delegate"}, []string{"this session is the root for starting sessions", "wait for the report"}},
+	} {
+		out, _ := mustRun(t, append([]string{"change", "handoff", "--change", "demo", "--session", "s1"}, c.args...)...)
+		for _, want := range c.want {
 			if !strings.Contains(out, want) {
-				t.Errorf("handoff %v lacks %q:\n%s", args, want, out)
+				t.Errorf("handoff %v lacks %q:\n%s", c.args, want, out)
 			}
+		}
+		if strings.Contains(out, "does not relay") {
+			t.Errorf("handoff %v still says Orca relays no reports:\n%s", c.args, out)
 		}
 	}
 }
