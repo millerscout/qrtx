@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "chain-chat-closes",
+  "scenario": "S14",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "486dbc5924530ee9fb8b6ee63062c6bb9523d07fbb842665e8334f13f214c704",
+  "test": {
+    "command": "go test ./src/core -run 'HandoffOrca|Chain'",
+    "exit": 0,
+    "result": "pass",
+    "base": "3bd646adaa1208559485db08fec69cfda2747383",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

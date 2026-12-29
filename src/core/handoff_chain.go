@@ -30,9 +30,13 @@ var (
 	chainOrca  = runOrca
 	chainNow   = time.Now
 	chainSleep = time.Sleep
-	// chainMerged is nil once the change is merged (finish-before-close).
-	chainMerged = ChangeMerged
-	chainTasks  = func(repoRoot, slug string) (done, total int, err error) {
+	// chainMerged is nil once the change is merged (finish-before-close). Its
+	// pending step names the form that waits.
+	chainMerged = func(repoRoot, slug string) error {
+		_, err := checkMerged(repoRoot, slug, true)
+		return err
+	}
+	chainTasks = func(repoRoot, slug string) (done, total int, err error) {
 		s, err := SummarizeChange(repoRoot, slug)
 		return s.TasksDone, s.TasksTotal, err
 	}
@@ -297,7 +301,7 @@ func orElse(s, alt string) string {
 func chainStartWorker(repoRoot, cli string, rec *ChainRecord, own, role, prompt, model, effort string, out io.Writer) (string, error) {
 	if !rec.Keep {
 		cfg, _ := LoadRepoConfig(repoRoot)
-		prompt += handoffChainCloseSentence(rec.Slug, cfg.HandoffCloseMode())
+		prompt += handoffChainCloseSentence(rec.Slug, role, cfg.HandoffCloseMode())
 	}
 	fallback := func(why error) (string, error) {
 		fmt.Fprintf(out, "chain: no worker for the %s session (%v); starting it as before; its chat stays open: the chain does not release it\n", role, why)
@@ -612,7 +616,7 @@ func chainArchived(repoRoot, slug string) bool {
 func chainReleaseFinished(repoRoot, cli string, rec *ChainRecord, w *ChainWorker, own, what string, out io.Writer) {
 	if !rec.Keep {
 		if err := chainMerged(repoRoot, rec.Slug); err != nil {
-			fmt.Fprintf(out, "chain: the chat stays open: %s and %v; the chain is done with it, so close it from that chat (`%s orca close-self --change %s`)\n", what, err, CLIName, rec.Slug)
+			fmt.Fprintf(out, "chain: the chat stays open: %s and %v; the chain is done with it, so close it from that chat (`%s orca close-self --change %s --wait`)\n", what, err, CLIName, rec.Slug)
 			return
 		}
 	}
@@ -686,7 +690,8 @@ func chainWaitValidate(repoRoot, cli string, rec *ChainRecord, own string, quiet
 // chainValidating.
 func chainStartValidate(repoRoot, cli string, rec *ChainRecord, own, model, effort string, out io.Writer) error {
 	slug := rec.Slug
-	h, err := WriteHandoffRole(repoRoot, slug, own, HandoffRoleValidate, false, chainNow())
+	// Not --from-chain: chainStartWorker adds those sentences itself.
+	h, err := WriteHandoffRole(repoRoot, slug, own, HandoffRoleValidate, false, false, chainNow())
 	// Whatever goes wrong from here, no watcher runs: --resume may go on at
 	// once, and the launching phase alone keeps a possible launch from being
 	// repeated.

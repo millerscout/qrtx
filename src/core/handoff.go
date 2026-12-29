@@ -473,17 +473,22 @@ func handoffModelEffort(cfg RepoConfig, cfgErr error) (model, effort string) {
 // without that heading is kept whole under it, and one that cannot be read
 // fails the call and is left as it is. The file is replaced atomically. It starts nothing: Launch only names commands.
 func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error) {
-	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, false, now)
+	return WriteHandoffRole(repoRoot, slug, session, HandoffRoleBuild, false, false, now)
 }
 
 // WriteHandoffRole is WriteHandoff for the session in role (build or
 // validate). With delegate the in-app steps keep the starting session open as
-// the parent of the new one. An unknown role fails before the file is read or
-// written.
-func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now time.Time) (Handoff, error) {
+// the parent of the new one. fromChain says that a validation chat the chain
+// started is being replaced: the new one closes as that one would have. An
+// unknown role, or fromChain with a delegation or another role, fails before
+// the file is read or written.
+func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain bool, now time.Time) (Handoff, error) {
 	prompt, err := HandoffPromptFor(strings.TrimSpace(slug), role)
 	if err != nil {
 		return Handoff{}, err
+	}
+	if fromChain && (delegate || role != HandoffRoleValidate) {
+		return Handoff{}, errors.New("--from-chain goes with --role validate and without --delegate")
 	}
 	slug = strings.TrimSpace(slug)
 	if !ValidChangeSlug(slug) {
@@ -538,6 +543,10 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	}
 	cfg, cfgErr := LoadRepoConfig(repoRoot)
 	model, effort := handoffModelEffort(cfg, cfgErr)
+	// Before the launch lines, so that they hold it with handoff_in_app off.
+	if fromChain {
+		prompt += handoffChainCloseSentence(slug, role, cfg.HandoffCloseMode())
+	}
 	h := Handoff{Slug: slug, Path: rel, Prompt: prompt, Model: model, Launch: handoffLaunch(worktree, prompt, model, effort)}
 	for _, line := range strings.Split(notes, "\n") {
 		if strings.TrimSpace(line) != "" {
@@ -555,7 +564,7 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 		case cli == "":
 			h.NoSteps = "the Orca CLI was not found (looked: " + strings.Join(looked, ", ") + "); put it on PATH, see docs/orca.md"
 		case worktree != "":
-			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn(), cfg.HandoffCloseMode(), os.Getenv(orcaSessionEnv))}
+			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn(), fromChain, cfg.HandoffCloseMode(), os.Getenv(orcaSessionEnv))}
 		}
 	}
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
@@ -751,10 +760,12 @@ func orcaLaunchArgs(worktree, prompt, model, effort string) []string {
 // only once it is merged.
 func handoffHandedOffCmd() string { return CLIName + " orca close-self --handed-off" }
 
-func handoffFinishedCmd(slug string) string { return CLIName + " orca close-self --change " + slug }
+func handoffFinishedCmd(slug string) string {
+	return CLIName + " orca close-self --change " + slug + " --wait"
+}
 
 // handoffPendingClose says what to do when the finishing close names something.
-const handoffPendingClose = "do the pending archive, commit, push or PR that the go-ahead covers and run the command again, stopping only when the merge is all that is left"
+const handoffPendingClose = "do the pending archive, commit or push that the go-ahead covers and run the command again. When it says it is waiting, open the PR if there is none and the go-ahead covers it, and end your turn: the chat closes after the merge"
 
 // handoffOrcaClose is how a chat that a replacement took over from closes
 // itself. Run in the background, the command closes after the last message is
@@ -784,8 +795,9 @@ const handoffRootSentence = " You are the root of this change, and only the user
 
 // handoffChainCloseSentence ends the prompt of a session the chain starts,
 // which closes itself by the handoff_close mode once it finished the change;
-// never adds nothing. It holds no quote or backtick.
-func handoffChainCloseSentence(slug, mode string) string {
+// never adds nothing. A validation session is also told to say that it came
+// from a chain when it is replaced. It holds no quote or backtick.
+func handoffChainCloseSentence(slug, role, mode string) string {
 	when := "Once you have archived the change and nothing is left for you to do"
 	switch mode {
 	case HandoffCloseNever:
@@ -793,7 +805,11 @@ func handoffChainCloseSentence(slug, mode string) string {
 	case HandoffCloseAsk:
 		when = "Once you have archived the change, nothing is left for you to do and the go-ahead of the user named archiving"
 	}
-	return " " + when + ", close this chat: run " + handoffFinishedCmd(slug) + " as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + ". Printed handoff steps take precedence over this."
+	sentence := " " + when + ", close this chat: run " + handoffFinishedCmd(slug) + " as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + ". Printed handoff steps take precedence over this."
+	if role == HandoffRoleValidate {
+		sentence += " When you hand this change off to another session, add --from-chain to the change handoff --role validate command."
+	}
+	return sentence
 }
 
 // handoffOrcaRootID is the form `orca agent send` takes for the session id that
@@ -897,14 +913,16 @@ func handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, cl
 // open as the root of the session it starts (rootID is this chat's id);
 // otherwise the new session replaces this one, which closes itself by the
 // handoff_close mode, and the new one is the root. A chain build keeps this
-// chat open.
-func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool, closeMode, rootID string) []string {
+// chat open. With fromChain the new session is no root: its prompt says when
+// it closes, and this chat closes right after the launch, because nothing
+// would wake it to link the PR.
+func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain, fromChain bool, closeMode, rootID string) []string {
 	chained := chain && role == HandoffRoleBuild
 	if delegate && !chained {
 		return handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, closeMode, handoffOrcaRootID(rootID))
 	}
 	// The chain's sessions get their own sentence, in chainStartWorker.
-	if !chained {
+	if !chained && !fromChain {
 		prompt += handoffRootSentence
 	}
 	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
@@ -931,12 +949,15 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 		}
 	}
 	// Without a delegation the started session reports to nobody.
-	if chained {
+	switch {
+	case chained:
 		steps = append(steps, "The chain watches its sessions itself, so they send no report to this one and this handoff has no parent: this session is the root for starting sessions, the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
-	} else {
+	case fromChain:
+		steps = append(steps, "The session these steps start carries on the validation of change "+slug+" for the chain and closes as its prompt says, and this handoff has no parent: the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
+	default:
 		steps = append(steps, "The session these steps start takes over as the root of change "+slug+", which only the user closes, and this handoff has no parent: the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
 	}
-	if role == HandoffRoleValidate {
+	if role == HandoffRoleValidate && !fromChain {
 		// The PR does not exist until the new session opens it, so the link and
 		// then the close come last.
 		steps[2] = "3. Do not close this chat yet: step 4 still needs it. Say in one line that it stays open until the PR is linked."

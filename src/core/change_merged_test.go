@@ -90,6 +90,49 @@ func TestChangeMergedOtherArchive(t *testing.T) {
 	wantPending(t, work, "not merged into origin/main")
 }
 
+// chain-chat-closes S2, S9: only a pushed, unmerged archive is pinned.
+func TestChangeMergedPin(t *testing.T) {
+	work := mergedRepo(t)
+	writeAt(t, filepath.Join(work, mergedFolder, changeFileName), "demo\n")
+	mergedCommit(t, work, "archive")
+	if pin, err := checkMerged(work, "demo", true); pin != nil || err == nil {
+		t.Fatalf("unpushed: pin %v, %v", pin, err)
+	}
+	gitT(t, work, "push", "origin", "demo")
+	pin, err := checkMerged(work, "demo", true)
+	if pin == nil || err == nil || pin.Folder != "2026-01-02-demo" || pin.Project != "." || pin.Main != canonicalRoot(work) || pin.held() == pin.Blob {
+		t.Fatalf("pushed: pin %+v, %v", pin, err)
+	}
+	gitT(t, work, "push", "origin", "HEAD:main")
+	if pin.held() != pin.Blob {
+		t.Fatal("merged archive not seen")
+	}
+	if pin, err := checkMerged(work, "demo", true); pin != nil || err != nil {
+		t.Fatalf("merged: pin %v, %v", pin, err)
+	}
+}
+
+// chain-chat-closes S2, S3: a failed fetch is said as such, with a default
+// branch known too, and still pins what is pushed.
+func TestChangeMergedPinFailedFetch(t *testing.T) {
+	work := mergedRepo(t)
+	writeAt(t, filepath.Join(work, mergedFolder, changeFileName), "demo\n")
+	mergedCommit(t, work, "archive")
+	gitT(t, work, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
+	check := func(pinned bool, step string) {
+		t.Helper()
+		pin, err := checkMerged(work, "demo", true)
+		if (pin != nil) != pinned || err == nil || !strings.Contains(err.Error(), "the merge could not be checked: git fetch") ||
+			!strings.Contains(err.Error(), step) || strings.Contains(err.Error(), "not merged") {
+			t.Fatalf("pin %v, %v", pin, err)
+		}
+	}
+	check(false, "push the branch")
+	// As a push leaves it, without an origin to reach.
+	gitT(t, work, "update-ref", "refs/remotes/origin/demo", "HEAD")
+	check(true, "open the PR")
+}
+
 // S6.
 func TestChangeMergedCannotCheck(t *testing.T) {
 	work := mergedRepo(t)

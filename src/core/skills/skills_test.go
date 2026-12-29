@@ -293,8 +293,8 @@ func TestSkillsSlim(t *testing.T) {
 	// when its paragraph is changed on purpose.
 	for name, hashes := range map[string][]string{
 		"sdd-apply": {
-			"42e772caa63fbf42804f9ac25375fcb59aaa830974f3eb59070cdb8c478713de", // sessions by role
-			"a39098a8c1c8e57a06ce99f878f014a75a66fe90feba5a37ca64947f57d3a644", // hand-back (only the user closes the root, keep-root-chat)
+			"67a8be17425414c999fed225499fa29d290e22ddfc6f4eac737b45d1158cc8e5", // sessions by role (--from-chain, chain-chat-closes)
+			"13c98b7414535b82b3210f10eb5fcdef5299ec548bf341d5e20a5cf2837c2782", // hand-back (chain chats wait for the merge, chain-chat-closes)
 			"5a89e001c3e7aff70554da0363bba2b7d977138eb5e244708049b4177cbf64db", // no session can be started
 			"3942ed8e5ee625eec66a83aa22864e746ef44651c0e0a07a7288cbdf9fe5382d", // child
 			"33bdb688c05eb1c1e30ba4e8a5f4ef8eb7bbdcfd355954eeb27d168dfcad5d77", // parent
@@ -364,6 +364,16 @@ func TestSkillApplyWait(t *testing.T) {
 	}
 }
 
+// repoDoc is a page of the repository's docs folder.
+func repoDoc(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(testroot.Dir(t), "docs", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 // handoff-closes-old-chat S12: the apply and archive skills name handoff_close
 // and its default, and say that always needs no go-ahead naming archiving.
 func TestSkillsNameHandoffClose(t *testing.T) {
@@ -389,9 +399,17 @@ func TestSkillsNameHandoffClose(t *testing.T) {
 		"apply ask":         {string(ref), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
 		// keep-root-chat S8: only the user closes the root, and a chat closes
 		// itself after finishing only when its own launch prompt says so.
-		"apply keeps root":   {string(ref), "Only the user closes the root, under every `handoff_close` value, a replacement that took over as the root included."},
-		"apply own prompt":   {string(ref), "A chat closes itself after finishing only when its own launch prompt says so"},
-		"apply merge":        {string(ref), "keeps it open until the change is archived and merged into origin's default branch"},
+		"apply keeps root": {string(ref), "Only the user closes the root, under every `handoff_close` value, a replacement that took over as the root included."},
+		"apply own prompt": {string(ref), "A chat closes itself after finishing only when its own launch prompt says so"},
+		"apply merge":      {string(ref), "keeps it open until the change is archived and merged into origin's default branch"},
+		// chain-chat-closes S15: which chats wait, and what a chain validation
+		// chat adds when it hands off.
+		"apply waits":        {string(ref), "Such a chat runs `qrtx orca close-self --change <slug> --wait`"},
+		"apply who waits":    {string(ref), "Only the chats the chain started and the replacements of its validation chat wait"},
+		"apply from chain":   {string(ref), "adds `--from-chain` to `qrtx change handoff --role validate`"},
+		"docs who waits":     {repoDoc(t, "orca.md"), "The chats that wait are the ones the chain starts, and a chat that replaces the chain's validation chat"},
+		"docs from chain":    {repoDoc(t, "orca.md"), "qrtx change handoff --change <slug> --role validate --from-chain"},
+		"docs config":        {repoDoc(t, "config.md"), "close itself with `--change <slug> --wait`"},
 		"propose keeps root": {string(propose), "Only the user closes the root, after the merge too, and a chat closes itself after finishing only when its own launch prompt says so."},
 		"archive skill":      {archive, "`handoff_close` (default `always`; see the sdd-apply skill) says when a replaced chat and a checked child close"},
 		"archive keeps root": {archive, "Only the user closes the root. A chat closes itself after finishing only when its own launch prompt says so."},
