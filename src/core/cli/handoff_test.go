@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1272,7 +1274,7 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 		"When the kind is structured (a chat) and there is a sessionId",
 		"chat rename --session <the sessionId from step 1> --name \"demo · build\"",
 		"When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line",
-		"3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self",
+		"3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self --handed-off",
 		"do not retry, do not run the later steps",
 	} {
 		if !strings.Contains(flat, want) {
@@ -1298,7 +1300,7 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 // of the Orca steps, the closing sentence reaches only the prompt in those
 // steps, and a desktop handoff and the launch lines hold no close-self.
 func TestChangeHandoffOrcaCloseMode(t *testing.T) {
-	const sentence = "run qrtx orca close-self as a background command, as your last tool call."
+	const sentence = "run qrtx orca close-self --change demo as a background command, as your last tool call."
 	for config, want := range map[string][2]bool{ // closes, asks the go-ahead
 		"handoff_in_app: true\n":                          {true, false},
 		"handoff_in_app: true\nhandoff_close: always\n":   {true, false},
@@ -1552,5 +1554,44 @@ func TestChangeHandoffOrcaDrift(t *testing.T) {
 				t.Errorf("orca %s has no --%s", cmd, f)
 			}
 		}
+	}
+}
+
+// S8 of finish-before-close.
+func TestCloseSelfFlags(t *testing.T) {
+	var got []string
+	pRoot, pHanded, pChange := closeRoot, closeHandedOff, closeChange
+	t.Cleanup(func() { closeRoot, closeHandedOff, closeChange = pRoot, pHanded, pChange })
+	closeRoot = func() (string, error) { got = append(got, "root"); return "r", nil }
+	closeHandedOff = func(io.Writer) { got = append(got, "handed-off") }
+	closeChange = func(root, slug string, _ io.Writer) { got = append(got, root+" "+slug) }
+	run := func(args ...string) (string, error) {
+		got = nil
+		var out, errOut strings.Builder
+		err := Run(append([]string{"orca", "close-self"}, args...), &out, &errOut)
+		return out.String() + errOut.String(), err
+	}
+
+	if _, err := run("--handed-off"); err != nil || strings.Join(got, ",") != "handed-off" {
+		t.Fatalf("--handed-off: %v %q", err, got)
+	}
+	if _, err := run("--change", "demo"); err != nil || strings.Join(got, ",") != "root,r demo" {
+		t.Fatalf("--change: %v %q", err, got)
+	}
+	out, err := run()
+	if err != nil || len(got) != 0 || strings.Count(out, "\n") != 1 || !strings.Contains(out, "--change <slug>") || !strings.Contains(out, "--handed-off") {
+		t.Fatalf("bare: %v %q %q", err, got, out)
+	}
+	for _, args := range [][]string{
+		{"--handed-off", "--change", "demo"}, {"--change", "demo", "--handed-off"}, {"--now"},
+		{"--change"}, {"--change", "../x"}, {"--change", "archive"}, {"--change", " demo"},
+	} {
+		if out, err := run(args...); err == nil || len(got) != 0 || !strings.Contains(out, "Usage:") {
+			t.Fatalf("%q: %v %q %q", args, err, got, out)
+		}
+	}
+	closeRoot = func() (string, error) { return "", errors.New("no root") }
+	if out, err := run("--change", "demo"); err != nil || len(got) != 0 || !strings.Contains(out, "no root; this chat stays open") {
+		t.Fatalf("no root: %v %q %q", err, got, out)
 	}
 }

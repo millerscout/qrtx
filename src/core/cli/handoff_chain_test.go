@@ -50,7 +50,7 @@ func TestHandoffOrcaStepsChain(t *testing.T) {
 		"Do not start or name a session yourself",
 		"say its last line in one line",
 		"change chain --change demo --resume",
-		"3. Only when the chain ended without stopping and the change is archived, close this chat: run qrtx orca close-self",
+		"3. Only when the chain ended without stopping, close this chat: run qrtx orca close-self --change demo",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output lacks %q:\n%s", want, out)

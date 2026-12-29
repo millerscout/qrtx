@@ -105,8 +105,17 @@ func chainFixture(t *testing.T) *chainFix {
 		}
 	}
 	chainTasks = func(string, string) (int, int, error) { return f.done, f.total, nil }
+	// An archived change counts as merged, unless a test says otherwise.
+	pMerged := chainMerged
+	chainMerged = func(root, slug string) error {
+		if !chainArchived(root, slug) {
+			return errors.New(slug + " is not archived")
+		}
+		return nil
+	}
 	t.Cleanup(func() {
 		chainOrca, chainNow, chainSleep, chainTasks, chainPoll, waitCheck = pOrca, pNow, pSleep, pTasks, pPoll, pWait
+		chainMerged = pMerged
 	})
 	return f
 }

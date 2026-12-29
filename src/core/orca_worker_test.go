@@ -234,6 +234,50 @@ func TestChainRelease(t *testing.T) {
 			t.Errorf("releases %q\n%s", got, out)
 		}
 	})
+	// finish-before-close S10.
+	t.Run("an unmerged change keeps the finishing chat", func(t *testing.T) {
+		f, w := workerFixture(t)
+		f.done = 2
+		w.outcomes["disp-1"] = "succeeded"
+		w.outcomes["disp-2"] = "succeeded"
+		chainMerged = func(string, string) error { return errors.New("demo is not merged") }
+		out, err := f.run(false)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		// The build worker handed to the validate one; only the latter stays.
+		if got := f.orca.called("orchestration|worker-release|"); len(got) != 1 {
+			t.Errorf("releases %q\n%s", got, out)
+		}
+		for _, want := range []string{"the chat stays open: the validate worker reported and demo is not merged", "orca close-self --change demo"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the output lacks %q:\n%s", want, out)
+			}
+		}
+	})
+	t.Run("an unmerged archive keeps the build chat that archived", func(t *testing.T) {
+		f, w := workerFixture(t)
+		chainMerged = func(string, string) error { return errors.New("demo is not merged") }
+		archived := false
+		chainTasks = func(string, string) (int, int, error) {
+			if archived {
+				return 0, 0, errors.New("gone")
+			}
+			return 1, 2, nil
+		}
+		f.onPoll = func(int) {
+			if w.starts == 1 && !archived {
+				moveDemoToArchive(t, f.root)
+				archived = true
+			}
+		}
+		f.orca.lists = [][]map[string]string{{}, {working("build")}}
+		out, err := f.run(false)
+		wantErr(t, err, "is archived")
+		if got := f.orca.called("orchestration|worker-release|"); len(got) != 0 || !strings.Contains(out, "the build session archived demo and demo is not merged") {
+			t.Errorf("releases %q\n%s", got, out)
+		}
+	})
 	t.Run("S13 a refused or unknown release leaves the chat open", func(t *testing.T) {
 		for _, state := range []string{"error", "release_unknown"} {
 			_, out := run(t, state, true)

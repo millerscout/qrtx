@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "finish-before-close",
+  "scenario": "S7",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "52d4d3a1545a83337fb1bcc3f819df4514bc3023b798e7d19ef6503bd8f34db7",
+  "test": {
+    "command": "go test ./src/core -run 'ChangeMerged|CloseSelf|Orca|Handoff|Chain'",
+    "exit": 0,
+    "result": "pass",
+    "base": "bb798f2d3ab461d840a9e65a90b0e53ea2cbafed",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

@@ -294,14 +294,14 @@ func TestSkillsSlim(t *testing.T) {
 	for name, hashes := range map[string][]string{
 		"sdd-apply": {
 			"42e772caa63fbf42804f9ac25375fcb59aaa830974f3eb59070cdb8c478713de", // sessions by role
-			"70e2040d3af644d339bb328aefa0f87d97eb5b84d89db4bb6cf6671226ee351c", // hand-back (handoff_close sentence added by handoff-closes-old-chat)
+			"3e12ed447d781e8d2ee9c1866b856ff933d7e637258236d3cafc432dbe77181a", // hand-back (close-self forms added by finish-before-close)
 			"5a89e001c3e7aff70554da0363bba2b7d977138eb5e244708049b4177cbf64db", // no session can be started
 			"3942ed8e5ee625eec66a83aa22864e746ef44651c0e0a07a7288cbdf9fe5382d", // child
 			"33bdb688c05eb1c1e30ba4e8a5f4ef8eb7bbdcfd355954eeb27d168dfcad5d77", // parent
 			"153515379408d61e02af001846f2327e3bc4c64badf4a40d3615c2787e24c51f", // Orca workers
 		},
 		"sdd-propose": {
-			"ffe2f8ce5cee613e458ddcc162014269d57f5763b612a6f6e2dbbdc5a8d00c61", // step 10 (handoff_close rule added by handoff-closes-planning-chat)
+			"bc52f37a029073abd506c4ac611ec3141f00f4bdbf019a1e177ad929444f24d4", // step 10 (close-self forms added by finish-before-close)
 		},
 	} {
 		ref, err := os.ReadFile(filepath.Join(name, "references", "handoff.md"))
@@ -381,14 +381,17 @@ func TestSkillsNameHandoffClose(t *testing.T) {
 		t.Error("propose: an Orca planning chat is still told to stay open as the parent")
 	}
 	for name, c := range map[string]struct{ text, want string }{
-		"propose default":   {string(propose), "`always`, the default, closes it with `qrtx orca close-self` once the new session has started, as the printed close step says, with no question about archiving"},
+		"propose default":   {string(propose), "`always`, the default, closes it with `qrtx orca close-self --handed-off` once the new session has started, as the printed close step says, with no question about archiving"},
 		"propose ask":       {string(propose), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
 		"propose no phases": {string(propose), "for a change with phases and for a handoff the user asks for on a change without them"},
 		"propose outside":   {string(propose), "outside Orca this session stays open as the build session's parent"},
-		"apply default":     {string(ref), "`always`, the default, closes it with `qrtx orca close-self` once the new session has started, with no question about archiving"},
+		"apply default":     {string(ref), "`always`, the default, closes it with `qrtx orca close-self --handed-off` once the new session has started, with no question about archiving"},
 		"apply ask":         {string(ref), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
-		"apply child":       {string(ref), "with `handoff_close` at `always` (the default) it closes its own chat with `qrtx orca close-self`"},
+		"apply child":       {string(ref), "with `handoff_close` at `always` (the default) it closes its own chat with `qrtx orca close-self --change <slug>`"},
+		"apply merge":       {string(ref), "keeps the chat open until the change is archived and merged into origin's default branch"},
+		"propose merge":     {string(propose), "`qrtx orca close-self --change <slug>`, which keeps it open until the change is merged"},
 		"archive skill":     {archive, "an Orca session closes its own chat by `handoff_close` (default `always`; see the sdd-apply skill)"},
+		"archive merge":     {archive, "stays open until the merge: it closes with `qrtx orca close-self --change <slug>`"},
 	} {
 		if !strings.Contains(c.text, c.want) {
 			t.Errorf("%s: lacks %q", name, c.want)

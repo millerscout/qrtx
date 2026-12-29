@@ -30,15 +30,31 @@ var closeSelfDelay = 15 * time.Second
 
 var closeSelfSleep = time.Sleep
 
-// CloseSelf closes the chat named by ORCA_AGENT_SESSION_ID and no other. It
-// never fails: when it cannot close, it prints why and that the chat stays
-// open.
-func CloseSelf(out io.Writer) {
+// CloseSelfHandedOff closes the chat of a session whose change goes on in
+// another one; it looks at no change.
+func CloseSelfHandedOff(out io.Writer) {
 	if err := closeSelf(out); err != nil {
-		fmt.Fprintf(out, "close-self: %v; this chat stays open\n", err)
+		CloseSelfStays(out, err)
 	}
 }
 
+// CloseSelfChange closes the chat that finished change slug of the project at
+// root, and only once ChangeMerged proves the merge (finish-before-close). The
+// check comes first, so that a missing Orca never hides the pending step.
+func CloseSelfChange(root, slug string, out io.Writer) {
+	if err := ChangeMerged(root, slug); err != nil {
+		CloseSelfStays(out, err)
+		return
+	}
+	CloseSelfHandedOff(out)
+}
+
+// CloseSelfStays is the one line of a chat that is not closed.
+func CloseSelfStays(out io.Writer, why error) {
+	fmt.Fprintf(out, "close-self: %v; this chat stays open\n", why)
+}
+
+// closeSelf closes the chat named by ORCA_AGENT_SESSION_ID and no other.
 func closeSelf(out io.Writer) error {
 	id := os.Getenv(orcaSessionEnv)
 	if id == "" {

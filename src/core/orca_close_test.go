@@ -72,7 +72,7 @@ func TestCloseSelf(t *testing.T) {
 		socket, requests := fakeOrcaSocket(t, okAnswer)
 		slept := closeSelfFixture(t, socket, "root-chat")
 		var out strings.Builder
-		CloseSelf(&out)
+		CloseSelfHandedOff(&out)
 		req := <-requests
 		params, _ := req["params"].(map[string]any)
 		if req["method"] != "agentSession.close" || req["authToken"] != "secret-token" || params["sessionId"] != "root-chat" {
@@ -86,11 +86,38 @@ func TestCloseSelf(t *testing.T) {
 		socket, requests := fakeOrcaSocket(t, okAnswer)
 		closeSelfFixture(t, socket, "another-chat")
 		var out strings.Builder
-		CloseSelf(&out)
+		CloseSelfHandedOff(&out)
 		if len(requests) != 0 || !strings.Contains(out.String(), "stays open") {
 			t.Fatalf("%d requests, output %q", len(requests), out.String())
 		}
 	})
+}
+
+// finish-before-close S1, S2.
+func TestCloseSelfChange(t *testing.T) {
+	const okAnswer = `{"id":"ID","ok":true,"result":{"ok":true}}`
+	work := mergedRepo(t)
+	writeAt(t, changeFilePath(work, "demo"), "demo\n")
+	socket, requests := fakeOrcaSocket(t, okAnswer)
+	closeSelfFixture(t, socket, "root-chat")
+	var out strings.Builder
+	CloseSelfChange(work, "demo", &out)
+	if len(requests) != 0 || out.String() != "close-self: demo is not archived: run /sdd-archive demo; this chat stays open\n" {
+		t.Fatalf("%d requests, output %q", len(requests), out.String())
+	}
+
+	if err := os.RemoveAll(changeDir(work, "demo")); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, filepath.Join(work, mergedFolder, changeFileName), "demo\n")
+	mergedCommit(t, work, "archive")
+	gitT(t, work, "push", "origin", "HEAD:main")
+	writeAt(t, filepath.Join(work, "README.md"), "uncommitted\n")
+	out.Reset()
+	CloseSelfChange(work, "demo", &out)
+	if len(requests) != 1 || !strings.Contains(out.String(), "closed;") {
+		t.Fatalf("%d requests, output %q", len(requests), out.String())
+	}
 }
 
 // The method is internal to Orca: where the app is installed, it must still
@@ -113,7 +140,7 @@ func TestCloseSelfStaysOpen(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			closeSelfFixture(t, socket, "root-chat")
 			var out strings.Builder
-			CloseSelf(&out)
+			CloseSelfHandedOff(&out)
 			last := strings.Split(strings.TrimSpace(out.String()), "\n")
 			if got := last[len(last)-1]; !strings.HasSuffix(got, "this chat stays open") {
 				t.Fatalf("output %q", out.String())
