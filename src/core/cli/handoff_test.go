@@ -1260,6 +1260,73 @@ func orcaHandoff(t *testing.T, config string) string {
 	return root
 }
 
+// change-workspace S1,S4: a busy folder prints no launch line, and --here
+// builds in it.
+func TestChangeHandoffBusyFolder(t *testing.T) {
+	root := orcaHandoff(t, "handoff_in_app: true\n")
+	script := "#!/bin/sh\necho '{\"ok\":true,\"result\":{\"agents\":[{\"state\":\"working\",\"title\":\"x\"}]}}'\n"
+	bin := strings.SplitN(os.Getenv("PATH"), string(os.PathListSeparator), 2)[0]
+	name := "orca"
+	if runtime.GOOS == "linux" {
+		name = "orca-ide"
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake Orca CLI is a shell script")
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "checkout", "-q", "-B", "demo")
+	out, _ := mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--delegate")
+	for _, want := range []string{"an agent is working here", "cannot move", "--delegate --here"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"agent launch", "claude ", "The prompt for the next session", "No agent CLI found"} {
+		if strings.Contains(out, not) {
+			t.Errorf("a busy folder prints %q:\n%s", not, out)
+		}
+	}
+	out, _ = mustRun(t, "change", "handoff", "--change", "demo", "--session", "s1", "--delegate", "--here")
+	if !strings.Contains(out, "agent launch") {
+		t.Errorf("--here launches nothing:\n%s", out)
+	}
+	if !strings.Contains(readHandoff(t, root, "demo"), "- Build folder: "+root+"\n") {
+		t.Errorf("no build folder line:\n%s", readHandoff(t, root, "demo"))
+	}
+}
+
+// change-workspace S5: the command moves an uncommitted plan to the checkout on
+// its branch and ends with the folder and the next command.
+func TestWorkspaceMoveCommand(t *testing.T) {
+	root := handoffProject(t, false)
+	if _, _, err := run(t, "workspace", "move"); err == nil {
+		t.Fatal("a move without a slug passed")
+	}
+	if _, _, err := run(t, "workspace", "move", "demo"); err == nil || !strings.Contains(err.Error(), "git already tracks") {
+		t.Fatalf("a tracked plan: %v", err)
+	}
+	mustRun(t, "change", "new", "fresh")
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(parent, "fresh")
+	gitIn(t, root, "worktree", "add", "-q", "-b", "fresh", wt)
+	out, _ := mustRun(t, "workspace", "move", "fresh")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if last := lines[len(lines)-1]; !strings.Contains(last, wt) || !strings.Contains(last, "change handoff --change fresh --delegate") {
+		t.Errorf("last line %q", last)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "sdd", "changes", "fresh", "change.sdd.md")); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "sdd", "changes", "fresh")); !os.IsNotExist(err) {
+		t.Errorf("the plan is still here: %v", err)
+	}
+}
+
 // orca-native-handoff S1,S4,S7,S9: the steps inside Orca.
 func TestChangeHandoffOrcaSteps(t *testing.T) {
 	orcaHandoff(t, "handoff_in_app: true\n")

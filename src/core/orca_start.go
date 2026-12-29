@@ -1,9 +1,13 @@
 package qrtx
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -679,4 +683,382 @@ func orcaBusyAgent(cli string) ([]orcaAgent, error) {
 		busy = append(busy, found)
 	}
 	return busy, nil
+}
+
+// WorkspaceMove is what `workspace move` decided to do (change-workspace),
+// before it changes anything.
+type WorkspaceMove struct {
+	Slug string
+	// From is the folder the plan leaves, "" when the move is already done.
+	From string
+	// To is the checkout on branch Slug that takes the plan, "" when a
+	// workspace has to be made from Base.
+	To, Main, Base string
+}
+
+// PlanWorkspaceMove checks that the folder of change slug can move from
+// repoRoot to a workspace on branch slug. It changes nothing and makes no Orca
+// call; a refusal says why.
+func PlanWorkspaceMove(repoRoot, slug string, who SessionInfo, now time.Time) (*WorkspaceMove, error) {
+	if !ValidChangeSlug(slug) || slug == archiveDirName {
+		return nil, fmt.Errorf("invalid change slug %q: use lowercase kebab-case", slug)
+	}
+	list, err := listWorktrees(repoRoot)
+	if err != nil || len(list) == 0 {
+		return nil, fmt.Errorf("%s is not in a git repository", repoRoot)
+	}
+	here := canonicalRoot(repoRoot)
+	if top := canonicalRoot(gitToplevel(repoRoot)); top != here {
+		return nil, fmt.Errorf("the project root %s is not the repository root %s; the move needs them to be the same", repoRoot, top)
+	}
+	m := &WorkspaceMove{Slug: slug, Main: canonicalRoot(list[0].Path)}
+	m.Base = defaultBranchRef(m.Main)
+	for _, w := range list {
+		path := canonicalRoot(w.Path)
+		if _, err := os.Stat(path); err == nil && w.Branch == slug && path != here && path != m.Main {
+			m.To = path
+		}
+	}
+	source := changeDir(here, slug)
+	if _, err := os.Stat(source); err != nil {
+		if m.To == "" && gitBranch(here) == slug && activeChange(here, slug) {
+			m.To = here
+		}
+		aside := moveAside(here, slug)
+		if m.To != "" && activeChange(m.To, slug) {
+			// What an earlier move renamed aside and could not delete.
+			_ = os.RemoveAll(aside)
+			return m, nil
+		}
+		if _, err := os.Stat(aside); err == nil {
+			return nil, fmt.Errorf("no active change %q here or in a workspace on branch %s; an earlier move left a copy of its folder in %s", slug, slug, aside)
+		}
+		return nil, fmt.Errorf("no active change %q here or in a workspace on branch %s", slug, slug)
+	}
+	m.From = here
+	if !activeChange(here, slug) {
+		return nil, fmt.Errorf("no active change %q here: %s has no %s", slug, source, changeFileName)
+	}
+	planDir := changesDirName + "/" + slug
+	tracked, err := gitOut(here, "ls-files", "--", planDir)
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	if strings.TrimSpace(tracked) != "" {
+		return nil, fmt.Errorf("git already tracks %s/ here; nothing was changed: build in this folder, or move its commits to another branch first", planDir)
+	}
+	if folder := handoffBuildFolderOf(here, slug); folder != "" {
+		return nil, fmt.Errorf("%s of %s says the build runs in %s; a build under way is not moved", HandoffFile, slug, folder)
+	}
+	claims, err := ReadScopedClaims(here, now)
+	if err != nil {
+		return nil, err
+	}
+	manifest, _ := os.ReadFile(changeFilePath(here, slug))
+	links := newLinker(here)
+	chat := strings.TrimPrefix(who.OrcaChat, "orca_session_id:")
+	for _, c := range claims {
+		if !c.Live || c.Session == who.ID || strings.HasSuffix(c.Key, "/plan") {
+			continue
+		}
+		if chat != "" && strings.TrimPrefix(c.OrcaChat, "orca_session_id:") == chat {
+			continue
+		}
+		if held, _ := changesHeld(links, here, c.Key, []string{slug}, []string{string(manifest)}, []int{0}); len(held) > 0 {
+			return nil, fmt.Errorf("session %s claims %s; a build under way is not moved", c.Session, c.Key)
+		}
+	}
+	if m.To != "" {
+		return m, m.checkTarget(m.To)
+	}
+	if gitBranch(here) == slug {
+		return nil, fmt.Errorf("this folder is on branch %s, so no workspace can take that name; switch it to another branch first", slug)
+	}
+	path := shellQuote(filepath.Join(filepath.Dir(m.Main), filepath.Base(m.Main)+"-"+slug))
+	if _, err := gitOut(m.Main, "show-ref", "--verify", "--quiet", "refs/heads/"+slug); err == nil {
+		return nil, fmt.Errorf("branch %s exists and no checkout on it can be reused; nothing was changed. Free the name with `git branch -m %s %s-old`, or give the branch a checkout with `git worktree add %s %s`, and run this again", slug, slug, slug, path, slug)
+	}
+	if _, err := gitOut(m.Main, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+slug); err == nil {
+		return nil, fmt.Errorf("branch origin/%s exists and no checkout on it can be reused; nothing was changed. Free the name by deleting the branch on origin, or give it a checkout with `git worktree add --track -b %s %s origin/%s`, and run this again", slug, slug, path, slug)
+	}
+	if m.Base == "" {
+		return nil, fmt.Errorf("no default branch (main or master) found to cut branch %s from", slug)
+	}
+	if out, err := gitOut(m.Main, "ls-tree", "--name-only", m.Base, planDir+"/"); err == nil && strings.TrimSpace(out) != "" {
+		return nil, fmt.Errorf("%s already holds %s/, so the new workspace would hold another plan; nothing was changed", m.Base, planDir)
+	}
+	return m, nil
+}
+
+// checkTarget refuses when checkout to holds another plan of the change.
+func (m *WorkspaceMove) checkTarget(to string) error {
+	target := changeDir(to, m.Slug)
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	have, err := planSnapshot(target)
+	if err != nil {
+		return err
+	}
+	want, err := planSnapshot(changeDir(m.From, m.Slug))
+	if err != nil {
+		return err
+	}
+	delete(have, HandoffFile)
+	delete(want, HandoffFile)
+	if !maps.Equal(have, want) {
+		return fmt.Errorf("%s holds a different plan than %s; nothing was changed: keep the right one and remove the other", target, changeDir(m.From, m.Slug))
+	}
+	return nil
+}
+
+// Run makes the workspace when none is there, without an agent, carries the
+// plan to it and removes it from the old folder. After any failure the plan is
+// whole in the old folder or in the new one.
+func (m *WorkspaceMove) Run(out, warn io.Writer) error {
+	if m.From == "" {
+		fmt.Fprintf(out, "change %s is already in its workspace\n", m.Slug)
+		m.next(out)
+		return nil
+	}
+	reused := m.To != ""
+	if !reused {
+		if err := m.create(out, warn); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(out, "reusing %s, on branch %s\n", m.To, m.Slug)
+	}
+	if err := m.carry(warn); err != nil {
+		return fmt.Errorf("%w\nthe plan stays in %s; the workspace %s is left behind, and running this again reuses it", err, changeDir(m.From, m.Slug), m.To)
+	}
+	old, _ := os.ReadFile(filepath.Join(m.From, RepoConfigFile))
+	moved, _ := os.ReadFile(filepath.Join(m.To, RepoConfigFile))
+	if !bytes.Equal(old, moved) {
+		fmt.Fprintf(warn, "warning: %s differs between %s and %s; the settings of this folder do not follow\n", RepoConfigFile, m.From, m.To)
+	}
+	fmt.Fprintf(out, "moved %s/%s out of %s\n", changesDirName, m.Slug, m.From)
+	m.next(out)
+	return nil
+}
+
+// next is the last line of a move: the folder and the command to run there.
+func (m *WorkspaceMove) next(out io.Writer) {
+	fmt.Fprintf(out, "next, in %s: cd %s && %s change handoff --change %s --delegate\n", m.To, shellQuote(m.To), CLIName, m.Slug)
+}
+
+// create makes the workspace on branch Slug and sets To.
+func (m *WorkspaceMove) create(out, warn io.Writer) error {
+	cli, looked := findOrcaCLI()
+	if cli == "" {
+		return fmt.Errorf("no Orca CLI found (looked for %s); nothing was changed", strings.Join(looked, ", "))
+	}
+	if err := orcaReady(cli); err != nil {
+		return err
+	}
+	if _, err := OrcaRegister(cli, m.Main, orcaCallTimeout, out, warn); err != nil {
+		return err
+	}
+	before := map[string]bool{}
+	if list, err := listWorktrees(m.Main); err == nil {
+		for _, w := range list {
+			before[canonicalRoot(w.Path)] = true
+		}
+	}
+	// What a failed call left behind, to be named.
+	left := func() string {
+		list, err := listWorktrees(m.Main)
+		if err != nil {
+			return "check `git worktree list` for a workspace left behind"
+		}
+		var made []string
+		for _, w := range list {
+			if p := canonicalRoot(w.Path); !before[p] {
+				made = append(made, fmt.Sprintf("%s (branch %s)", p, w.Branch))
+			}
+		}
+		if len(made) == 0 {
+			return "no workspace was made"
+		}
+		return "left behind: " + strings.Join(made, ", ")
+	}
+	fmt.Fprintf(out, "making an Orca workspace on branch %s from %s; the repository's orca.yaml setup will run\n", m.Slug, m.Base)
+	raw, err := runOrca(cli, orcaLaunchTimeout, "worktree", "create", "--repo", "path:"+m.Main, "--name", m.Slug, "--branch", m.Slug,
+		"--base-branch", m.Base, "--setup", "run", "--no-parent")
+	if err != nil {
+		return fmt.Errorf("%w\nthe plan stays in %s; %s", err, m.From, left())
+	}
+	var made struct {
+		Worktree struct {
+			Path   string `json:"path"`
+			Branch string `json:"branch"`
+		} `json:"worktree"`
+	}
+	if err := json.Unmarshal(raw, &made); err != nil || made.Worktree.Path == "" || made.Worktree.Branch == "" {
+		return fmt.Errorf("orca worktree create: unreadable answer: %s\nthe plan stays in %s; %s", raw, m.From, left())
+	}
+	path, branch := canonicalRoot(made.Worktree.Path), strings.TrimPrefix(made.Worktree.Branch, "refs/heads/")
+	if branch != m.Slug {
+		return fmt.Errorf("orca made %s on branch %s, not %s; the plan stays in %s: remove that workspace, or rename its branch with `git -C %s branch -m %s %s` and run this again",
+			path, branch, m.Slug, m.From, shellQuote(path), shellQuote(branch), m.Slug)
+	}
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() || path == m.From {
+		return fmt.Errorf("orca worktree create answered %s, which is not a new folder; the plan stays in %s; %s", path, m.From, left())
+	}
+	m.To = path
+	return nil
+}
+
+// carry copies the folder of the change to To, compares, puts it in place and
+// removes it from From.
+func (m *WorkspaceMove) carry(warn io.Writer) error {
+	source, target := changeDir(m.From, m.Slug), changeDir(m.To, m.Slug)
+	want, err := planSnapshot(source)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	placed := false
+	if _, err := os.Lstat(target); err == nil {
+		if err := m.checkTarget(m.To); err != nil {
+			return err
+		}
+		// An earlier move got this far. Its handoff note is the newer one only
+		// while no build was started there.
+		if note, ok := want[HandoffFile]; ok && handoffBuildFolderOf(m.To, m.Slug) == "" {
+			if err := writeFileAtomic(filepath.Join(target, HandoffFile), []byte(note.body)); err != nil {
+				return err
+			}
+		}
+	} else {
+		temp := moveAside(m.To, m.Slug)
+		if err := os.RemoveAll(temp); err != nil {
+			return err
+		}
+		defer os.RemoveAll(temp)
+		if err := copyPlan(source, temp); err != nil {
+			return fmt.Errorf("copy the plan: %w", err)
+		}
+		got, err := planSnapshot(temp)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(got, want) {
+			return fmt.Errorf("the copy of %s does not match it", source)
+		}
+		if err := os.Rename(temp, target); err != nil {
+			return err
+		}
+		placed = true
+	}
+	// Gone since it was copied: another move took it, and target may hold the
+	// only copy.
+	if _, err := os.Lstat(source); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if now, err := planSnapshot(source); err != nil || !maps.Equal(now, want) {
+		if placed {
+			_ = os.RemoveAll(target)
+		}
+		return fmt.Errorf("%s changed while it was copied; run this again", source)
+	}
+	// Renamed aside first, so that a removal that stops half way leaves no
+	// partial plan in the old folder.
+	gone := moveAside(m.From, m.Slug)
+	if err := os.RemoveAll(gone); err != nil {
+		return err
+	}
+	if err := os.Rename(source, gone); err != nil {
+		return err
+	}
+	// The plan is in the new folder now, so this does not fail the move.
+	if err := os.RemoveAll(gone); err != nil {
+		fmt.Fprintf(warn, "warning: the move is done, but %s could not be deleted: %v\n", gone, err)
+	}
+	return nil
+}
+
+// moveAside is where a move keeps a plan folder of slug in the checkout root
+// while it copies or removes it: beside sdd/changes, so that it is never read
+// as a change.
+func moveAside(root, slug string) string {
+	return filepath.Join(filepath.Dir(changesRoot(root)), ".move-"+slug)
+}
+
+// planEntry is one file, folder or link of a change folder.
+type planEntry struct {
+	mode fs.FileMode
+	body string
+}
+
+// planSnapshot reads a change folder, keyed by slash-separated relative path.
+func planSnapshot(dir string) (map[string]planEntry, error) {
+	out := map[string]planEntry{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		e := planEntry{mode: info.Mode() & (fs.ModeType | 0o100)}
+		switch {
+		case d.IsDir():
+		case info.Mode()&fs.ModeSymlink != 0:
+			if e.body, err = os.Readlink(path); err != nil {
+				return err
+			}
+		case info.Mode().IsRegular():
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			e.body = string(b)
+		default:
+			return fmt.Errorf("%s is not a file, folder or link", path)
+		}
+		out[filepath.ToSlash(rel)] = e
+		return nil
+	})
+	return out, err
+}
+
+// copyPlan copies the change folder from to the new folder to.
+func copyPlan(from, to string) error {
+	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(to, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(dst, 0o755)
+		case info.Mode()&fs.ModeSymlink != 0:
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, dst)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, b, info.Mode().Perm())
+	})
 }

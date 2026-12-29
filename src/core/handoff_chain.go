@@ -327,7 +327,7 @@ func chainStartWorker(repoRoot, cli string, rec *ChainRecord, own, role, prompt,
 		return "", err
 	}
 	title := rec.Slug + " · " + role
-	task, dispatch, _, startErr := startOrcaWorker(cli, orcaWorkerStartArgs(rec.Run, "current", title, prompt, model, effort))
+	task, dispatch, _, startErr := startOrcaWorker(cli, orcaWorkerStartArgs(rec.Run, "path:"+rec.Folder, title, prompt, model, effort))
 	if startErr != nil {
 		const check = "the worker may have started: check `orca agent list` before running this again"
 		after, err := chainSessions(cli, rec.Folder, own)

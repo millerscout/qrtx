@@ -46,6 +46,10 @@ type RepoConfig struct {
 	// PRMode is how /sdd-apply splits a change into pull requests: change (the
 	// default) puts every phase in one PR, phase opens one PR per phase.
 	PRMode string `yaml:"pr_mode"`
+	// CleanupIgnore lists ignored paths, from the repository root, that
+	// `change cleanup` may delete with a merged worktree, such as build
+	// output. A folder ends in "/".
+	CleanupIgnore []string `yaml:"cleanup_ignore"`
 	// EditGuard set to off silences the `sync edit-guard` hook, which reminds
 	// agents to use the Edit tool after a scripted file edit.
 	EditGuard string `yaml:"edit_guard"`

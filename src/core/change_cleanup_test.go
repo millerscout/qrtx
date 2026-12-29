@@ -490,6 +490,34 @@ func wantLines(t *testing.T, out string, lines ...string) {
 	}
 }
 
+// change-workspace S16: ignored files that cleanup_ignore names go with the
+// worktree; any other still refuses it.
+func TestChangeCleanupIgnore(t *testing.T) {
+	e := newMergedCleanupEnv(t, "", "demo", "squash")
+	writeAt(t, filepath.Join(e.top, ".git", "info", "exclude"), "bin/\nbinary/\n.env\n")
+	config := filepath.Join(e.root, RepoConfigFile)
+	old, err := os.ReadFile(config)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	writeAt(t, config, string(old)+"\ncleanup_ignore:\n  - bin/\n  - ''\n  - .\n  - /\n")
+	writeT(t, e.wtTop, "bin/qrtx", "built\n")
+	for _, other := range []string{".env", "binary/x", "untracked.txt"} {
+		writeT(t, e.wtTop, other, "mine\n")
+		if p := e.plan(""); !p.Refused() || !strings.Contains(strings.Join(p.Refusals, " "), strings.SplitN(other, "/", 2)[0]) {
+			t.Errorf("%s: refusals %v", other, p.Refusals)
+		}
+		if err := os.RemoveAll(filepath.Join(e.wtTop, strings.SplitN(other, "/", 2)[0])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := e.cleanup()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e.wantGone(out)
+}
+
 func TestChangeCleanupRun(t *testing.T) {
 	t.Run("merged", func(t *testing.T) {
 		e := newMergedCleanupEnv(t, "", "demo", "squash")

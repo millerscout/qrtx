@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "change-workspace",
+  "scenario": "S7",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "347e18e64f3040041cb10d51e6ca12ef9450c0cbf38c85b8630f80e96fabbaff",
+  "test": {
+    "command": "go test ./src/core -run 'HandoffOrca|HandoffBusy|WorkspaceMove|Chain'",
+    "exit": 0,
+    "result": "pass",
+    "base": "8d6792da1db2e36b8161f023f329553493f20d34",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

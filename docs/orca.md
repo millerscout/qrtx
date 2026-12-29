@@ -90,6 +90,29 @@ When a session's context fills up, `qrtx change handoff` writes `handoff.md` and
 
 To also have the validate session started for you, set `handoff_chain: on`. A build handoff then tells the agent to run `qrtx change chain --change <slug>` in the background; the command starts and names the build session, waits until the tasks are done and no other session is at work, and starts and names the validate session. It polls `orca agent list` because `orca agent wait` only follows the turn of an `agent send`. See [sync.md](sync.md#the-chain-in-orca) for what stops it and how `--resume` goes on.
 
+### A busy folder gets a workspace of its own
+
+A build handoff starts in the planning chat's folder. So that two changes do not share a branch and its files, `qrtx change handoff --change <slug> --delegate` first looks for other work there, for the first build of a change only:
+
+- an agent that Orca lists as `working`, `blocked` or `waiting` (this chat and idle chats do not count);
+- a live claim of another session, made in this folder, for another change;
+- another active change whose `handoff.md` names this folder as its build folder;
+- a branch other than the default one and `<slug>` with commits that are not merged (a squash or rebase merge counts as merged).
+
+Uncommitted files alone do not make a folder busy. When `orca agent list` fails, a warning says so and the other three signals decide.
+
+A free folder builds as before. A busy one starts nothing: the steps run `qrtx workspace move <slug>` and then the handoff again from the new folder.
+
+```bash
+qrtx workspace move <slug>
+```
+
+The move makes an Orca workspace on branch `<slug>` from the default branch, with the `orca.yaml` setup and no agent, and moves `sdd/changes/<slug>/` there, byte for byte. Nothing else is touched, and a line says when `.sdd.yaml` differs between the two folders. It changes nothing when git already tracks a file of the change here, when a build is under way, or when branch `<slug>` exists, here or on origin, and no workspace on it can be reused. After a failure the plan is whole in the old folder, the line names any workspace left behind, and running the move again reuses it. When the change cannot move, the steps say why; `change handoff --delegate --here` builds in the folder anyway.
+
+From then on the root runs its checks and later handoffs in the change's folder, and the chain starts its sessions there. `qrtx change cleanup <slug>`, run from the main checkout after the merge, removes the workspace. Ignored build output would stop it: list it under `cleanup_ignore` in `.sdd.yaml` (see [config.md](config.md)).
+
+Planning creates and switches no branch: `/sdd-propose` stays in your folder.
+
 ### The chat that stays as the root
 
 A `--delegate` handoff (the one a root uses to start a build or validate session, unless it is a chain build) keeps the starting chat open. Its launch prompt tells the new session that it is a child, names the root's `orca_session_id:` (from `ORCA_AGENT_SESSION_ID`) and holds the `orca agent send` line for its report. The child does its work, runs the handoff, releases its claims and sends one report: `PHASE DONE`, `CONTEXT FULL`, `BUILT` or the PR link on the first line and its own session ID on the next. It stays open. The root checks the report (`qrtx change status`, `git status --short`, the `verify:` commands), sends what failed back to the same chat, or, once that chat is no longer working, releases it with `CLOSE: <slug>` and starts the next session. The child closes only on that message. A report is not a go-ahead from you.

@@ -301,7 +301,7 @@ func TestSkillsSlim(t *testing.T) {
 			"153515379408d61e02af001846f2327e3bc4c64badf4a40d3615c2787e24c51f", // Orca workers
 		},
 		"sdd-propose": {
-			"a059b4e1acad55586534d4b40bfac51dbcb6d7047bfb6258dde9b6a1d08f8161", // step 10 (only the user closes the root, keep-root-chat)
+			"d333ce1abd53d6be1b75220861d73e39a079510f37c0bdc504bdfb5d9babf721", // step 10 (a busy folder gets a workspace, change-workspace)
 		},
 	} {
 		ref, err := os.ReadFile(filepath.Join(name, "references", "handoff.md"))
@@ -330,6 +330,31 @@ func TestSkillsSlim(t *testing.T) {
 	} {
 		if !strings.Contains(string(apply), want) {
 			t.Errorf("sdd-apply reference lacks %q", want)
+		}
+	}
+}
+
+// change-workspace S13: the references and docs name the new workspace of a
+// busy folder, and planning is told to create or switch no branch.
+func TestSkillsBusyFolder(t *testing.T) {
+	read := func(path ...string) string {
+		b, err := os.ReadFile(filepath.Join(path...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	for name, c := range map[string]struct{ text, want string }{
+		"propose planning":  {skillText(t, "sdd-propose"), "Create and switch no branch while planning"},
+		"propose go-ahead":  {read("sdd-propose", "references", "handoff.md"), "a new Orca workspace for the change when this folder is busy"},
+		"apply go-ahead":    {read("sdd-apply", "references", "handoff.md"), "The go-ahead question names that new workspace"},
+		"apply move":        {read("sdd-apply", "references", "handoff.md"), "`qrtx workspace move <slug>`"},
+		"orca doc":          {repoDoc(t, "orca.md"), "qrtx workspace move <slug>"},
+		"orca doc planning": {repoDoc(t, "orca.md"), "Planning creates and switches no branch"},
+		"sync doc":          {repoDoc(t, "sync.md"), "--here"},
+	} {
+		if !strings.Contains(c.text, c.want) {
+			t.Errorf("%s lacks %q", name, c.want)
 		}
 	}
 }
