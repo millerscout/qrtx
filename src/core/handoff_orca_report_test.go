@@ -39,9 +39,9 @@ func TestHandoffOrcaDelegate(t *testing.T) {
 			steps := orcaDelegate(role, mode)
 			all := strings.Join(steps, "\n")
 			wantAll(t, "steps", all, "this session is the root for starting sessions", "wait for the report", "when your first message says you are a child")
-			// No step closes this chat before the change is merged.
+			// No step closes this chat: only the user closes the root.
 			for _, s := range steps {
-				if !strings.HasPrefix(s, "1. ") && !strings.HasPrefix(s, "8. ") && strings.Contains(s, "orca close-self") {
+				if !strings.HasPrefix(s, "1. ") && strings.Contains(s, "orca close-self") {
 					t.Errorf("%s %s: closes this chat: %q", role, mode, s)
 				}
 			}
@@ -70,7 +70,7 @@ func TestHandoffOrcaDelegate(t *testing.T) {
 }
 
 // S4, S5, S7, S8, S12, S13: how the root checks a report, releases the child and
-// closes itself.
+// stays open.
 func TestHandoffOrcaRootSteps(t *testing.T) {
 	steps := orcaDelegate(HandoffRoleBuild, HandoffCloseAlways)
 	wantAll(t, "step 3", orcaStep(t, steps, "3. "), "terminal or there was no sessionId", "cannot be sent messages and stays open", "told to the user and nothing starts")
@@ -85,11 +85,11 @@ func TestHandoffOrcaRootSteps(t *testing.T) {
 	wantAll(t, "step 6", orcaStep(t, steps, "6. "), "tasks are still open", "do not run step 7", "do not release the chat that sent the link yet",
 		"Send a CI failure of its PR back to it", `Once that CI passes or the PR is merged: Release it`, `"CLOSE: demo"`)
 	wantAll(t, "step 7", orcaStep(t, steps, "7. "), "no task is open", "worktree set", "Check CI", "until CI passes or the PR is merged",
-		`"CLOSE: demo"`, "come back to this chat after the merge", "change cleanup demo from the main checkout once this chat has closed")
-	wantAll(t, "step 8", orcaStep(t, steps, "8. "), "Close this chat: run qrtx orca close-self --change demo", "stays open")
+		`"CLOSE: demo"`, "Cleanup is the user's command", "change cleanup demo to run from the main checkout when they are done with this chat",
+		"refuses while a chat was active in the worktree in the last 15 minutes", "removing the worktree may close this chat")
 
 	ask := orcaDelegate(HandoffRoleBuild, HandoffCloseAsk)
-	for _, n := range []string{"5. ", "7. ", "8. "} {
+	for _, n := range []string{"5. ", "7. "} {
 		wantAll(t, "ask step "+n, orcaStep(t, ask, n), "go-ahead named archiving")
 	}
 	never := orcaDelegate(HandoffRoleBuild, HandoffCloseNever)
@@ -100,8 +100,10 @@ func TestHandoffOrcaRootSteps(t *testing.T) {
 			t.Errorf("never sends CLOSE: %q", s)
 		}
 	}
-	if s := orcaStep(t, never, "8. "); strings.Contains(s, "close-self") {
-		t.Errorf("never closes: %q", s)
+	for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
+		if s := orcaStep(t, orcaDelegate(HandoffRoleBuild, mode), "8. "); s != "8. Keep this chat open: only the user closes it, after the merge too." {
+			t.Errorf("%s: step 8: %q", mode, s)
+		}
 	}
 }
 
@@ -120,7 +122,10 @@ func TestHandoffOrcaReplaceSteps(t *testing.T) {
 	wantAll(t, "first", plain[0], "you are a child", "start no session", "report to the root")
 	wantAll(t, "second", plain[1], "has not finished does not hand off")
 	all := strings.Join(plain, "\n")
-	wantAll(t, "plain", all, "takes over as the root of change demo", "close-self --handed-off", "close-self --change demo")
+	wantAll(t, "plain", all, "takes over as the root of change demo", "close-self --handed-off")
+	if strings.Contains(all, "close-self --change") {
+		t.Errorf("a plain step closes the root:\n%s", all)
+	}
 	for _, delegate := range []bool{false, true} {
 		chain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, delegate, true, HandoffCloseAlways, "r1")
 		wantAll(t, "chain", strings.Join(chain, "\n"), "1. Run qrtx change chain", "send no report to this one")

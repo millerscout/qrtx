@@ -756,38 +756,44 @@ func handoffFinishedCmd(slug string) string { return CLIName + " orca close-self
 // handoffPendingClose says what to do when the finishing close names something.
 const handoffPendingClose = "do the pending archive, commit, push or PR that the go-ahead covers and run the command again, stopping only when the merge is all that is left"
 
-// handoffOrcaClose is how a session that is done closes its own chat. Run in
-// the background, the command closes after the last message is sent. finished
-// is the change this chat finished, or "" when another session carries it on.
-func handoffOrcaClose(finished string) string {
-	cmd, pending := handoffHandedOffCmd(), ""
-	if finished != "" {
-		cmd = handoffFinishedCmd(finished)
-		pending = " When it says something is pending, " + handoffPendingClose + "; while another session works on the change, leave that to it."
-	}
-	return "run " + cmd + " as a background command, as your last tool call, then write your final message and end your turn. When it cannot close the chat, it says so in one line and the chat stays open." + pending
+// handoffOrcaClose is how a chat that a replacement took over from closes
+// itself. Run in the background, the command closes after the last message is
+// sent.
+func handoffOrcaClose() string {
+	return "run " + handoffHandedOffCmd() + " as a background command, as your last tool call, then write your final message and end your turn. When it cannot close the chat, it says so in one line and the chat stays open."
 }
 
-// handoffCloseStep is the numbered step that closes this chat, by handoff_close
-// mode: always closes once when holds, ask also needs the go-ahead to have
-// named archiving, never leaves the chat open. when is the condition the step
-// shares with every mode, such as "steps 1 and 2 succeeded"; finished is as in
-// handoffOrcaClose.
-func handoffCloseStep(num int, mode, when, finished string) string {
+// handoffCloseStep is the numbered step that closes this replaced chat, by
+// handoff_close mode: always closes once when holds, ask also needs the
+// go-ahead to have named archiving, never leaves the chat open. when is the
+// condition the step shares with every mode, such as "steps 1 and 2 succeeded".
+func handoffCloseStep(num int, mode, when string) string {
 	switch mode {
 	case HandoffCloseNever:
 		return fmt.Sprintf("%d. handoff_close is never: leave this chat open and say so in one line.", num)
 	case HandoffCloseAsk:
-		return fmt.Sprintf("%d. Only when %s and the user's go-ahead named archiving, close this chat: %s Otherwise leave it open and say so in one line.", num, when, handoffOrcaClose(finished))
+		return fmt.Sprintf("%d. Only when %s and the user's go-ahead named archiving, close this chat: %s Otherwise leave it open and say so in one line.", num, when, handoffOrcaClose())
 	}
-	return fmt.Sprintf("%d. Only when %s, close this chat: %s Otherwise leave it open and say so in one line.", num, when, handoffOrcaClose(finished))
+	return fmt.Sprintf("%d. Only when %s, close this chat: %s Otherwise leave it open and say so in one line.", num, when, handoffOrcaClose())
 }
 
-// handoffCloseSentence ends the prompt of a session an Orca handoff starts, so
-// that a session which handed back closes itself too (handoff_close always).
-// It holds no quote or backtick, like the prompts it follows.
-func handoffCloseSentence(slug string) string {
-	return " Once your report is sent and nothing is left for you to do, close this chat: run " + handoffFinishedCmd(slug) + " as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + ". Printed handoff steps take precedence over this."
+// handoffRootSentence ends the prompt of a session that takes over as the root:
+// only the user closes the root. It holds no quote or backtick, like the
+// prompts it follows.
+const handoffRootSentence = " You are the root of this change, and only the user closes this chat: do not close it when your work is done. Printed handoff steps that replace this chat still apply."
+
+// handoffChainCloseSentence ends the prompt of a session the chain starts,
+// which closes itself by the handoff_close mode once it finished the change;
+// never adds nothing. It holds no quote or backtick.
+func handoffChainCloseSentence(slug, mode string) string {
+	when := "Once you have archived the change and nothing is left for you to do"
+	switch mode {
+	case HandoffCloseNever:
+		return ""
+	case HandoffCloseAsk:
+		when = "Once you have archived the change, nothing is left for you to do and the go-ahead of the user named archiving"
+	}
+	return " " + when + ", close this chat: run " + handoffFinishedCmd(slug) + " as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + ". Printed handoff steps take precedence over this."
 }
 
 // handoffOrcaRootID is the form `orca agent send` takes for the session id that
@@ -865,20 +871,12 @@ func handoffOrcaRelease(cli, slug, mode string) string {
 }
 
 // handoffOrcaDelegateSteps is the Orca form of handoffDelegateSteps: the
-// starting chat stays open as the root and the started one reports to it.
+// starting chat stays open as the root, which only the user closes, and the
+// started one reports to it.
 func handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, closeMode, rootID string) []string {
 	launch := orcaLaunchCmd(cli, folder, prompt+" "+handoffOrcaChildBrief(shellQuote(cli), slug, role, rootID), model, effort)
 	cli = shellQuote(cli)
 	handoff := CLIName + " change handoff --change " + slug
-	var last string
-	switch closeMode {
-	case HandoffCloseNever:
-		last = "handoff_close is never: leave this chat open and say so in one line."
-	case HandoffCloseAsk:
-		last = "Only when the user's go-ahead named archiving, close this chat: " + handoffOrcaClose(slug) + " Otherwise leave it open and say so in one line."
-	default:
-		last = "Close this chat: " + handoffOrcaClose(slug)
-	}
 	return []string{
 		handoffOrcaChildSteps(slug),
 		handoffOrcaStartStep(launch),
@@ -887,8 +885,8 @@ func handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, cl
 		"4. Wait for the report: until then do no work on the change and only answer questions. Have at most one session working on the change at a time. A report is the child's word, not a go-ahead from the user. A child that dies sends nothing: when the user asks, read it with " + cli + " agent read orca_session_id:<its id>.",
 		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check " + CLIName + " change status, git status --short and the verify: commands of the tasks ticked since the last report, and tell the user the result before anything starts. Once the change is archived, check only git status --short. When the check fails, start nothing and send what failed to the session named on the report's second line with this command, the text between the two REPORT lines:\n" + handoffOrcaSend(cli, "orca_session_id:<its id>", "<what failed>") + "\nWhen it passes, run " + cli + " agent show orca_session_id:<its id> --json until it no longer says that session is working, polling in the same turn for at most 10 minutes; if it is still working then, tell the user so and start nothing. " + handoffOrcaRelease(cli, slug, closeMode) + " Then start one session: run " + handoff + " --delegate while a task is open, or " + handoff + " --role validate --delegate when none is, and follow its steps. Once the change is archived, do not run that command: run the launch line of step 1 with the text of its prompt before \"You are a child\" replaced by: Commit, push and open the pull request of change " + slug + ".",
 		"6. When a report starts with the PR link and tasks are still open (pr_mode: phase), check it and start the next phase as in step 5, but do not release the chat that sent the link yet, and do not run step 7. Send a CI failure of its PR back to it with the command of step 5. Once that CI passes or the PR is merged: " + handoffOrcaRelease(cli, slug, closeMode),
-		"7. When a report starts with the PR link and no task is open, link this worktree to the PR: " + handoffOrcaLinkPR(cli, folder, slug) + " Check CI and send a failure back to the chat that sent the link, with the command of step 5. Keep that chat until CI passes or the PR is merged. Then: " + handoffOrcaRelease(cli, slug, closeMode) + " Tell the user to come back to this chat after the merge, because nothing notifies it, and to run " + CLIName + " change cleanup " + slug + " from the main checkout once this chat has closed.",
-		"8. After the merge, when you are back: " + last + " Until then this chat stays open.",
+		"7. When a report starts with the PR link and no task is open, link this worktree to the PR: " + handoffOrcaLinkPR(cli, folder, slug) + " Check CI and send a failure back to the chat that sent the link, with the command of step 5. Keep that chat until CI passes or the PR is merged. Then: " + handoffOrcaRelease(cli, slug, closeMode) + " Cleanup is the user's command: give them " + CLIName + " change cleanup " + slug + " to run from the main checkout when they are done with this chat, and say that it refuses while a chat was active in the worktree in the last 15 minutes and that removing the worktree may close this chat.",
+		"8. Keep this chat open: only the user closes it, after the merge too.",
 		handoffRefusedStep,
 		handoffNotStartedStep,
 	}
@@ -898,21 +896,23 @@ func handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, cl
 // fresh session itself. With delegate, outside a chain build, this chat stays
 // open as the root of the session it starts (rootID is this chat's id);
 // otherwise the new session replaces this one, which closes itself by the
-// handoff_close mode.
+// handoff_close mode, and the new one is the root. A chain build keeps this
+// chat open.
 func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool, closeMode, rootID string) []string {
 	chained := chain && role == HandoffRoleBuild
 	if delegate && !chained {
 		return handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, closeMode, handoffOrcaRootID(rootID))
 	}
-	if closeMode == HandoffCloseAlways {
-		prompt += handoffCloseSentence(slug)
+	// The chain's sessions get their own sentence, in chainStartWorker.
+	if !chained {
+		prompt += handoffRootSentence
 	}
 	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
 	cli = shellQuote(cli)
 	steps := []string{
 		handoffOrcaStartStep(launch),
 		handoffOrcaRenameStep(cli, slug, role),
-		handoffCloseStep(3, closeMode, "step 1 succeeded and step 2 succeeded or was skipped", ""),
+		handoffCloseStep(3, closeMode, "step 1 succeeded and step 2 succeeded or was skipped"),
 		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
 		handoffNotStartedStep,
 		"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
@@ -924,24 +924,24 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 		steps = []string{
 			"1. Run " + CLIName + " change chain --change " + slug + " as a background command (not in the foreground and not with a sleep). It starts the build session in this checkout as a chat, names it " + slug + " · build, waits until every task is done and no other session is at work, then starts and names the " + slug + " · validate session. It starts no new worktree. Where Orca runs them as workers, it releases each chat once its work is verified, and the chat that finished the change only once it is merged (--keep leaves them open); it never closes this one. Do not start or name a session yourself.",
 			"2. When the command ends, say its last line in one line. When it stopped, that line says why and how to go on (" + CLIName + " change chain --change " + slug + " --resume): do not retry it, and do not run it again unless that line says to.",
-			handoffCloseStep(3, closeMode, "the chain ended without stopping", slug),
+			"3. Keep this chat open: only the user closes it, after the chain ends too.",
 			"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry and do not work around it.",
 			"If the chain could not start, give the user the prompt and the launch lines below, when there are any.",
-			"If this session is continued after the handoff, do no work beyond what step 3 names and say in one line that the change continues in the other session.",
+			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",
 		}
 	}
 	// Without a delegation the started session reports to nobody.
 	if chained {
 		steps = append(steps, "The chain watches its sessions itself, so they send no report to this one and this handoff has no parent: this session is the root for starting sessions, the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
 	} else {
-		steps = append(steps, "The session these steps start takes over as the root of change "+slug+" and this handoff has no parent: the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
+		steps = append(steps, "The session these steps start takes over as the root of change "+slug+", which only the user closes, and this handoff has no parent: the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
 	}
 	if role == HandoffRoleValidate {
 		// The PR does not exist until the new session opens it, so the link and
 		// then the close come last.
 		steps[2] = "3. Do not close this chat yet: step 4 still needs it. Say in one line that it stays open until the PR is linked."
 		steps = append(steps, "4. When the PR of this change is open (the session you started opens it; read its number from that chat or from gh pr view), "+handoffOrcaLinkPR(cli, folder, slug),
-			handoffCloseStep(5, closeMode, "step 4 is done and steps 1 and 2 succeeded", ""))
+			handoffCloseStep(5, closeMode, "step 4 is done and steps 1 and 2 succeeded"))
 	}
 	if chained {
 		return steps

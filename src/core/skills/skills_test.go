@@ -294,14 +294,14 @@ func TestSkillsSlim(t *testing.T) {
 	for name, hashes := range map[string][]string{
 		"sdd-apply": {
 			"42e772caa63fbf42804f9ac25375fcb59aaa830974f3eb59070cdb8c478713de", // sessions by role
-			"1b421d6fd70532c3ad7563baf0bba50a2b04992ee118a4e4e28468c30258c821", // hand-back (Orca root added by orca-report-to-root)
+			"a39098a8c1c8e57a06ce99f878f014a75a66fe90feba5a37ca64947f57d3a644", // hand-back (only the user closes the root, keep-root-chat)
 			"5a89e001c3e7aff70554da0363bba2b7d977138eb5e244708049b4177cbf64db", // no session can be started
 			"3942ed8e5ee625eec66a83aa22864e746ef44651c0e0a07a7288cbdf9fe5382d", // child
 			"33bdb688c05eb1c1e30ba4e8a5f4ef8eb7bbdcfd355954eeb27d168dfcad5d77", // parent
 			"153515379408d61e02af001846f2327e3bc4c64badf4a40d3615c2787e24c51f", // Orca workers
 		},
 		"sdd-propose": {
-			"6e4105e810b19fb867efbcbc09dc81520527dcf7a46389617240ee5d85367a5b", // step 10 (Orca root added by orca-report-to-root)
+			"a059b4e1acad55586534d4b40bfac51dbcb6d7047bfb6258dde9b6a1d08f8161", // step 10 (only the user closes the root, keep-root-chat)
 		},
 	} {
 		ref, err := os.ReadFile(filepath.Join(name, "references", "handoff.md"))
@@ -387,11 +387,14 @@ func TestSkillsNameHandoffClose(t *testing.T) {
 		"propose outside":   {string(propose), "outside Orca this session stays open as the build session's parent"},
 		"apply default":     {string(ref), "`always`, the default, closes it with `qrtx orca close-self --handed-off` once the new session has started, with no question about archiving"},
 		"apply ask":         {string(ref), "`ask` closes it only when the go-ahead named archiving; `never` leaves it open"},
-		"apply child":       {string(ref), "with `handoff_close` at `always` (the default) it closes its own chat with `qrtx orca close-self --change <slug>`"},
-		"apply merge":       {string(ref), "keeps the chat open until the change is archived and merged into origin's default branch"},
-		"propose merge":     {string(propose), "`qrtx orca close-self --change <slug>`, which keeps it open until the change is merged"},
-		"archive skill":     {archive, "an Orca session closes its own chat by `handoff_close` (default `always`; see the sdd-apply skill)"},
-		"archive merge":     {archive, "stays open until the merge: it closes with `qrtx orca close-self --change <slug>`"},
+		// keep-root-chat S8: only the user closes the root, and a chat closes
+		// itself after finishing only when its own launch prompt says so.
+		"apply keeps root":   {string(ref), "Only the user closes the root, under every `handoff_close` value, a replacement that took over as the root included."},
+		"apply own prompt":   {string(ref), "A chat closes itself after finishing only when its own launch prompt says so"},
+		"apply merge":        {string(ref), "keeps it open until the change is archived and merged into origin's default branch"},
+		"propose keeps root": {string(propose), "Only the user closes the root, after the merge too, and a chat closes itself after finishing only when its own launch prompt says so."},
+		"archive skill":      {archive, "`handoff_close` (default `always`; see the sdd-apply skill) says when a replaced chat and a checked child close"},
+		"archive keeps root": {archive, "Only the user closes the root. A chat closes itself after finishing only when its own launch prompt says so."},
 		// orca-report-to-root S11: the planning chat stays open and hears back.
 		"apply root":   {string(ref), "the root is the chat that ran the handoff with `--delegate`, it stays open and receives the reports"},
 		"apply close":  {string(ref), "closes its chat only when the root sends `CLOSE: <slug>`"},

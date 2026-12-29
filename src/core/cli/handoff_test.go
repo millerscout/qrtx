@@ -1301,11 +1301,12 @@ func TestChangeHandoffOrcaSteps(t *testing.T) {
 	}
 }
 
-// handoff-closes-old-chat S2 to S4, S8, S11: handoff_close picks the close step
-// of the Orca steps, the closing sentence reaches only the prompt in those
-// steps, and a desktop handoff and the launch lines hold no close-self.
+// handoff-closes-old-chat S2 to S4, S11: handoff_close picks the close step of
+// the Orca steps. keep-root-chat S3: the replacement's prompt, in those steps
+// only, says it is the root that only the user closes. A desktop handoff and the
+// launch lines hold no close-self.
 func TestChangeHandoffOrcaCloseMode(t *testing.T) {
-	const sentence = "run qrtx orca close-self --change demo as a background command, as your last tool call."
+	const keepRoot = "You are the root of this change, and only the user closes this chat"
 	for config, want := range map[string][2]bool{ // closes, asks the go-ahead
 		"handoff_in_app: true\n":                          {true, false},
 		"handoff_in_app: true\nhandoff_close: always\n":   {true, false},
@@ -1324,14 +1325,13 @@ func TestChangeHandoffOrcaCloseMode(t *testing.T) {
 		if never := strings.Contains(flat, "handoff_close is never"); never != strings.Contains(config, "never") {
 			t.Errorf("%q: never line is %v", config, never)
 		}
-		// The sentence rides in the launch prompt of the steps under always only.
-		inPrompt := strings.Contains(flat, "--prompt") && strings.Contains(flat, "nothing is left for you to do, close this chat: "+sentence)
-		if inPrompt != (want[0] && !want[1]) {
-			t.Errorf("%q: sentence in the launch prompt is %v:\n%s", config, inPrompt, out)
+		// No step or prompt closes the root, and the replacement is told so.
+		if !strings.Contains(flat, "--prompt") || !strings.Contains(flat, keepRoot) || strings.Contains(flat, "close-self --change") {
+			t.Errorf("%q: the launch prompt does not keep the root open:\n%s", config, out)
 		}
 		// The launch lines after the steps keep the plain prompt.
-		if i := strings.Index(out, "Launch lines"); i >= 0 && strings.Contains(out[i:], "close-self") {
-			t.Errorf("%q: the launch lines hold the closing sentence:\n%s", config, out[i:])
+		if i := strings.Index(out, "Launch lines"); i >= 0 && (strings.Contains(out[i:], "close-self") || strings.Contains(out[i:], keepRoot)) {
+			t.Errorf("%q: the launch lines hold the closing text:\n%s", config, out[i:])
 		}
 	}
 	// The desktop steps stay as they are: archive by the session tool, never close-self.

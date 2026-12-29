@@ -289,12 +289,18 @@ func orElse(s, alt string) string {
 }
 
 // chainStartWorker starts the session of role as a worker of the change's Run.
-// When Orca cannot, the session is launched as before and its chat stays open:
-// at once when no worker-start was sent, and otherwise only after a launching
-// state was recorded and Orca lists no session that the call may have made.
+// When Orca cannot, the session is launched as before and the chain does not
+// release it: at once when no worker-start was sent, and otherwise only after a
+// launching state was recorded and Orca lists no session that the call may have
+// made. Either way the prompt says when the session closes its own chat, unless
+// the chain keeps the chats.
 func chainStartWorker(repoRoot, cli string, rec *ChainRecord, own, role, prompt, model, effort string, out io.Writer) (string, error) {
+	if !rec.Keep {
+		cfg, _ := LoadRepoConfig(repoRoot)
+		prompt += handoffChainCloseSentence(rec.Slug, cfg.HandoffCloseMode())
+	}
 	fallback := func(why error) (string, error) {
-		fmt.Fprintf(out, "chain: no worker for the %s session (%v); starting it as before, and its chat stays open\n", role, why)
+		fmt.Fprintf(out, "chain: no worker for the %s session (%v); starting it as before; its chat stays open: the chain does not release it\n", role, why)
 		return chainStartSession(cli, rec.Folder, prompt, model, effort, rec.Slug, role, out)
 	}
 	if rec.Run == "" {

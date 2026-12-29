@@ -222,7 +222,7 @@ func handoffChainOption() ConfigOption {
 
 func handoffCloseOption() ConfigOption {
 	o := enumOption("handoff_close", HandoffCloseAlways,
-		"In Orca, should qrtx close finished chats (a replaced chat, a checked child, the root after the merge) always, only when the go-ahead named archiving (ask), or never?",
+		"In Orca, should qrtx close finished chats (a replaced chat, a checked child, a chain session; only you close the root) always, only when the go-ahead named archiving (ask), or never?",
 		HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever)
 	o.resolve = func(n *yaml.Node) (string, string) {
 		got := (RepoConfig{HandoffClose: *n}).HandoffCloseMode()
