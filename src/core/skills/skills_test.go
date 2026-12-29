@@ -1063,6 +1063,35 @@ func TestSkillApplyProposalProcedure(t *testing.T) {
 	}
 }
 
+// The apply skill asks the go-ahead, each constitution proposal and the launch-line
+// question with AskUserQuestion, and falls back to prose.
+func TestSkillApplyNativeQuestions(t *testing.T) {
+	raw, err := Read("sdd-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := ReadFile("sdd-apply", "references/handoff.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"or ask once naming both, with `AskUserQuestion` (options Yes, No)",
+		"each with `AskUserQuestion` (options Accept, Reject, Edit; up to four proposals per call)",
+		"a Reject asks one more question for the reason",
+		"qrtx constitution edit <id> --body \"<the user's text>\"",
+		"Where the host has no `AskUserQuestion`, ask in prose",
+		"a question with no fixed options",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("sdd-apply lacks %q", want)
+		}
+	}
+	if want := "**Launch-line question:** ask it with `AskUserQuestion` (options Yes, No)"; !strings.Contains(string(ref), want) {
+		t.Errorf("references/handoff.md lacks %q", want)
+	}
+}
+
 // The propose skill asks its fixed-choice questions with AskUserQuestion, takes
 // the ExitPlanMode approval as the go-ahead in plan mode, and falls back to prose.
 func TestSkillProposeNativeQuestions(t *testing.T) {
