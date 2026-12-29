@@ -1,14 +1,13 @@
 package qrtx
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 )
 
 // Components is the propose-context view of the packages a change touches:
 // for each, the packages that import it (callers), the ones it imports
-// (callees), and a Mermaid diagram of them. The packages are those the
+// (callees). The packages are those the
 // manifest lists plus the Go packages of the files its tasks name. It has its
 // own line budget and does not change graph_neighbors.
 
@@ -19,7 +18,6 @@ type Component struct {
 	Package string   `json:"package"`
 	Callers []string `json:"callers"`
 	Callees []string `json:"callees"`
-	Diagram string   `json:"diagram"`
 	// Truncated is set when the line budget cut neighbours off.
 	Truncated bool `json:"truncated,omitempty"`
 }
@@ -76,30 +74,10 @@ func componentsFor(repoRoot, slug string, declared []string) ([]Component, error
 			c.Callees, c.Truncated = c.Callees[:budget], true
 		}
 		budget -= len(c.Callees)
-		c.Diagram = componentDiagram(c)
 		out = append(out, c)
 		if budget <= 0 {
 			break
 		}
 	}
 	return out, nil
-}
-
-func componentDiagram(c Component) string {
-	label := func(d string) string {
-		if d == "." {
-			return "(root)"
-		}
-		return d
-	}
-	var b strings.Builder
-	b.WriteString("flowchart LR\n")
-	fmt.Fprintf(&b, "  %s[\"%s\"]\n", docNodeID(c.Package), mermaidText(label(c.Package)))
-	for _, d := range c.Callers {
-		fmt.Fprintf(&b, "  %s[\"%s\"] --> %s\n", docNodeID(d), mermaidText(label(d)), docNodeID(c.Package))
-	}
-	for _, d := range c.Callees {
-		fmt.Fprintf(&b, "  %s --> %s[\"%s\"]\n", docNodeID(c.Package), docNodeID(d), mermaidText(label(d)))
-	}
-	return b.String()
 }

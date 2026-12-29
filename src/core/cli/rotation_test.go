@@ -929,6 +929,17 @@ func TestRotateHook(t *testing.T) {
 	phaseFile := func(root string) string {
 		return filepath.Join(root, "sdd", "changes", "demo", "phases", "01-p.md")
 	}
+	t.Run("archived change waits for the prompt", func(t *testing.T) { // audit-token-trims S2
+		root := rotationProject(t)
+		markArchived(root, "A")
+		out := toolHook(t, "rotate", root, "A", transcriptOf(t, 50000), "Edit", phaseFile(root), "")
+		if strings.Contains(out, "archived") || readRotationState(root, "A").Archived != "x" {
+			t.Fatalf("out %q, state %+v", out, readRotationState(root, "A"))
+		}
+		if line := promptLine(t, root, "A", 51000); !strings.Contains(line, archivedMark) {
+			t.Fatalf("the prompt lost the line: %q", line)
+		}
+	})
 	t.Run("last task of a phase", func(t *testing.T) { // S10
 		root := rotationProject(t)
 		phasedDemo(t, root, [2]int{3, 0}, [2]int{0, 2})

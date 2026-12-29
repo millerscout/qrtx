@@ -102,7 +102,7 @@ func midTurnLine(hook hookInput, file, flagSlug string) string {
 	if flagSlug != "" && flagSlug != picked {
 		return ""
 	}
-	line := rotationAdviceFor(root, hook, who, time.Now(), func() (string, string, bool) { return changeRoot, picked, true })
+	line := rotationAdviceFor(root, hook, who, time.Now(), false, func() (string, string, bool) { return changeRoot, picked, true })
 	if line == "" {
 		return ""
 	}

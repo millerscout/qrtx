@@ -187,9 +187,9 @@ cat spec.json | qrtx docs lint --hand -
   `--hand` gives it the hand-written limits (48 nodes, 16 flows).
 - A change that does not exist yet has no scenario page; preview the other changes' pages.
 - The commands safe while planning are `change list`, `change status`, `propose-context` (not
-  `--refresh-graph`), `review-packet`, `critic-packet`, `constitution show`, `verify-ast`,
-  `docs status [--graph]`, `docs lint` and `docs preview`. A test runs each and checks that the
-  tree is unchanged. Whether a plan-mode session lets a command run is that tool's own setting.
+  `--refresh-graph`), `review-packet` and `critic-packet` (without `--out`, which writes a
+  file), `constitution show`, `verify-ast`, `docs status [--graph]`, `docs lint` and
+  `docs preview`. A test runs each and checks that the tree is unchanged. Whether a plan-mode session lets a command run is that tool's own setting.
 
 ## Drawing a process
 
@@ -344,8 +344,7 @@ E1@{ animate: true }
 
 - The edge ids are `E1`, `E2` and so on, uppercase, so none can equal a node id. The flag changes
   the flow Mermaid of every page `docs gen` writes: architecture, workflow and hand-written flows.
-  Sequence diagrams, the component diagram of `propose-context` and the dependency graph of the
-  architecture keep their text.
+  Sequence diagrams and the dependency graph of the architecture keep their text.
 - It needs a wiki that renders Mermaid 11.4 or later: that is the version it was checked on, older
   11.x minors are untested and Mermaid 10 does not draw the graph. `docs gen` warns about it when
   you pass the flag. Without the flag the text has no edge ids and any version draws it.

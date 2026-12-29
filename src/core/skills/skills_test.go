@@ -553,7 +553,7 @@ func TestSkillApplyHasNoRouting(t *testing.T) {
 		"finish apply": "`qrtx change finish-apply --change <slug>`",
 		"phase test":   "Run the test named in the phase, then mark its tasks `- [x]`",
 		"failed phase": "A failed test stays on that phase",
-		"critic":       "`qrtx change critic-packet --change <slug>`",
+		"critic":       "`qrtx change critic-packet --change <slug> --out`",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s: missing %q", rule, want)
@@ -574,6 +574,31 @@ func TestSkillsCleanup(t *testing.T) {
 		}
 		if strings.Contains(text, "clean up the merged branch and worktree") {
 			t.Errorf("%s tells a second cleanup procedure", name)
+		}
+	}
+}
+
+// audit-token-trims S12: the archive and apply skills name the archived line.
+func TestSkillArchivedLine(t *testing.T) {
+	for _, name := range []string{"sdd-archive", "sdd-apply"} {
+		if !strings.Contains(skillText(t, name), "This session archived") {
+			t.Errorf("%s: no mention of the archived line", name)
+		}
+	}
+}
+
+// audit-token-trims S12: the packets go to a file and pr_mode comes from
+// config.
+func TestSkillPacketOut(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"sdd-propose": {"qrtx change review-packet --change <slug> --out", "packet's path"},
+		"sdd-apply":   {"qrtx change critic-packet --change <slug> --out", "`qrtx config get pr_mode`"},
+	} {
+		text := skillText(t, name)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
 		}
 	}
 }
@@ -1155,7 +1180,7 @@ func TestSkillProposeGaps(t *testing.T) {
 		"line format":  "`- G<n> <section> <finding> → applied:",
 		"warning":      "`gap check not recorded`",
 		"rerun":        "run `qrtx change finish-propose --change <slug>` again",
-		"review again": "running `qrtx change review-packet --change <slug>` again",
+		"review again": "running `qrtx change review-packet --change <slug> --out` again",
 		"summary":      "the `## Gaps` lines",
 	} {
 		if !strings.Contains(text, want) {

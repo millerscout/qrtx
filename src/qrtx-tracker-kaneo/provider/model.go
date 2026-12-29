@@ -20,6 +20,9 @@ const (
 	statusArchived = "archived"
 )
 
+// deferredReads is how many deferred descriptions a list reads at once.
+const deferredReads = 4
+
 // priorities maps qrtx priority 0 (none) to 4 (low) to Kaneo's names.
 var priorities = []string{"no-priority", "urgent", "high", "medium", "low"}
 
@@ -393,16 +396,41 @@ func (p *Provider) ListIssuesPage(f tracker.IssueFilter) ([]tracker.Issue, strin
 		ordered = append(ordered, t)
 	}
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Number > ordered[j].Number })
-	var out []tracker.Issue
+	// A deferred description costs a request of its own, so it is read only for
+	// a task that passes every filter but the text one, which reads it.
+	cheap := f
+	cheap.Text = ""
+	var kept []*kTask
+	var reads []func() error
+	slots := make(chan struct{}, deferredReads)
 	for _, t := range ordered {
-		if t.DescriptionDeferred {
-			full, err := p.task(t.ID)
-			if err != nil {
-				return nil, "", err
-			}
-			t.Description = full.Description
-		}
 		t.ProjectID = p.cfg.Project
+		if t.DescriptionDeferred {
+			t.Description = nil
+		}
+		if !matches(p.toIssue(*t, b, byTask[t.ID], rels), cheap) {
+			continue
+		}
+		kept = append(kept, t)
+		if t.DescriptionDeferred {
+			reads = append(reads, func() error {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				full, err := p.task(t.ID)
+				if err != nil {
+					return err
+				}
+				t.Description = full.Description
+				return nil
+			})
+		}
+	}
+	if err := together(reads...); err != nil {
+		return nil, "", err
+	}
+	var out []tracker.Issue
+	for _, t := range kept {
+		// Built again: UpdatedAt hashes the description too.
 		if is := p.toIssue(*t, b, byTask[t.ID], rels); matches(is, f) {
 			out = append(out, is)
 		}

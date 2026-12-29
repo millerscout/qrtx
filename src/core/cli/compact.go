@@ -61,7 +61,12 @@ func compactedLine(root string, hook hookInput, who qrtx.SessionInfo, now time.T
 	if !ok {
 		return ""
 	}
-	_ = os.Remove(rotationMarker(root, who.ID)) // the prepare line may come again
+	// The prepare line may come again; an archived change stays archived.
+	if slug := readRotationState(root, who.ID).Archived; slug != "" {
+		writeRotationState(root, who.ID, qrtx.RotationState{Archived: slug}, now)
+	} else {
+		_ = os.Remove(rotationMarker(root, who.ID))
+	}
 	open := qrtx.RotationBoundary(changeRoot, slug).OpenFile
 	if open == "" {
 		open = fmt.Sprintf("sdd/changes/%s/change.sdd.md", slug)

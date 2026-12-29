@@ -58,8 +58,8 @@ See [`examples/tic-tac-toe`](examples/tic-tac-toe) for a complete planned change
 | `qrtx change list` / `status --change <slug>` | Active changes; task progress and open phase as JSON |
 | `qrtx change propose-context --change <slug> [--json]` | Overlapping changes, related code, package graph, earlier promises |
 | `qrtx change verify` / `score --change <slug>` | Check the manifest; score how complete the spec is |
-| `qrtx change review-packet --change <slug> [--json]` | Claims, cited code and mechanical hints for a second reader |
-| `qrtx change critic-packet --change <slug> [--json]` | Promised behaviour (Acceptance, Requirements, Scenarios) and the diff, without the author's decisions, assumptions or risks, for an independent critic of the finished change |
+| `qrtx change review-packet --change <slug> [--json] [--out]` | Claims, cited code and mechanical hints for a second reader; `--out` writes them to a file and prints the path |
+| `qrtx change critic-packet --change <slug> [--json] [--out]` | Promised behaviour (Acceptance, Requirements, Scenarios) and the diff, without the author's decisions, assumptions or risks, for an independent critic of the finished change |
 | `qrtx change finish-propose` / `finish-apply --change <slug>` | The gates at the end of propose and apply |
 | `qrtx change run-validate --change <slug>` | Run unchecked `Validate` commands (allowlisted) |
 | `qrtx change handoff [--change <slug>] [--role build\|validate] [--delegate] [--json]` | Write `handoff.md` for the session that continues a change, and print the prompt that starts it ([session rotation](docs/sync.md#session-rotation)); with `handoff_in_app: true` in `.sdd.yaml` (default off), inside the Claude desktop app it also prints the steps the agent follows there (only the root of a change starts sessions, a child reports to it); the started session gets `claude-sonnet-5-6` unless `handoff_model` in `.sdd.yaml` names another id (`off` for none) |

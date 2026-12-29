@@ -128,6 +128,9 @@ type RotationState struct {
 	Phase int
 	// Prepare is true once the prepare (or a phase) line was given.
 	Prepare bool
+	// Archived is the slug of a change this session archived, until the next
+	// prompt hook has had its say about it.
+	Archived string
 }
 
 // ParseRotationState reads a marker. A file holding only a number (written by
@@ -147,6 +150,8 @@ func ParseRotationState(text string) RotationState {
 			}
 		case len(f) == 2 && f[0] == "prepare":
 			s.Prepare = f[1] == "1"
+		case len(f) == 2 && f[0] == "archived":
+			s.Archived = f[1]
 		}
 	}
 	return s
@@ -160,6 +165,9 @@ func (s RotationState) String() string {
 	}
 	if s.Prepare {
 		out += "prepare 1\n"
+	}
+	if s.Archived != "" {
+		out += "archived " + s.Archived + "\n"
 	}
 	return out
 }
@@ -181,6 +189,9 @@ type RotationInput struct {
 	// InApp is handoff_in_app: when true the phase and ceiling lines point at
 	// the steps the handoff command lists for starting the session.
 	InApp bool
+	// AfterPrompt is true for the prompt hook, the only one that gives the
+	// archived line and clears State.Archived.
+	AfterPrompt bool
 }
 
 // rotationHandoffEnding is what the phase and ceiling lines ask once the
@@ -194,12 +205,13 @@ func rotationHandoffEnding(inApp bool) string {
 	return "give the user the prompt it prints for a fresh session, and stop"
 }
 
-// RotationPrefix starts every rotation line but the compacted one.
+// RotationPrefix starts every rotation line but the compacted one: the
+// ceiling, archived, phase and prepare lines.
 const RotationPrefix = "qrtx: this session's context is about"
 
 // RotationDecide returns the line to print, "" when none is due, and the
-// state to store. At most one line is given, in the order ceiling, phase,
-// prepare. It reads no file and never fails.
+// state to store. At most one line is given, in the order ceiling, archived,
+// phase, prepare. It reads no file and never fails.
 func RotationDecide(in RotationInput) (line string, next RotationState) {
 	next = in.State
 	if in.Ceiling <= 0 || in.Tokens <= 0 {
@@ -212,6 +224,14 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 		handoff = "cd " + shellQuote(in.Root) + " && " + handoff
 		notes = filepath.Join(changeDir(in.Root, in.Slug), HandoffFile)
 	}
+	// The prompt hook uses the archived mark up, whatever it then prints.
+	archived := ""
+	if in.AfterPrompt {
+		next.Archived = ""
+		if in.PhaseLimit > 0 && in.State.Archived != "" {
+			archived = size + fmt.Sprintf(" This session archived %s: finish its push, PR and CI here; before you start any other work, ask the user with `AskUserQuestion` (options Start fresh, Continue here), or in prose where the host has no such tool, and go on in this session only on \"Continue here\".", in.State.Archived)
+		}
+	}
 	if in.Tokens >= in.Ceiling {
 		step := in.Ceiling / 2
 		if step < 1 {
@@ -219,7 +239,7 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 		}
 		level := in.Ceiling + (in.Tokens-in.Ceiling)/step*step
 		if level <= in.State.Step {
-			return "", next
+			return archived, next
 		}
 		next.Step = level
 		if in.Slug == "" {
@@ -228,6 +248,9 @@ func RotationDecide(in RotationInput) (line string, next RotationState) {
 		return size + fmt.Sprintf(" Finish the task in hand, run `%s`, fill the Notes of %s, %s. Do it now: the handoff comes before the conversation is compacted.", handoff, notes, rotationHandoffEnding(in.InApp)), next
 	}
 	next.Step = 0
+	if archived != "" {
+		return archived, next
+	}
 	if in.Slug == "" || in.PhaseLimit <= 0 || in.PhaseLimit >= in.Ceiling {
 		return "", next
 	}

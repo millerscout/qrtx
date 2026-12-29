@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "audit-token-trims",
+  "scenario": "S2",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "b41eec977a81464c31c9fdf6e43d20322c104eb4b67df666494b1b6d0c3418a5",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSyncInboxArchived|TestRotateHook|TestRotationAdvice|TestCompactHook|TestChangeArchiveMarksSession|TestReviewPacketOut|TestCriticPacketOut' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d494d4cb95ffcd3d4bfdd4e5f8316046410846c9",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}
