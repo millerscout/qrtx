@@ -121,6 +121,19 @@ func TestHandoffBusyFree(t *testing.T) {
 	}
 }
 
+// move-keeps-build S1: a build under way starts nothing and offers --here.
+func TestHandoffBusyBuildUnderWay(t *testing.T) {
+	root, f := busyRepo(t, "")
+	f.agents("working", root)
+	writeAt(t, filepath.Join(changeDir(root, "demo"), "phases", "01.md"), "- [x] 1.1 write `code.go`\n")
+	writeAt(t, filepath.Join(root, "code.go"), "x\n")
+	h, steps := delegate(t, root, HandoffOptions{})
+	wantAll(t, "steps", steps, "cannot move to a workspace of its own", "code.go", "Start nothing", "--here")
+	if strings.Contains(steps, "workspace move") || strings.Contains(steps, "agent launch") || !h.Held || len(h.Launch) != 0 {
+		t.Errorf("held %v, launch %v\n%s", h.Held, h.Launch, steps)
+	}
+}
+
 // change-workspace S3.
 func TestHandoffBusyAgentsUnknown(t *testing.T) {
 	root, f := busyRepo(t, "")

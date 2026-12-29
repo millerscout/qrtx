@@ -5,6 +5,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -917,13 +918,356 @@ func moveRepo(t *testing.T, branch string) (root, dest string, f fakeOrca) {
 
 func moveDemo(t *testing.T, root string) (string, error) {
 	t.Helper()
-	m, err := PlanWorkspaceMove(root, "demo", who("A"), time.Now())
-	if err != nil {
-		return "", err
-	}
 	var out strings.Builder
-	err = m.Run(&out, &out)
+	err := MoveWorkspace(root, "demo", who("A"), &out, &out)
 	return out.String(), err
+}
+
+// namedTasks makes the tasks of demo name code.go, and doc.md in a nodiff one.
+func namedTasks(t *testing.T, root string) {
+	t.Helper()
+	writeAt(t, filepath.Join(changeDir(root, "demo"), "phases", "01.md"),
+		"- [ ] 1.1 write `code.go`\n- [ ] 1.2 read `doc.md`\n{: nodiff}\n")
+}
+
+// commitFile writes and commits one file, leaving the plan untracked.
+func commitFile(t *testing.T, root, name, body string) {
+	t.Helper()
+	writeAt(t, filepath.Join(root, name), body)
+	gitIn(t, root, "add", "--", name)
+	gitIn(t, root, "commit", "-q", "-m", name)
+}
+
+// wantRefused plans the move of demo and expects a refusal that changes nothing.
+func wantRefused(t *testing.T, root string, f fakeOrca, want ...string) {
+	t.Helper()
+	plan := demoPlan(t, root)
+	_, err := moveDemo(t, root)
+	wantErr(t, err, append(want, "not moved", "qrtx change handoff --change demo --delegate --here")...)
+	wantPlan(t, root, plan)
+	if len(f.calls()) != 0 {
+		t.Errorf("calls %q", f.calls())
+	}
+}
+
+// move-keeps-build S1: a named file that is not committed here.
+func TestWorkspaceMoveKeepsUncommitted(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T, root string){
+		"untracked": func(t *testing.T, root string) { writeAt(t, filepath.Join(root, "code.go"), "x\n") },
+		"untracked in a new folder": func(t *testing.T, root string) {
+			writeAt(t, filepath.Join(root, "pkg", "code.go"), "x\n")
+		},
+		"edited": func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			writeAt(t, filepath.Join(root, "code.go"), "y\n")
+		},
+		"staged and put back": func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			writeAt(t, filepath.Join(root, "code.go"), "y\n")
+			gitIn(t, root, "add", "code.go")
+			writeAt(t, filepath.Join(root, "code.go"), "x\n")
+		},
+		"staged, then edited again": func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			writeAt(t, filepath.Join(root, "code.go"), "y\n")
+			gitIn(t, root, "add", "code.go")
+			writeAt(t, filepath.Join(root, "code.go"), "z\n")
+		},
+		"deleted": func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			if err := os.Remove(filepath.Join(root, "code.go")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := pickRepo(t)
+			orcaPlan(t, root, "planning")
+			namedTasks(t, root)
+			f := newFakeOrca(t, root)
+			setup(t, root)
+			wantRefused(t, root, f, "uncommitted", "code.go", "git stash push -u --")
+		})
+	}
+}
+
+// move-keeps-build A3: the way on never names a stash that git refuses.
+func TestWorkspaceMoveKeepsStagedAndConflicted(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup func(t *testing.T, root string)
+		want  string
+	}{
+		"staged deletion": {func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			gitIn(t, root, "rm", "-q", "code.go")
+		}, "git restore --staged --"},
+		"staged rename": {func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			gitIn(t, root, "mv", "code.go", "new.go")
+		}, "git restore --staged --"},
+		"conflict": {func(t *testing.T, root string) {
+			commitFile(t, root, "code.go", "x\n")
+			gitIn(t, root, "checkout", "-q", "-b", "side")
+			commitFile(t, root, "code.go", "a\n")
+			gitIn(t, root, "checkout", "-q", "main")
+			commitFile(t, root, "code.go", "b\n")
+			// The merge stops on the conflict, so it exits non-zero.
+			// It needs an identity to get that far, which a CI runner has not.
+			_, _ = gitOut(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "side")
+		}, "resolve or abort"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := pickRepo(t)
+			orcaPlan(t, root, "planning")
+			namedTasks(t, root)
+			f := newFakeOrca(t, root)
+			c.setup(t, root)
+			wantRefused(t, root, f, "code.go", c.want)
+			_, err := moveDemo(t, root)
+			if strings.Contains(err.Error(), "git stash") {
+				t.Errorf("offers a stash: %v", err)
+			}
+			if c.want != "git restore --staged --" {
+				return
+			}
+			// Following the two hints in turn lets the move go ahead.
+			pickWorktree(t, root, "demo")
+			gitIn(t, root, "restore", "--staged", "--", "code.go")
+			wantRefused(t, root, f, "git stash push -u -- code.go")
+			gitIn(t, root, "stash", "push", "-q", "-u", "--", "code.go")
+			if out, err := moveDemo(t, root); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// move-keeps-build S2: a named file committed here and not on the default branch.
+func TestWorkspaceMoveKeepsUnmerged(t *testing.T) {
+	root := pickRepo(t)
+	orcaPlan(t, root, "planning")
+	namedTasks(t, root)
+	f := newFakeOrca(t, root)
+	gitIn(t, root, "checkout", "-q", "-b", "work")
+	commitFile(t, root, "code.go", "x\n")
+	wantRefused(t, root, f, "not merged into main", "code.go", "merge them")
+}
+
+// move-keeps-build S3: any live task claim, the caller's own included.
+func TestWorkspaceMoveKeepsClaimed(t *testing.T) {
+	root := pickRepo(t)
+	orcaPlan(t, root, "planning")
+	f := newFakeOrca(t, root)
+	claimIn(t, root, "A", "demo/1.1")
+	wantRefused(t, root, f, "session A claims demo/1.1")
+}
+
+// move-keeps-build S4: what is not a sign of a build lets the move happen.
+func TestWorkspaceMoveWithoutSigns(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T, root string){
+		"a file no task names": func(t *testing.T, root string) { writeAt(t, filepath.Join(root, "mine.go"), "x\n") },
+		"a nodiff task's file": func(t *testing.T, root string) { writeAt(t, filepath.Join(root, "doc.md"), "x\n") },
+		"a change folder": func(t *testing.T, root string) {
+			writeAt(t, filepath.Join(changeDir(root, "other"), "code.go"), "x\n")
+		},
+		"own plan and card claims": func(t *testing.T, root string) {
+			claimIn(t, root, "A", "demo/plan")
+			claimIn(t, root, "A", "kaneo:x1")
+		},
+		"squash merged": func(t *testing.T, root string) { squashed(t, root) },
+		"squash merged on origin only": func(t *testing.T, root string) {
+			squashed(t, root)
+			gitIn(t, root, "update-ref", "refs/remotes/origin/main", "main")
+			gitIn(t, root, "branch", "-q", "-f", "main", "main~1")
+			// Unmerged work, so that each file is compared with both refs.
+			commitFile(t, root, "after.txt", "z\n")
+		},
+		"squash merged, then other work": func(t *testing.T, root string) {
+			squashed(t, root)
+			gitIn(t, root, "checkout", "-q", "main")
+			commitFile(t, root, "later.txt", "y\n")
+			gitIn(t, root, "checkout", "-q", "work")
+			commitFile(t, root, "after.txt", "z\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := pickRepo(t)
+			orcaPlan(t, root, "planning")
+			namedTasks(t, root)
+			wt := pickWorktree(t, root, "demo")
+			newFakeOrca(t, root)
+			setup(t, root)
+			want := demoPlan(t, root)
+			if out, err := moveDemo(t, root); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			wantPlan(t, wt, want)
+		})
+	}
+}
+
+// squashed leaves root on branch work, whose code.go main holds by a squash.
+func squashed(t *testing.T, root string) {
+	t.Helper()
+	gitIn(t, root, "checkout", "-q", "-b", "work")
+	commitFile(t, root, "code.go", "x\n")
+	gitIn(t, root, "checkout", "-q", "main")
+	gitIn(t, root, "merge", "-q", "--squash", "work")
+	gitIn(t, root, "commit", "-q", "-m", "squashed")
+	gitIn(t, root, "checkout", "-q", "work")
+}
+
+// move-keeps-build S5: a build that starts while the workspace is made.
+func TestWorkspaceMoveLooksAgain(t *testing.T) {
+	late := func(t *testing.T, script func(root string) string, want string) {
+		root, dest, f := moveRepo(t, "demo")
+		namedTasks(t, root)
+		f.file("worktree_create.sh", "git -C '"+root+"' worktree add -q -b demo '"+dest+"' main\n"+script(root))
+		plan := demoPlan(t, root)
+		_, err := moveDemo(t, root)
+		wantErr(t, err, want, "the plan stays in", "the workspace "+dest+" is left behind")
+		wantPlan(t, root, plan)
+		if _, err := os.Stat(changeDir(dest, "demo")); !os.IsNotExist(err) {
+			t.Errorf("copied anyway: %v", err)
+		}
+	}
+	t.Run("a named file", func(t *testing.T) {
+		late(t, func(root string) string { return ": > '" + root + "/code.go'\n" }, "code.go")
+	})
+	t.Run("a task claim", func(t *testing.T) {
+		late(t, func(root string) string {
+			// The claim is made and taken back, so that the script can put it in.
+			state := filepath.Join(StateDir(root), syncStateFile)
+			claimIn(t, root, "A", "demo/1.1")
+			saved, err := os.ReadFile(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Claim(root, who("A"), "demo/1.1", true, time.Now(), false); err != nil {
+				t.Fatal(err)
+			}
+			held := filepath.Join(t.TempDir(), "state")
+			writeAt(t, held, string(saved))
+			return "cp '" + held + "' '" + state + "'\n"
+		}, "session A claims demo/1.1")
+	})
+}
+
+// move-keeps-build S6, S7: one move of a change at a time.
+func TestWorkspaceMoveOneAtATime(t *testing.T) {
+	root := pickRepo(t)
+	orcaPlan(t, root, "planning")
+	wt := pickWorktree(t, root, "demo")
+	f := newFakeOrca(t, root)
+	want := demoPlan(t, root)
+
+	release, err := lockWorkspaceMove(root, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = moveDemo(t, root)
+	wantErr(t, err, "another `qrtx workspace move demo` is running", "nothing was changed")
+	wantPlan(t, root, want)
+	if len(f.calls()) != 0 {
+		t.Errorf("calls %q", f.calls())
+	}
+	release()
+
+	if out, err := moveDemo(t, root); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantPlan(t, wt, want)
+	out, err := moveDemo(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, "again", out, "already in its workspace")
+}
+
+const moveHolderEnv = "QRTX_TEST_MOVE_HOLDER"
+
+// The process TestWorkspaceMoveAfterDeath kills; a plain run skips it.
+func TestWorkspaceMoveLockHolder(t *testing.T) {
+	root := os.Getenv(moveHolderEnv)
+	if root == "" {
+		t.Skip("run by TestWorkspaceMoveAfterDeath")
+	}
+	if _, err := lockWorkspaceMove(root, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, filepath.Join(root, "held"), "")
+	time.Sleep(time.Minute)
+}
+
+// move-keeps-build S7: the lock of a killed move does not stay.
+func TestWorkspaceMoveAfterDeath(t *testing.T) {
+	root := pickRepo(t)
+	orcaPlan(t, root, "planning")
+	wt := pickWorktree(t, root, "demo")
+	newFakeOrca(t, root)
+	want := demoPlan(t, root)
+	child := exec.Command(os.Args[0], "-test.run=^TestWorkspaceMoveLockHolder$")
+	child.Env = append(os.Environ(), moveHolderEnv+"="+root)
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	}
+	defer stop()
+	for until := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(root, "held")); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("the holder did not take the lock")
+		}
+	}
+	_, err := moveDemo(t, root)
+	wantErr(t, err, "is running")
+	stop()
+	if out, err := moveDemo(t, root); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	wantPlan(t, wt, want)
+}
+
+// move-keeps-build D4: the lock is refreshed until it is released.
+func TestWorkspaceMoveLockRefreshed(t *testing.T) {
+	root := pickRepo(t)
+	beat, refresh := moveLockBeat, moveLockRefresh
+	defer func() { moveLockBeat, moveLockRefresh = beat, refresh }()
+	beats := make(chan string, 100)
+	moveLockBeat = time.Millisecond
+	moveLockRefresh = func(path string) {
+		select {
+		case beats <- path:
+		default:
+		}
+	}
+	release, err := lockWorkspaceMove(root, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		select {
+		case path := <-beats:
+			if filepath.Base(path) != "move-demo.lock" {
+				t.Errorf("refreshed %s", path)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("not refreshed")
+		}
+	}
+	release()
+	for len(beats) > 0 {
+		<-beats
+	}
+	time.Sleep(20 * time.Millisecond)
+	if len(beats) != 0 {
+		t.Error("refreshed after release")
+	}
 }
 
 func wantPlan(t *testing.T, dir string, want map[string]planEntry) {

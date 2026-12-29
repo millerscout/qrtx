@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "move-keeps-build",
+  "scenario": "S3",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "52b1ac129e351038a542bad8df63d38061ce0c90a6eff9ece0ec91e20a20e86c",
+  "test": {
+    "command": "go test ./src/core -run 'WorkspaceMove|HandoffBusy'",
+    "exit": 0,
+    "result": "pass",
+    "base": "b95539bee57d2dc42315a3298409733dc3bd0308",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

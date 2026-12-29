@@ -694,6 +694,71 @@ type WorkspaceMove struct {
 	// To is the checkout on branch Slug that takes the plan, "" when a
 	// workspace has to be made from Base.
 	To, Main, Base string
+	// who asked, for the second look for a build before the plan is copied.
+	who SessionInfo
+}
+
+// Waits of the move lock; tests shorten and watch them. The beat is under the
+// 60s after which Windows takes a lock over.
+var (
+	moveLockBeat    = 20 * time.Second
+	moveLockRefresh = refreshLock
+)
+
+// MoveWorkspace plans and runs `workspace move` while no other move of the
+// change runs, so that each one judges the state as it is when it runs.
+func MoveWorkspace(repoRoot, slug string, who SessionInfo, out, warn io.Writer) error {
+	// Outside git there is no move to guard, and no folder should be made for
+	// its lock: PlanWorkspaceMove says why.
+	if ValidChangeSlug(slug) && gitCommonDir(repoRoot) != "" {
+		release, err := lockWorkspaceMove(repoRoot, slug)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	m, err := PlanWorkspaceMove(repoRoot, slug, who, time.Now())
+	if err != nil {
+		return err
+	}
+	return m.Run(out, warn)
+}
+
+// lockWorkspaceMove takes the move lock of change slug without waiting, and
+// keeps it fresh until release. The system frees it when the process dies.
+func lockWorkspaceMove(repoRoot, slug string) (release func(), err error) {
+	dir, err := ensureTrackerStateDir(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "move-"+slug+".lock")
+	unlock, ok, err := tryLockFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("another `%s workspace move %s` is running; nothing was changed: wait for it to end, then run this again", CLIName, slug)
+	}
+	beat, refresh := moveLockBeat, moveLockRefresh
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(beat)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				refresh(path)
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		<-done
+		unlock()
+	}, nil
 }
 
 // PlanWorkspaceMove checks that the folder of change slug can move from
@@ -711,7 +776,7 @@ func PlanWorkspaceMove(repoRoot, slug string, who SessionInfo, now time.Time) (*
 	if top := canonicalRoot(gitToplevel(repoRoot)); top != here {
 		return nil, fmt.Errorf("the project root %s is not the repository root %s; the move needs them to be the same", repoRoot, top)
 	}
-	m := &WorkspaceMove{Slug: slug, Main: canonicalRoot(list[0].Path)}
+	m := &WorkspaceMove{Slug: slug, Main: canonicalRoot(list[0].Path), who: who}
 	m.Base = defaultBranchRef(m.Main)
 	for _, w := range list {
 		path := canonicalRoot(w.Path)
@@ -747,26 +812,8 @@ func PlanWorkspaceMove(repoRoot, slug string, who SessionInfo, now time.Time) (*
 	if strings.TrimSpace(tracked) != "" {
 		return nil, fmt.Errorf("git already tracks %s/ here; nothing was changed: build in this folder, or move its commits to another branch first", planDir)
 	}
-	if folder := handoffBuildFolderOf(here, slug); folder != "" {
-		return nil, fmt.Errorf("%s of %s says the build runs in %s; a build under way is not moved", HandoffFile, slug, folder)
-	}
-	claims, err := ReadScopedClaims(here, now)
-	if err != nil {
+	if err := buildUnderWay(here, slug, m.Base, who, now); err != nil {
 		return nil, err
-	}
-	manifest, _ := os.ReadFile(changeFilePath(here, slug))
-	links := newLinker(here)
-	chat := strings.TrimPrefix(who.OrcaChat, "orca_session_id:")
-	for _, c := range claims {
-		if !c.Live || c.Session == who.ID || strings.HasSuffix(c.Key, "/plan") {
-			continue
-		}
-		if chat != "" && strings.TrimPrefix(c.OrcaChat, "orca_session_id:") == chat {
-			continue
-		}
-		if held, _ := changesHeld(links, here, c.Key, []string{slug}, []string{string(manifest)}, []int{0}); len(held) > 0 {
-			return nil, fmt.Errorf("session %s claims %s; a build under way is not moved", c.Session, c.Key)
-		}
 	}
 	if m.To != "" {
 		return m, m.checkTarget(m.To)
@@ -788,6 +835,173 @@ func PlanWorkspaceMove(repoRoot, slug string, who SessionInfo, now time.Time) (*
 		return nil, fmt.Errorf("%s already holds %s/, so the new workspace would hold another plan; nothing was changed", m.Base, planDir)
 	}
 	return m, nil
+}
+
+// buildUnderWay refuses when change slug shows a build in folder here: the
+// build folder line of its handoff, a live task claim of any session, another
+// session's claim, or edits to a file its tasks name. base is the default
+// branch, "" when there is none.
+func buildUnderWay(here, slug, base string, who SessionInfo, now time.Time) error {
+	anyway := "`" + CLIName + " change handoff --change " + slug + " --delegate --here`"
+	refuse := func(sign string) error {
+		return fmt.Errorf("%s; a build under way is not moved. To build in this folder instead, run %s", sign, anyway)
+	}
+	if folder := handoffBuildFolderOf(here, slug); folder != "" {
+		return refuse(fmt.Sprintf("%s of %s says the build runs in %s", HandoffFile, slug, folder))
+	}
+	claims, err := ReadScopedClaims(here, now)
+	if err != nil {
+		return err
+	}
+	manifest, _ := os.ReadFile(changeFilePath(here, slug))
+	links := newLinker(here)
+	chat := strings.TrimPrefix(who.OrcaChat, "orca_session_id:")
+	for _, c := range claims {
+		if !c.Live || strings.HasSuffix(c.Key, "/plan") {
+			continue
+		}
+		// A task claim counts whoever holds it, the caller included.
+		if !strings.HasPrefix(c.Key, slug+"/") {
+			if c.Session == who.ID || (chat != "" && strings.TrimPrefix(c.OrcaChat, "orca_session_id:") == chat) {
+				continue
+			}
+			if held, _ := changesHeld(links, here, c.Key, []string{slug}, []string{string(manifest)}, []int{0}); len(held) == 0 {
+				continue
+			}
+		}
+		return refuse(fmt.Sprintf("session %s claims %s", c.Session, c.Key))
+	}
+	uncommitted, removed, unmerged, committed, err := namedEdits(here, slug, base)
+	if err != nil {
+		return fmt.Errorf("could not look for edits to the files the tasks of %s name: %w", slug, err)
+	}
+	var signs []string
+	if len(uncommitted) > 0 {
+		quoted := func(files []string) string {
+			out := make([]string, len(files))
+			for i, f := range files {
+				out[i] = shellQuote(f)
+			}
+			return strings.Join(out, " ")
+		}
+		// `git stash push` of a path fails on a conflict and on a staged
+		// deletion. Unstaging is offered for the latter only: elsewhere the
+		// index may hold the one copy of an edit.
+		var way string
+		switch {
+		case len(unmerged) > 0:
+			way = "resolve or abort the merge or rebase that left conflicts, then run this again"
+		case len(removed) > 0:
+			way = fmt.Sprintf("if that is other work, unstage the deletion with `git restore --staged -- %s` and run this again", quoted(removed))
+		default:
+			way = fmt.Sprintf("if that is other work, stash only those with `git stash push -u -- %s` and run this again", quoted(uncommitted))
+		}
+		signs = append(signs, fmt.Sprintf("files the tasks name have uncommitted changes here: %s (%s)",
+			strings.Join(uncommitted, ", "), way))
+	}
+	if len(committed) > 0 {
+		signs = append(signs, fmt.Sprintf("files the tasks name have commits here that are not merged into %s: %s (merge them there first and run this again)",
+			base, strings.Join(committed, ", ")))
+	}
+	if len(signs) > 0 {
+		return refuse(strings.Join(signs, "; "))
+	}
+	return nil
+}
+
+// namedEdits lists the files named by the tasks of change slug, nodiff tasks
+// left out, that are edited in folder here and not on the default branch:
+// uncommitted, or committed and different from base and from its copy on
+// origin, so that a squash merge counts as delivered. Change folders are left
+// out. removed and unmerged are the uncommitted ones whose deletion is staged
+// or that are in conflict.
+func namedEdits(here, slug, base string) (uncommitted, removed, unmerged, committed []string, err error) {
+	claims, err := taskClaims(here, slug)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	var names []string
+	for _, c := range claims {
+		if !c.NoDiff {
+			names = append(names, c.Paths...)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil, nil, nil, nil
+	}
+	list := func(args ...string) ([]string, error) {
+		out, err := gitOut(here, args...)
+		if err != nil {
+			return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+		}
+		return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
+	}
+	named := func(files []string) []string {
+		var out []string
+		for _, name := range names {
+			for _, f := range matchTouched(name, files) {
+				if !strings.HasPrefix(f, changesDirName+"/") {
+					out = append(out, f)
+				}
+			}
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	diff := []string{"diff", "--name-only", "-z", "--no-renames"}
+	var edited []string
+	for _, args := range [][]string{
+		append(slices.Clone(diff), "HEAD", "--"),
+		append(slices.Clone(diff), "--cached", "HEAD", "--"),
+		{"ls-files", "--others", "--exclude-standard", "-z"},
+	} {
+		files, err := list(args...)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		edited = append(edited, files...)
+	}
+	uncommitted = named(edited)
+	deleted, err := list(append(slices.Clone(diff), "--cached", "--diff-filter=D", "HEAD", "--")...)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	conflicts, err := list(append(slices.Clone(diff), "--diff-filter=U", "--")...)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	removed, unmerged = named(deleted), named(conflicts)
+	if base == "" || !unmergedCommits(here, base) {
+		return uncommitted, removed, unmerged, nil, nil
+	}
+	refs := []string{base}
+	if !strings.HasPrefix(base, "origin/") {
+		refs = append(refs, "origin/"+base)
+	}
+	var ahead []string
+	compared := false
+	for _, ref := range refs {
+		if _, err := gitOut(here, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+			continue
+		}
+		// Changed on this branch, and still not what ref holds.
+		since, err := list(append(slices.Clone(diff), ref+"...HEAD", "--")...)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		differ, err := list(append(slices.Clone(diff), ref, "HEAD", "--")...)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		lacking := slices.DeleteFunc(since, func(f string) bool { return !slices.Contains(differ, f) })
+		if !compared {
+			ahead, compared = lacking, true
+			continue
+		}
+		// Matching either ref means the file was delivered.
+		ahead = slices.DeleteFunc(ahead, func(f string) bool { return !slices.Contains(lacking, f) })
+	}
+	return uncommitted, removed, unmerged, named(ahead), nil
 }
 
 // checkTarget refuses when checkout to holds another plan of the change.
@@ -829,7 +1043,12 @@ func (m *WorkspaceMove) Run(out, warn io.Writer) error {
 	} else {
 		fmt.Fprintf(out, "reusing %s, on branch %s\n", m.To, m.Slug)
 	}
-	if err := m.carry(warn); err != nil {
+	// Making the workspace takes long: a build may have started meanwhile.
+	err := buildUnderWay(m.From, m.Slug, m.Base, m.who, time.Now())
+	if err == nil {
+		err = m.carry(warn)
+	}
+	if err != nil {
 		return fmt.Errorf("%w\nthe plan stays in %s; the workspace %s is left behind, and running this again reuses it", err, changeDir(m.From, m.Slug), m.To)
 	}
 	old, _ := os.ReadFile(filepath.Join(m.From, RepoConfigFile))
