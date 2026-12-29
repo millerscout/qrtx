@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "claim-aware-next",
+  "scenario": "S7",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "796470bbd4719f938cb7df19f2b4e9aeb4b675a05b5ba17c00d9dadbe599c534",
+  "test": {
+    "command": "go test ./src/core/cli -run 'ChangeListClaims|ChangeStatusClaims'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a8669a2cba792baeb4f0afddfefa46c6c3023d9b",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

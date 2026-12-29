@@ -13,6 +13,8 @@ Propose a new **SDD-native** change under `sdd/changes/<slug>/`. Planning only �
 
 **With no argument:** run `qrtx tracker next --session <your session id>` (the flag is optional when `QRTX_SESSION` is set). It prints the open issue to do next: not started, not blocked, not assigned and not claimed by another live session, highest priority first. Ask one question with `AskUserQuestion` (Yes, No): "Plan `<ref>` <title>?" Only on yes, continue as for an issue ref above: `qrtx sync claim <ref>` first (stop and tell the user when another session holds it), then `qrtx tracker start <ref> <slug>`. Do not claim the issue before they answer. When `next` prints nothing (stderr says `no ready task`) or fails (the tracker is unreachable or the login is missing), say so and ask the user for a slug or description instead; do not fall back to another tracker.
 
+**Planning claim:** before `qrtx change new` or `qrtx tracker start` (in plan mode, once the plan is accepted), run `qrtx sync claim <slug>/plan`, so other chats see the change as held. When it fails naming another session, stop before the scaffold, name the holder and write no plan files; `sync not enabled; claim skipped` carries on. A session that continues a plan claims it again. Release it and each issue claim you took (`qrtx sync claim <key> --release`) when the plan is dropped, before any next session starts (a rotation one included), and otherwise at a yes to the go-ahead (in plan mode, after `finish-propose` passes). Keep them while the user asks for changes.
+
 **Planning boundary**: Author or update `change.sdd.md`, linked `contract.sdd.md` packages, and tasks. Stop when planning artifacts are coherent. Implementation is `/sdd-apply`.
 
 **Where the plan lives:** `sdd/changes/<slug>/` is created in the open project so that project's git tracks it. The `qrtx` CLI must be on `PATH` (`go install github.com/millerscout/qrtx/src/qrtx@latest`). Run every `qrtx` command with your shell tool from the project root. Do not set `QRTX_REPO` and do not `cd` elsewhere. If `qrtx` is not on `PATH`, stop and tell the user how to install it.
@@ -44,8 +46,9 @@ Empty output and exit 0 means no active changes; scaffold next. Do not initialis
 
 4. **Clarify** — One question (`AskUserQuestion`, one option per split) when acceptance or split would change; else assume in **Assumptions**. An unknown may stay open only if its answer would not change any scenario, decision or task. If it would change one, ask now instead of guessing.
 
-5. **Scaffold** — run these two commands, then batch the reads in one message: read `sdd/changes/<slug>/change.sdd.md`, run `qrtx change propose-context --change <slug>` and run `qrtx constitution show`.
+5. **Scaffold** — run these commands (the **Planning claim** first; stop when it is refused), then batch the reads in one message: read `sdd/changes/<slug>/change.sdd.md`, run `qrtx change propose-context --change <slug>` and run `qrtx constitution show`.
    ```bash
+   qrtx sync claim <slug>/plan
    qrtx change new <slug>
    qrtx change status --change <slug>
    ```

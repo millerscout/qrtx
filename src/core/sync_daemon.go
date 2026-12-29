@@ -589,6 +589,8 @@ type ScopedClaim struct {
 	Key     string
 	Session string
 	Live    bool
+	// Worktree, Branch and OrcaChat are the claim's own.
+	Worktree, Branch, OrcaChat string
 }
 
 // ReadScopedClaims lists the claims made in repoRoot's sync scope, from any
@@ -617,7 +619,7 @@ func ReadScopedClaims(repoRoot string, now time.Time) ([]ScopedClaim, error) {
 	var out []ScopedClaim
 	for k, c := range s.Claims {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, ScopedClaim{Key: c.Key, Session: c.Session, Live: live(c.Session)})
+			out = append(out, ScopedClaim{Key: c.Key, Session: c.Session, Live: live(c.Session), Worktree: c.Worktree, Branch: c.Branch, OrcaChat: c.OrcaChat})
 		}
 	}
 	return out, nil

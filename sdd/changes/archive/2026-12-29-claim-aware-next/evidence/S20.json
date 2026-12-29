@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "claim-aware-next",
+  "scenario": "S20",
+  "requirements": [
+    "Q7"
+  ],
+  "scenario_sha": "f606622e5a3818fb6f2452b3fe71d1a347df0b0cf57db6e942cee0649e68fbf1",
+  "test": {
+    "command": "go test ./src/core ./src/core/cli -run 'OrcaChatClaim'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a8669a2cba792baeb4f0afddfefa46c6c3023d9b",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

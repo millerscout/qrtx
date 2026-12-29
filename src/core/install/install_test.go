@@ -233,6 +233,15 @@ func TestRemoveWithoutManifestDropsReadOnlyRules(t *testing.T) {
 	}
 }
 
+// claim-aware-next S8, S9: the block tells a chat to look at the holders
+// before it picks the next change.
+func TestBlockSkipsHeldChanges(t *testing.T) {
+	want := "Asked for the next change without a name, run `qrtx change list --claims` first, start none that is held, and name those in one line."
+	if !strings.Contains(Block, want) {
+		t.Fatalf("Block lacks %q", want)
+	}
+}
+
 func TestBlockRoundTrip(t *testing.T) {
 	for _, in := range []string{"", "# mine\n", "# mine\n\ntext without newline"} {
 		with := ensureBlock([]byte(in))

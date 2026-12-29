@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "claim-aware-next",
+  "scenario": "S12",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "9e265918118104639713dc3f8c9555add0b0ba00db39d9258bdff51b108885e6",
+  "test": {
+    "command": "go test ./src/core -run 'ClaimAwareSkillText'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a8669a2cba792baeb4f0afddfefa46c6c3023d9b",
+    "dirty": true,
+    "line": "V2.1"
+  }
+}

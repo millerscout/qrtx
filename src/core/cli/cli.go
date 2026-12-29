@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|orca|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
+	changeUsage       = "Usage: %s change new <slug> | list [--claims] | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -273,6 +274,57 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
+// changeHolders reads who holds each of slugs. It only informs, so claims that
+// cannot be read are one warning and no marks.
+func changeHolders(root string, slugs []string, who qrtx.SessionInfo, stderr io.Writer) map[string][]qrtx.ChangeHolder {
+	if len(slugs) == 0 {
+		return nil
+	}
+	held, warnings, err := qrtx.ChangeHolders(root, slugs, who, time.Now())
+	if err != nil {
+		fmt.Fprintf(stderr, "qrtx: cannot read claims, holders not shown: %v\n", err)
+		return nil
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(stderr, "qrtx: %s\n", w)
+	}
+	return held
+}
+
+// holderLabels names each holding session once.
+func holderLabels(holders []qrtx.ChangeHolder) string {
+	var labels []string
+	seen := map[string]bool{}
+	for _, h := range holders {
+		if !seen[h.Session] {
+			seen[h.Session] = true
+			labels = append(labels, h.Label())
+		}
+	}
+	return strings.Join(labels, "; ")
+}
+
+// chooseChange is the change `change status` shows when none is named: the
+// first free one. A caller with no session id skips nothing, because a claim
+// of its own can look like another session's.
+func chooseChange(slugs []string, held map[string][]qrtx.ChangeHolder, who qrtx.SessionInfo, stderr io.Writer) string {
+	if who.Unattributed {
+		return slugs[0]
+	}
+	var skipped []string
+	for _, slug := range slugs {
+		if len(held[slug]) == 0 {
+			for _, line := range skipped {
+				fmt.Fprintln(stderr, line)
+			}
+			return slug
+		}
+		skipped = append(skipped, fmt.Sprintf("qrtx: skipped %s, claimed by %s", slug, holderLabels(held[slug])))
+	}
+	fmt.Fprintf(stderr, "qrtx: every active change is held; showing %s\n", slugs[0])
+	return slugs[0]
+}
+
 func runChange(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, changeUsage, qrtx.CLIName)
@@ -300,7 +352,15 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
+		var held map[string][]qrtx.ChangeHolder
+		if slices.Contains(args[1:], "--claims") {
+			held = changeHolders(root, slugs, qrtx.ResolveSession(root, "", ""), stderr)
+		}
 		for _, slug := range slugs {
+			if len(held[slug]) > 0 {
+				_, _ = fmt.Fprintf(stdout, "%s\tclaimed by %s\n", slug, holderLabels(held[slug]))
+				continue
+			}
 			_, _ = fmt.Fprintln(stdout, slug)
 		}
 		return nil
@@ -312,7 +372,10 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 				i++
 			}
 		}
-		if slug == "" {
+		who := qrtx.ResolveSession(root, "", "")
+		var held map[string][]qrtx.ChangeHolder
+		chosen := slug != ""
+		if !chosen {
 			slugs, err := qrtx.ListChanges(root)
 			if err != nil {
 				return err
@@ -320,11 +383,15 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			if len(slugs) == 0 {
 				return fmt.Errorf("no active SDD changes")
 			}
-			slug = slugs[0]
+			held = changeHolders(root, slugs, who, stderr)
+			slug = chooseChange(slugs, held, who, stderr)
 		}
 		sum, err := qrtx.SummarizeChange(root, slug)
 		if err != nil {
 			return err
+		}
+		if chosen {
+			held = changeHolders(root, []string{slug}, who, stderr)
 		}
 		out := map[string]any{
 			"slug":        sum.Slug,
@@ -335,6 +402,9 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		}
 		if len(sum.Deferred) > 0 {
 			out["deferred_questions"] = sum.Deferred
+		}
+		if len(held[slug]) > 0 {
+			out["claimed_by"] = held[slug]
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

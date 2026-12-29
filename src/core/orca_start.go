@@ -259,15 +259,12 @@ func (s *OrcaStart) checkClaims(repoRoot string, who SessionInfo, now time.Time)
 		if !strings.HasPrefix(full, scope+"|") || !live(c.Session) {
 			continue
 		}
-		held := strings.HasPrefix(c.Key, s.Slug+"/")
-		if isIssueKey(c.Key) {
-			found, known := links.linkingDocs(s.root(), c.Key, manifests)
-			held = len(found) > 0
-			if !held && !known {
-				s.Warnings = append(s.Warnings, fmt.Sprintf("cannot tell whether %s, claimed by session %s, is linked to %s", c.Key, c.Session, s.Slug))
-			}
+		// Every manifest here is one of this change, so owner stays all zeroes.
+		held, known := changesHeld(links, s.root(), c.Key, []string{s.Slug}, manifests, make([]int, len(manifests)))
+		if !known {
+			s.Warnings = append(s.Warnings, fmt.Sprintf("cannot tell whether %s, claimed by session %s, is linked to %s", c.Key, c.Session, s.Slug))
 		}
-		if held {
+		if len(held) > 0 {
 			return fmt.Errorf("session %s claims %s (worktree %s); not starting a second writer", c.Session, c.Key, c.Worktree)
 		}
 	}
