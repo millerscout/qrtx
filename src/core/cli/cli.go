@@ -21,7 +21,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|orca|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] | critic-packet --change <slug> [--json] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
+	changeUsage       = "Usage: %s change new <slug> | list | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -387,7 +387,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		return enc.Encode(out)
 	case "review-packet":
 		slug := ""
-		asJSON := false
+		asJSON, toFile := false, false
 		for i := 1; i < len(args); i++ {
 			switch {
 			case args[i] == "--change" && i+1 < len(args):
@@ -395,16 +395,24 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 				i++
 			case args[i] == "--json":
 				asJSON = true
+			case args[i] == "--out":
+				toFile = true
 			}
 		}
 		if slug == "" {
 			return fmt.Errorf("qrtx change review-packet: pass --change <slug>")
+		}
+		if toFile && !qrtx.ValidChangeSlug(slug) {
+			return fmt.Errorf("qrtx change review-packet: invalid change slug %q", slug)
 		}
 		pkt, err := qrtx.BuildReviewPacket(root, slug)
 		if err != nil {
 			return err
 		}
 		warnWorkspaceLock(root, stderr)
+		if toFile {
+			return writeReviewPacket(root, pkt, asJSON, stdout)
+		}
 		if asJSON {
 			return json.NewEncoder(stdout).Encode(pkt)
 		}
@@ -412,7 +420,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "critic-packet":
 		slug := ""
-		asJSON := false
+		asJSON, toFile := false, false
 		for i := 1; i < len(args); i++ {
 			switch {
 			case args[i] == "--change" && i+1 < len(args):
@@ -420,14 +428,22 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 				i++
 			case args[i] == "--json":
 				asJSON = true
+			case args[i] == "--out":
+				toFile = true
 			}
 		}
 		if slug == "" {
 			return fmt.Errorf("qrtx change critic-packet: pass --change <slug>")
 		}
+		if toFile && !qrtx.ValidChangeSlug(slug) {
+			return fmt.Errorf("qrtx change critic-packet: invalid change slug %q", slug)
+		}
 		pkt, err := qrtx.BuildCriticPacket(root, slug)
 		if err != nil {
 			return err
+		}
+		if toFile {
+			return writeCriticPacket(root, pkt, asJSON, stdout)
 		}
 		if asJSON {
 			return json.NewEncoder(stdout).Encode(pkt)
@@ -793,6 +809,12 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		}
 		if err := qrtx.ArchiveChange(root, slug); err != nil {
 			return err
+		}
+		// The session's next prompt hook asks for a fresh session.
+		if who := qrtx.ResolveSession(root, "", ""); !who.Unattributed {
+			state := readRotationState(root, who.ID)
+			state.Archived = strings.TrimSpace(slug)
+			writeRotationState(root, who.ID, state, time.Now())
 		}
 		_, _ = fmt.Fprintf(stdout, "archived sdd/changes/%s\n", strings.TrimSpace(slug))
 		_, _ = fmt.Fprintln(stdout, "This change is done: start the next change in a new session, so it does not carry this one's context.")

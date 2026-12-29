@@ -156,7 +156,7 @@ func TestScopedRefLazy(t *testing.T) {
 	if tr.Ref("", "", "15") != "fake:15" || len(fakeLog(dir)) != 0 {
 		t.Fatalf("plugin started: %v", fakeLog(dir))
 	}
-	if _, w := proposeBacklog(root); w != "" {
+	if _, _, w := proposeBacklog(root, ""); w != "" {
 		t.Fatal(w)
 	}
 	if got := strings.Join(fakeLog(dir), " "); got != "capabilities list_issues" {

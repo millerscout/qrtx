@@ -76,8 +76,11 @@ type ProposeContextReport struct {
 	Issues     *IssuesSummary `json:"issues,omitempty"`
 	KnownFixes []KnownFix     `json:"known_fixes,omitempty"`
 	// Backlog is up to 20 open issues from the repository's tracker.
-	Backlog  []Issue  `json:"backlog,omitempty"`
-	Warnings []string `json:"warnings"`
+	Backlog []Issue `json:"backlog,omitempty"`
+	// BacklogLinked maps a backlog issue id to the other active change that
+	// links it.
+	BacklogLinked map[string]string `json:"backlog_linked,omitempty"`
+	Warnings      []string          `json:"warnings"`
 	// ExistingBehaviour is what archived changes promised for the touched packages.
 	ExistingBehaviour []ExistingBehaviour `json:"existing_behaviour,omitempty"`
 	// Constitution is the project's rule files and their rules.
@@ -181,10 +184,10 @@ func ProposeContext(repoRoot, slug string, opts ProposeContextOpts) (ProposeCont
 		if hints := knownFixes(project, maxKnownFixes); len(hints) > 0 {
 			out.KnownFixes = hints
 		}
-		if backlog, warn := proposeBacklog(repoRoot); warn != "" {
+		if backlog, linked, warn := proposeBacklog(repoRoot, slug); warn != "" {
 			out.Warnings = append(out.Warnings, warn)
 		} else if len(backlog) > 0 {
-			out.Backlog = backlog
+			out.Backlog, out.BacklogLinked = backlog, linked
 		}
 	}
 	if cfg, cerr := LoadRepoConfig(repoRoot); cerr != nil {
@@ -431,10 +434,6 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 			if c.Truncated {
 				_, _ = fmt.Fprintln(w, "    (more neighbours cut at the line limit)")
 			}
-			_, _ = fmt.Fprintln(w, "    diagram:")
-			for _, line := range strings.Split(strings.TrimRight(c.Diagram, "\n"), "\n") {
-				_, _ = fmt.Fprintf(w, "      %s\n", line)
-			}
 		}
 	}
 	_, _ = fmt.Fprintln(w, "\nissues:")
@@ -462,7 +461,7 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 			_, _ = fmt.Fprintf(w, "  %s\n", line)
 		}
 	}
-	writeBacklog(w, rep.Backlog)
+	writeBacklog(w, rep.Backlog, rep.BacklogLinked)
 	writeConstitution(w, rep.Constitution)
 	if len(rep.ExistingBehaviour) > 0 {
 		_, _ = fmt.Fprintln(w, "\nexisting_behaviour:")
@@ -479,7 +478,7 @@ func WriteProposeContextHuman(w io.Writer, rep ProposeContextReport) error {
 // writeBacklog prints the open issues the JSON report carries as `backlog`,
 // in the same order. An empty backlog prints nothing. The issues are already
 // trimmed by proposeBacklog, so nothing is cut here.
-func writeBacklog(w io.Writer, backlog []Issue) {
+func writeBacklog(w io.Writer, backlog []Issue, linked map[string]string) {
 	if len(backlog) == 0 {
 		return
 	}
@@ -489,8 +488,13 @@ func writeBacklog(w io.Writer, backlog []Issue) {
 		if is.Priority != nil {
 			line += fmt.Sprintf(" P%d", *is.Priority)
 		}
-		_, _ = fmt.Fprintf(w, "%s %s\n", line, is.Title)
-		if d := strings.TrimSpace(is.Description); d != "" {
+		title := is.Title
+		by := linked[is.ID]
+		if by != "" {
+			title += " (linked by " + by + ")"
+		}
+		_, _ = fmt.Fprintf(w, "%s %s\n", line, title)
+		if d := strings.TrimSpace(is.Description); d != "" && by == "" {
 			_, _ = fmt.Fprintf(w, "    %s\n", strings.ReplaceAll(d, "\n", " "))
 		}
 	}

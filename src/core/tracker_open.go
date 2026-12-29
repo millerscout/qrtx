@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -313,31 +314,73 @@ func proposeTracker(repoRoot string) (*Tracker, string) {
 // proposeTrackerBudget bounds propose-context's tracker reads.
 const proposeTrackerBudget = 10 * time.Second
 
-// proposeBacklog lists open issues for propose-context. A repo with no
-// tracker block and no issues file has no backlog and gets no warning.
-func proposeBacklog(repoRoot string) ([]Issue, string) {
+// proposeBacklog lists open issues for propose-context, without the ones the
+// change slug links itself. A card another active change links keeps no
+// description and is mapped to that change's slug in the second result. A repo
+// with no tracker block and no issues file has no backlog and gets no warning.
+func proposeBacklog(repoRoot, slug string) ([]Issue, map[string]string, string) {
 	t, warn := proposeTracker(repoRoot)
 	if t == nil {
-		return nil, warn
+		return nil, nil, warn
 	}
-	list, err := listWithoutPhases(t.IssueTracker, IssueFilter{Categories: []string{CategoryBacklog, CategoryUnstarted, CategoryStarted}, Limit: maxBacklog})
+	own, others := linkedRefs(repoRoot, slug, t)
+	// The change's own cards are dropped before the cap, so ask for that many more.
+	list, err := listWithoutPhases(t.IssueTracker, IssueFilter{Categories: []string{CategoryBacklog, CategoryUnstarted, CategoryStarted}, Limit: maxBacklog + len(own)})
 	if err != nil {
-		return nil, "tracker backlog unavailable: " + err.Error()
+		return nil, nil, "tracker backlog unavailable: " + err.Error()
 	}
+	list = slices.DeleteFunc(list, func(is Issue) bool { return own[t.Ref(t.Backend, "", is.ID)] })
 	if len(list) > maxBacklog {
 		list = list[:maxBacklog]
 	}
+	var linked map[string]string
 	for i := range list {
 		list[i].Description = truncateRunes(strings.TrimSpace(list[i].Description), maxBacklogDescRunes)
+		if by := others[t.Ref(t.Backend, "", list[i].ID)]; by != "" {
+			if linked == nil {
+				linked = map[string]string{}
+			}
+			linked[list[i].ID] = by
+			list[i].Description = ""
+		}
 		// Bookkeeping the propose agent does not read. Every one is optional in
 		// the issue schema, so the output still validates; `tracker get` has them.
+		list[i].URL = ""
 		list[i].ClientRef = ""
 		list[i].UpdatedAt = ""
 		list[i].Refs = nil
 		list[i].Extra = nil
 		list[i].AssigneeIDs = nil
 	}
-	return list, ""
+	return list, linked, ""
+}
+
+// linkedRefs is the refs, as t prints them, that the change slug links, and
+// those the other active changes link, each mapped to the first such change.
+// A manifest or a ref that cannot be read links nothing.
+func linkedRefs(repoRoot, slug string, t *Tracker) (own map[string]bool, others map[string]string) {
+	own, others = map[string]bool{}, map[string]string{}
+	slugs, _ := ListChanges(repoRoot)
+	for _, s := range slugs {
+		man, err := ParseChangeFile(repoRoot, s)
+		if err != nil {
+			continue
+		}
+		for _, ref := range man.Issues {
+			r, err := t.ResolveRef(ref)
+			if err != nil {
+				continue
+			}
+			full := t.Ref(r.Backend, r.Scope, r.ID)
+			switch {
+			case s == slug:
+				own[full] = true
+			case others[full] == "":
+				others[full] = s
+			}
+		}
+	}
+	return own, others
 }
 
 // orderOverlaps sets GoesFirst on each overlap whose changes link issues that

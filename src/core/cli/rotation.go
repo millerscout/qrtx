@@ -286,14 +286,16 @@ func recordCompaction(root string, hook hookInput, who qrtx.SessionInfo) {
 // rotationAdvice returns the line that tells the agent to prepare a handoff
 // or to hand the session off, or "" when there is nothing to say: rotation is
 // off, the transcript or the config cannot be read, or no line is due (see
-// qrtx.RotationDecide). It never fails.
+// qrtx.RotationDecide). It is the prompt hook's, so it also gives the line
+// about an archived change. It never fails.
 func rotationAdvice(root string, hook hookInput, who qrtx.SessionInfo, now time.Time) string {
-	return rotationAdviceFor(root, hook, who, now, func() (string, string, bool) { return qrtx.SessionChange(root, who) })
+	return rotationAdviceFor(root, hook, who, now, true, func() (string, string, bool) { return qrtx.SessionChange(root, who) })
 }
 
-// rotationAdviceFor is rotationAdvice with the pick of the session's change
-// (see qrtx.SessionChange), for a caller that already made it.
-func rotationAdviceFor(root string, hook hookInput, who qrtx.SessionInfo, now time.Time, pick func() (string, string, bool)) string {
+// rotationAdviceFor is rotationAdvice for either hook (afterPrompt says which)
+// with the pick of the session's change (see qrtx.SessionChange), for a caller
+// that already made it.
+func rotationAdviceFor(root string, hook hookInput, who qrtx.SessionInfo, now time.Time, afterPrompt bool, pick func() (string, string, bool)) string {
 	if strings.TrimSpace(hook.TranscriptPath) == "" {
 		return ""
 	}
@@ -314,12 +316,8 @@ func rotationAdviceFor(root string, hook hookInput, who qrtx.SessionInfo, now ti
 	if ceiling <= 0 {
 		return ""
 	}
-	marker := rotationMarker(root, who.ID)
-	var state qrtx.RotationState
-	if raw, err := os.ReadFile(marker); err == nil {
-		state = qrtx.ParseRotationState(string(raw))
-	}
-	in := qrtx.RotationInput{Tokens: u.Tokens, Point: point, Ceiling: ceiling, PhaseLimit: cfg.RotatePhaseLimit(point), State: state, InApp: cfg.HandoffInAppOn()}
+	state := readRotationState(root, who.ID)
+	in := qrtx.RotationInput{Tokens: u.Tokens, Point: point, Ceiling: ceiling, PhaseLimit: cfg.RotatePhaseLimit(point), State: state, InApp: cfg.HandoffInAppOn(), AfterPrompt: afterPrompt}
 	if changeRoot, slug, ok := pick(); ok {
 		in.Slug = slug
 		if changeRoot != root {
@@ -331,13 +329,28 @@ func rotationAdviceFor(root string, hook hookInput, who qrtx.SessionInfo, now ti
 	}
 	line, next := qrtx.RotationDecide(in)
 	if next != state {
-		// A marker that cannot be written only means the line may repeat.
-		if dir, err := qrtx.EnsureStateDir(root); err == nil && dir == filepath.Dir(marker) {
-			pruneRotationMarkers(dir, now)
-			_ = os.WriteFile(marker, []byte(next.String()), 0o644)
-		}
+		writeRotationState(root, who.ID, next, now)
 	}
 	return line
+}
+
+// readRotationState is the state in the session's marker, zero without one.
+func readRotationState(root, session string) qrtx.RotationState {
+	raw, err := os.ReadFile(rotationMarker(root, session))
+	if err != nil {
+		return qrtx.RotationState{}
+	}
+	return qrtx.ParseRotationState(string(raw))
+}
+
+// writeRotationState stores the session's marker. A marker that cannot be
+// written only means a line may repeat or be missed.
+func writeRotationState(root, session string, state qrtx.RotationState, now time.Time) {
+	marker := rotationMarker(root, session)
+	if dir, err := qrtx.EnsureStateDir(root); err == nil && dir == filepath.Dir(marker) {
+		pruneRotationMarkers(dir, now)
+		_ = os.WriteFile(marker, []byte(state.String()), 0o644)
+	}
 }
 
 // endRotation forgets a session's marker when the session ends.

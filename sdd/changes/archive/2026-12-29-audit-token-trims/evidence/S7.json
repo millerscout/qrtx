@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "audit-token-trims",
+  "scenario": "S7",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "bdcf991f94982369103ff4ef3026efba6dd53dc891761917776ee9eea8d9400e",
+  "test": {
+    "command": "go test ./src/core/ -run 'TestRotationArchived|TestProposeBacklog|TestProposeContext' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d494d4cb95ffcd3d4bfdd4e5f8316046410846c9",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

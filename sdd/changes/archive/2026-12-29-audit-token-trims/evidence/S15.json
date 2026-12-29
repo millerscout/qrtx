@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "audit-token-trims",
+  "scenario": "S15",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "7bac5b08b14f8d9e980c0a638e01a61f5ffe4d3ab66af5c8c005a11c44a89a2c",
+  "test": {
+    "command": "go test ./src/qrtx-tracker-kaneo/provider -run 'TestListDeferred|TestListPaging' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d494d4cb95ffcd3d4bfdd4e5f8316046410846c9",
+    "dirty": true,
+    "line": "V1.4"
+  }
+}

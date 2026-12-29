@@ -219,6 +219,8 @@ func TestArchivePublishNoWikiTask(t *testing.T) {
 
 // Without a docs block the archive does not touch the wiki.
 func TestArchivePublishOptIn(t *testing.T) {
+	// A session's archive mark would make .sdd in this non-git repo.
+	t.Setenv("QRTX_SESSION", "")
 	root, _ := docsArchiveRepo(t, false)
 	mustRun(t, "change", "archive", "demo")
 	for _, p := range []string{"docs", "wikiroot", ".sdd"} {

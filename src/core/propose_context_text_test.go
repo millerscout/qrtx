@@ -112,6 +112,25 @@ func TestProposeContextHumanBacklog(t *testing.T) {
 	}
 }
 
+// audit-token-trims S6: a card another change links is one line naming it.
+func TestProposeContextBacklogLinked(t *testing.T) {
+	rep := backlogReport()
+	rep.BacklogLinked = map[string]string{"file:a": "y"}
+	var human, js strings.Builder
+	if err := WriteProposeContextHuman(&human, rep); err != nil {
+		t.Fatal(err)
+	}
+	if want := "  file:a [backlog] P1 First (linked by y)\n  file:b [started] Second\n"; !strings.Contains(human.String(), want) {
+		t.Fatalf("human output:\n%s", human.String())
+	}
+	if err := WriteProposeContextJSON(&js, rep); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js.String(), `"backlog_linked"`) || !strings.Contains(js.String(), `"file:a": "y"`) {
+		t.Fatalf("JSON output:\n%s", js.String())
+	}
+}
+
 // S2, S3: an empty backlog prints no section, and a tracker warning stays in the
 // report (the CLI sends it to stderr), not in the human text.
 func TestProposeContextHumanBacklogEmpty(t *testing.T) {

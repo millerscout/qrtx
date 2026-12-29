@@ -197,7 +197,7 @@ func TestHandEditRefuses(t *testing.T) {
 	}
 	// S13: the backlog read for propose-context starts no plugin for a scope.
 	_ = os.Remove(filepath.Join(dir, "log"))
-	if _, w := proposeBacklog(root); w != "" || strings.Join(fakeLog(dir), " ") != "capabilities list_issues" {
+	if _, _, w := proposeBacklog(root, ""); w != "" || strings.Join(fakeLog(dir), " ") != "capabilities list_issues" {
 		t.Fatalf("propose backlog: %q %v", w, fakeLog(dir))
 	}
 	// Reads work.

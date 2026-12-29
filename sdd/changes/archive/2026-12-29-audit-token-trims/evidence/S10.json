@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "audit-token-trims",
+  "scenario": "S10",
+  "requirements": [
+    "Q4"
+  ],
+  "scenario_sha": "15e3669a2dd02a962cdba8dd7d70790f8b99c58b81a9717e946a00633d850e74",
+  "test": {
+    "command": "go test ./src/core/cli -run 'TestSyncInboxArchived|TestRotateHook|TestRotationAdvice|TestCompactHook|TestChangeArchiveMarksSession|TestReviewPacketOut|TestCriticPacketOut' -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "d494d4cb95ffcd3d4bfdd4e5f8316046410846c9",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

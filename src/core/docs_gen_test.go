@@ -501,8 +501,12 @@ func TestProposeContextComponents(t *testing.T) {
 	if strings.Join(svc.Callers, ",") != "cmd/app" || strings.Join(svc.Callees, ",") != "store,util" {
 		t.Errorf("svc: %+v", svc)
 	}
-	if !strings.Contains(svc.Diagram, "flowchart LR") || !strings.Contains(svc.Diagram, "cmd_app[\"cmd/app\"] --> svc") {
-		t.Errorf("diagram: %s", svc.Diagram)
+	var js strings.Builder
+	if err := WriteProposeContextJSON(&js, rep); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(js.String(), `"diagram"`) || strings.Contains(js.String(), "flowchart") {
+		t.Errorf("JSON carries a diagram: %s", js.String())
 	}
 	// the human report shows them, after graph_neighbors
 	var buf strings.Builder
@@ -510,6 +514,9 @@ func TestProposeContextComponents(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := buf.String()
+	if strings.Contains(text, "diagram:") || strings.Contains(text, "flowchart") {
+		t.Errorf("report carries a diagram:\n%s", text)
+	}
 	if i, j := strings.Index(text, "graph_neighbors:"), strings.Index(text, "components:"); i < 0 || j < i {
 		t.Errorf("components not printed after graph_neighbors:\n%s", text)
 	}

@@ -140,7 +140,7 @@ func TestProposeBacklogCapsDescriptions(t *testing.T) {
 	if _, err := tr.CreateIssue(CreateIssueInput{Title: "big", Description: long}); err != nil {
 		t.Fatal(err)
 	}
-	got, warn := proposeBacklog(root)
+	got, _, warn := proposeBacklog(root, "")
 	if warn != "" || len(got) != 1 {
 		t.Fatalf("backlog %v warn %q", got, warn)
 	}

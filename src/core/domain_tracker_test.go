@@ -110,7 +110,7 @@ func TestDomainParentsFilteredAndNotStartable(t *testing.T) {
 		if err != nil || len(list) != 1 || list[0].ID != x.ID {
 			t.Fatalf("file=%v listing %+v %v", withFile, list, err)
 		}
-		back, warn := proposeBacklog(root)
+		back, _, warn := proposeBacklog(root, "")
 		if warn != "" || len(back) != 1 || back[0].ID != x.ID {
 			t.Fatalf("file=%v backlog %+v %q", withFile, back, warn)
 		}
@@ -407,7 +407,7 @@ func TestDomainParentsFilteredBeforeLimit(t *testing.T) {
 	t.Run("backlog", func(t *testing.T) {
 		root, dir := fakeRepo(t, "")
 		seedFake(t, dir, seeded...)
-		back, warn := proposeBacklog(root)
+		back, _, warn := proposeBacklog(root, "")
 		if warn != "" || len(back) != maxBacklog {
 			t.Fatalf("%d %q", len(back), warn)
 		}
