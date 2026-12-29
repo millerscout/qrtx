@@ -294,14 +294,14 @@ func TestSkillsSlim(t *testing.T) {
 	for name, hashes := range map[string][]string{
 		"sdd-apply": {
 			"42e772caa63fbf42804f9ac25375fcb59aaa830974f3eb59070cdb8c478713de", // sessions by role
-			"3e12ed447d781e8d2ee9c1866b856ff933d7e637258236d3cafc432dbe77181a", // hand-back (close-self forms added by finish-before-close)
+			"1b421d6fd70532c3ad7563baf0bba50a2b04992ee118a4e4e28468c30258c821", // hand-back (Orca root added by orca-report-to-root)
 			"5a89e001c3e7aff70554da0363bba2b7d977138eb5e244708049b4177cbf64db", // no session can be started
 			"3942ed8e5ee625eec66a83aa22864e746ef44651c0e0a07a7288cbdf9fe5382d", // child
 			"33bdb688c05eb1c1e30ba4e8a5f4ef8eb7bbdcfd355954eeb27d168dfcad5d77", // parent
 			"153515379408d61e02af001846f2327e3bc4c64badf4a40d3615c2787e24c51f", // Orca workers
 		},
 		"sdd-propose": {
-			"bc52f37a029073abd506c4ac611ec3141f00f4bdbf019a1e177ad929444f24d4", // step 10 (close-self forms added by finish-before-close)
+			"6e4105e810b19fb867efbcbc09dc81520527dcf7a46389617240ee5d85367a5b", // step 10 (Orca root added by orca-report-to-root)
 		},
 	} {
 		ref, err := os.ReadFile(filepath.Join(name, "references", "handoff.md"))
@@ -392,6 +392,11 @@ func TestSkillsNameHandoffClose(t *testing.T) {
 		"propose merge":     {string(propose), "`qrtx orca close-self --change <slug>`, which keeps it open until the change is merged"},
 		"archive skill":     {archive, "an Orca session closes its own chat by `handoff_close` (default `always`; see the sdd-apply skill)"},
 		"archive merge":     {archive, "stays open until the merge: it closes with `qrtx orca close-self --change <slug>`"},
+		// orca-report-to-root S11: the planning chat stays open and hears back.
+		"apply root":   {string(ref), "the root is the chat that ran the handoff with `--delegate`, it stays open and receives the reports"},
+		"apply close":  {string(ref), "closes its chat only when the root sends `CLOSE: <slug>`"},
+		"propose root": {string(propose), "Inside Orca the chat you planned in stays open as the root after a `--delegate` handoff and receives the reports"},
+		"archive root": {archive, "There the planning chat stays open as the root and receives the reports"},
 	} {
 		if !strings.Contains(c.text, c.want) {
 			t.Errorf("%s: lacks %q", name, c.want)

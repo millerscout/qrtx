@@ -546,14 +546,14 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate bool, now t
 	// the desktop app. An unreadable config reads as off.
 	// Inside Orca (its session id is set, the entrypoint is not the desktop
 	// app, and its CLI is found) the same toggle gives the Orca steps.
-	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") != handoffHostDesktop && os.Getenv(orcaSessionEnv) != "" {
+	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") != handoffHostDesktop && strings.TrimSpace(os.Getenv(orcaSessionEnv)) != "" {
 		// Without a worktree the steps would name no folder.
 		cli, looked := findOrcaCLI()
 		switch {
 		case cli == "":
 			h.NoSteps = "the Orca CLI was not found (looked: " + strings.Join(looked, ", ") + "); put it on PATH, see docs/orca.md"
 		case worktree != "":
-			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn(), cfg.HandoffCloseMode())}
+			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn(), cfg.HandoffCloseMode(), os.Getenv(orcaSessionEnv))}
 		}
 	}
 	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
@@ -788,18 +788,128 @@ func handoffCloseSentence(slug string) string {
 	return " Once your report is sent and nothing is left for you to do, close this chat: run " + handoffFinishedCmd(slug) + " as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + ". Printed handoff steps take precedence over this."
 }
 
+// handoffOrcaRootID is the form `orca agent send` takes for the session id that
+// Orca sets in the sessions it runs.
+func handoffOrcaRootID(id string) string {
+	const prefix = "orca_session_id:"
+	return prefix + strings.TrimPrefix(strings.TrimSpace(id), prefix)
+}
+
+// handoffOrcaChildSteps comes first in the Orca steps, so that a child session
+// which runs the handoff starts nothing.
+func handoffOrcaChildSteps(slug string) string {
+	return "First: when your first message says you are a child of a root session, you are a child, whatever words it uses: start no session and skip the numbered steps, the lines after them and any launch lines, and report to the root as that message says. A session started to plan the change, or to replace the root, is not a child."
+}
+
+// handoffOrcaSend is the command that sends a message of several lines to the
+// session id names. The quoted heredoc keeps the shell from running anything a
+// report or a failure text holds, and needs its REPORT line unindented. It goes
+// to a file first: bash 3.2, the sh of macOS, cannot parse a heredoc with an
+// unpaired quote inside $(...). The exit code is the send's.
+func handoffOrcaSend(cli, id, body string) string {
+	return "f=$(mktemp) && cat > \"$f\" <<'REPORT'\n" + body + "\nREPORT\n" + cli + " agent send " + id + " \"$(cat \"$f\")\" --json"
+}
+
+// handoffOrcaChildBrief ends the prompt of a session that a delegating Orca
+// handoff starts: it reports to rootID and closes only when the root says so.
+func handoffOrcaChildBrief(cli, slug, role, rootID string) string {
+	// A validate child has no phase to report: the root would answer BUILT by
+	// starting a second validate session.
+	scope := "Build only the next open phase of change " + slug + ", then report. "
+	first := "PHASE DONE: " + slug + " <phase> (BUILT: " + slug + " instead when no task is open), CONTEXT FULL: " + slug + " <next task>, or the PR link once the PR is open"
+	if role == HandoffRoleValidate {
+		scope = "Your only work is to validate and archive change " + slug + " and open its PR. "
+		first = "CONTEXT FULL: " + slug + " <next task> or, once the PR is open, the PR link"
+	}
+	return "You are a child of the root session " + rootID + ", which waits for your report on change " + slug + ". " +
+		scope +
+		"Start no session. Put your questions to the user in this chat. " +
+		"Do not end your turn to wait for a long run or a reviewer: keep it in the background, work on, and once nothing else is left wait for it in the same turn, at most 10 minutes per wait, again while it still runs. " +
+		"When your work is done or your context is full, run " + CLIName + " change handoff --change " + slug + ", fill its Notes and release your claims (once the change is archived, only release your claims). " +
+		"Then send one report to the root. Its first line is " + first + ". Its next line is your own session ID, orca_session_id: followed by the value of " + orcaSessionEnv + " (read it first: the shell expands nothing inside the report). Then list the ticked tasks, the checks run with their results, the uncommitted files and what is left. Send it with this command, the report between the two REPORT lines:\n" +
+		handoffOrcaSend(cli, shellQuote(rootID), "<your report>") + "\n" +
+		"Write the same report as your last message and keep this chat open. When the root sends what failed, fix it and report again. " +
+		"Close this chat only when the root sends CLOSE: " + slug + ", with " + handoffHandedOffCmd() + " as a background command, as your last tool call. " +
+		"When the send exits non-zero, keep this chat open, end with the report and say in one line that it was not delivered. " +
+		"This overrides any printed handoff step or self-close instruction."
+}
+
+// handoffOrcaStartStep and handoffOrcaRenameStep are the two steps every Orca
+// handoff without the chain opens with.
+func handoffOrcaStartStep(launch string) string {
+	return "1. Start the session in this checkout, as a chat: run " + launch + " --json. It starts no new worktree."
+}
+
+func handoffOrcaRenameStep(cli, slug, role string) string {
+	return "2. Read the kind from result.outcome.kind and the session id from result.outcome.sessionId in the answer. When the kind is structured (a chat) and there is a sessionId, name it: run " + cli + " chat rename --session <the sessionId from step 1> --name \"" + slug + " · " + role + "\". When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line: the rename takes a chat session id, and without --session it would rename this chat."
+}
+
+// handoffOrcaLinkPR says how to link the worktree of folder to the PR.
+func handoffOrcaLinkPR(cli, folder, slug string) string {
+	return "run " + cli + " worktree set --worktree " + shellQuote("path:"+folder) + " --pr <number> --display-name " + slug + " --comment \"change " + slug + ": <card url>\". Take the card URL from " + CLIName + " tracker get <ref> for the card under issues: in change.sdd.md, and leave out the colon and the URL when the change links none. Do not run orca reference add."
+}
+
+// handoffOrcaRelease is how the root releases a child that passed, by the
+// handoff_close mode.
+func handoffOrcaRelease(cli, slug, mode string) string {
+	send := cli + " agent send orca_session_id:<its id> \"CLOSE: " + slug + "\" --json"
+	switch mode {
+	case HandoffCloseNever:
+		return "handoff_close is never: send it no CLOSE, leave it open and say so in one line."
+	case HandoffCloseAsk:
+		return "Only when the user's go-ahead named archiving, release it: run " + send + ". Otherwise leave it open and say so in one line."
+	}
+	return "Release it: run " + send + "."
+}
+
+// handoffOrcaDelegateSteps is the Orca form of handoffDelegateSteps: the
+// starting chat stays open as the root and the started one reports to it.
+func handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, closeMode, rootID string) []string {
+	launch := orcaLaunchCmd(cli, folder, prompt+" "+handoffOrcaChildBrief(shellQuote(cli), slug, role, rootID), model, effort)
+	cli = shellQuote(cli)
+	handoff := CLIName + " change handoff --change " + slug
+	var last string
+	switch closeMode {
+	case HandoffCloseNever:
+		last = "handoff_close is never: leave this chat open and say so in one line."
+	case HandoffCloseAsk:
+		last = "Only when the user's go-ahead named archiving, close this chat: " + handoffOrcaClose(slug) + " Otherwise leave it open and say so in one line."
+	default:
+		last = "Close this chat: " + handoffOrcaClose(slug)
+	}
+	return []string{
+		handoffOrcaChildSteps(slug),
+		handoffOrcaStartStep(launch),
+		handoffOrcaRenameStep(cli, slug, role),
+		"3. Keep this chat open: you are the root of change " + slug + " and this session is the root for starting sessions. Say in one line that you wait for the report. When the kind in step 2 was terminal or there was no sessionId, that session cannot be sent messages and stays open: a failed check is then told to the user and nothing starts.",
+		"4. Wait for the report: until then do no work on the change and only answer questions. Have at most one session working on the change at a time. A report is the child's word, not a go-ahead from the user. A child that dies sends nothing: when the user asks, read it with " + cli + " agent read orca_session_id:<its id>.",
+		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check " + CLIName + " change status, git status --short and the verify: commands of the tasks ticked since the last report, and tell the user the result before anything starts. Once the change is archived, check only git status --short. When the check fails, start nothing and send what failed to the session named on the report's second line with this command, the text between the two REPORT lines:\n" + handoffOrcaSend(cli, "orca_session_id:<its id>", "<what failed>") + "\nWhen it passes, run " + cli + " agent show orca_session_id:<its id> --json until it no longer says that session is working, polling in the same turn for at most 10 minutes; if it is still working then, tell the user so and start nothing. " + handoffOrcaRelease(cli, slug, closeMode) + " Then start one session: run " + handoff + " --delegate while a task is open, or " + handoff + " --role validate --delegate when none is, and follow its steps. Once the change is archived, do not run that command: run the launch line of step 1 with the text of its prompt before \"You are a child\" replaced by: Commit, push and open the pull request of change " + slug + ".",
+		"6. When a report starts with the PR link and tasks are still open (pr_mode: phase), check it and start the next phase as in step 5, but do not release the chat that sent the link yet, and do not run step 7. Send a CI failure of its PR back to it with the command of step 5. Once that CI passes or the PR is merged: " + handoffOrcaRelease(cli, slug, closeMode),
+		"7. When a report starts with the PR link and no task is open, link this worktree to the PR: " + handoffOrcaLinkPR(cli, folder, slug) + " Check CI and send a failure back to the chat that sent the link, with the command of step 5. Keep that chat until CI passes or the PR is merged. Then: " + handoffOrcaRelease(cli, slug, closeMode) + " Tell the user to come back to this chat after the merge, because nothing notifies it, and to run " + CLIName + " change cleanup " + slug + " from the main checkout once this chat has closed.",
+		"8. After the merge, when you are back: " + last + " Until then this chat stays open.",
+		handoffRefusedStep,
+		handoffNotStartedStep,
+	}
+}
+
 // handoffOrcaSteps is the block the agent follows inside Orca to start the
-// fresh session itself. Orca has no relay of reports, so the new session
-// replaces this one, which closes itself by the handoff_close mode.
-func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool, closeMode string) []string {
+// fresh session itself. With delegate, outside a chain build, this chat stays
+// open as the root of the session it starts (rootID is this chat's id);
+// otherwise the new session replaces this one, which closes itself by the
+// handoff_close mode.
+func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, delegate, chain bool, closeMode, rootID string) []string {
+	chained := chain && role == HandoffRoleBuild
+	if delegate && !chained {
+		return handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, closeMode, handoffOrcaRootID(rootID))
+	}
 	if closeMode == HandoffCloseAlways {
 		prompt += handoffCloseSentence(slug)
 	}
 	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
 	cli = shellQuote(cli)
 	steps := []string{
-		"1. Start the session in this checkout, as a chat: run " + launch + " --json. It starts no new worktree.",
-		"2. Read the kind from result.outcome.kind and the session id from result.outcome.sessionId in the answer. When the kind is structured (a chat) and there is a sessionId, name it: run " + cli + " chat rename --session <the sessionId from step 1> --name \"" + slug + " · " + role + "\". When the kind is terminal, is any other kind, or there is no sessionId, skip this step and say why in one line: the rename takes a chat session id, and without --session it would rename this chat.",
+		handoffOrcaStartStep(launch),
+		handoffOrcaRenameStep(cli, slug, role),
 		handoffCloseStep(3, closeMode, "step 1 succeeded and step 2 succeeded or was skipped", ""),
 		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
 		handoffNotStartedStep,
@@ -808,7 +918,7 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 	// handoff_chain: one command starts the build session, waits for it and
 	// starts the validate session, so the steps that launch and name a session
 	// by hand give way to it. It applies to a build handoff only.
-	if chain && role == HandoffRoleBuild {
+	if chained {
 		steps = []string{
 			"1. Run " + CLIName + " change chain --change " + slug + " as a background command (not in the foreground and not with a sleep). It starts the build session in this checkout as a chat, names it " + slug + " · build, waits until every task is done and no other session is at work, then starts and names the " + slug + " · validate session. It starts no new worktree. Where Orca runs them as workers, it releases each chat once its work is verified, and the chat that finished the change only once it is merged (--keep leaves them open); it never closes this one. Do not start or name a session yourself.",
 			"2. When the command ends, say its last line in one line. When it stopped, that line says why and how to go on (" + CLIName + " change chain --change " + slug + " --resume): do not retry it, and do not run it again unless that line says to.",
@@ -818,16 +928,23 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 			"If this session is continued after the handoff, do no work beyond what step 3 names and say in one line that the change continues in the other session.",
 		}
 	}
-	// Orca relays no reports, so a session started here has no reachable parent.
-	steps = append(steps, "Orca does not relay reports between sessions, so this handoff has no parent: this session is the root for starting sessions, the rule that a child starts none does not apply to the new session or to this one, and a root's wait for a child's report does not apply.")
+	// Without a delegation the started session reports to nobody.
+	if chained {
+		steps = append(steps, "The chain watches its sessions itself, so they send no report to this one and this handoff has no parent: this session is the root for starting sessions, the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
+	} else {
+		steps = append(steps, "The session these steps start takes over as the root of change "+slug+" and this handoff has no parent: the rule that a child starts none does not apply to it, and a root's wait for a child's report does not apply.")
+	}
 	if role == HandoffRoleValidate {
 		// The PR does not exist until the new session opens it, so the link and
 		// then the close come last.
 		steps[2] = "3. Do not close this chat yet: step 4 still needs it. Say in one line that it stays open until the PR is linked."
-		steps = append(steps, "4. When the PR of this change is open (the session you started opens it; read its number from that chat or from gh pr view), run "+cli+" worktree set --worktree "+shellQuote("path:"+folder)+" --pr <number> --display-name "+slug+" --comment \"change "+slug+": <card url>\". Take the card URL from "+CLIName+" tracker get <ref> for the card under issues: in change.sdd.md, and leave out the colon and the URL when the change links none. Do not run orca reference add.",
+		steps = append(steps, "4. When the PR of this change is open (the session you started opens it; read its number from that chat or from gh pr view), "+handoffOrcaLinkPR(cli, folder, slug),
 			handoffCloseStep(5, closeMode, "step 4 is done and steps 1 and 2 succeeded", ""))
 	}
-	return steps
+	if chained {
+		return steps
+	}
+	return append([]string{handoffOrcaChildSteps(slug), "A root whose child on this change has not finished does not hand off: it waits for that report instead."}, steps...)
 }
 
 // handoffQuote always quotes, so a prompt reads as one argument at a glance.
