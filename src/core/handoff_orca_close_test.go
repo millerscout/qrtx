@@ -47,15 +47,19 @@ func TestHandoffOrcaCloseStep(t *testing.T) {
 // validate chat closes only after the PR is linked.
 func TestHandoffOrcaCloseConditions(t *testing.T) {
 	build := strings.Join(handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, false, HandoffCloseAlways), "\n")
-	if !strings.Contains(build, "3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self") {
+	if !strings.Contains(build, "3. Only when step 1 succeeded and step 2 succeeded or was skipped, close this chat: run qrtx orca close-self --handed-off") {
 		t.Errorf("step 3 of the build handoff:\n%s", build)
+	}
+	chain := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleBuild, false, true, HandoffCloseAlways)
+	if !strings.Contains(chain[2], "run qrtx orca close-self --change demo ") || !strings.Contains(chain[2], handoffPendingClose) {
+		t.Errorf("chain step 3: %q", chain[2])
 	}
 	validate := handoffOrcaSteps("orca", "demo", "/w", "p", "m", "high", HandoffRoleValidate, false, false, HandoffCloseAlways)
 	if !strings.HasPrefix(validate[2], "3. Do not close this chat yet") {
 		t.Errorf("validate step 3: %q", validate[2])
 	}
 	last := validate[len(validate)-1]
-	if !strings.HasPrefix(last, "5. Only when step 4 is done and steps 1 and 2 succeeded, close this chat") {
+	if !strings.HasPrefix(last, "5. Only when step 4 is done and steps 1 and 2 succeeded, close this chat: run qrtx orca close-self --handed-off ") {
 		t.Errorf("validate last step: %q", last)
 	}
 }
@@ -65,7 +69,7 @@ func TestHandoffOrcaCloseConditions(t *testing.T) {
 func TestHandoffOrcaStartedPromptCloses(t *testing.T) {
 	for mode, want := range map[string]bool{HandoffCloseAlways: true, HandoffCloseAsk: false, HandoffCloseNever: false} {
 		steps := strings.Join(handoffOrcaSteps("orca", "demo", "/w", HandoffPrompt("demo"), "m", "high", HandoffRoleBuild, false, false, mode), "\n")
-		if got := strings.Contains(steps, "close this chat: run qrtx orca close-self as a background command, as your last tool call.'"); got != want {
+		if got := strings.Contains(steps, "close this chat: run qrtx orca close-self --change demo as a background command, as your last tool call. When it says something is pending, "+handoffPendingClose+". Printed handoff steps take precedence over this.'"); got != want {
 			t.Errorf("%s: closing sentence in the launch prompt is %v, want %v:\n%s", mode, got, want, steps)
 		}
 	}

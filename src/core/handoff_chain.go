@@ -30,7 +30,9 @@ var (
 	chainOrca  = runOrca
 	chainNow   = time.Now
 	chainSleep = time.Sleep
-	chainTasks = func(repoRoot, slug string) (done, total int, err error) {
+	// chainMerged is nil once the change is merged (finish-before-close).
+	chainMerged = ChangeMerged
+	chainTasks  = func(repoRoot, slug string) (done, total int, err error) {
 		s, err := SummarizeChange(repoRoot, slug)
 		return s.TasksDone, s.TasksTotal, err
 	}
@@ -44,7 +46,7 @@ const (
 	chainBuilding          = "building"
 	chainValidateLaunching = "validate-launching"
 	// chainValidating is the wait for the report of a validate worker, whose
-	// chat is released once the change is archived.
+	// chat is released once the change is merged.
 	chainValidating = "validating"
 )
 
@@ -535,7 +537,7 @@ func chainWait(repoRoot, cli string, rec *ChainRecord, own string, quiet, limit 
 			// leaves nothing to validate; that is not a failed poll.
 			chainReport(cli, rec, HandoffRoleBuild)
 			if rec.Workers[HandoffRoleBuild] != nil {
-				releaseWorker(cli, rec.Workers[HandoffRoleBuild], own, "chain", rec.Keep, out)
+				chainReleaseFinished(repoRoot, cli, rec, rec.Workers[HandoffRoleBuild], own, "the build session archived "+slug, out)
 			}
 			_ = RemoveChainRecord(repoRoot, slug)
 			return fmt.Errorf("stopped: the change %s is archived, so the build session finished it and there is no validate session to start; the record is removed", slug)
@@ -598,8 +600,21 @@ func chainArchived(repoRoot, slug string) bool {
 	return len(hits) > 0
 }
 
+// chainReleaseFinished releases the worker that finished the change only once
+// it is merged. Otherwise the chat stays open, and since the chain ends here,
+// the line names the step that closes it later.
+func chainReleaseFinished(repoRoot, cli string, rec *ChainRecord, w *ChainWorker, own, what string, out io.Writer) {
+	if !rec.Keep {
+		if err := chainMerged(repoRoot, rec.Slug); err != nil {
+			fmt.Fprintf(out, "chain: the chat stays open: %s and %v; the chain is done with it, so close it from that chat (`%s orca close-self --change %s`)\n", what, err, CLIName, rec.Slug)
+			return
+		}
+	}
+	releaseWorker(cli, w, own, "chain", rec.Keep, out)
+}
+
 // chainWaitValidate waits for the report of the validate worker and releases
-// its chat once the change is archived. Every other end leaves it open.
+// its chat once the change is merged. Every other end leaves it open.
 func chainWaitValidate(repoRoot, cli string, rec *ChainRecord, own string, quiet, limit time.Duration, out io.Writer) error {
 	slug := rec.Slug
 	w := rec.Workers[HandoffRoleValidate]
@@ -616,14 +631,10 @@ func chainWaitValidate(repoRoot, cli string, rec *ChainRecord, own string, quiet
 	for {
 		now := chainNow()
 		if outcome := chainReport(cli, rec, HandoffRoleValidate); outcome != "" {
-			switch {
-			case outcome == workerFailed:
+			if outcome == workerFailed {
 				return stop("the validate worker reported failed")
-			case !chainArchived(repoRoot, slug):
-				fmt.Fprintf(out, "chain: the chat stays open: the validate worker reported and %s is not archived\n", slug)
-			default:
-				releaseWorker(cli, w, own, "chain", rec.Keep, out)
 			}
+			chainReleaseFinished(repoRoot, cli, rec, w, own, "the validate worker reported", out)
 			return RemoveChainRecord(repoRoot, slug)
 		}
 		sessions, err := chainSessions(cli, rec.Folder, own)

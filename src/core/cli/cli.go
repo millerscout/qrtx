@@ -52,8 +52,10 @@ const (
 		"  them; without a terminal pass --migrate copy|keep|none [--migrate-scope open|all].\n"
 	graphUsage        = "Usage: %s graph\n  Writes the repository's package graph.\n"
 	syncFromCodeUsage = "Usage: %s sync-from-code [--package <path>]... [--drifted-only]\n"
-	orcaUsage         = "Usage: %s orca close-self\n" +
+	orcaUsage         = "Usage: %s orca close-self --change <slug> | --handed-off\n" +
 		"  Closes the Orca chat this runs in, after a short delay: run it in the background as the last step.\n" +
+		"  --change closes the chat that finished the change, only once origin's default branch holds its archive.\n" +
+		"  --handed-off closes a chat whose work goes on in another session. With neither, nothing closes.\n" +
 		"  It exits 0 and says so when the chat cannot be closed.\n"
 	verifyASTUsage = "Usage: %s verify-ast [--package <path>]...\n"
 	mutateUsage    = "Usage: %s mutate --package <path> [--package <path>]...\n"
@@ -157,12 +159,7 @@ func dispatch(args []string, stdout, stderr io.Writer) error {
 		return runWorkspace(args[1:], stdout, stderr)
 	}
 	if args[0] == "orca" {
-		if len(args) != 2 || args[1] != "close-self" {
-			fmt.Fprintf(stderr, orcaUsage, qrtx.CLIName)
-			return fmt.Errorf("qrtx orca: pass close-self")
-		}
-		qrtx.CloseSelf(stdout)
-		return nil
+		return runOrcaCommand(args[1:], stdout, stderr)
 	}
 	if args[0] == "plugin" {
 		return runPluginCmd(args[1:], stdout, stderr)
