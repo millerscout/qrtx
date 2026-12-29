@@ -21,7 +21,8 @@ const workspaceUsage = "Usage: %[1]s workspace import-orca [<dir>] [--out <file>
 	"  move carries sdd/changes/<slug>/ out of this folder into an Orca workspace on branch <slug>,\n" +
 	"  made from the default branch with the orca.yaml setup and no agent, so that a build does not\n" +
 	"  share a busy folder. It refuses a taken branch name, a plan git already tracks and a build\n" +
-	"  under way, and running it again after a failure reuses the workspace.\n" +
+	"  under way (a claim on one of its tasks, or edits here to a file they name, among other signs).\n" +
+	"  One move of a change runs at a time; running it again after a failure reuses the workspace.\n" +
 	"       %[1]s workspace automations [--recipe update|outbox|backlog] [--apply] [--yes]\n" +
 	"  automations prints the `orca automations create` line of each read-only chore (a weekly update\n" +
 	"  check, an hourly tracker outbox report, a weekday backlog report) for this project and changes\n" +
@@ -94,11 +95,7 @@ func runWorkspaceMove(args []string, stdout, stderr io.Writer) error {
 	if who.Unattributed {
 		who.ID = ""
 	}
-	m, err := qrtx.PlanWorkspaceMove(root, args[0], who, time.Now())
-	if err != nil {
-		return err
-	}
-	return m.Run(stdout, stderr)
+	return qrtx.MoveWorkspace(root, args[0], who, stdout, stderr)
 }
 
 func runWorkspaceAutomations(args []string, stdout, stderr io.Writer) error {
