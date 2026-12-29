@@ -409,7 +409,7 @@ func (p *CleanupPlan) findWorktree(list []worktree, isDefault bool) {
 		p.refuse("%s", missingFolder(w.Path, err))
 		return
 	}
-	lost, err := worktreeLosses(w.Path)
+	lost, err := worktreeLosses(p.root, w.Path)
 	switch {
 	case err != nil:
 		p.refuse("worktree %s cannot be checked: %v", w.Path, err)
@@ -517,10 +517,31 @@ func runsInside(root, dir string) bool {
 // stateDirName reports whether a folder name holds qrtx's own state.
 func stateDirName(name string) bool { return name == ".sdd" || name == "."+CLIName }
 
+// cleanupIgnored reports whether the ignored path name, as git status gives it
+// (a folder ends in "/"), is one of allowed, the cleanup_ignore list: a path
+// from the repository root, or a folder of it when the entry ends in "/". An
+// entry that is empty, absolute or leaves the worktree allows nothing.
+func cleanupIgnored(name string, allowed []string) bool {
+	for _, a := range allowed {
+		a = strings.TrimSpace(a)
+		entry := strings.TrimSuffix(a, "/")
+		if entry == "" || entry == "." || strings.HasPrefix(entry, "/") || slices.Contains(strings.Split(entry, "/"), "..") {
+			continue
+		}
+		if strings.HasPrefix(name, entry+"/") || name == entry && entry == a {
+			return true
+		}
+	}
+	return false
+}
+
 // worktreeLosses lists what removing the worktree at path would destroy:
-// changed, untracked and ignored files (qrtx's own ignored state aside), files
-// git was told not to look at, and submodules.
-func worktreeLosses(path string) ([]string, error) {
+// changed, untracked and ignored files (qrtx's own ignored state and the
+// ignored paths of the cleanup_ignore list of root aside), files git was told
+// not to look at, and submodules.
+func worktreeLosses(root, path string) ([]string, error) {
+	// An unreadable config allows nothing.
+	cfg, _ := LoadRepoConfig(root)
 	// The flags are explicit: a setting may hide untracked files.
 	out, err := gitOut(path, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
 	if err != nil {
@@ -537,7 +558,7 @@ func worktreeLosses(path string) ([]string, error) {
 		if code == "!!" {
 			parts := strings.Split(name, "/")
 			// The last part is the file, or "" after a folder.
-			if !slices.ContainsFunc(parts[:len(parts)-1], stateDirName) {
+			if !slices.ContainsFunc(parts[:len(parts)-1], stateDirName) && !cleanupIgnored(name, cfg.CleanupIgnore) {
 				lost = append(lost, name+" (ignored)")
 			}
 			continue
@@ -935,7 +956,7 @@ func (p *CleanupPlan) checkWorktree() (bool, error) {
 	if _, err := os.Stat(p.worktree); err != nil {
 		return false, errors.New(missingFolder(p.worktree, err))
 	}
-	lost, err := worktreeLosses(p.worktree)
+	lost, err := worktreeLosses(p.root, p.worktree)
 	if err != nil {
 		return false, err
 	}

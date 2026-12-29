@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "change-workspace",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "3ac1bf0a026e860368f2af6fb2d5918706f336fe3afebef38acd2f4b976bc938",
+  "test": {
+    "command": "go test ./src/core/cli -run 'Handoff|Workspace'",
+    "exit": 0,
+    "result": "pass",
+    "base": "8d6792da1db2e36b8161f023f329553493f20d34",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

@@ -15,7 +15,7 @@ Propose a new **SDD-native** change under `sdd/changes/<slug>/`. Planning only â
 
 **Planning claim:** before `qrtx change new` or `qrtx tracker start` (in plan mode, once the plan is accepted), run `qrtx sync claim <slug>/plan`, so other chats see the change as held. When it fails naming another session, stop before the scaffold, name the holder and write no plan files; `sync not enabled; claim skipped` carries on. A session that continues a plan claims it again. Release it and each issue claim you took (`qrtx sync claim <key> --release`) when the plan is dropped, before any next session starts (a rotation one included), and otherwise at a yes to the go-ahead (in plan mode, after `finish-propose` passes). Keep them while the user asks for changes.
 
-**Planning boundary**: Author or update `change.sdd.md`, linked `contract.sdd.md` packages, and tasks. Stop when planning artifacts are coherent. Implementation is `/sdd-apply`.
+**Planning boundary**: Author or update `change.sdd.md`, linked `contract.sdd.md` packages, and tasks. Stop when planning artifacts are coherent. Implementation is `/sdd-apply`. Create and switch no branch while planning: other work may share this folder, and `change handoff` moves the change to a workspace of its own when the folder is busy.
 
 **Where the plan lives:** `sdd/changes/<slug>/` is created in the open project so that project's git tracks it. The `qrtx` CLI must be on `PATH` (`go install github.com/millerscout/qrtx/src/qrtx@latest`). Run every `qrtx` command with your shell tool from the project root. Do not set `QRTX_REPO` and do not `cd` elsewhere. If `qrtx` is not on `PATH`, stop and tell the user how to install it.
 

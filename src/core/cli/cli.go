@@ -22,7 +22,7 @@ import (
 const topUsage = "Usage: %s verify-ast|graph|sync-from-code|mutate|change|skills|constitution|domain|tracker|docs|evidence|plugin|update|auto|init|config|install|remove|sync|workspace|orca|telemetry|version [--help]\n"
 
 const (
-	changeUsage       = "Usage: %s change new <slug> | list [--claims] | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--from-chain] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
+	changeUsage       = "Usage: %s change new <slug> | list [--claims] | status [--change <slug>] | verify --change <slug> | score --change <slug> | review-packet --change <slug> [--json] [--out] | critic-packet --change <slug> [--json] [--out] | lint-active | propose-context --change <slug> [--json] [--refresh-graph] | finish-propose --change <slug> | finish-apply --change <slug> | run-validate --change <slug> | sync-base | defer --change <slug> <question> | tick --change <slug> <id>... [--undo] | handoff [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--here] [--from-chain] [--json] | wait --change <slug> [--timeout <minutes>] | chain --change <slug> [--resume] [--keep] [--quiet <seconds>] [--timeout <minutes>] | advance --change <slug> [--keep] [--release <n>] [--watch] [--json] | archive <slug> [--run-validate] [--quick-check] | cleanup <slug> [--branch <name>] [--dry-run]\n"
 	skillsUsage       = "Usage: %s skills list | install [--dir <dir>] [--force] [--hooks [--shared|--global]] | refresh [--no-prompt]\n"
 	constitutionUsage = "Usage: %[1]s constitution show [--json] | init [--force]\n" +
 		"       %[1]s constitution propose \"<title>\" --evidence \"<text>\" [--body \"<text>\"]\n" +
@@ -630,9 +630,11 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		return qrtx.RunValidateTasks(root, slug, stdout, stderr)
 	case "handoff":
 		slug, session, role, delegate, asJSON := "", "", qrtx.HandoffRoleBuild, false, false
-		fromChain := false
+		fromChain, here := false, false
 		for i := 1; i < len(args); i++ {
 			switch {
+			case args[i] == "--here":
+				here = true
 			case args[i] == "--change" && i+1 < len(args):
 				slug = args[i+1]
 				i++
@@ -652,7 +654,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 			case args[i] == "--json":
 				asJSON = true
 			default:
-				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--from-chain] [--json]", args[i])
+				return fmt.Errorf("qrtx change handoff: unknown argument %q; pass [--change <slug>] [--session <id>] [--role build|validate] [--delegate] [--here] [--from-chain] [--json]", args[i])
 			}
 		}
 		slug, err := qrtx.PickChange(root, slug)
@@ -663,9 +665,12 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if who.Unattributed {
 			who.ID = ""
 		}
-		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, delegate, fromChain, time.Now())
+		h, err := qrtx.WriteHandoffRole(root, slug, who.ID, role, delegate, fromChain, time.Now(), qrtx.HandoffOptions{Here: here, Record: true})
 		if err != nil {
 			return err
+		}
+		for _, w := range h.Warnings {
+			_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
 		}
 		// On stderr, so that --json output stays valid.
 		if h.NotesLines > qrtx.HandoffMaxNotes {
@@ -680,8 +685,13 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		if h.App != nil {
 			lead = "Fill its Notes section.\nThe prompt for the next session:"
 		}
-		_, _ = fmt.Fprintf(stdout, "wrote %s\n%s\n  %s\n", h.Path, lead, h.Prompt)
-		if h.Model != "" {
+		if h.Held {
+			// Nothing starts from a busy folder, so no prompt is handed out.
+			_, _ = fmt.Fprintf(stdout, "wrote %s\nFill its Notes section.\n", h.Path)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "wrote %s\n%s\n  %s\n", h.Path, lead, h.Prompt)
+		}
+		if h.Model != "" && !h.Held {
 			_, _ = fmt.Fprintf(stdout, "Model: %s\n", h.Model)
 		}
 		// App is set only when handoff_in_app is true (and inside the desktop
@@ -701,7 +711,7 @@ func runChange(args []string, stdout, stderr io.Writer) error {
 		for _, l := range h.Launch {
 			_, _ = fmt.Fprintf(stdout, "%s: %s\n", l.Host, l.Command)
 		}
-		if len(h.Launch) == 0 {
+		if len(h.Launch) == 0 && !h.Held {
 			_, _ = fmt.Fprintln(stdout, "No agent CLI found on this machine: paste it into a new session.")
 		}
 		return nil

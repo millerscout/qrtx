@@ -3,6 +3,7 @@ package qrtx
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -893,4 +894,221 @@ func TestOrcaStartDryRun(t *testing.T) {
 	if len(f.calls()) != 0 {
 		t.Fatalf("calls %q", f.calls())
 	}
+}
+
+// moveRepo is a repository with an uncommitted plan of demo and a fake Orca
+// whose `worktree create` makes a real worktree at dest on branch.
+func moveRepo(t *testing.T, branch string) (root, dest string, f fakeOrca) {
+	t.Helper()
+	root = pickRepo(t)
+	orcaPlan(t, root, "planning")
+	writeAt(t, filepath.Join(root, "sdd", "changes", "demo", "phases", "01.md"), "- [ ] 1.1 x\n")
+	writeAt(t, filepath.Join(root, "other.txt"), "mine\n")
+	f = newFakeOrca(t, root)
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest = filepath.Join(parent, "demo")
+	f.file("worktree_create.sh", "git -C '"+root+"' worktree add -q -b "+branch+" '"+dest+"' main\n")
+	f.answer("worktree_create", map[string]any{"worktree": map[string]any{"path": dest, "branch": "refs/heads/" + branch}})
+	return root, dest, f
+}
+
+func moveDemo(t *testing.T, root string) (string, error) {
+	t.Helper()
+	m, err := PlanWorkspaceMove(root, "demo", who("A"), time.Now())
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	err = m.Run(&out, &out)
+	return out.String(), err
+}
+
+func wantPlan(t *testing.T, dir string, want map[string]planEntry) {
+	t.Helper()
+	got, err := planSnapshot(changeDir(dir, "demo"))
+	if err != nil || !maps.Equal(got, want) {
+		t.Fatalf("plan in %s: %v %v, want %v", dir, got, err, want)
+	}
+}
+
+func demoPlan(t *testing.T, root string) map[string]planEntry {
+	t.Helper()
+	got, err := planSnapshot(changeDir(root, "demo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// change-workspace S5, S9, S10.
+func TestWorkspaceMove(t *testing.T) {
+	root, dest, f := moveRepo(t, "demo")
+	want := demoPlan(t, root)
+	writeAt(t, filepath.Join(root, RepoConfigFile), "handoff_in_app: true\n")
+	out, err := moveDemo(t, root)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	create := f.called("worktree|create|")
+	if len(create) != 1 {
+		t.Fatalf("create %q", create)
+	}
+	wantAll(t, "create", create[0], "--branch|demo|", "--base-branch|main|", "--setup|run|", "--no-parent|")
+	if strings.Contains(create[0], "--agent") {
+		t.Errorf("created with an agent: %q", create[0])
+	}
+	wantPlan(t, dest, want)
+	if _, err := os.Stat(changeDir(root, "demo")); !os.IsNotExist(err) {
+		t.Errorf("the plan is still in the old folder: %v", err)
+	}
+	for _, dir := range []string{root, dest} {
+		if left, _ := filepath.Glob(filepath.Join(dir, "sdd", ".move-*")); len(left) != 0 {
+			t.Errorf("left %q", left)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "other.txt")); string(b) != "mine\n" {
+		t.Errorf("other file %q", b)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	wantAll(t, "last line", lines[len(lines)-1], dest, "qrtx change handoff --change demo --delegate")
+	wantAll(t, "output", out, RepoConfigFile+" differs")
+
+	// A second run says it is done, from the old folder.
+	out, err = moveDemo(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAll(t, "again", out, "already in its workspace", dest)
+	if got := f.called("worktree|create|"); len(got) != 1 {
+		t.Errorf("created again: %q", got)
+	}
+}
+
+// change-workspace S9: a rerun reuses the workspace on the branch.
+func TestWorkspaceMoveRerun(t *testing.T) {
+	t.Run("reuses and finishes", func(t *testing.T) {
+		root := pickRepo(t)
+		orcaPlan(t, root, "planning")
+		writeAt(t, filepath.Join(changeDir(root, "demo"), HandoffFile), "new notes\n")
+		wt := pickWorktree(t, root, "demo")
+		orcaPlan(t, wt, "planning")
+		writeAt(t, filepath.Join(changeDir(wt, "demo"), HandoffFile), "old notes\n")
+		f := newFakeOrca(t, root)
+		want := demoPlan(t, root)
+		if out, err := moveDemo(t, root); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		wantPlan(t, wt, want)
+		if _, err := os.Stat(changeDir(root, "demo")); !os.IsNotExist(err) {
+			t.Errorf("the plan is still in the old folder: %v", err)
+		}
+		if got := f.called("worktree|"); len(got) != 0 {
+			t.Errorf("made a worktree: %q", got)
+		}
+	})
+	t.Run("a different plan there refuses", func(t *testing.T) {
+		root := pickRepo(t)
+		orcaPlan(t, root, "planning")
+		wt := pickWorktree(t, root, "demo")
+		orcaPlan(t, wt, "complete")
+		newFakeOrca(t, root)
+		want, theirs := demoPlan(t, root), demoPlan(t, wt)
+		_, err := moveDemo(t, root)
+		wantErr(t, err, "different plan")
+		wantPlan(t, root, want)
+		wantPlan(t, wt, theirs)
+	})
+}
+
+// change-workspace S6, S7: a refusal changes nothing.
+func TestWorkspaceMoveRefuses(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup func(t *testing.T, root string)
+		want  []string
+	}{
+		"S6 local branch":              {func(t *testing.T, root string) { gitIn(t, root, "branch", "demo") }, []string{"branch demo exists", "git branch -m demo demo-old"}},
+		"S6 origin branch":             {func(t *testing.T, root string) { gitIn(t, root, "update-ref", "refs/remotes/origin/demo", "HEAD") }, []string{"origin/demo exists", "Free the name"}},
+		"this folder is on the branch": {func(t *testing.T, root string) { gitIn(t, root, "checkout", "-q", "-b", "demo") }, []string{"this folder is on branch demo"}},
+		"S7 tracked file":              {func(t *testing.T, root string) { gitIn(t, root, "add", "sdd/changes/demo/change.sdd.md") }, []string{"git already tracks", "build in this folder"}},
+		"a build under way": {func(t *testing.T, root string) {
+			writeAt(t, filepath.Join(changeDir(root, "demo"), HandoffFile), "# Handoff\n\n"+handoffBuildFolderPrefix+"/w\n\n## Open tasks\n")
+		}, []string{"not moved", "/w"}},
+		"another session builds it": {func(t *testing.T, root string) {
+			claimIn(t, root, "A", "kaneo:other")
+			claimIn(t, root, "A", "demo/1.1")
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := pickRepo(t)
+			orcaPlan(t, root, "planning")
+			f := newFakeOrca(t, root)
+			c.setup(t, root)
+			want := demoPlan(t, root)
+			caller := "A"
+			if c.want == nil {
+				caller, c.want = "B", []string{"session A claims demo/1.1"}
+			}
+			_, err := PlanWorkspaceMove(root, "demo", who(caller), time.Now())
+			wantErr(t, err, c.want...)
+			wantPlan(t, root, want)
+			if len(f.calls()) != 0 {
+				t.Errorf("calls %q", f.calls())
+			}
+		})
+	}
+}
+
+// change-workspace S8: a copy set aside is kept while no workspace holds the plan.
+func TestWorkspaceMoveKeepsLastCopy(t *testing.T) {
+	root := pickRepo(t)
+	newFakeOrca(t, root)
+	kept := filepath.Join(moveAside(root, "demo"), "change.sdd.md")
+	writeAt(t, kept, "plan\n")
+	_, err := PlanWorkspaceMove(root, "demo", who("A"), time.Now())
+	wantErr(t, err, "no active change", "left a copy", ".move-demo")
+	if b, err := os.ReadFile(kept); err != nil || string(b) != "plan\n" {
+		t.Errorf("copy set aside: %q %v", b, err)
+	}
+}
+
+// change-workspace S8: a failed move keeps the plan and names what is left.
+func TestWorkspaceMoveFails(t *testing.T) {
+	t.Run("Orca refuses", func(t *testing.T) {
+		root, _, f := moveRepo(t, "demo")
+		f.file("worktree_create.sh", "")
+		f.file("worktree_create.exit", "1")
+		want := demoPlan(t, root)
+		_, err := moveDemo(t, root)
+		wantErr(t, err, "the plan stays in "+root, "no workspace was made")
+		wantPlan(t, root, want)
+	})
+	t.Run("another branch", func(t *testing.T) {
+		root, dest, _ := moveRepo(t, "demo-2")
+		want := demoPlan(t, root)
+		_, err := moveDemo(t, root)
+		wantErr(t, err, dest, "on branch demo-2, not demo", "the plan stays in")
+		wantPlan(t, root, want)
+		if _, err := os.Stat(changeDir(dest, "demo")); !os.IsNotExist(err) {
+			t.Errorf("copied anyway: %v", err)
+		}
+	})
+	t.Run("the copy fails, then a rerun finishes", func(t *testing.T) {
+		root, dest, f := moveRepo(t, "demo")
+		// A file where sdd/changes should go makes the copy fail.
+		f.file("worktree_create.sh", "git -C '"+root+"' worktree add -q -b demo '"+dest+"' main\n: > '"+dest+"/sdd'\n")
+		want := demoPlan(t, root)
+		_, err := moveDemo(t, root)
+		wantErr(t, err, "the plan stays in", "the workspace "+dest+" is left behind")
+		wantPlan(t, root, want)
+		if err := os.Remove(filepath.Join(dest, "sdd")); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := moveDemo(t, root); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		wantPlan(t, dest, want)
+	})
 }

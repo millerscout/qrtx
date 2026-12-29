@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "change-workspace",
+  "scenario": "S13",
+  "requirements": [
+    "Q6"
+  ],
+  "scenario_sha": "9fff5dc4a45ac78ea7f784a3b837015ab6cebb83251ff47f36f426761815db7a",
+  "test": {
+    "command": "go test ./src/core/skills -run 'Skills'",
+    "exit": 0,
+    "result": "pass",
+    "base": "8d6792da1db2e36b8161f023f329553493f20d34",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

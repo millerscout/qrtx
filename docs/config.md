@@ -11,6 +11,7 @@ Optional, at the repository root. Every key is optional.
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `workspace.name`, `workspace.lock`, `workspace.max_age` | name prefix, lock file, duration | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose`; see [workspace lock](workspace-lock.md) | no workspace; with `workspace: {}`: `W`, `sdd/workspace-constitution.lock.md`, `720h` |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
+| `cleanup_ignore` | list of paths from the repository root; a folder ends in `/` | `change cleanup` (ignored files under these paths, such as build output, are deleted with a merged worktree; every other ignored, changed or untracked file still refuses it; it is read from the checkout the command runs in) | unset: every ignored file refuses |
 | `evidence_max_bytes` | integer, bytes | `evidence attach` | `2097152` (2 MiB) |
 | `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |

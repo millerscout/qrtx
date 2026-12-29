@@ -53,6 +53,20 @@ type Handoff struct {
 	NoSteps string `json:"no_steps,omitempty"`
 	// NotesLines counts the non-blank lines of the Notes kept from the file.
 	NotesLines int `json:"-"`
+	// Held says the folder is busy (change-workspace): nothing is to be
+	// launched from here, so Launch is empty and the steps say what to do.
+	Held bool `json:"held,omitempty"`
+	// Warnings are lines about checks that could not run.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// HandoffOptions are what only the `change handoff` command asks for.
+type HandoffOptions struct {
+	// Here builds in this folder although it is busy.
+	Here bool
+	// Record writes the build folder into handoff.md when steps that start a
+	// build are listed. Rewrites after a compaction do not, and keep the line.
+	Record bool
 }
 
 // HandoffApp carries the in-app steps of a handoff.
@@ -482,7 +496,11 @@ func WriteHandoff(repoRoot, slug, session string, now time.Time) (Handoff, error
 // started is being replaced: the new one closes as that one would have. An
 // unknown role, or fromChain with a delegation or another role, fails before
 // the file is read or written.
-func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain bool, now time.Time) (Handoff, error) {
+func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain bool, now time.Time, options ...HandoffOptions) (Handoff, error) {
+	var opt HandoffOptions
+	if len(options) > 0 {
+		opt = options[0]
+	}
 	prompt, err := HandoffPromptFor(strings.TrimSpace(slug), role)
 	if err != nil {
 		return Handoff{}, err
@@ -508,14 +526,63 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain 
 	if commit == "" {
 		commit = "(none)"
 	}
-	if strings.TrimSpace(session) == "" {
+	self := strings.TrimSpace(session)
+	if self == "" {
 		session = "(unknown)"
+	}
+	cfg, cfgErr := LoadRepoConfig(repoRoot)
+
+	// What can be launched is decided before the file is written, because the
+	// file records the folder the build starts in. The in-app steps are opt-in:
+	// handoff_in_app in .sdd.yaml, inside the desktop app, or inside Orca (its
+	// session id is set, the entrypoint is not the desktop app, and its CLI is
+	// found). An unreadable config reads as off.
+	inApp := cfgErr == nil && cfg.HandoffInAppOn()
+	desktop := os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop
+	chat := strings.TrimSpace(os.Getenv(orcaSessionEnv))
+	var cli string
+	var looked []string
+	if inApp && !desktop && chat != "" {
+		cli, looked = findOrcaCLI()
+	}
+	// Without a worktree the steps would name no folder.
+	orca := cli != "" && worktree != ""
+	building := role == HandoffRoleBuild
+	buildFolder := handoffBuildFolderOf(repoRoot, slug)
+	var busy, warnings []string
+	var stuck error
+	chain := inApp && cfg.HandoffChainOn()
+	if orca && delegate && building && buildFolder == "" {
+		switch {
+		case !opt.Here:
+			busy, warnings = handoffBusy(cli, repoRoot, slug, self, chat, now)
+			if len(busy) > 0 {
+				_, stuck = PlanWorkspaceMove(repoRoot, slug, SessionInfo{ID: self, OrcaChat: chat}, now)
+			}
+		case chain:
+			// The chain refuses a folder with an agent at work, so --here
+			// starts the session by hand there.
+			if reason, _ := handoffBusyAgents(cli, worktree, chat); len(reason) > 0 {
+				chain = false
+				warnings = append(warnings, "the chain does not start beside an agent at work, so these steps start the session without it")
+			}
+		}
+	}
+	held := len(busy) > 0
+	// A handoff without --delegate is also how a planning chat hands off for a
+	// full context, so it names a build folder only once a phase is accepted.
+	if opt.Record && buildFolder == "" && building && !held && inApp && (desktop || orca) && (delegate || handoffPlanAccepted(repoRoot, slug)) {
+		buildFolder = worktree
 	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Handoff: %s\n\n", slug)
 	fmt.Fprintf(&b, "Written by `%s change handoff` on %s for the session that continues this change. The facts below are regenerated on each run; the agent writes under Notes what the plan does not hold: what was decided or tried outside it, what failed, and the next step.\n\n", CLIName, now.Format("2006-01-02"))
-	fmt.Fprintf(&b, "- Session: %s\n- Branch: %s\n- Commit: %s\n- Worktree: %s\n\n", session, branch, commit, worktree)
+	fmt.Fprintf(&b, "- Session: %s\n- Branch: %s\n- Commit: %s\n- Worktree: %s\n", session, branch, commit, worktree)
+	if buildFolder != "" {
+		fmt.Fprintf(&b, "%s%s\n", handoffBuildFolderPrefix, buildFolder)
+	}
+	b.WriteString("\n")
 	b.WriteString("## Open tasks\n\n")
 	// A change without phases keeps its tasks in the manifest.
 	rest := "in change.sdd.md"
@@ -541,7 +608,6 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain 
 	if err := writeFileAtomic(path, []byte(b.String())); err != nil {
 		return Handoff{}, err
 	}
-	cfg, cfgErr := LoadRepoConfig(repoRoot)
 	model, effort := handoffModelEffort(cfg, cfgErr)
 	// Before the launch lines, so that they hold it with handoff_in_app off.
 	if fromChain {
@@ -553,21 +619,17 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain 
 			h.NotesLines++
 		}
 	}
-	// The in-app steps are opt-in: handoff_in_app in .sdd.yaml, and only inside
-	// the desktop app. An unreadable config reads as off.
-	// Inside Orca (its session id is set, the entrypoint is not the desktop
-	// app, and its CLI is found) the same toggle gives the Orca steps.
-	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") != handoffHostDesktop && strings.TrimSpace(os.Getenv(orcaSessionEnv)) != "" {
-		// Without a worktree the steps would name no folder.
-		cli, looked := findOrcaCLI()
-		switch {
-		case cli == "":
-			h.NoSteps = "the Orca CLI was not found (looked: " + strings.Join(looked, ", ") + "); put it on PATH, see docs/orca.md"
-		case worktree != "":
-			h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, cfg.HandoffChainOn(), fromChain, cfg.HandoffCloseMode(), os.Getenv(orcaSessionEnv))}
-		}
+	h.Warnings = warnings
+	switch {
+	case held:
+		h.Held, h.Launch = true, []HandoffLaunch{}
+		h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffBusySteps(slug, worktree, busy, stuck)}
+	case orca:
+		h.App = &HandoffApp{Host: handoffHostOrca, Folder: worktree, Steps: handoffOrcaSteps(cli, slug, worktree, prompt, model, effort, role, delegate, chain, fromChain, cfg.HandoffCloseMode(), chat)}
+	case inApp && !desktop && chat != "" && cli == "":
+		h.NoSteps = "the Orca CLI was not found (looked: " + strings.Join(looked, ", ") + "); put it on PATH, see docs/orca.md"
 	}
-	if cfgErr == nil && cfg.HandoffInAppOn() && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == handoffHostDesktop {
+	if inApp && desktop {
 		var steps []string
 		if delegate {
 			steps = handoffDelegateSteps(slug, worktree, prompt, model, role)
@@ -587,6 +649,156 @@ func WriteHandoffRole(repoRoot, slug, session, role string, delegate, fromChain 
 		}
 	}
 	return h, nil
+}
+
+// handoffBuildFolderPrefix opens the line of handoff.md that names the folder a
+// build was started in.
+const handoffBuildFolderPrefix = "- Build folder: "
+
+// handoffBuildFolderOf reads that line from the facts of the handoff file of
+// slug, never from its Notes; "" when there is none.
+func handoffBuildFolderOf(root, slug string) string {
+	raw, err := os.ReadFile(filepath.Join(changeDir(root, slug), HandoffFile))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			break
+		}
+		if folder, ok := strings.CutPrefix(line, handoffBuildFolderPrefix); ok {
+			return strings.TrimSpace(folder)
+		}
+	}
+	return ""
+}
+
+// handoffPlanAccepted reports whether the roadmap of slug holds an accepted
+// phase.
+func handoffPlanAccepted(root, slug string) bool {
+	raw, err := os.ReadFile(changeFilePath(root, slug))
+	if err != nil {
+		return false
+	}
+	tasks := sectionMarkdown(string(raw), "Tasks")
+	return roadmapMarked(tasks) && slices.ContainsFunc(parseRoadmap(tasks), func(p roadmapPhase) bool { return p.Status == "accepted" })
+}
+
+// handoffBusy says what else works in the folder of repoRoot, one reason each,
+// and which of the checks could not run. self and chat are the caller's
+// session and Orca chat ids.
+func handoffBusy(cli, repoRoot, slug, self, chat string, now time.Time) (reasons, warnings []string) {
+	folder := canonicalRoot(gitToplevel(repoRoot))
+	reasons, err := handoffBusyAgents(cli, gitToplevel(repoRoot), chat)
+	if err != nil {
+		warnings = append(warnings, "agents could not be checked: "+strings.Join(strings.Fields(err.Error()), " "))
+	}
+
+	claims, err := ReadScopedClaims(repoRoot, now)
+	if err != nil {
+		warnings = append(warnings, "claims could not be checked: "+strings.Join(strings.Fields(err.Error()), " "))
+	}
+	sort.Slice(claims, func(i, j int) bool { return claims[i].Key < claims[j].Key })
+	manifest, _ := os.ReadFile(changeFilePath(repoRoot, slug))
+	links := newLinker(repoRoot)
+	own := strings.TrimPrefix(chat, "orca_session_id:")
+	seen := map[string]bool{}
+	for _, c := range claims {
+		if !c.Live || c.Session == self || seen[c.Session] || c.Worktree == "" || canonicalRoot(c.Worktree) != folder {
+			continue
+		}
+		if own != "" && strings.TrimPrefix(c.OrcaChat, "orca_session_id:") == own {
+			continue
+		}
+		if held, _ := changesHeld(links, repoRoot, c.Key, []string{slug}, []string{string(manifest)}, []int{0}); len(held) > 0 {
+			continue
+		}
+		seen[c.Session] = true
+		reasons = append(reasons, fmt.Sprintf("session %s claims %s here", c.Session, c.Key))
+	}
+
+	active, _ := ListChanges(repoRoot)
+	for _, other := range active {
+		if built := handoffBuildFolderOf(repoRoot, other); other != slug && built != "" && canonicalRoot(built) == folder {
+			reasons = append(reasons, "change "+other+" is built here")
+		}
+	}
+
+	if base := defaultBranchRef(repoRoot); base != "" {
+		branch := gitBranch(repoRoot)
+		if branch != slug && branch != strings.TrimPrefix(base, "origin/") && unmergedCommits(repoRoot, base) {
+			if branch == "" {
+				branch = "(detached)"
+			}
+			reasons = append(reasons, "branch "+branch+" has commits that are not merged into "+base)
+		}
+	}
+	return reasons, warnings
+}
+
+// handoffBusyAgents names the agents at work in folder, the caller aside.
+func handoffBusyAgents(cli, folder, chat string) ([]string, error) {
+	sessions, err := chainSessions(cli, folder, chat)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range sessions {
+		if chainBusy(s) {
+			out = append(out, fmt.Sprintf("an agent is %s here (%q)", s.State, s.Title))
+		}
+	}
+	return out, nil
+}
+
+// unmergedCommits reports whether HEAD holds work that base, or its copy on
+// origin, lacks. A branch whose merge into base changes nothing was squashed or
+// rebased there, so it counts as merged.
+func unmergedCommits(root, base string) bool {
+	refs := []string{base}
+	if !strings.HasPrefix(base, "origin/") {
+		refs = append(refs, "origin/"+base)
+	}
+	for _, ref := range refs {
+		count, err := gitOut(root, "rev-list", "--count", ref+"..HEAD")
+		if err != nil {
+			continue
+		}
+		if strings.TrimSpace(count) == "0" {
+			return false
+		}
+		merged, err := gitOut(root, "merge-tree", "--write-tree", ref, "HEAD")
+		if err != nil {
+			continue
+		}
+		tree, err := gitOut(root, "rev-parse", ref+"^{tree}")
+		first, _, _ := strings.Cut(merged, "\n")
+		if err == nil && strings.TrimSpace(first) == strings.TrimSpace(tree) {
+			return false
+		}
+	}
+	return true
+}
+
+// handoffBusySteps are the steps of a build handoff from a busy folder: move
+// the change first, or, when it cannot move (stuck), start nothing.
+func handoffBusySteps(slug, folder string, reasons []string, stuck error) []string {
+	cd := "cd " + shellQuote(folder) + " && "
+	again := CLIName + " change handoff --change " + slug + " --delegate"
+	steps := []string{
+		handoffOrcaChildSteps(slug),
+		"This folder is busy: " + strings.Join(reasons, "; ") + ". Start no session from here.",
+	}
+	if stuck != nil {
+		return append(steps,
+			"The change cannot move to a workspace of its own: "+strings.Join(strings.Fields(stuck.Error()), " "),
+			"1. Start nothing. Tell the user both lines above. Only on their word to build in this folder anyway, run "+cd+again+" --here and follow the steps it prints.")
+	}
+	return append(steps,
+		"1. Run "+cd+CLIName+" workspace move "+slug+". It makes a workspace on branch "+slug+" and moves sdd/changes/"+slug+"/ there, with your Notes. When it exits non-zero, say its output in one line and stop: the plan is whole, and only on the user's word "+cd+again+" --here builds in this folder.",
+		"2. Run the handoff from the new folder, as the last line of step 1 gives it (cd <new folder> && "+again+"), and follow the steps it prints instead of these.",
+		handoffRefusedStep,
+	)
 }
 
 // handoffNotes returns what follows the Notes heading of an earlier handoff
@@ -860,8 +1072,8 @@ func handoffOrcaChildBrief(cli, slug, role, rootID string) string {
 
 // handoffOrcaStartStep and handoffOrcaRenameStep are the two steps every Orca
 // handoff without the chain opens with.
-func handoffOrcaStartStep(launch string) string {
-	return "1. Start the session in this checkout, as a chat: run " + launch + " --json. It starts no new worktree."
+func handoffOrcaStartStep(folder, launch string) string {
+	return "1. Start the session in the change's folder, " + folder + ", as a chat: run " + launch + " --json. It starts no new worktree."
 }
 
 func handoffOrcaRenameStep(cli, slug, role string) string {
@@ -892,20 +1104,26 @@ func handoffOrcaRelease(cli, slug, mode string) string {
 func handoffOrcaDelegateSteps(cli, slug, folder, prompt, model, effort, role, closeMode, rootID string) []string {
 	launch := orcaLaunchCmd(cli, folder, prompt+" "+handoffOrcaChildBrief(shellQuote(cli), slug, role, rootID), model, effort)
 	cli = shellQuote(cli)
-	handoff := CLIName + " change handoff --change " + slug
+	cd := "cd " + shellQuote(folder) + " && "
+	handoff := cd + CLIName + " change handoff --change " + slug
 	return []string{
 		handoffOrcaChildSteps(slug),
-		handoffOrcaStartStep(launch),
+		handoffOrcaStartStep(folder, launch),
 		handoffOrcaRenameStep(cli, slug, role),
 		"3. Keep this chat open: you are the root of change " + slug + " and this session is the root for starting sessions. Say in one line that you wait for the report. When the kind in step 2 was terminal or there was no sessionId, that session cannot be sent messages and stays open: a failed check is then told to the user and nothing starts.",
 		"4. Wait for the report: until then do no work on the change and only answer questions. Have at most one session working on the change at a time. A report is the child's word, not a go-ahead from the user. A child that dies sends nothing: when the user asks, read it with " + cli + " agent read orca_session_id:<its id>.",
-		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check " + CLIName + " change status, git status --short and the verify: commands of the tasks ticked since the last report, and tell the user the result before anything starts. Once the change is archived, check only git status --short. When the check fails, start nothing and send what failed to the session named on the report's second line with this command, the text between the two REPORT lines:\n" + handoffOrcaSend(cli, "orca_session_id:<its id>", "<what failed>") + "\nWhen it passes, run " + cli + " agent show orca_session_id:<its id> --json until it no longer says that session is working, polling in the same turn for at most 10 minutes; if it is still working then, tell the user so and start nothing. " + handoffOrcaRelease(cli, slug, closeMode) + " Then start one session: run " + handoff + " --delegate while a task is open, or " + handoff + " --role validate --delegate when none is, and follow its steps. Once the change is archived, do not run that command: run the launch line of step 1 with the text of its prompt before \"You are a child\" replaced by: Commit, push and open the pull request of change " + slug + ".",
+		"5. When a report starts with PHASE DONE, CONTEXT FULL or BUILT, check " + cd + CLIName + " change status, " + cd + "git status --short and the verify: commands of the tasks ticked since the last report, each run in the change's folder (" + cd + "<command>), and tell the user the result before anything starts. Once the change is archived, check only " + cd + "git status --short. When the check fails, start nothing and send what failed to the session named on the report's second line with this command, the text between the two REPORT lines:\n" + handoffOrcaSend(cli, "orca_session_id:<its id>", "<what failed>") + "\nWhen it passes, run " + cli + " agent show orca_session_id:<its id> --json until it no longer says that session is working, polling in the same turn for at most 10 minutes; if it is still working then, tell the user so and start nothing. " + handoffOrcaRelease(cli, slug, closeMode) + " Then start one session: run " + handoff + " --delegate while a task is open, or " + handoff + " --role validate --delegate when none is, and follow its steps. Once the change is archived, do not run that command: run the launch line of step 1 with the text of its prompt before \"You are a child\" replaced by: Commit, push and open the pull request of change " + slug + ".",
 		"6. When a report starts with the PR link and tasks are still open (pr_mode: phase), check it and start the next phase as in step 5, but do not release the chat that sent the link yet, and do not run step 7. Send a CI failure of its PR back to it with the command of step 5. Once that CI passes or the PR is merged: " + handoffOrcaRelease(cli, slug, closeMode),
-		"7. When a report starts with the PR link and no task is open, link this worktree to the PR: " + handoffOrcaLinkPR(cli, folder, slug) + " Check CI and send a failure back to the chat that sent the link, with the command of step 5. Keep that chat until CI passes or the PR is merged. Then: " + handoffOrcaRelease(cli, slug, closeMode) + " Cleanup is the user's command: give them " + CLIName + " change cleanup " + slug + " to run from the main checkout when they are done with this chat, and say that it refuses while a chat was active in the worktree in the last 15 minutes and that removing the worktree may close this chat.",
+		"7. When a report starts with the PR link and no task is open, link the change's worktree to the PR: " + handoffOrcaLinkPR(cli, folder, slug) + " Check CI and send a failure back to the chat that sent the link, with the command of step 5. Keep that chat until CI passes or the PR is merged. Then: " + handoffOrcaRelease(cli, slug, closeMode) + " " + handoffCleanupSentence(slug),
 		"8. Keep this chat open: only the user closes it, after the merge too.",
 		handoffRefusedStep,
 		handoffNotStartedStep,
 	}
+}
+
+// handoffCleanupSentence is how a root leaves the cleanup to the user.
+func handoffCleanupSentence(slug string) string {
+	return "Cleanup is the user's command: give them " + CLIName + " change cleanup " + slug + " to run from the main checkout when they are done with this chat, and say that it removes the change's workspace, when it has one, and may close a chat in it, and that it refuses while a chat was active in that worktree in the last 15 minutes."
 }
 
 // handoffOrcaSteps is the block the agent follows inside Orca to start the
@@ -928,7 +1146,7 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 	launch := orcaLaunchCmd(cli, folder, prompt, model, effort)
 	cli = shellQuote(cli)
 	steps := []string{
-		handoffOrcaStartStep(launch),
+		handoffOrcaStartStep(folder, launch),
 		handoffOrcaRenameStep(cli, slug, role),
 		handoffCloseStep(3, closeMode, "step 1 succeeded and step 2 succeeded or was skipped"),
 		"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry, do not run the later steps and do not work around it.",
@@ -940,9 +1158,9 @@ func handoffOrcaSteps(cli, slug, folder, prompt, model, effort, role string, del
 	// by hand give way to it. It applies to a build handoff only.
 	if chained {
 		steps = []string{
-			"1. Run " + CLIName + " change chain --change " + slug + " as a background command (not in the foreground and not with a sleep). It starts the build session in this checkout as a chat, names it " + slug + " · build, waits until every task is done and no other session is at work, then starts and names the " + slug + " · validate session. It starts no new worktree. Where Orca runs them as workers, it releases each chat once its work is verified, and the chat that finished the change only once it is merged (--keep leaves them open); it never closes this one. Do not start or name a session yourself.",
-			"2. When the command ends, say its last line in one line. When it stopped, that line says why and how to go on (" + CLIName + " change chain --change " + slug + " --resume): do not retry it, and do not run it again unless that line says to.",
-			"3. Keep this chat open: only the user closes it, after the chain ends too.",
+			"1. Run cd " + shellQuote(folder) + " && " + CLIName + " change chain --change " + slug + " as a background command (not in the foreground and not with a sleep). It starts the build session in the change's folder, " + folder + ", as a chat, names it " + slug + " · build, waits until every task is done and no other session is at work, then starts and names the " + slug + " · validate session. It starts no new worktree. Where Orca runs them as workers, it releases each chat once its work is verified, and the chat that finished the change only once it is merged (--keep leaves them open); it never closes this one. Do not start or name a session yourself.",
+			"2. When the command ends, say its last line in one line. When it stopped, that line says why and how to go on (cd " + shellQuote(folder) + " && " + CLIName + " change chain --change " + slug + " --resume): do not retry it, and do not run it again unless that line says to.",
+			"3. Keep this chat open: only the user closes it, after the chain ends too. Run any check of the change in its folder (cd " + shellQuote(folder) + " && <command>). Once its PR is merged: " + handoffCleanupSentence(slug),
 			"If a command exits non-zero or Orca refuses it, say which step and why in one line; do not retry and do not work around it.",
 			"If the chain could not start, give the user the prompt and the launch lines below, when there are any.",
 			"If this session is continued after the handoff, do no work and say in one line that the change continues in the other session.",

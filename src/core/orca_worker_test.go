@@ -98,7 +98,7 @@ func TestChainStartWorker(t *testing.T) {
 		if len(starts) != 2 {
 			t.Fatalf("starts %q", starts)
 		}
-		for _, want := range []string{"--keep-open|", "--agent|claude|", "--worktree|current|", "--run|run-1|", "--task-title|demo · build|", "--model|" + DefaultHandoffModel, "--spec|Continue change demo"} {
+		for _, want := range []string{"--keep-open|", "--agent|claude|", "--worktree|path:" + f.root + "|", "--run|run-1|", "--task-title|demo · build|", "--model|" + DefaultHandoffModel, "--spec|Continue change demo"} {
 			if !strings.Contains(starts[0], want) {
 				t.Errorf("start %q lacks %q", starts[0], want)
 			}

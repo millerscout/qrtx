@@ -17,6 +17,11 @@ const workspaceUsage = "Usage: %[1]s workspace import-orca [<dir>] [--out <file>
 	"  it refuses when another live session claims the change or an agent is at work there, and it\n" +
 	"  never repeats a launch. --request is added to the prompt of a change with no plan yet.\n" +
 	"  --dry-run prints the target, the prompt and the Orca commands and calls nothing.\n" +
+	"       %[1]s workspace move <slug>\n" +
+	"  move carries sdd/changes/<slug>/ out of this folder into an Orca workspace on branch <slug>,\n" +
+	"  made from the default branch with the orca.yaml setup and no agent, so that a build does not\n" +
+	"  share a busy folder. It refuses a taken branch name, a plan git already tracks and a build\n" +
+	"  under way, and running it again after a failure reuses the workspace.\n" +
 	"       %[1]s workspace automations [--recipe update|outbox|backlog] [--apply] [--yes]\n" +
 	"  automations prints the `orca automations create` line of each read-only chore (a weekly update\n" +
 	"  check, an hourly tracker outbox report, a weekday backlog report) for this project and changes\n" +
@@ -74,6 +79,26 @@ func runWorkspaceStart(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stdout, "dry run: nothing was changed, and Orca was not asked about agents at work")
 	return nil
+}
+
+func runWorkspaceMove(args []string, stdout, stderr io.Writer) error {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(stderr, workspaceUsage, qrtx.CLIName)
+		return fmt.Errorf("pass the change slug and nothing else")
+	}
+	root, err := qrtx.RepoRoot()
+	if err != nil {
+		return err
+	}
+	who := qrtx.ResolveSession(root, "", "")
+	if who.Unattributed {
+		who.ID = ""
+	}
+	m, err := qrtx.PlanWorkspaceMove(root, args[0], who, time.Now())
+	if err != nil {
+		return err
+	}
+	return m.Run(stdout, stderr)
 }
 
 func runWorkspaceAutomations(args []string, stdout, stderr io.Writer) error {
@@ -135,6 +160,9 @@ func runWorkspaceAutomations(args []string, stdout, stderr io.Writer) error {
 func runWorkspace(args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "start" {
 		return runWorkspaceStart(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "move" {
+		return runWorkspaceMove(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "automations" {
 		return runWorkspaceAutomations(args[1:], stdout, stderr)

@@ -29,6 +29,8 @@ tracker:
       project: lh7wp36blxmy4qb89nu451re
       url: https://kaneo.lara-berry.casa
     previous_count: 3
+cleanup_ignore:
+  - bin/
 pr_mode: change
 pr_account: millerscout
 handoff_in_app: true

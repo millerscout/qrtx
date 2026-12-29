@@ -54,7 +54,7 @@ func orcaWorkerCalls() [][]string {
 	return [][]string{
 		orcaRunCreateArgs("s"),
 		orcaRunUseArgs("r"),
-		orcaWorkerStartArgs("r", "current", "t", "p", "m", "high"),
+		orcaWorkerStartArgs("r", "path:/w", "t", "p", "m", "high"),
 		// A phase worker's new worktree.
 		append(orcaWorkerStartArgs("r", "new-child", "t", "p", "m", "high"), "--name", "n", "--base-branch", "b", "--repo", "path:/w"),
 		orcaInboxArgs("r"),

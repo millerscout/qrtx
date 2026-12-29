@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "change-workspace",
+  "scenario": "S16",
+  "requirements": [
+    "Q5"
+  ],
+  "scenario_sha": "599714bf9a7af77063b7ab87cca9eb88edf6a348cc65047490f96ad27989baca",
+  "test": {
+    "command": "go test ./src/core -run 'Cleanup'",
+    "exit": 0,
+    "result": "pass",
+    "base": "8d6792da1db2e36b8161f023f329553493f20d34",
+    "dirty": true,
+    "line": "V1.5"
+  }
+}
