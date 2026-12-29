@@ -1,6 +1,6 @@
 ```change
 name: apply-native-question-buttons
-status: planning
+status: complete
 packages: []
 issues: ["kaneo:ihburpc32d8sxoxaeb57m4ng"]
 ```
