@@ -80,9 +80,10 @@ type RepoConfig struct {
 	// can fail the load; read it with HandoffChainOn.
 	HandoffChain yaml.Node `yaml:"handoff_chain"`
 	// HandoffClose is handoff_close: whether the Orca steps of a handoff close
-	// chats (a replaced chat, a child the root has checked, the root after the
-	// merge) always (the default), only when the user's go-ahead named archiving
-	// (ask), or never. A node so that no value can fail the load; read it with
+	// chats (a replaced chat, a child the root has checked, a chain session that
+	// finished its change) always (the default), only when the user's go-ahead
+	// named archiving (ask), or never. It never covers the root, which only the
+	// user closes. A node so that no value can fail the load; read it with
 	// HandoffCloseMode.
 	HandoffClose yaml.Node `yaml:"handoff_close"`
 	// BuilderKey is apply_builder: phase has /sdd-apply hand each phase to the

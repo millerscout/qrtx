@@ -651,3 +651,66 @@ func TestChainRun(t *testing.T) {
 		}
 	})
 }
+
+// keep-root-chat S9: a session the chain starts, as a worker or by agent launch,
+// is told in its own prompt when to close itself, and nothing with --keep.
+func TestChainClosePrompt(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		f, w := workerFixture(t)
+		writeAt(t, filepath.Join(f.root, ".sdd.yaml"), "sync:\n  lease: 1h\nhandoff_chain: on\nhandoff_close: "+HandoffCloseAlways+"\n")
+		f.done = 2
+		w.failStart = refused
+		w.outcomes["disp-1"], w.outcomes["disp-2"] = "succeeded", "succeeded"
+		var out strings.Builder
+		if err := RunChain(f.root, ChainOptions{Slug: "demo", Keep: true}, &out); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		prefix := "orchestration|worker-start|"
+		if refused {
+			prefix = "agent|launch|"
+		}
+		calls := f.orca.called(prefix)
+		if len(calls) != 2 {
+			t.Fatalf("keep refused=%v: starts %q", refused, calls)
+		}
+		for _, call := range calls {
+			if strings.Contains(call, "close-self") {
+				t.Errorf("keep refused=%v: a kept chat is told to close in %q", refused, call)
+			}
+		}
+	}
+
+	sentence := "close this chat: run qrtx orca close-self --change demo as a background command, as your last tool call. When it says something is pending, " + handoffPendingClose + "."
+	for _, mode := range []string{HandoffCloseAlways, HandoffCloseAsk, HandoffCloseNever} {
+		for _, refused := range []bool{false, true} {
+			f, w := workerFixture(t)
+			writeAt(t, filepath.Join(f.root, ".sdd.yaml"), "sync:\n  lease: 1h\nhandoff_chain: on\nhandoff_close: "+mode+"\n")
+			f.done = 2
+			w.failStart = refused
+			w.outcomes["disp-1"], w.outcomes["disp-2"] = "succeeded", "succeeded"
+			if out, err := f.run(false); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			prefix := "orchestration|worker-start|"
+			if refused {
+				prefix = "agent|launch|"
+			}
+			// The build session first, then the validate session.
+			calls := f.orca.called(prefix)
+			if len(calls) != 2 {
+				t.Fatalf("%s refused=%v: starts %q", mode, refused, calls)
+			}
+			for _, call := range calls {
+				if got := strings.Contains(call, sentence); got != (mode != HandoffCloseNever) {
+					t.Errorf("%s refused=%v: closing sentence is %v in %q", mode, refused, got, call)
+				}
+				if got := strings.Contains(call, "go-ahead of the user named archiving"); got != (mode == HandoffCloseAsk) {
+					t.Errorf("%s refused=%v: go-ahead condition is %v in %q", mode, refused, got, call)
+				}
+				if got := strings.Contains(call, "Once you have archived the change"); got != (mode != HandoffCloseNever) {
+					t.Errorf("%s refused=%v: archive condition is %v in %q", mode, refused, got, call)
+				}
+			}
+		}
+	}
+}

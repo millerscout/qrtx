@@ -221,8 +221,12 @@ func TestChainRelease(t *testing.T) {
 		if len(got) != 2 {
 			t.Fatalf("releases %q\n%s", got, out)
 		}
-		// S4, S5: nothing is deleted and no session is closed by hand.
+		// S4, S5: nothing is deleted and no session is closed by hand. A
+		// worker-start carries the prompt, which says when to close.
 		for _, c := range f.orca.calls {
+			if strings.HasPrefix(c, "orchestration|worker-start|") {
+				continue
+			}
 			if strings.Contains(c, "delete") || strings.Contains(c, "close") {
 				t.Errorf("call %q", c)
 			}

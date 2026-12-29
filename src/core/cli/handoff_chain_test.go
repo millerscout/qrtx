@@ -50,7 +50,7 @@ func TestHandoffOrcaStepsChain(t *testing.T) {
 		"Do not start or name a session yourself",
 		"say its last line in one line",
 		"change chain --change demo --resume",
-		"3. Only when the chain ended without stopping, close this chat: run qrtx orca close-self --change demo",
+		"3. Keep this chat open: only the user closes it",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output lacks %q:\n%s", want, out)
@@ -58,7 +58,7 @@ func TestHandoffOrcaStepsChain(t *testing.T) {
 	}
 	steps := out[strings.Index(out, "Steps for this session"):]
 	steps = steps[:strings.Index(steps, "Launch lines")]
-	for _, banned := range []string{"agent launch", "chat rename"} {
+	for _, banned := range []string{"agent launch", "chat rename", "close-self"} {
 		if strings.Contains(steps, banned) {
 			t.Errorf("the chain steps still name %q:\n%s", banned, steps)
 		}
