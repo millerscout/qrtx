@@ -36,6 +36,8 @@ Port 5173 is also Vite's default. To use another, change the published port in `
 
    Copying issues from another tracker needs a `to-do` column and exactly one final column. To use other columns, add `tracker.config.columns` after setup (see `docs/providers.md`).
 
+   To put a card back in Planned (the Backlog tab) without dragging it, run `qrtx tracker move <ref> --to planned`.
+
 ## 3. Create an API key
 
 Sign in as an owner or admin of the workspace, then open Settings → Account → API keys. Choose the expiry deliberately: qrtx stops working when the key expires. Kaneo shows the key once. Store it in your shell profile, not in the repo:

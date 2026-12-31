@@ -578,8 +578,10 @@ Which backends carry the whole flow (each is exercised in its provider's `TestFl
 
 A tracker that is down or refuses a call never blocks `change new` or `finish-propose`: the change is made, a warning names the retry (`qrtx tracker card <slug>`), and a move that was queued is sent by the next tracker command.
 
+To move a card by hand, run `qrtx tracker move <ref>... --to <status>`: `--to planned` puts a card back in Planned. `--to` takes any board status by name, or one of `backlog`, `unstarted`, `started`, `completed` and `canceled`; the `file` and `github` backends take only those five words. It does not run the blocker and assignee checks of `start`, and it leaves the assignee, so `tracker next` still skips an assigned card until `qrtx tracker unassign <ref>`. A card with a status change still waiting in the outbox is refused. Later moves in the table above still apply once work on the card resumes.
+
 Rules the moves follow:
-- A move never takes a card backwards. `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.
+- An automatic move never takes a card backwards (`qrtx tracker move` is the exception: it sets what you name). `start` leaves a card that is already in review, and review and `land` leave a card that is further along. The check reads the card when the write is sent, so a write delayed by an outage cannot undo a later one.
 - `qrtx tracker check --read-only` writes nothing on any backend, the file backend included (which otherwise runs its writes on a temporary copy); it reports `capabilities`, `list_issues` and a `read-only` line, and it cannot be combined with `--allow-writes`. A plain `qrtx tracker check` on a hosted backend is read-only already: only `--allow-writes` creates and cancels a throwaway issue.
 - `qrtx tracker check` reports a `review_status` line. Read-only, it passes only when some issue already holds that status and otherwise says "not verified". With `--allow-writes` it moves a throwaway issue there and cancels it, and fails when the board refuses the status.
 - A card that another active change still links stays where it is.

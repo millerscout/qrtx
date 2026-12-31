@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "tracker-move-back",
+  "scenario": "S2",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "cbabce192dc33ebec1cd5d7ba6e84e7a152485e8bee43e8771b98c505f01d481",
+  "test": {
+    "command": "go test ./src/core/cli/ -run TestTrackerMove -count=1",
+    "exit": 0,
+    "result": "pass",
+    "base": "a3abefe0f9733c07792575c52f868ad45edb8741",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

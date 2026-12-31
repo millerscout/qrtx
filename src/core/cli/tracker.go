@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,7 +15,7 @@ import (
 	"github.com/millerscout/qrtx/src/core"
 )
 
-const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--read-only | --allow-writes] [--json] | init | setup [file|github|jira|planka|kaneo|plugin, a list on a terminal when left out] [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | setup <backend> --global --match <host/owner/name*> [--url <url>] [--workspace <id>] | setup --global --forget <host/owner/name> | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
+const trackerUsage = "Usage: %s tracker list [--status <category>] [--change <slug>] [--all] [--json] | next [--count <n>] [--json] [--session <id>] | get <ref> [--json] | add <title> [--description <text>] [--priority <0-4>] [--label <name>]... [--parent <ref>] [--client-ref <ref>] | parent <ref> <parent-ref>|--none | domain <ref> <domain-id> | label add|remove <ref> <name>... | close <ref> [--canceled] | move <ref>... --to <status> | link <ref> <blocks|relates|duplicates> <ref> | unlink <ref> <type> <ref> | priority <ref> <0-4> | title <ref> <title> | retag [--yes] | relink [--dry-run] | start <ref> <slug> [--force] [--take] | card <slug> [--title <text>] | review <slug> | land [<slug>] | assign <ref> [--take] | unassign <ref> [--force] | from-deferred --change <slug> | mirror --change <slug> | outbox [--json] [--drop <seq>] | check [--backend <name>] [--read-only | --allow-writes] [--json] | init | setup [file|github|jira|planka|kaneo|plugin, a list on a terminal when left out] [flags] [--config key=value]... [--migrate copy|keep|none] [--migrate-scope open|all] | setup <backend> --global --match <host/owner/name*> [--url <url>] [--workspace <id>] | setup --global --forget <host/owner/name> | login <host> | logout <host> | secret set|clear <name> | merge-driver <base> <ours> <theirs>\n"
 
 func runTracker(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -295,6 +296,8 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "%s %s\n", t.Ref(r.Backend, r.Scope, is.ID), is.Status.Category)
 		return nil
+	case "move":
+		return trackerMove(root, t, args[1:], stdout, stderr)
 	case "link", "unlink":
 		pos := positionals(args[1:])
 		if len(pos) != 3 {
@@ -663,6 +666,67 @@ func runTracker(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, trackerUsage, qrtx.CLIName)
 		return fmt.Errorf("unknown tracker subcommand: %s", args[0])
 	}
+}
+
+// trackerMove runs tracker move: every card is printed, moved or not.
+func trackerMove(root string, t *qrtx.Tracker, args []string, stdout, stderr io.Writer) error {
+	to, flags := "", 0
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--to":
+			flags++
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+				to = strings.TrimSpace(args[i+1])
+				i++
+			}
+		case strings.HasPrefix(a, "--"):
+			// An ignored --dry-run would write what the caller did not ask for.
+			return fmt.Errorf("tracker move: unknown flag %s; use move <ref>... --to <status>", a)
+		}
+	}
+	refs := positionals(args, "--to")
+	if flags != 1 || to == "" || len(refs) == 0 {
+		return fmt.Errorf("tracker move: pass <ref>... --to <status>")
+	}
+	results, err := qrtx.MoveIssues(root, t, refs, to)
+	if err != nil {
+		return fmt.Errorf("tracker move: %w", err)
+	}
+	failed := 0
+	for _, r := range results {
+		if r.Err != nil {
+			failed++
+			var ae *qrtx.AdapterError
+			switch {
+			case r.Unknown:
+				fmt.Fprintf(stderr, "%s: outcome unknown: %v\n", r.Ref, r.Err)
+			default:
+				fmt.Fprintf(stderr, "%s: %v; it reads back as %s\n", r.Ref, r.Err, qrtx.StatusLabel(r.To))
+			}
+			if errors.As(r.Err, &ae) && ae.Code == qrtx.ErrCodeInvalidTransition && len(ae.Allowed) > 0 {
+				fmt.Fprintf(stderr, "  allowed: %s\n", strings.Join(ae.Allowed, ", "))
+			}
+			continue
+		}
+		if r.From == r.To {
+			fmt.Fprintf(stdout, "%s stays %s\n", r.Ref, qrtx.StatusLabel(r.To))
+		} else {
+			fmt.Fprintf(stdout, "%s %s -> %s\n", r.Ref, qrtx.StatusLabel(r.From), qrtx.StatusLabel(r.To))
+		}
+		if r.Warn != nil {
+			fmt.Fprintf(stderr, "%s: the card changed, but the write reported an error: %v\n", r.Ref, r.Warn)
+		}
+		if to == qrtx.CategoryBacklog && r.To.Category == qrtx.CategoryUnstarted {
+			fmt.Fprintf(stderr, "%s: this backend reads backlog as unstarted\n", r.Ref)
+		}
+		if r.Assignee != "" && (r.To.Category == qrtx.CategoryBacklog || r.To.Category == qrtx.CategoryUnstarted) {
+			fmt.Fprintf(stderr, "%s is still assigned to %s, so tracker next skips it; run `%s tracker unassign %s` to free it\n", r.Ref, r.Assignee, qrtx.CLIName, r.Ref)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("tracker move: %d of %d cards failed", failed, len(results))
+	}
+	return nil
 }
 
 // listBlockers maps each open issue of the configured backend to the open
