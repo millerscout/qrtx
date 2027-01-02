@@ -34,12 +34,14 @@ const (
 		"  edit asks each option with arrow keys, marks the current value and writes what changed.\n" +
 		"  Shows and changes the options of this repository's .sdd.yaml: pr_mode, pr_sync,\n" +
 		"  diff_check, edit_guard, handoff_in_app, handoff_model, handoff_effort, handoff_chain, apply_builder,\n" +
-		"  apply_builder_model, pr_account, session_rotate_at, session_rotate_at_phase and tracker.mirror.\n" +
+		"  apply_builder_model, pr_account, cleanup_ignore, session_rotate_at, session_rotate_at_phase\n" +
+		"  and tracker.mirror.\n" +
+		"  cleanup_ignore takes a comma-separated list, and set writes the whole list.\n" +
 		"  unset goes back to the default.\n"
 	initUsage = "Usage: %s init [--no-skills] [--no-constitution] [--set key=value]... [--tracker file|github|jira|planka|kaneo|plugin [tracker setup flags]]\n" +
 		"  On a terminal it is a wizard: the tracker backend and each `config` option that is not\n" +
-		"  set are lists (up/down, Enter, left goes back, Esc cancels), and a summary is confirmed\n" +
-		"  before anything is written. With QRTX_PLAIN=1, TERM=dumb or on Windows it asks line\n" +
+		"  set (cleanup_ignore aside) are lists (up/down, Enter, left goes back, Esc cancels), and\n" +
+		"  a summary is confirmed before anything is written. With QRTX_PLAIN=1, TERM=dumb or on Windows it asks line\n" +
 		"  questions instead. --set sets an option without asking.\n" +
 		"  Installs the sdd skills under .claude/skills, writes sdd/constitution.md when the\n" +
 		"  project has none, and registers the issues.jsonl merge driver in a git repository.\n" +

@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "cleanup-ignore-setting",
+  "scenario": "S4",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "b411599000a94a68282db0bf75191f5c0ffe78e7728130352f5e2f5376a6ae03",
+  "test": {
+    "command": "go test ./src/core -run 'ConfigOption'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a3abefe0f9733c07792575c52f868ad45edb8741",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

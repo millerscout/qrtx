@@ -56,7 +56,9 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 			if v.Key == args[0] {
 				fmt.Fprintln(stdout, v.Value)
 				// stdout stays the value alone, for the caller that passes it on.
-				if v.Invalid == qrtx.ConfigIgnored {
+				if v.Invalid == qrtx.ConfigIgnored && isListKey(v.Key) {
+					fmt.Fprintf(stderr, "note: some %s entries in %s are ignored\n", v.Key, qrtx.RepoConfigFile)
+				} else if v.Invalid == qrtx.ConfigIgnored {
 					fmt.Fprintf(stderr, "note: the %s value in %s is ignored; %s applies\n", v.Key, qrtx.RepoConfigFile, v.Value)
 				}
 			}
@@ -94,6 +96,9 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 func describeSource(v qrtx.ConfigValue) string {
 	switch v.Invalid {
 	case qrtx.ConfigIgnored:
+		if isListKey(v.Key) {
+			return "(" + qrtx.RepoConfigFile + "; some entries are ignored)"
+		}
 		return "(invalid in " + qrtx.RepoConfigFile + "; the default applies)"
 	case qrtx.ConfigRefused:
 		return "(invalid in " + qrtx.RepoConfigFile + "; refused)"
@@ -105,6 +110,11 @@ func describeSource(v qrtx.ConfigValue) string {
 		return "(" + qrtx.RepoConfigFile + ")"
 	}
 	return "(" + qrtx.RepoConfigFile + "; default " + v.Default + ")"
+}
+
+func isListKey(key string) bool {
+	o, err := qrtx.FindConfigOption(key)
+	return err == nil && o.List
 }
 
 // setFlags splits `--set key=value` pairs off args.

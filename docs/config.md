@@ -11,7 +11,7 @@ Optional, at the repository root. Every key is optional.
 | `constitution` | list of Markdown files | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose` | `sdd/constitution.md` when it exists |
 | `workspace.name`, `workspace.lock`, `workspace.max_age` | name prefix, lock file, duration | `constitution show`, `change new`, `propose-context`, `review-packet`, `finish-propose`; see [workspace lock](workspace-lock.md) | no workspace; with `workspace: {}`: `W`, `sdd/workspace-constitution.lock.md`, `720h` |
 | `diff_check` | `warn`, `fail` or `off` | `finish-apply` | `warn` |
-| `cleanup_ignore` | list of paths from the repository root; a folder ends in `/` | `change cleanup` (ignored files under these paths, such as build output, are deleted with a merged worktree; every other ignored, changed or untracked file still refuses it; it is read from the checkout the command runs in) | unset: every ignored file refuses |
+| `cleanup_ignore` | list of paths from the repository root; a folder ends in `/` | `change cleanup` (ignored files under these paths, such as build output, are deleted with a merged worktree; every other ignored, changed or untracked file still refuses it; it is read from the checkout the command runs in; listed files are deleted without asking. `qrtx config set cleanup_ignore target/,dist/` writes the whole list as one line; a multi-line list is edited by hand; `init` does not ask for it) | unset: every ignored file refuses |
 | `evidence_max_bytes` | integer, bytes | `evidence attach` | `2097152` (2 MiB) |
 | `pr_mode` | `change` or `phase` | `propose-context`, `/sdd-propose`, `/sdd-apply` | `change` |
 | `verify_packages` | list of package dirs | `verify-ast`, `sync-from-code`, `StatusForRepo` when no package is named | every directory with a `contract.sdd.md` |
@@ -73,11 +73,11 @@ tracker:
 
 ### `qrtx config` and `qrtx init`
 
-`qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `handoff_effort`, `handoff_chain`, `apply_builder`, `apply_builder_model`, `pr_account`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
+`qrtx config edit` changes them with arrow keys (see [the wizard](#the-wizard)). `qrtx config list [--json]` (or bare `qrtx config`) shows each settable option with the value that applies and where it comes from. `get <key>` prints one value, `set <key> <value>` writes it and `unset <key>` removes it, so the default applies again. The settable keys are `pr_mode`, `pr_sync`, `diff_check`, `edit_guard`, `handoff_in_app`, `handoff_model`, `handoff_effort`, `handoff_chain`, `apply_builder`, `apply_builder_model`, `pr_account`, `cleanup_ignore`, `session_rotate_at`, `session_rotate_at_phase` and `tracker.mirror`; the other keys are edited by hand, and the tracker connection is set by `qrtx tracker setup`.
 
 Only the key's own line is edited, so comments and the rest of the file stay. A file that cannot be edited that way (not valid YAML, flow style, several documents, a value over several lines, or a link out of the project) is left alone with a message.
 
-On a terminal `qrtx init` asks about each of these options that is not set. Enter keeps the default: for `pr_mode` and `pr_sync` it is written, so it is asked once, and the others stay unset and are asked again by the next `init`. `qrtx init --set key=value` (repeatable) sets an option without asking. Without a terminal `init` asks nothing.
+On a terminal `qrtx init` asks about each of these options that is not set, `cleanup_ignore` excepted. Enter keeps the default: for `pr_mode` and `pr_sync` it is written, so it is asked once, and the others stay unset and are asked again by the next `init`. `qrtx init --set key=value` (repeatable) sets an option without asking. Without a terminal `init` asks nothing.
 
 #### The wizard
 

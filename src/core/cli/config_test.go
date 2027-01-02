@@ -97,6 +97,59 @@ func TestConfigCommands(t *testing.T) {
 	}
 }
 
+// cleanup-ignore-setting S1, S2, S5.
+func TestConfigCommandsCleanupIgnore(t *testing.T) {
+	_, file := configProject(t, "pr_mode: phase\n")
+	mustRun(t, "config", "set", "cleanup_ignore", "target/,dist/")
+	if got := file(); got != "pr_mode: phase\ncleanup_ignore: [target/, dist/]\n" {
+		t.Fatalf("set: %q", got)
+	}
+	if out, _ := mustRun(t, "config", "get", "cleanup_ignore"); out != "target/,dist/\n" {
+		t.Fatalf("get: %q", out)
+	}
+	if out, _ := mustRun(t, "config"); !strings.Contains(out, "target/,dist/") {
+		t.Fatalf("list:\n%s", out)
+	}
+	mustRun(t, "config", "set", "cleanup_ignore", "build/")
+	if got := file(); got != "pr_mode: phase\ncleanup_ignore: [build/]\n" {
+		t.Fatalf("replace: %q", got)
+	}
+	mustRun(t, "config", "unset", "cleanup_ignore")
+	if got := file(); got != "pr_mode: phase\n" {
+		t.Fatalf("unset: %q", got)
+	}
+
+	configProject(t, "cleanup_ignore: [target/, ./x]\n")
+	out, errOut := mustRun(t, "config", "get", "cleanup_ignore")
+	if out != "target/\n" || !strings.Contains(errOut, "some cleanup_ignore entries in .sdd.yaml are ignored") || strings.Contains(errOut, "applies") {
+		t.Fatalf("partly ignored get: %q %q", out, errOut)
+	}
+	out, _ = mustRun(t, "config")
+	if !strings.Contains(out, "some entries are ignored") || strings.Contains(out, "default applies") {
+		t.Fatalf("partly ignored list:\n%s", out)
+	}
+}
+
+// cleanup-ignore-setting S8: line questions never ask about cleanup_ignore.
+func TestInitAsksUnsetConfigOptionsNotCleanupIgnore(t *testing.T) {
+	_, file := configProject(t, "")
+	answers(t, strings.Repeat("\n", 40))
+	out, _ := mustRun(t, "init", "--no-skills")
+	if strings.Contains(out, "cleanup deletes") || strings.Contains(file(), "cleanup_ignore") || !strings.Contains(out, "GitHub account") {
+		t.Fatalf("%q\n%s", file(), out)
+	}
+}
+
+// cleanup-ignore-setting S8: nor does the wizard.
+func TestWizardInitNotCleanupIgnore(t *testing.T) {
+	_, file := configProject(t, "")
+	wizardKeys(t, enters(17))
+	out, _ := mustRun(t, "init", "--no-skills")
+	if strings.Contains(out, "cleanup_ignore:") || strings.Contains(file(), "cleanup_ignore") || !strings.Contains(out, "pr_account:") {
+		t.Fatalf("%q\n%s", file(), out)
+	}
+}
+
 func TestInitAsksUnsetConfigOptions(t *testing.T) {
 	_, file := configProject(t, "")
 	// pr_mode, pr_sync (Enter), diff_check wrong twice, edit_guard (Enter),

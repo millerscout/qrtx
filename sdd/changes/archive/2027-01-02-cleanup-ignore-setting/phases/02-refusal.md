@@ -1,0 +1,4 @@
+# Phase 2: the refusal names the setting
+
+- [x] 2.1 In `src/core/change_cleanup.go`, build the lost-work message in one place for both callers of `worktreeLosses`, and add the setting hint when any lost entry, shown or cut off by `nameSome`, is an ignored one; the hint says what S6 lists. Tests in `src/core/change_cleanup_test.go`: the hint from the plan and from the re-check before removal, an ignored file, an untracked file only, six untracked files before an ignored one, and the unset key with `target/`. verify: `go test ./src/core -run 'ChangeCleanup(Ignore|PlanRefuses|Run|OrcaFallback)'` covers S6,S7,S9
+- [x] 2.2 Update the `cleanup_ignore` row of `docs/config.md` and the refusal sentence of `docs/sync.md`, and add `changelog.d/cleanup-ignore-setting.md`. verify: `grep -q 'config set cleanup_ignore' docs/config.md && grep -q 'config set cleanup_ignore' docs/sync.md && grep -q 'config set cleanup_ignore' changelog.d/cleanup-ignore-setting.md` exits 0

@@ -403,7 +403,7 @@ func TestWizardConfigEditMergedKey(t *testing.T) {
 	const sdd = "base: &b\n  pr_mode: phase\n<<: *b\n"
 	_, file := configProject(t, sdd)
 	// pr_mode: the first row is not "use default"; pr_sync: rebase.
-	wizardKeys(t, kUp+kUp+kEnter+kDown+kDown+kEnter+enters(13)+kEnter)
+	wizardKeys(t, kUp+kUp+kEnter+kDown+kDown+kEnter+enters(14)+kEnter)
 	out, _ := mustRun(t, "config", "edit")
 	if !strings.Contains(out, `"use default" is not offered`) || file() != "base: &b\n  pr_mode: phase\n<<: *b\npr_mode: change\npr_sync: rebase\n" {
 		t.Fatalf("%q\n%s", file(), out)
@@ -454,16 +454,16 @@ func TestWizardRequiredField(t *testing.T) {
 
 // S8: config edit marks the current values and writes only what changed.
 func TestWizardConfigEdit(t *testing.T) {
-	const start = "pr_mode: phase # why\nx:   'kept'\nsession_rotate_at: 500\n"
+	const start = "pr_mode: phase # why\nx:   'kept'\nsession_rotate_at: 500\ncleanup_ignore: [target/, .env]\n"
 	_, file := configProject(t, start)
-	raw := wizardKeys(t, enters(15))
+	raw := wizardKeys(t, enters(16))
 	out, _ := mustRun(t, "config", "edit")
-	if file() != start || !strings.Contains(out, "nothing changed") || raw.asked != 15 {
+	if file() != start || !strings.Contains(out, "nothing changed") || raw.asked != 16 {
 		t.Fatalf("%d %q\n%s", raw.asked, file(), out)
 	}
 	// Enter on a set key keeps it: the highlight is on the current value.
 	flat := strings.Join(strings.Fields(out), " ")
-	for _, want := range []string{"one PR per phase: phase", "hand off: keep 500", "by rebase, or by merge: use default (off)"} {
+	for _, want := range []string{"one PR per phase: phase", "hand off: keep 500", "keep target/,.env", "by rebase, or by merge: use default (off)"} {
 		if !strings.Contains(flat, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
@@ -471,9 +471,9 @@ func TestWizardConfigEdit(t *testing.T) {
 	wizardKeys(t, kUp+kUp+kEnter+ // pr_mode: use default
 		kEnter+
 		kDown+kDown+kEnter+ // diff_check: fail
-		enters(12)+kEnter)
+		enters(13)+kEnter)
 	out, _ = mustRun(t, "config", "edit")
-	if got := file(); got != "x:   'kept'\nsession_rotate_at: 500\ndiff_check: fail\n" {
+	if got := file(); got != "x:   'kept'\nsession_rotate_at: 500\ncleanup_ignore: [target/, .env]\ndiff_check: fail\n" {
 		t.Fatalf("file %q\n%s", got, out)
 	}
 	for _, want := range []string{"About to change", "  pr_mode: use default", "unset pr_mode", "set diff_check: fail"} {
