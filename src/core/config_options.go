@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -34,7 +36,12 @@ type ConfigOption struct {
 	// Hidden keeps a refused value out of the message: it may be a secret
 	// pasted by mistake.
 	Hidden bool
-	valid  func(value string) bool
+	// List takes a comma-separated value and holds it as a one-line list,
+	// replaced whole.
+	List bool
+	// NotOnInit keeps `init` from asking about the option.
+	NotOnInit bool
+	valid     func(value string) bool
 	// resolve reads a file value as the commands do: the value that applies,
 	// and "" or ConfigIgnored or ConfigRefused.
 	resolve func(n *yaml.Node) (effective, invalid string)
@@ -136,6 +143,7 @@ var ConfigOptions = []ConfigOption{
 	applyBuilderOption(),
 	applyBuilderModelOption(),
 	prAccountOption(),
+	cleanupIgnoreOption(),
 	rotateOption("session_rotate_at", 85, "Context size, as a share of the compaction point or in tokens, at which a session is told to hand off?"),
 	rotateOption("session_rotate_at_phase", 55, "Context size, as a share of the compaction point or in tokens, from which a finished phase hands off?"),
 	enumOption("tracker.mirror", mirrorChange,
@@ -291,6 +299,60 @@ func prAccountOption() ConfigOption {
 			return got, ""
 		},
 	}
+}
+
+// cleanupValueRE is what an entry `config set` writes may hold; anything else
+// would need YAML quoting.
+var cleanupValueRE = regexp.MustCompile(`^[A-Za-z0-9._+/-]+$`)
+
+// cleanupUsable reports whether cleanup honours the entry and can match it:
+// git gives only clean paths.
+func cleanupUsable(a string) bool {
+	entry, ok := cleanupEntry(a)
+	return ok && entry == path.Clean(entry)
+}
+
+func cleanupIgnoreOption() ConfigOption {
+	return ConfigOption{
+		Key: "cleanup_ignore", List: true, NotOnInit: true,
+		Allowed:  `comma-separated relative paths of letters, digits, ".", "_", "+", "-" and "/", with no empty entry, ".", ".." or absolute path`,
+		Typed:    "type paths, comma-separated",
+		Question: "Ignored paths that cleanup deletes without asking (a folder ends in \"/\")?",
+		valid: func(v string) bool {
+			for _, a := range strings.Split(v, ",") {
+				// YAML reads a bare null as an empty entry.
+				if !cleanupValueRE.MatchString(a) || !cleanupUsable(a) || a == "null" || a == "Null" || a == "NULL" {
+					return false
+				}
+			}
+			return true
+		},
+		resolve: func(n *yaml.Node) (string, string) {
+			if n.Kind == yaml.AliasNode {
+				n = n.Alias
+			}
+			// Decoded as the reader does, which drops a null entry.
+			var list, use []string
+			if err := n.Decode(&list); err != nil {
+				return "", ConfigIgnored
+			}
+			for _, a := range list {
+				if cleanupUsable(a) {
+					use = append(use, strings.TrimSpace(a))
+				}
+			}
+			invalid := ""
+			if len(use) < len(list) || n.Kind == yaml.SequenceNode && len(list) < len(n.Content) {
+				invalid = ConfigIgnored
+			}
+			return strings.Join(use, ","), invalid
+		},
+	}
+}
+
+// listText is the one-line list a comma-separated value is written as.
+func listText(value string) string {
+	return "[" + strings.Join(strings.Split(value, ","), ", ") + "]"
 }
 
 // FindConfigOption returns the option of key, or an error naming what is
@@ -616,7 +678,7 @@ func unsetBytes(raw []byte, m *yaml.Node, key string) ([]byte, error) {
 		}
 		return nil, nil
 	}
-	if !onKeyLine(k, v) {
+	if !onKeyLine(raw, k, v, isList(key)) {
 		return nil, errByHand(key)
 	}
 	lines := strings.SplitAfter(string(raw), "\n")
@@ -693,9 +755,31 @@ func ConfigWritable(repoRoot string, o ConfigOption) error {
 	return CheckConfigValue(repoRoot, o.Key, sample)
 }
 
+func isList(key string) bool {
+	o, err := FindConfigOption(key)
+	return err == nil && o.List
+}
+
 // onKeyLine reports whether the value sits on its key's line, the only shape
-// that is edited.
-func onKeyLine(k, v *yaml.Node) bool {
+// that is edited: a scalar, or for a list option a whole `[...]` or nothing.
+func onKeyLine(raw []byte, k, v *yaml.Node, list bool) bool {
+	if list && v.Kind == yaml.SequenceNode {
+		lines := strings.Split(string(raw), "\n")
+		if v.Line != k.Line || v.Style&yaml.FlowStyle == 0 {
+			return false
+		}
+		// The list ends where the line does, a comment aside.
+		line := strings.TrimRight(lines[k.Line-1], "\r")
+		if i := strings.LastIndex(line, v.LineComment); v.LineComment != "" && i >= 0 {
+			line = line[:i]
+		}
+		_, rest, _ := strings.Cut(line, ":")
+		rest = strings.TrimSpace(rest)
+		return strings.HasPrefix(rest, "[") && strings.HasSuffix(rest, "]")
+	}
+	if list && v.Tag != "!!null" {
+		return false
+	}
 	if v.Kind != yaml.ScalarNode || v.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
 		return false
 	}
@@ -735,10 +819,14 @@ func planSet(repoRoot, key, value string) (string, []byte, error) {
 func setBytes(raw []byte, m *yaml.Node, key, value string) ([]byte, error) {
 	parent, child, nested := strings.Cut(key, ".")
 	k, v := lookup(m, key)
+	list := isList(key)
+	if list {
+		value = listText(value)
+	}
 	var next []byte
 	switch {
 	case k != nil:
-		if !onKeyLine(k, v) {
+		if !onKeyLine(raw, k, v, list) {
 			return nil, errByHand(key)
 		}
 		if nested {
@@ -831,8 +919,8 @@ func appendLines(raw []byte, text string) []byte {
 }
 
 // sameBut checks an edit before it is written: the new document parses, key
-// reads back as the plain scalar value (or is gone, for a nil value) and every
-// other key holds what it held.
+// reads back as the plain scalar value or, for a list option, the flow list
+// value (or is gone, for a nil value) and every other key holds what it held.
 func sameBut(old, next []byte, key string, value *string) error {
 	m, err := topMapping(next)
 	if err != nil {
@@ -842,7 +930,7 @@ func sameBut(old, next []byte, key string, value *string) error {
 	if value == nil && k != nil {
 		return errByHand(key)
 	}
-	if value != nil && (v == nil || v.Kind != yaml.ScalarNode || v.Value != *value || v.Style != 0) {
+	if value != nil && (v == nil || !readsAs(v, *value, isList(key))) {
 		return errByHand(key)
 	}
 	others := func(raw []byte) (map[string]any, error) {
@@ -871,6 +959,16 @@ func sameBut(old, next []byte, key string, value *string) error {
 		return errByHand(key)
 	}
 	return nil
+}
+
+// readsAs reports whether the node v holds the written text value.
+func readsAs(v *yaml.Node, value string, list bool) bool {
+	if !list {
+		return v.Kind == yaml.ScalarNode && v.Value == value && v.Style == 0
+	}
+	var got []string
+	return v.Kind == yaml.SequenceNode && v.Style&yaml.FlowStyle != 0 &&
+		v.Decode(&got) == nil && "["+strings.Join(got, ", ")+"]" == value
 }
 
 // replaceFile writes data over path through a temporary file of its own, so

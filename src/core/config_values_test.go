@@ -354,3 +354,102 @@ func TestConfigOptionValues(t *testing.T) {
 		}
 	}
 }
+
+// cleanup-ignore-setting S3: an entry cleanup could never match is refused and
+// nothing is written.
+func TestConfigOptionCleanupIgnoreRefuses(t *testing.T) {
+	for _, bad := range []string{
+		"", "a,", ",a", "a,,b", ".", "/abs", "a/..", "../a", "./target/", "a//b", "a/./b", "a//",
+		"my dir/", "target/, dist/", "*.log", "a[0]", "a:b", "a#b", "null", "a,NULL",
+	} {
+		root, path := configRoot(t, "x: 1\n")
+		err := SetConfigValue(root, "cleanup_ignore", bad)
+		if err == nil || !strings.Contains(err.Error(), "comma-separated relative paths") {
+			t.Errorf("%q: %v", bad, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != "x: 1\n" {
+			t.Errorf("%q wrote %q", bad, got)
+		}
+	}
+}
+
+// cleanup-ignore-setting S5: only the usable entries show.
+func TestConfigOptionCleanupIgnoreShown(t *testing.T) {
+	for _, tc := range []struct{ in, value, invalid string }{
+		{"cleanup_ignore: [target/, .env]\n", "target/,.env", ""},
+		{"cleanup_ignore:\n  - my dir/\n  - bin/\n", "my dir/,bin/", ""},
+		{"cleanup_ignore: []\n", "", ""},
+		{"cleanup_ignore:\n", "", ""},
+		{"cleanup_ignore: [target/, ./x, /a, a/..]\n", "target/", ConfigIgnored},
+		{"cleanup_ignore: [target/, null]\n", "target/", ConfigIgnored},
+		{"cleanup_ignore: [.]\n", "", ConfigIgnored},
+		{"y: &l [a/]\ncleanup_ignore: *l\n", "a/", ""},
+	} {
+		root, _ := configRoot(t, tc.in)
+		values, err := ReadConfigValues(root)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.in, err)
+		}
+		for _, v := range values {
+			if v.Key == "cleanup_ignore" && (v.Value != tc.value || v.Invalid != tc.invalid || v.Source != "file") {
+				t.Errorf("%q: %+v", tc.in, v)
+			}
+		}
+	}
+}
+
+// cleanup-ignore-setting S1, S2: the list is one line, and only it changes.
+func TestConfigOptionCleanupIgnoreSetUnset(t *testing.T) {
+	const base = "# top\npr_mode: change # keep me\n"
+	for _, tc := range []struct{ name, in, value, want, unset string }{
+		{"append", base, "target/,dist/", base + "cleanup_ignore: [target/, dist/]\n", base},
+		{"replace", "cleanup_ignore: [target/, dist/]\nx: 1\n", "build/", "cleanup_ignore: [build/]\nx: 1\n", "x: 1\n"},
+		{"comment and crlf", "cleanup_ignore: [a/] # see [b]\r\nx: 1\r\n", "build/,.env", "cleanup_ignore: [build/, .env] # see [b]\r\nx: 1\r\n", "x: 1\r\n"},
+		{"empty", "cleanup_ignore:\nx: 1\n", "a", "cleanup_ignore: [a]\nx: 1\n", "x: 1\n"},
+		{"quoted", "cleanup_ignore: [\"a b/\", 'c]']\n", "d/", "cleanup_ignore: [d/]\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, path := configRoot(t, tc.in)
+			if err := SetConfigValue(root, "cleanup_ignore", tc.value); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != tc.want {
+				t.Fatalf("set: got %q, want %q", got, tc.want)
+			}
+			cfg, err := LoadRepoConfig(root)
+			if err != nil || strings.Join(cfg.CleanupIgnore, ",") != tc.value {
+				t.Fatalf("read back %q: %v", cfg.CleanupIgnore, err)
+			}
+			if was, err := UnsetConfigValue(root, "cleanup_ignore"); !was || err != nil {
+				t.Fatalf("unset: %v %v", was, err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != tc.unset {
+				t.Fatalf("unset: got %q, want %q", got, tc.unset)
+			}
+		})
+	}
+}
+
+// cleanup-ignore-setting S4: a list on more than one line is changed by hand.
+func TestConfigOptionCleanupIgnoreByHand(t *testing.T) {
+	for _, in := range []string{
+		"cleanup_ignore:\n  - a/\n  - b/\nx: 1\n",
+		"cleanup_ignore:\n- a/\n",
+		"cleanup_ignore: [a/,\n  b/]\n",
+		"cleanup_ignore: [a/\n]\n",
+		"cleanup_ignore:\n  [a/]\n",
+		"cleanup_ignore: &l [a/]\n",
+		"cleanup_ignore: a/\n",
+	} {
+		root, path := configRoot(t, in)
+		_, unsetErr := UnsetConfigValue(root, "cleanup_ignore")
+		for _, err := range []error{SetConfigValue(root, "cleanup_ignore", "c/"), unsetErr} {
+			if err == nil || !strings.Contains(err.Error(), "change it by hand") {
+				t.Errorf("%q: %v", in, err)
+			}
+		}
+		if got, _ := os.ReadFile(path); string(got) != in {
+			t.Errorf("%q became %q", in, got)
+		}
+	}
+}

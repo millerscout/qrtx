@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "cleanup-ignore-setting",
+  "scenario": "S1",
+  "requirements": [
+    "Q1"
+  ],
+  "scenario_sha": "cd53b5facfc63163da403668228f7f11af255e3b57f956e21ee2570bf46bd947",
+  "test": {
+    "command": "go test ./src/core/cli -run 'ConfigCommands|InitAsksUnsetConfigOptions|Wizard'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a3abefe0f9733c07792575c52f868ad45edb8741",
+    "dirty": true,
+    "line": "V1.2"
+  }
+}

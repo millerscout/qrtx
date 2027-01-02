@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "cleanup-ignore-setting",
+  "scenario": "S6",
+  "requirements": [
+    "Q3"
+  ],
+  "scenario_sha": "8792ee7a9d16cb7fa188159f0bd3fa92007038393bf12ef98a0bbc1c6b910d76",
+  "test": {
+    "command": "go test ./src/core -run 'ChangeCleanup(Ignore|PlanRefuses|Run|OrcaFallback)'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a3abefe0f9733c07792575c52f868ad45edb8741",
+    "dirty": true,
+    "line": "V1.3"
+  }
+}

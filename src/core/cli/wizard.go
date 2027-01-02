@@ -424,7 +424,7 @@ func (w *wizard) askOptions(root string, sets [][2]string, res *initPlan) error 
 	}
 	for _, o := range unset {
 		// Writing tracker.mirror would make a block, which turns the rule off.
-		if given[o.Key] || o.Key == "tracker.mirror" && ruleStays(root, res.setup) {
+		if given[o.Key] || o.NotOnInit || o.Key == "tracker.mirror" && ruleStays(root, res.setup) {
 			continue
 		}
 		if err := qrtx.ConfigWritable(root, o); err != nil {

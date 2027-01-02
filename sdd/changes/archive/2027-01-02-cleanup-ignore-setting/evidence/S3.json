@@ -1,0 +1,18 @@
+{
+  "schema": "qrtx.evidence",
+  "version": 1,
+  "change": "cleanup-ignore-setting",
+  "scenario": "S3",
+  "requirements": [
+    "Q2"
+  ],
+  "scenario_sha": "344ba06150c2da096458f1eb2e7e1dde825ef51a501cad34b33f601671c66f52",
+  "test": {
+    "command": "go test ./src/core -run 'ConfigOption'",
+    "exit": 0,
+    "result": "pass",
+    "base": "a3abefe0f9733c07792575c52f868ad45edb8741",
+    "dirty": true,
+    "line": "V1.1"
+  }
+}

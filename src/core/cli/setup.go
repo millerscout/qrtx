@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1062,6 +1063,7 @@ func askConfigOptions(root string, stdout io.Writer) error {
 		return nil
 	}
 	unset, err := qrtx.UnsetConfigOptions(root)
+	unset = slices.DeleteFunc(unset, func(o qrtx.ConfigOption) bool { return o.NotOnInit })
 	if err != nil || len(unset) == 0 {
 		return err
 	}

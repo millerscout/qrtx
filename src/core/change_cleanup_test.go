@@ -490,6 +490,54 @@ func wantLines(t *testing.T, out string, lines ...string) {
 	}
 }
 
+// cleanup-ignore-setting S6, S7, S9: only a refusal that holds an ignored file
+// names cleanup_ignore.
+func TestChangeCleanupIgnoreHint(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []string
+		hint  bool
+		// cut is a lost name the refusal is too long to show.
+		cut string
+	}{
+		{"ignored folder, key unset", []string{"target/out"}, true, ""},
+		{"untracked only", []string{"new.txt", "x (ignored)"}, false, ""},
+		{"changed only", []string{"work.txt"}, false, ""},
+		{"ignored past the shown names", []string{"a1", "a2", "a3", "a4", "a5", "a6", "target/out"}, true, "target/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newMergedCleanupEnv(t, "", "demo", "squash")
+			writeAt(t, filepath.Join(e.top, ".git", "info", "exclude"), "target/\n")
+			for _, f := range tc.files {
+				writeT(t, e.wtTop, f, "mine\n")
+			}
+			p := e.plan("")
+			got := strings.Join(p.Refusals, "\n")
+			if !p.Refused() || !exists(filepath.Join(e.wtTop, filepath.FromSlash(tc.files[0]))) {
+				t.Fatalf("not refused: %s", got)
+			}
+			if !tc.hint {
+				if strings.Contains(got, "cleanup_ignore") {
+					t.Errorf("hint without an ignored file: %s", got)
+				}
+				return
+			}
+			config := filepath.Join(p.root, RepoConfigFile)
+			wantLines(t, got,
+				"cleanup_ignore in "+config,
+				"`qrtx config set cleanup_ignore <path>,<folder>/` in "+p.root,
+				"paths from the repository root",
+				"writes the whole list",
+				"edit a multi-line list by hand",
+				"delete ignored files such as build output without asking",
+				"An agent asks the user before adding a path")
+			if tc.cut != "" && strings.Contains(got, tc.cut+" (ignored)") {
+				t.Errorf("%s is shown: %s", tc.cut, got)
+			}
+		})
+	}
+}
+
 // change-workspace S16: ignored files that cleanup_ignore names go with the
 // worktree; any other still refuses it.
 func TestChangeCleanupIgnore(t *testing.T) {
@@ -571,7 +619,7 @@ func TestChangeCleanupRun(t *testing.T) {
 		if err := RunCleanup(p, &out); err == nil || !exists(filepath.Join(e.wt, "debug.log")) || e.sha("demo") == "" {
 			t.Fatalf("%v\n%s", err, out.String())
 		}
-		wantLines(t, out.String(), "worktree: failed", "branch: kept")
+		wantLines(t, out.String(), "worktree: failed", "branch: kept", "debug.log (ignored)", "config set cleanup_ignore")
 		e.wantUntouched(out.String())
 	})
 	t.Run("a branch that moved without a worktree stays", func(t *testing.T) {
