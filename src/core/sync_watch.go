@@ -3,7 +3,6 @@ package qrtx
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -13,13 +12,15 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/millerscout/qrtx/src/core/tasksmd"
 )
 
 func init() {
-	daemonRootWork = append(daemonRootWork, watchRoot, pollRoot)
+	daemonScopeWork = append(daemonScopeWork, watchRoot)
+	daemonRootWork = append(daemonRootWork, pollRoot)
 }
 
 type worktree struct {
@@ -124,24 +125,105 @@ type scannedFile struct {
 func readSyncStateRO(dir string) *syncState {
 	st := newSyncState()
 	if raw, err := os.ReadFile(filepath.Join(dir, syncStateFile)); err == nil {
-		_ = json.Unmarshal(raw, st)
+		_ = parseSyncState(raw, st)
 		st.fill()
 	}
 	return st
+}
+
+// syncStateMemory holds the last state the daemon parsed in each state
+// directory, with the file it came from.
+var syncStateMemory = struct {
+	sync.Mutex
+	m map[string]rememberedState
+}{m: map[string]rememberedState{}}
+
+type rememberedState struct {
+	file  os.FileInfo
+	state *syncState
+}
+
+// rememberedSyncState is readSyncStateRO for the daemon, which asks several
+// times a tick: it parses state.json only when it is another file than last
+// time. Every writer replaces the file by rename, so a write always gives
+// another one. The state is shared between goroutines: a caller must not change
+// it. file is nil, and the state empty, when the file is missing or unreadable.
+func rememberedSyncState(dir string) (st *syncState, file os.FileInfo) {
+	path := filepath.Join(dir, syncStateFile)
+	// Before the read: a write in between makes the next call parse again.
+	info, err := os.Stat(path)
+	if err != nil {
+		return newSyncState(), nil
+	}
+	syncStateMemory.Lock()
+	defer syncStateMemory.Unlock()
+	if old, ok := syncStateMemory.m[dir]; ok && sameFileState(old.file, info) {
+		return old.state, info
+	}
+	delete(syncStateMemory.m, dir)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return newSyncState(), nil
+	}
+	st = newSyncState()
+	if err := parseSyncState(raw, st); err != nil {
+		return newSyncState(), nil
+	}
+	st.fill()
+	syncStateMemory.m[dir] = rememberedState{file: info, state: st}
+	return st, info
+}
+
+// sameFileState reports whether a and b are one file with nothing written to it
+// in between.
+func sameFileState(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
+}
+
+// watchEntryGone reports whether the stored entry of a path that a scan did not
+// see is to be dropped. A file under no listed worktree goes only once it is
+// gone: another subproject's entries must stay.
+func watchEntryGone(path string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	_, err := os.Stat(path)
+	return os.IsNotExist(err)
+}
+
+// watchDiffers reports whether a scan holds anything the stored entries do not:
+// a new or changed file (its tasks were read), another root, or an entry to drop.
+func watchDiffers(stored map[string]*watchEntry, scanned []scannedFile, prefixes []string) bool {
+	seen := make(map[string]bool, len(scanned))
+	for _, sf := range scanned {
+		seen[sf.path] = true
+		if e, ok := stored[sf.path]; !ok || sf.tasks != nil || e.Root != sf.root {
+			return true
+		}
+	}
+	for path := range stored {
+		if !seen[path] && watchEntryGone(path, prefixes) {
+			return true
+		}
+	}
+	return false
 }
 
 // watchRoot snapshots the task checkboxes of root's changes in every
 // worktree and appends task_progress for each checkbox that changed since
 // the stored snapshot. Only a change's task files count (see taskFiles). New
 // files are snapshotted silently; vanished files are dropped silently, also
-// those of removed worktrees.
+// those of removed worktrees. It covers every root of root's sync scope, and
+// takes the sync lock only when something differs.
 func watchRoot(root string, logw io.Writer) {
 	dir, _ := trackerStateDir(root)
 	rel, err := filepath.Rel(gitToplevel(root), canonicalRoot(root))
 	if err != nil || strings.HasPrefix(rel, "..") {
 		rel = "."
 	}
-	old := readSyncStateRO(dir)
+	old, _ := rememberedSyncState(dir)
 	var scanned []scannedFile
 	var prefixes []string
 	// Path and Branch are all the snapshot reads, and this runs every tick.
@@ -177,6 +259,9 @@ func watchRoot(root string, logw io.Writer) {
 			scanned = append(scanned, sf)
 		}
 	}
+	if !watchDiffers(old.Watch, scanned, prefixes) {
+		return
+	}
 	err = withSync(root, time.Now(), 0, true, func(tx *syncTx) error {
 		seen := map[string]bool{}
 		for _, sf := range scanned {
@@ -207,17 +292,7 @@ func watchRoot(root string, logw io.Writer) {
 			e.Mtime, e.Tasks, e.Change = sf.mtime, sf.tasks, sf.change
 		}
 		for path := range tx.state.Watch {
-			if seen[path] {
-				continue
-			}
-			// A file under no listed worktree goes only once it is gone:
-			// another subproject's entries must stay.
-			_, statErr := os.Stat(path)
-			gone := os.IsNotExist(statErr)
-			for _, p := range prefixes {
-				gone = gone || strings.HasPrefix(path, p)
-			}
-			if gone {
+			if !seen[path] && watchEntryGone(path, prefixes) {
 				delete(tx.state.Watch, path)
 			}
 		}
@@ -228,20 +303,44 @@ func watchRoot(root string, logw io.Writer) {
 	}
 }
 
+// failedPolls holds when the last poll of a failedPollKey failed. It is not in
+// state.json: last_poll there also marks the first poll, whose cards are not
+// announced, so a failure must not set it.
+var failedPolls sync.Map
+
+// failedPollKey names the project and the settings a poll of root uses. The
+// worktrees of a project that share their .sdd.yaml share one wait; one with
+// other settings does not hold them back, and edited settings are tried at once.
+func failedPollKey(root, dir, scope string) string {
+	raw, _ := os.ReadFile(filepath.Join(root, RepoConfigFile))
+	sum := sha256.Sum256(raw)
+	return canonicalRoot(dir) + "|" + scope + "|" + hex.EncodeToString(sum[:])
+}
+
 // pollRoot lists root's remote tracker every sync.interval and appends
 // remote_change for each issue whose updated_at changed. The first poll of
-// a root only records what it saw. The list runs outside the sync lock.
+// a root only records what it saw. The list runs outside the sync lock. A poll
+// that failed is tried again after the same interval.
 func pollRoot(root string, logw io.Writer) {
 	set := loadSyncSettings(root)
 	dir, _ := trackerStateDir(root)
 	key := syncScope(root)
-	last := readSyncStateRO(dir).LastPoll[key]
+	st, _ := rememberedSyncState(dir)
+	last := st.LastPoll[key]
 	if !last.IsZero() && time.Since(last) < set.Interval {
 		return
 	}
+	failKey := failedPollKey(root, dir, key)
+	if at, ok := failedPolls.Load(failKey); ok && time.Since(at.(time.Time)) < set.Interval {
+		return
+	}
+	failed := func(err error) {
+		failedPolls.Store(failKey, time.Now())
+		fmt.Fprintf(logw, "poll %s: %v\n", root, err)
+	}
 	t, err := OpenTracker(root)
 	if err != nil {
-		fmt.Fprintf(logw, "poll %s: %v\n", root, err)
+		failed(err)
 		return
 	}
 	if t.Backend == fileBackendName && hostTracker == nil {
@@ -249,9 +348,10 @@ func pollRoot(root string, logw io.Writer) {
 	}
 	list, err := listWithoutPhases(t.IssueTracker, IssueFilter{Limit: 200})
 	if err != nil {
-		fmt.Fprintf(logw, "poll %s: %v\n", root, err)
+		failed(err)
 		return
 	}
+	failedPolls.Delete(failKey)
 	err = withSync(root, time.Now(), 0, true, func(tx *syncTx) error {
 		first := tx.state.LastPoll[key].IsZero()
 		for _, is := range list {

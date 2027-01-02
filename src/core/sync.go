@@ -239,11 +239,15 @@ func withSyncDir(repoRoot, dir string, now time.Time, wait time.Duration, fn fun
 	return syncTxLocked(repoRoot, dir, now, fn)
 }
 
+// parseSyncState decodes state.json. Every transaction calls it, so a test that
+// counts its calls also counts transactions.
+var parseSyncState = func(raw []byte, st *syncState) error { return json.Unmarshal(raw, st) }
+
 func syncTxLocked(repoRoot, dir string, now time.Time, fn func(tx *syncTx) error) error {
 	st := newSyncState()
 	raw, err := os.ReadFile(filepath.Join(dir, syncStateFile))
 	if err == nil {
-		if err := json.Unmarshal(raw, st); err != nil {
+		if err := parseSyncState(raw, st); err != nil {
 			return fmt.Errorf("%s: %v", filepath.Join(dir, syncStateFile), err)
 		}
 		st.fill()
@@ -291,7 +295,7 @@ func readEvents(dir string) ([]SyncEvent, error) {
 	}
 	var out []SyncEvent
 	sc := bufio.NewScanner(bytes.NewReader(raw))
-	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	sc.Buffer(make([]byte, 64*1024), maxEventLine)
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 {
@@ -305,12 +309,63 @@ func readEvents(dir string) ([]SyncEvent, error) {
 	return out, sc.Err()
 }
 
+// maxEventLine is the longest line readEvents takes.
+const maxEventLine = 16 * 1024 * 1024
+
+// eventTailBlock is how much of the log's end lastEventSeq reads first.
+const eventTailBlock = 16 * 1024
+
+// lastEventSeq is the number of the last event readEvents would return. Every
+// transaction asks, so it reads the log from its end and stops at the first
+// line that is an event.
 func lastEventSeq(dir string) (int64, error) {
-	evs, err := readEvents(dir)
-	if err != nil || len(evs) == 0 {
+	f, err := os.Open(filepath.Join(dir, syncEventsFile))
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
 		return 0, err
 	}
-	return evs[len(evs)-1].Seq, nil
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	// tail is the log from off on, less the lines already looked at.
+	var tail []byte
+	block := int64(eventTailBlock)
+	for off := info.Size(); off > 0; block = min(2*block, maxEventLine) {
+		n := min(block, off)
+		off -= n
+		buf := make([]byte, n, n+int64(len(tail)))
+		if _, err := f.ReadAt(buf, off); err != nil {
+			return 0, err
+		}
+		tail = append(buf, tail...)
+		for {
+			i := bytes.LastIndexByte(tail, '\n')
+			if len(tail)-i > maxEventLine {
+				// Over the limit: let the full read say so.
+				evs, err := readEvents(dir)
+				if err != nil || len(evs) == 0 {
+					return 0, err
+				}
+				return evs[len(evs)-1].Seq, nil
+			}
+			if i < 0 && off > 0 {
+				break // the line starts in an earlier block
+			}
+			var e SyncEvent
+			if line := bytes.TrimSpace(tail[i+1:]); len(line) > 0 && json.Unmarshal(line, &e) == nil {
+				return e.Seq, nil
+			}
+			if i < 0 {
+				return 0, nil
+			}
+			tail = tail[:i]
+		}
+	}
+	return 0, nil
 }
 
 func appendEventsLocked(dir string, last int64, events []SyncEvent) error {

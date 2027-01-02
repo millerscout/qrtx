@@ -166,7 +166,7 @@ A branch checked out in the main checkout, and the default branch, are kept. The
 - expires leases every `sync.tick` (5s) and releases their claims;
 - sends each repository root's pending tracker writes (the outbox), so they don't wait for your next `qrtx tracker` command;
 - watches the task checkboxes of `sdd/changes/*` in every worktree (`phases/*.md` when a change has them, else `change.sdd.md`) and reports each one that flips, the ticks of one file in task order. The event names the project inside the worktree where the file changed;
-- polls each root's remote tracker every `sync.interval` (2m), and reports issues that changed.
+- polls each root's remote tracker every `sync.interval` (2m), and reports issues that changed. A poll that fails is tried again after the same interval, or at once when the root's `.sdd.yaml` changes; a corrected login can take that long to be used.
 
 A daemon that was killed is seen as gone at once, and the next heartbeat (outside the debounce window) or claim starts another.
 

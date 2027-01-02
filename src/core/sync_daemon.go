@@ -185,6 +185,10 @@ type daemonWork func(root string, logw io.Writer)
 
 var daemonRootWork []daemonWork
 
+// daemonScopeWork is work that covers a whole project at once: a pass runs it
+// for one live root of each sync scope, before that root's daemonRootWork.
+var daemonScopeWork []daemonWork
+
 // daemonSlowWork is per-root work that may wait on a remote for minutes. It
 // runs in its own goroutine, so the outbox, watch and poll keep their tick.
 var daemonSlowWork []daemonWork
@@ -295,6 +299,7 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 	// waits only a few seconds, and each step starts several git processes.
 	runRoots := func(roots []string) {
 		halt := func() bool { return stopRequested() || repl.pending.Load() }
+		covered := map[string]bool{}
 		for _, r := range roots {
 			if halt() {
 				return
@@ -303,7 +308,15 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 				continue
 			}
 			drainRoot(r, logf)
-			for _, w := range daemonRootWork {
+			work := daemonRootWork
+			// With the state directory: a worktree that lost its .git has the
+			// scope of the project it left, but not its state.
+			stateDir, _ := trackerStateDir(r)
+			if scope := canonicalRoot(stateDir) + "|" + syncScope(r); !covered[scope] {
+				covered[scope] = true
+				work = append(append([]daemonWork(nil), daemonScopeWork...), work...)
+			}
+			for _, w := range work {
 				if halt() {
 					return
 				}
@@ -380,7 +393,8 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 	var known []string
 	ticks := daemonTicks{}
 	tick := set.Tick
-	var last time.Time // start of the latest tick; zero means one is due
+	var last time.Time     // start of the latest tick; zero means one is due
+	var ticked os.FileInfo // state.json as it was before the latest tick's transaction
 	for {
 		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 			logf("exiting: state directory %s is gone", dir)
@@ -390,7 +404,8 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 		stop := stopRequested()
 		// Read without the lock, so a root that joins or a shorter tick is
 		// heard during a long one.
-		onDisk := liveRoots(&syncTx{state: readSyncStateRO(dir), now: time.Now()})
+		state, file := rememberedSyncState(dir)
+		onDisk := liveRoots(&syncTx{state: state, now: time.Now()})
 		now := ticks.smallest(onDisk, tick)
 		if now != tick {
 			logf("tick now %s (was %s)", now, tick)
@@ -409,11 +424,20 @@ func runDaemon(repoRoot string, logw io.Writer, successor, replaces bool) error 
 			continue
 		}
 		last = time.Now()
-		var roots []string
-		err := withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error {
-			roots = liveRoots(tx)
-			return nil
-		})
+		// The transaction parses the state and the log, so it runs only when it
+		// can change something: the file is new to it, or a lease has ended.
+		roots := onDisk
+		var err error
+		if stop || len(onDisk) == 0 || !sameFileState(ticked, file) || leaseEnded(state, last) {
+			roots = nil
+			err = withSyncDir(repoRoot, dir, time.Now(), 0, func(tx *syncTx) error {
+				roots = liveRoots(tx)
+				return nil
+			})
+			if err == nil {
+				ticked = file
+			}
+		}
 		if err != nil {
 			// Not an exit decision: retry after one tick's sleep.
 			logf("tick: %v", err)
@@ -541,6 +565,16 @@ func liveRoots(tx *syncTx) []string {
 		}
 	}
 	return out
+}
+
+// leaseEnded reports whether st holds a session that expire would drop at now.
+func leaseEnded(st *syncState, now time.Time) bool {
+	for _, s := range st.Sessions {
+		if !s.LeaseUntil.After(now) {
+			return true
+		}
+	}
+	return false
 }
 
 func drainRoot(root string, logf func(string, ...any)) {
